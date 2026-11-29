@@ -149,3 +149,33 @@ test('rejects incorrect demo credentials and toggles password visibility', async
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible();
 });
+
+test('renders uploaded branding and the three scoped Overview rows', async ({ page }) => {
+  await page.goto('/login');
+  const logo = page.getByRole('img', { name: 'HyFlo' });
+  await expect(logo).toBeVisible();
+  expect(await logo.evaluate((image) => (image as HTMLImageElement).naturalWidth)).toBe(760);
+  expect((await page.request.get('/images/favicon_32x32.png')).headers()['content-type']).toContain('image/png');
+
+  await enter(page);
+  await expect(logo).toBeVisible();
+  const rows = page.getByRole('main').getByRole('region');
+  await expect(rows).toHaveCount(3);
+  const inventory = rows.nth(0);
+  await expect(inventory).toContainText('Pipeline systems1');
+  await expect(inventory).toContainText('Pipelines2');
+  await expect(inventory).toContainText('Stations1');
+  await expect(inventory).toContainText('In1Out1');
+  await expect(rows.nth(1)).toContainText('1,284,000 Sm³');
+  await expect(rows.nth(2)).toContainText('Alarms1');
+  await expect(rows.nth(2)).toContainText('Tasks2');
+
+  await page.getByRole('combobox', { name: 'Operating scope' }).selectOption('south');
+  await expect(inventory).toContainText('Pipeline systems2');
+  await expect(rows.nth(1)).toContainText('Crude oil8,760 m³');
+  await expect(rows.nth(1)).toContainText('LPG1,420 m³');
+  await expect(rows.nth(2)).toContainText('Alarms0');
+  await expect(rows.nth(2)).toContainText('Tasks1');
+  await rows.nth(2).getByRole('link', { name: 'Tasks 1' }).click();
+  await expect(page.getByRole('main').getByRole('listitem')).toHaveCount(1);
+});

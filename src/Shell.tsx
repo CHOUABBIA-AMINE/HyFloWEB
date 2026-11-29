@@ -1,7 +1,6 @@
 import ExpandMore from '@mui/icons-material/ExpandMore';
 import Menu from '@mui/icons-material/Menu';
 import NotificationsNone from '@mui/icons-material/NotificationsNone';
-import Waves from '@mui/icons-material/Waves';
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router';
 
@@ -19,7 +18,7 @@ export interface WorkspaceContext {
 }
 
 export function Brand() {
-  return <span className="brand"><span className="brand-symbol"><Waves fontSize="small" /></span>HyFlo<span className="brand-web">WEB</span></span>;
+  return <img className="brand" src={import.meta.env.BASE_URL + 'images/logo.png'} width="760" height="320" alt="HyFlo" />;
 }
 
 export function LanguagePicker({ language, onChange, t }: {

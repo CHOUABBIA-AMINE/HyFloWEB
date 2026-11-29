@@ -1,7 +1,7 @@
 import AccountTree from '@mui/icons-material/AccountTree';
 import Assignment from '@mui/icons-material/Assignment';
 import Business from '@mui/icons-material/Business';
-import CallMade from '@mui/icons-material/CallMade';
+import NotificationsActive from '@mui/icons-material/NotificationsActive';
 import EngineeringIcon from '@mui/icons-material/Engineering';
 import Hub from '@mui/icons-material/Hub';
 import Insights from '@mui/icons-material/Insights';
@@ -10,7 +10,7 @@ import Waves from '@mui/icons-material/Waves';
 import { useState, type ReactNode } from 'react';
 import { Link, useOutletContext, useParams } from 'react-router';
 
-import { demoOperator, scopes, type Asset, type DemoScope } from './demo';
+import { assignedToDemoOperator, demoOperator, demoReportingDate, scopes, type Asset, type DemoScope } from './demo';
 import { Dialog } from './Dialog';
 import type { Translate } from './i18n';
 import type { WorkspaceContext } from './Shell';
@@ -60,17 +60,15 @@ function Inspector({ asset, onClose, t }: { asset: Asset; onClose: () => void; t
   );
 }
 
-function Topology({ scope, onSelect, t, networkLink = false }: {
+function Topology({ scope, onSelect, t }: {
   scope: DemoScope;
   onSelect: (asset: Asset) => void;
   t: Translate;
-  networkLink?: boolean;
 }) {
   return (
     <section className="panel topology-panel" aria-label={t('topology')}>
       <header className="panel-heading">
         <div><h2>{t('topology')}</h2><p>{t('topologyNote')}</p></div>
-        {networkLink && <Link className="text-link" to="/network">{t('openNetwork')}<CallMade fontSize="small" aria-hidden="true" /></Link>}
       </header>
       <ol className="topology" style={{ gridTemplateColumns: `repeat(${scope.assets.length}, minmax(0, 1fr))` }}>
         {scope.assets.map((asset) => {
@@ -99,33 +97,74 @@ function ActivityItems({ t }: { t: Translate }) {
 }
 
 export function Overview() {
-  const { scope, t } = useWorkspace();
-  const [selected, setSelected] = useState<Asset>();
-  const cards = [
-    { label: 'assets', value: scope.assets.length, to: '/network', icon: AccountTree },
-    { label: 'observations', value: scope.observations.length, to: '/operations', icon: Insights },
-    { label: 'openTasks', value: scope.tasks.filter((item) => item.status === 'open').length, to: '/work', icon: Assignment },
+  const { scope, t, language } = useWorkspace();
+  const number = new Intl.NumberFormat(language);
+  const date = new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeZone: 'UTC' });
+  const stations = scope.assets.filter(({ kind }) => kind === 'station').length;
+  const terminals = scope.assets.filter(({ kind }) => kind === 'terminal');
+  const pipelineIds = new Set(scope.pipelineSystems.flatMap(({ pipelineIds }) => pipelineIds));
+  const inventory = [
+    { label: 'pipelineSystems', count: scope.pipelineSystems.length, icon: AccountTree },
+    { label: 'pipelines', count: pipelineIds.size, icon: Waves },
+    { label: 'stations', count: stations, icon: Business },
   ] as const;
 
   return (
     <Page title={t('overview')} description={t('overviewIntro')}>
-      <div className="summary-grid">
-        {cards.map(({ label, value, to, icon: Icon }) => (
-          <Link className="panel summary-card" key={label} to={to}>
-            <span className="summary-label"><Icon fontSize="small" aria-hidden="true" />{t(label)}</span>
-            <strong>{value}</strong><CallMade className="summary-arrow" fontSize="small" aria-hidden="true" />
-          </Link>
-        ))}
-      </div>
-      <div className="overview-grid">
-        <Topology scope={scope} onSelect={setSelected} t={t} networkLink />
-        <section className="panel activity-panel">
-          <header className="panel-heading"><div><h2>{t('activity')}</h2><p>{t('activityNote')}</p></div></header>
-          <ActivityItems t={t} />
-          <Link className="text-link panel-link" to="/work">{t('openWork')}<CallMade fontSize="small" aria-hidden="true" /></Link>
+      <div className="overview-rows">
+        <section aria-labelledby="overview-inventory">
+          <h2 id="overview-inventory">{t('inventory')}</h2>
+          <div className="inventory-grid">
+            {inventory.map(({ label, count, icon: Icon }) => (
+              <div className="panel summary-card" key={label}>
+                <span className="summary-label"><Icon fontSize="small" aria-hidden />{t(label)}</span>
+                <strong>{number.format(count)}</strong>
+              </div>
+            ))}
+            <div className="panel summary-card">
+              <span className="summary-label"><Hub fontSize="small" aria-hidden />{t('terminals')}</span>
+              <dl className="terminal-counts">
+                {(['inlet', 'outlet'] as const).map((direction) => (
+                  <div key={direction}>
+                    <dt>{t(direction)}</dt>
+                    <dd>{number.format(terminals.filter((terminal) => terminal.direction === direction).length)}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          </div>
+        </section>
+
+        <section className="panel volume-row" aria-labelledby="overview-volume">
+          <header className="panel-heading">
+            <h2 id="overview-volume">{t('transportedVolume')}</h2>
+            <p>{t('reportingDay')} · <time dateTime={demoReportingDate}>{date.format(new Date(demoReportingDate))}</time></p>
+          </header>
+          <dl className="volume-list">
+            {scope.volumes.map(({ product, amount, unit }) => (
+              <div key={product}>
+                <dt>{t(product)}</dt>
+                <dd><bdi>{number.format(amount)} <span>{unit}</span></bdi></dd>
+              </div>
+            ))}
+          </dl>
+          {scope.volumes.some(({ unit }) => unit === 'Sm³') && <p className="volume-note">{t('standardVolume')}</p>}
+        </section>
+
+        <section aria-labelledby="overview-assigned">
+          <h2 id="overview-assigned">{t('assignments')}</h2>
+          <div className="assignment-grid">
+            <div className="panel summary-card">
+              <span className="summary-label"><NotificationsActive fontSize="small" aria-hidden />{t('alarms')}</span>
+              <strong>{number.format(assignedToDemoOperator(scope.alarms).length)}</strong>
+            </div>
+            <Link className="panel summary-card" to="/work">
+              <span className="summary-label"><Assignment fontSize="small" aria-hidden />{t('tasks')}</span>
+              <strong>{number.format(assignedToDemoOperator(scope.tasks).length)}</strong>
+            </Link>
+          </div>
         </section>
       </div>
-      {selected && <Inspector asset={selected} onClose={() => setSelected(undefined)} t={t} />}
     </Page>
   );
 }
@@ -242,8 +281,8 @@ export function Work() {
   return (
     <Page title={t('work')} description={t('workIntro')}>
       <ul className="panel work-list">
-        {scope.tasks.map((item) => (
-          <li key={item.label}><Link className="table-link" to={item.to}>{t(item.label)}</Link><span className="status-label">{t(item.status)}</span></li>
+        {assignedToDemoOperator(scope.tasks).map((item) => (
+          <li key={item.id}><Link className="table-link" to={item.to}>{t(item.label)}</Link><span className="status-label">{t(item.status)}</span></li>
         ))}
       </ul>
     </Page>
