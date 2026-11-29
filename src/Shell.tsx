@@ -3,6 +3,7 @@ import NotificationsNone from '@mui/icons-material/NotificationsNone';
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router';
 
+import type { AccountProfile } from './identityApi';
 import { scopes, type DemoScope } from './demo';
 import { Dialog } from './Dialog';
 import { languages, type Language, type Translate } from './i18n';
@@ -39,8 +40,10 @@ export function LanguagePicker({ language, onChange, t }: {
   );
 }
 
-export function Shell({ language, onLanguage, onScope, onSignOut, scope, t }: WorkspaceContext & {
+export function Shell({ language, onLanguage, onScope, onSignOut, scope, demoMode, profile, t }: WorkspaceContext & {
   onLanguage: (value: Language) => void;
+  demoMode: boolean;
+  profile?: AccountProfile;
   onScope: (id: string) => void;
   onSignOut: () => void;
 }) {
@@ -95,26 +98,28 @@ export function Shell({ language, onLanguage, onScope, onSignOut, scope, t }: Wo
           <Brand />
         </div>
         <div className="topbar-controls">
-          <span className="demo-label">{t('demo')}</span>
-          <label className="picker scope-picker">
-            <span className="sr-only">{t('scope')}</span>
-            <select value={scope.id} onChange={(event) => onScope(event.target.value)}>
-              {scopes.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-            </select>
-            <ExpandMore fontSize="small" />
-          </label>
+          {demoMode && <>
+            <span className="demo-label">{t('demo')}</span>
+            <label className="picker scope-picker">
+              <span className="sr-only">{t('scope')}</span>
+              <select value={scope.id} onChange={(event) => onScope(event.target.value)}>
+                {scopes.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+              </select>
+              <ExpandMore fontSize="small" />
+            </label>
+          </>}
           <LanguagePicker language={language} onChange={onLanguage} t={t} />
-          <NavLink className="icon-button notification-shortcut" to="/notifications" aria-label={t('notification')}><NotificationsNone /></NavLink>
-          <ProfileMenu t={t} rtl={language === 'ar'} onSignOut={onSignOut} />
+          {demoMode && <NavLink className="icon-button notification-shortcut" to="/notifications" aria-label={t('notification')}><NotificationsNone /></NavLink>}
+          <ProfileMenu username={profile?.username} t={t} rtl={language === 'ar'} onSignOut={onSignOut} />
         </div>
       </header>
-      <aside className="sidebar" id="desktop-nav"><Navigation t={t} expanded={collapsed ? undefined : expanded} onToggle={toggleGroup} /></aside>
+      <aside className="sidebar" id="desktop-nav"><Navigation demoMode={demoMode} t={t} expanded={collapsed ? undefined : expanded} onToggle={toggleGroup} /></aside>
       <main id="workspace" tabIndex={-1} className="workspace">
         <Outlet key={scope.id} context={{ scope, t, language } satisfies WorkspaceContext} />
       </main>
       {navigationOpen && mobile && (
         <Dialog title={t('workspace')} onClose={() => setNavigationOpen(false)} placement="start" t={t}>
-          <div className="mobile-nav"><Navigation t={t} expanded={expanded} onToggle={toggleGroup} onNavigate={() => setNavigationOpen(false)} /></div>
+          <div className="mobile-nav"><Navigation demoMode={demoMode} t={t} expanded={expanded} onToggle={toggleGroup} onNavigate={() => setNavigationOpen(false)} /></div>
         </Dialog>
       )}
 

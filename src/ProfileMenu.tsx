@@ -10,7 +10,7 @@ import { demoOperator } from './demo';
 import { Dialog } from './Dialog';
 import type { Translate } from './i18n';
 
-export function ProfileMenu({ t, rtl, onSignOut }: { t: Translate; rtl: boolean; onSignOut: () => void }) {
+export function ProfileMenu({ username, t, rtl, onSignOut }: { username?: string; t: Translate; rtl: boolean; onSignOut: () => void }) {
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [imageFailed, setImageFailed] = useState(false);
@@ -26,9 +26,9 @@ export function ProfileMenu({ t, rtl, onSignOut }: { t: Translate; rtl: boolean;
       <button type="button" className="avatar" onClick={open} id={id + '-button'}
         aria-label={t('account')} aria-haspopup="menu" aria-expanded={Boolean(anchor)}
         aria-controls={anchor ? id : undefined}>
-        {demoOperator.picture && !imageFailed
+        {!username && demoOperator.picture && !imageFailed
           ? <img src={demoOperator.picture} alt="" onError={() => setImageFailed(true)} />
-          : <span aria-hidden="true">{demoOperator.initials}</span>}
+          : <span aria-hidden="true">{username ? Array.from(username).slice(0, 2).join('').toUpperCase() : demoOperator.initials}</span>}
       </button>
       <Menu anchorEl={anchor} open={Boolean(anchor)} onClose={() => setAnchor(null)}
         anchorOrigin={{ vertical: 'bottom', horizontal: rtl ? 'left' : 'right' }}

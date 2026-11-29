@@ -15,6 +15,18 @@ Open the URL printed by Vite and sign in using **operator / hyflo-demo**, the bu
 
 The login form checks the bundled demo account in the browser and controls demo navigation through a browser-tab flag. Use the displayed demo credentials only. It supplies no authentication or authorization guarantee. The application bundles all demo records and makes no API or telemetry requests. The demo session, selected scope and language are browser-tab preferences. Future backend-enabled workspaces require server authorization and approved API contracts.
 
+## HyFloAPI identity mode
+
+Use a running HyFloAPI with an initialized local account and a development database. Start the web app with:
+
+```sh
+npm run dev -- --mode api
+```
+
+Vite proxies `/hyflo/api` to `http://localhost:8080` by default. Set `HYFLO_API_PROXY_TARGET` if the development API uses another origin. For a static API-mode build, run `npm run build -- --mode api` and serve `/hyflo/api` from the same origin through a reverse proxy.
+
+API mode uses `POST /hyflo/api/v1/auth/login`, `POST /hyflo/api/v1/auth/refresh`, `POST /hyflo/api/v1/auth/logout`, and `GET /hyflo/api/v1/me/profile`. Access and rotating refresh tokens stay in memory for the current page. A full reload requires signing in again. Operational workspaces and the scope selector remain available in demo mode while their server contracts are pending.
+
 ## Verify
 
 ```sh
@@ -23,7 +35,7 @@ npx playwright install chromium
 npm test
 ```
 
-The browser tests run against the production build. For local review of that build, use `npm run preview`. A future static host needs a fallback to `index.html` for direct workspace URLs.
+The browser tests run against the demo and API-mode production builds. API-mode tests intercept identity requests using contract fixtures. For local review of that build, use `npm run preview`. A future static host needs a fallback to `index.html` for direct workspace URLs.
 
 ## Layout reference
 

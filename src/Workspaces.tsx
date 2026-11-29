@@ -12,6 +12,7 @@ import { Link, useOutletContext, useParams } from 'react-router';
 
 import { assignedToDemoOperator, demoOperator, demoReportingDate, scopes, type Asset, type DemoScope } from './demo';
 import { Dialog } from './Dialog';
+import type { AccountProfile } from './identityApi';
 import type { Translate } from './i18n';
 import type { WorkspaceContext } from './Shell';
 
@@ -308,13 +309,13 @@ export function ScopeRegister() {
   );
 }
 
-export function Profile() {
+export function Profile({ account }: { account?: AccountProfile }) {
   const { t } = useWorkspace();
   return (
     <div className="page">
-      <header className="page-header"><h1>{t('profile')}</h1><p>{t('demoIdentity')}</p></header>
+      <header className="page-header"><h1>{t('profile')}</h1>{!account && <p>{t('demoIdentity')}</p>}</header>
       <section className="panel asset-detail">
-        <dl className="record-fields"><div><dt>{t('username')}</dt><dd><bdi>{demoOperator.username}</bdi></dd></div></dl>
+        <dl className="record-fields"><div><dt>{t('username')}</dt><dd><bdi>{account?.username ?? demoOperator.username}</bdi></dd></div>{account?.email && <div><dt>{t('email')}</dt><dd><bdi>{account.email}</bdi></dd></div>}</dl>
       </section>
     </div>
   );

@@ -1,11 +1,15 @@
 import { Component, useEffect, useState, type ReactNode } from 'react';
 import { matchPath, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router';
 
-import { scopes } from './demo';
+import { demoOperator, scopes } from './demo';
 import { languages, translator, type Language, type Translate } from './i18n';
 import { LoginPage } from './LoginPage';
 import { Shell } from './Shell';
+import { useApiSession } from './useApiSession';
+import { IdentityApiError } from './identityApi';
 import { AssetRecord, Engineering, Missing, Network, Operations, Overview, Profile, ScopeRegister, Updates, Work } from './Workspaces';
+
+const demoMode = import.meta.env.VITE_HYFLO_AUTH !== 'api';
 
 const sessionKey = 'hyflow-demo-session';
 const localeKey = 'hyflow-locale';
@@ -47,7 +51,9 @@ class RuntimeBoundary extends Component<{ children: ReactNode; t: Translate }, {
 }
 
 export function App() {
-  const [entered, setEntered] = useState(() => readPreference(sessionKey) === 'entered');
+  const [demoEntered, setDemoEntered] = useState(() => demoMode && readPreference(sessionKey) === 'entered');
+  const api = useApiSession();
+  const entered = demoMode ? demoEntered : Boolean(api.profile);
   const [language, setLanguage] = useState<Language>(
     () => languages.find((option) => option === readPreference(localeKey)) ?? 'en',
   );
@@ -69,16 +75,31 @@ export function App() {
   const entryDestination = typeof returnTo === 'string' && returnTo.startsWith('/') &&
     !returnTo.startsWith('//') && !returnTo.includes('\\') ? returnTo : '/overview';
 
-  const enter = () => {
-    storePreference(sessionKey, 'entered');
-    setEntered(true);
-  };
+  async function enter(username: string, password: string) {
+    if (!demoMode) {
+      try {
+        await api.signIn(username, password);
+      } catch (error) {
+        if (error instanceof IdentityApiError && error.status === 429) return 'loginRateLimited';
+        if (error instanceof IdentityApiError && [400, 401].includes(error.status)) return 'loginRejected';
+        return 'loginUnavailable';
+      }
+    } else {
+      if (username !== demoOperator.username || password !== demoOperator.password) return 'invalidLogin';
+      storePreference(sessionKey, 'entered');
+      setDemoEntered(true);
+    }
+  }
 
   const signOut = () => {
-    storePreference(sessionKey, null);
-    storePreference(scopeKey, null);
-    setEntered(false);
-    setScopeId(scopes[0].id);
+    if (demoMode) {
+      storePreference(sessionKey, null);
+      storePreference(scopeKey, null);
+      setDemoEntered(false);
+      setScopeId(scopes[0].id);
+    } else {
+      void api.signOut();
+    }
     void navigate('/login', { replace: true });
   };
 
@@ -96,22 +117,28 @@ export function App() {
     <RuntimeBoundary t={t}>
       <Routes>
         <Route path="/login" element={entered ? <Navigate to={entryDestination} replace /> : (
-          <LoginPage language={language} onLanguage={setLanguage} onSignIn={enter} t={t} />
+          <LoginPage language={language} onLanguage={setLanguage} onSignIn={enter} demoMode={demoMode} closing={api.closing} notice={api.notice} t={t} />
         )} />
         <Route element={entered ? (
-          <Shell language={language} onLanguage={setLanguage} onScope={changeScope} onSignOut={signOut} scope={scope} t={t} />
+          <Shell language={language} onLanguage={setLanguage} onScope={changeScope} onSignOut={signOut} scope={scope} demoMode={demoMode} profile={api.profile} t={t} />
         ) : <Navigate to="/login" replace state={{ returnTo: location.pathname + location.search + location.hash }} />}>
           <Route index element={<Navigate to="/overview" replace />} />
-          <Route path="overview" element={<Overview />} />
-          <Route path="network" element={<Network />} />
-          <Route path="network/assets" element={<Network assetsOnly />} />
-          <Route path="profile" element={<Profile />} />
-          <Route path="network/assets/:id" element={<AssetRecord />} />
-          <Route path="operations" element={<Operations />} />
-          <Route path="engineering" element={<Engineering />} />
-          <Route path="work" element={<Work />} />
-          <Route path="notifications" element={<Updates />} />
-          <Route path="administration" element={<ScopeRegister />} />
+          <Route path="overview" element={demoMode ? <Overview /> : (
+            <div className="page">
+              <header className="page-header"><h1>{t('overview')}</h1><p>{t('operationalUnavailable')}</p></header>
+            </div>
+          )} />
+          <Route path="profile" element={<Profile account={api.profile} />} />
+          {demoMode && <>
+            <Route path="network" element={<Network />} />
+            <Route path="network/assets" element={<Network assetsOnly />} />
+            <Route path="network/assets/:id" element={<AssetRecord />} />
+            <Route path="operations" element={<Operations />} />
+            <Route path="engineering" element={<Engineering />} />
+            <Route path="work" element={<Work />} />
+            <Route path="notifications" element={<Updates />} />
+            <Route path="administration" element={<ScopeRegister />} />
+          </>}
           <Route path="*" element={<Missing />} />
         </Route>
       </Routes>

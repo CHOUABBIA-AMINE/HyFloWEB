@@ -3,6 +3,14 @@ export type Language = (typeof languages)[number];
 
 const messages = {
   login: ['Sign in to HyFlo', 'Connexion à HyFlo', 'تسجيل الدخول إلى HyFlo'],
+  signingIn: ['Signing in…', 'Connexion…', 'جارٍ تسجيل الدخول…'],
+  loginRejected: ['Sign-in details were rejected.', 'Les identifiants ont été refusés.', 'تم رفض بيانات تسجيل الدخول.'],
+  loginRateLimited: ['Too many attempts. Try again later.', 'Trop de tentatives. Réessayez plus tard.', 'محاولات كثيرة. حاول مرة أخرى لاحقًا.'],
+  loginUnavailable: ['Sign-in is temporarily unavailable.', 'La connexion est temporairement indisponible.', 'تسجيل الدخول غير متاح مؤقتًا.'],
+  sessionEnded: ['Your session ended. Sign in again.', 'Votre session a pris fin. Reconnectez-vous.', 'انتهت جلستك. سجّل الدخول مجددًا.'],
+  logoutUnconfirmed: ['Signed out in this browser. The server did not confirm revocation.', 'Déconnexion effectuée dans ce navigateur. Le serveur n’a pas confirmé la révocation.', 'تم تسجيل الخروج من هذا المتصفح. لم يؤكد الخادم إلغاء الجلسة.'],
+  operationalUnavailable: ['Operational data will be available when the relevant API contracts are connected.', 'Les données opérationnelles seront disponibles après le raccordement des API correspondantes.', 'ستتوفر البيانات التشغيلية بعد ربط واجهات البرمجة المعنية.'],
+  email: ['Email', 'Adresse e-mail', 'البريد الإلكتروني'],
   signIn: ['Sign in', 'Se connecter', 'تسجيل الدخول'],
   username: ['Username', 'Identifiant', 'اسم المستخدم'],
   password: ['Password', 'Mot de passe', 'كلمة المرور'],

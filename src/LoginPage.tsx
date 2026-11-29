@@ -3,25 +3,32 @@ import VisibilityOffOutlined from '@mui/icons-material/VisibilityOffOutlined';
 import { useState, type FormEvent } from 'react';
 
 import { demoOperator } from './demo';
-import type { Language, Translate } from './i18n';
+import type { Language, Message, Translate } from './i18n';
 import { Brand, LanguagePicker } from './Shell';
 
-export function LoginPage({ language, onLanguage, onSignIn, t }: {
+export function LoginPage({ language, onLanguage, onSignIn, demoMode, closing, notice, t }: {
   language: Language;
   onLanguage: (language: Language) => void;
-  onSignIn: () => void;
+  onSignIn: (username: string, password: string) => Promise<Message | undefined>;
+  demoMode: boolean;
+  closing: boolean;
+  notice?: Message;
   t: Translate;
 }) {
   const [showPassword, setShowPassword] = useState(false);
-  const [invalid, setInvalid] = useState(false);
+  const [error, setError] = useState<Message>();
+  const [pending, setPending] = useState(false);
 
-  function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (pending || closing) return;
     const data = new FormData(event.currentTarget);
-    if (data.get('username') === demoOperator.username && data.get('password') === demoOperator.password) {
-      onSignIn();
-    } else {
-      setInvalid(true);
+    setPending(true);
+    setError(undefined);
+    try {
+      setError(await onSignIn(String(data.get('username')), String(data.get('password'))));
+    } finally {
+      setPending(false);
     }
   }
 
@@ -29,23 +36,24 @@ export function LoginPage({ language, onLanguage, onSignIn, t }: {
     <main className="entry">
       <div className="entry-toolbar"><Brand /><LanguagePicker language={language} onChange={onLanguage} t={t} /></div>
       <section className="entry-panel" aria-labelledby="login-title">
-        <span className="demo-label">{t('demo')}</span>
+        {demoMode && <span className="demo-label">{t('demo')}</span>}
         <h1 id="login-title">{t('login')}</h1>
-        <p>{t('demoIntro')}</p>
-        <form onSubmit={submit} onChange={() => setInvalid(false)}>
+        {demoMode && <p>{t('demoIntro')}</p>}
+        {notice && <p role="status">{t(notice)}</p>}
+        <form onSubmit={submit} onChange={() => setError(undefined)}>
           <label htmlFor="username">{t('username')}</label>
-          <input id="username" name="username" autoComplete="off" autoCapitalize="none" spellCheck={false} required dir="ltr" />
+          <input id="username" name="username" autoComplete={demoMode ? "off" : "username"} disabled={pending || closing} autoCapitalize="none" spellCheck={false} required dir="ltr" />
           <label htmlFor="password">{t('password')}</label>
           <div className="password-field">
-            <input id="password" name="password" type={showPassword ? 'text' : 'password'} autoComplete="off" required dir="ltr" />
+            <input id="password" name="password" type={showPassword ? 'text' : 'password'} autoComplete={demoMode ? "off" : "current-password"} disabled={pending || closing} required dir="ltr" />
             <button className="icon-button" type="button" aria-label={t(showPassword ? 'hidePassword' : 'showPassword')} onClick={() => setShowPassword(!showPassword)}>
               {showPassword ? <VisibilityOffOutlined /> : <VisibilityOutlined />}
             </button>
           </div>
-          {invalid && <p role="alert" className="login-error">{t('invalidLogin')}</p>}
-          <button className="primary" type="submit">{t('signIn')}</button>
+          {error && <p role="alert" className="login-error">{t(error)}</p>}
+          <button className="primary" type="submit" disabled={pending || closing}>{t(pending ? 'signingIn' : 'signIn')}</button>
         </form>
-        <p className="entry-hint">{t('demoCredentials')} <bdi>{demoOperator.username} / {demoOperator.password}</bdi></p>
+        {demoMode && <p className="entry-hint">{t('demoCredentials')} <bdi>{demoOperator.username} / {demoOperator.password}</bdi></p>}
       </section>
     </main>
   );

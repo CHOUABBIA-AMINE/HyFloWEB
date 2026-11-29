@@ -37,7 +37,8 @@ export function activeGroup(pathname: string) {
   ))?.id;
 }
 
-export function Navigation({ t, expanded, onToggle, onNavigate }: {
+export function Navigation({ demoMode, t, expanded, onToggle, onNavigate }: {
+  demoMode: boolean;
   t: Translate;
   expanded?: string;
   onToggle: (id: string) => void;
@@ -55,7 +56,7 @@ export function Navigation({ t, expanded, onToggle, onNavigate }: {
   return (
     <nav className="navigation" aria-label={t('workspace')}>
       <p className="nav-label">{t('workspace')}</p>
-      {entries.map((entry) => {
+      {(demoMode ? entries : entries.slice(0, 1)).map((entry) => {
         if ('path' in entry) return destination(entry);
         const { id, icon: GroupIcon, label, children } = entry;
         const open = expanded === id;
