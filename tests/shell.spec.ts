@@ -80,3 +80,27 @@ test('collapses desktop navigation and opens tasks and notifications', async ({ 
   await expect(page.getByRole('heading', { name: 'Notifications' })).toBeVisible();
   expect(calls).toEqual([]);
 });
+
+test('switches scope while navigation to an asset record is pending', async ({ page }) => {
+  await enter(page, '/network');
+  await page.getByRole('table').getByRole('button', { name: 'Cedar Station' }).click();
+  const record = page.getByRole('dialog').getByRole('link', { name: 'Open asset record' });
+
+  // Dispatch both actions in one browser task so the router has not committed the new view.
+  const pendingPath = await record.evaluate((link) => {
+    const scope = document.querySelector<HTMLSelectElement>('.scope-picker select');
+    if (!(link instanceof HTMLAnchorElement) || !scope) {
+      throw new Error('Asset link and operating scope selector are required');
+    }
+    link.click();
+    const pathname = window.location.pathname;
+    scope.value = 'south';
+    scope.dispatchEvent(new Event('change', { bubbles: true }));
+    return pathname;
+  });
+
+  expect(pendingPath).toBe('/network/assets/N-S02');
+  await expect(page).toHaveURL(/\/network$/);
+  await expect(page.getByRole('main')).toContainText('South Corridor');
+  await expect(page.getByRole('main')).not.toContainText('Cedar Station');
+});

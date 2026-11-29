@@ -1,5 +1,5 @@
 import { Component, useEffect, useState, type ReactNode } from 'react';
-import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router';
+import { matchPath, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router';
 
 import { scopes } from './demo';
 import { languages, translator, type Language, type Translate } from './i18n';
@@ -85,7 +85,10 @@ export function App() {
     if (!scopes.some((item) => item.id === id) || id === scopeId) return;
     storePreference(scopeKey, id);
     setScopeId(id);
-    if (location.pathname.startsWith('/network/assets/')) void navigate('/network', { replace: true });
+    // BrowserRouter updates history before React commits the next route.
+    if (matchPath('/network/assets/:id', window.location.pathname)) {
+      void navigate('/network', { replace: true });
+    }
   };
 
   return (
