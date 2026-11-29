@@ -1,8 +1,16 @@
-import { Activity, ArrowUpRight, Building2, ClipboardList, GitFork, Network as NetworkIcon, Search, Waves, Wrench } from 'lucide-react';
+import AccountTree from '@mui/icons-material/AccountTree';
+import Assignment from '@mui/icons-material/Assignment';
+import Business from '@mui/icons-material/Business';
+import CallMade from '@mui/icons-material/CallMade';
+import EngineeringIcon from '@mui/icons-material/Engineering';
+import Hub from '@mui/icons-material/Hub';
+import Insights from '@mui/icons-material/Insights';
+import Search from '@mui/icons-material/Search';
+import Waves from '@mui/icons-material/Waves';
 import { useState, type ReactNode } from 'react';
 import { Link, useOutletContext, useParams } from 'react-router';
 
-import { scopes, type Asset, type DemoScope } from './demo';
+import { demoOperator, scopes, type Asset, type DemoScope } from './demo';
 import { Dialog } from './Dialog';
 import type { Translate } from './i18n';
 import type { WorkspaceContext } from './Shell';
@@ -62,15 +70,15 @@ function Topology({ scope, onSelect, t, networkLink = false }: {
     <section className="panel topology-panel" aria-label={t('topology')}>
       <header className="panel-heading">
         <div><h2>{t('topology')}</h2><p>{t('topologyNote')}</p></div>
-        {networkLink && <Link className="text-link" to="/network">{t('openNetwork')}<ArrowUpRight size={15} aria-hidden="true" /></Link>}
+        {networkLink && <Link className="text-link" to="/network">{t('openNetwork')}<CallMade fontSize="small" aria-hidden="true" /></Link>}
       </header>
       <ol className="topology" style={{ gridTemplateColumns: `repeat(${scope.assets.length}, minmax(0, 1fr))` }}>
         {scope.assets.map((asset) => {
-          const Icon = asset.kind === 'terminal' ? Waves : asset.kind === 'station' ? Building2 : GitFork;
+          const Icon = asset.kind === 'terminal' ? Waves : asset.kind === 'station' ? Business : Hub;
           return (
             <li key={asset.id} className="topology-point">
               <button type="button" className="topology-node" onClick={() => onSelect(asset)} aria-haspopup="dialog">
-                <span className="node-icon"><Icon size={22} aria-hidden="true" /></span>
+                <span className="node-icon"><Icon fontSize="small" aria-hidden="true" /></span>
                 <strong>{asset.name}</strong><span>{asset.id}</span>
               </button>
             </li>
@@ -84,8 +92,8 @@ function Topology({ scope, onSelect, t, networkLink = false }: {
 function ActivityItems({ t }: { t: Translate }) {
   return (
     <ul className="activity-list">
-      <li><span className="activity-icon"><Activity size={17} aria-hidden="true" /></span><Link to="/operations">{t('snapshot')}</Link></li>
-      <li><span className="activity-icon"><Wrench size={17} aria-hidden="true" /></span><Link to="/engineering">{t('revisionListed')}</Link></li>
+      <li><span className="activity-icon"><Insights fontSize="small" aria-hidden="true" /></span><Link to="/operations">{t('snapshot')}</Link></li>
+      <li><span className="activity-icon"><EngineeringIcon fontSize="small" aria-hidden="true" /></span><Link to="/engineering">{t('revisionListed')}</Link></li>
     </ul>
   );
 }
@@ -94,9 +102,9 @@ export function Overview() {
   const { scope, t } = useWorkspace();
   const [selected, setSelected] = useState<Asset>();
   const cards = [
-    { label: 'assets', value: scope.assets.length, to: '/network', icon: NetworkIcon },
-    { label: 'observations', value: scope.observations.length, to: '/operations', icon: Activity },
-    { label: 'openTasks', value: scope.tasks.filter((item) => item.status === 'open').length, to: '/work', icon: ClipboardList },
+    { label: 'assets', value: scope.assets.length, to: '/network', icon: AccountTree },
+    { label: 'observations', value: scope.observations.length, to: '/operations', icon: Insights },
+    { label: 'openTasks', value: scope.tasks.filter((item) => item.status === 'open').length, to: '/work', icon: Assignment },
   ] as const;
 
   return (
@@ -104,8 +112,8 @@ export function Overview() {
       <div className="summary-grid">
         {cards.map(({ label, value, to, icon: Icon }) => (
           <Link className="panel summary-card" key={label} to={to}>
-            <span className="summary-label"><Icon size={18} aria-hidden="true" />{t(label)}</span>
-            <strong>{value}</strong><ArrowUpRight className="summary-arrow" size={18} aria-hidden="true" />
+            <span className="summary-label"><Icon fontSize="small" aria-hidden="true" />{t(label)}</span>
+            <strong>{value}</strong><CallMade className="summary-arrow" fontSize="small" aria-hidden="true" />
           </Link>
         ))}
       </div>
@@ -114,7 +122,7 @@ export function Overview() {
         <section className="panel activity-panel">
           <header className="panel-heading"><div><h2>{t('activity')}</h2><p>{t('activityNote')}</p></div></header>
           <ActivityItems t={t} />
-          <Link className="text-link panel-link" to="/work">{t('openWork')}<ArrowUpRight size={15} aria-hidden="true" /></Link>
+          <Link className="text-link panel-link" to="/work">{t('openWork')}<CallMade fontSize="small" aria-hidden="true" /></Link>
         </section>
       </div>
       {selected && <Inspector asset={selected} onClose={() => setSelected(undefined)} t={t} />}
@@ -145,30 +153,42 @@ function AssetTable({ assets, t, onSelect }: { assets: readonly Asset[]; t: Tran
   );
 }
 
-export function Network() {
+export function Network({ assetsOnly = false }: { assetsOnly?: boolean }) {
   const { scope, t } = useWorkspace();
-  const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<Asset>();
+  return (
+    <Page title={t(assetsOnly ? 'table' : 'network')}
+      description={t(assetsOnly ? 'assetListIntro' : 'networkIntro')} wide={!assetsOnly}>
+      {!assetsOnly && <Topology scope={scope} onSelect={setSelected} t={t} />}
+      <AssetSearch scope={scope} t={t} onSelect={setSelected} showHeading={!assetsOnly} />
+      {selected && <Inspector asset={selected} onClose={() => setSelected(undefined)} t={t} />}
+    </Page>
+  );
+}
+
+function AssetSearch({ scope, t, onSelect, showHeading }: {
+  scope: DemoScope;
+  t: Translate;
+  onSelect: (asset: Asset) => void;
+  showHeading: boolean;
+}) {
+  const [query, setQuery] = useState('');
   const term = query.trim().toLowerCase();
   const assets = scope.assets.filter((asset) =>
     [asset.name, asset.id, t(asset.kind)].some((text) => text.toLowerCase().includes(term)),
   );
 
   return (
-    <Page title={t('network')} description={t('networkIntro')} wide>
-      <Topology scope={scope} onSelect={setSelected} t={t} />
-      <section className="panel table-panel">
-        <header className="panel-heading">
-          <h2>{t('table')}</h2>
-          <label className="search">
-            <Search size={17} aria-hidden="true" /><span className="sr-only">{t('search')}</span>
-            <input type="search" placeholder={t('search')} value={query} onChange={(event) => setQuery(event.target.value)} />
-          </label>
-        </header>
-        <AssetTable assets={assets} t={t} onSelect={setSelected} />
-      </section>
-      {selected && <Inspector asset={selected} onClose={() => setSelected(undefined)} t={t} />}
-    </Page>
+    <section className="panel table-panel">
+      <header className="panel-heading">
+        {showHeading && <h2>{t('table')}</h2>}
+        <label className="search">
+          <Search fontSize="small" aria-hidden="true" /><span className="sr-only">{t('search')}</span>
+          <input type="search" placeholder={t('search')} value={query} onChange={(event) => setQuery(event.target.value)} />
+        </label>
+      </header>
+      <AssetTable assets={assets} t={t} onSelect={onSelect} />
+    </section>
   );
 }
 
@@ -246,6 +266,18 @@ export function ScopeRegister() {
         </table>
       </section>
     </Page>
+  );
+}
+
+export function Profile() {
+  const { t } = useWorkspace();
+  return (
+    <div className="page">
+      <header className="page-header"><h1>{t('profile')}</h1><p>{t('demoIdentity')}</p></header>
+      <section className="panel asset-detail">
+        <dl className="record-fields"><div><dt>{t('username')}</dt><dd><bdi>{demoOperator.username}</bdi></dd></div></dl>
+      </section>
+    </div>
   );
 }
 

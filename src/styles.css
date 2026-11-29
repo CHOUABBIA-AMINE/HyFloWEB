@@ -223,3 +223,28 @@ tbody th { font-weight: 600; }
   .node-icon { width: 37px; height: 42px; }
   .topology-point:not(:last-child)::after { inset-block-start: calc(50% - 33px); }
 }
+
+.nav-group { width: 100%; background: transparent; border: 0; cursor: pointer; text-align: start; }
+.nav-group[aria-expanded="true"] { color: #fff; background: #294541; }
+.nav-icon { font-size: 20px !important; }
+.nav-chevron { margin-inline-start: auto; font-size: 18px !important; }
+.nav-group[aria-expanded="true"] .nav-chevron { transform: rotate(180deg); }
+.nav-children { margin-block: .15rem .3rem; margin-inline-start: 1.05rem; border-inline-start: 1px solid #52716a; padding-inline-start: .45rem; }
+.nav-children .nav-item { min-block-size: 39px; font-size: .86rem; }
+.nav-children .nav-icon { font-size: 16px !important; }
+.collapsed .sidebar .nav-chevron { display: none; }
+
+.avatar img { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
+.profile-menu li { display: flex; gap: .7rem; min-inline-size: 165px; }
+.profile-menu li svg { font-size: 19px; color: var(--accent-dark); }
+
+.entry-panel form { display: grid; gap: .5rem; margin-block-start: 1.1rem; }
+.entry-panel form label { font-size: .9rem; font-weight: 650; }
+.entry-panel input { display: block; border: 1px solid var(--border); border-radius: .5rem; padding: .55rem .7rem; width: 100%; min-block-size: 42px; margin-block-end: .4rem; }
+.entry-panel form .primary { margin-block-start: .4rem; }
+.entry-hint { margin-block-start: 1rem; font-size: .85rem; }
+.entry-hint bdi { font-weight: 650; }
+.password-field { position: relative; }
+.password-field input { padding-right: 3rem; }
+.password-field .icon-button { position: absolute; top: 1px; right: 1px; margin: 0; }
+.login-error { color: #9d3220; font-size: .9rem; }

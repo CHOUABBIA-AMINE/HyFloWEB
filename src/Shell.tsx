@@ -1,4 +1,7 @@
-import { Bell, ChevronDown, ClipboardList, Gauge, LayoutDashboard, Menu, Network as NetworkIcon, Settings2, Waves, Wrench } from 'lucide-react';
+import ExpandMore from '@mui/icons-material/ExpandMore';
+import Menu from '@mui/icons-material/Menu';
+import NotificationsNone from '@mui/icons-material/NotificationsNone';
+import Waves from '@mui/icons-material/Waves';
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router';
 
@@ -6,15 +9,8 @@ import { scopes, type DemoScope } from './demo';
 import { Dialog } from './Dialog';
 import { languages, type Language, type Translate } from './i18n';
 
-const destinations = [
-  { path: '/overview', label: 'overview', icon: LayoutDashboard },
-  { path: '/network', label: 'network', icon: NetworkIcon },
-  { path: '/operations', label: 'operations', icon: Gauge },
-  { path: '/engineering', label: 'engineering', icon: Wrench },
-  { path: '/work', label: 'work', icon: ClipboardList },
-  { path: '/notifications', label: 'notification', icon: Bell },
-  { path: '/administration', label: 'admin', icon: Settings2 },
-] as const;
+import { activeGroup, Navigation } from './Navigation';
+import { ProfileMenu } from './ProfileMenu';
 
 export interface WorkspaceContext {
   scope: DemoScope;
@@ -23,7 +19,7 @@ export interface WorkspaceContext {
 }
 
 export function Brand() {
-  return <span className="brand"><span className="brand-symbol"><Waves size={21} /></span>HyFlo<span className="brand-web">WEB</span></span>;
+  return <span className="brand"><span className="brand-symbol"><Waves fontSize="small" /></span>HyFlo<span className="brand-web">WEB</span></span>;
 }
 
 export function LanguagePicker({ language, onChange, t }: {
@@ -40,21 +36,8 @@ export function LanguagePicker({ language, onChange, t }: {
       }}>
         {languages.map((option) => <option key={option} value={option}>{option.toUpperCase()}</option>)}
       </select>
-      <ChevronDown size={13} />
+      <ExpandMore fontSize="small" />
     </label>
-  );
-}
-
-function Navigation({ t, onNavigate }: { t: Translate; onNavigate?: () => void }) {
-  return (
-    <nav className="navigation" aria-label={t('workspace')}>
-      <p className="nav-label">{t('workspace')}</p>
-      {destinations.map(({ path, label, icon: Icon }) => (
-        <NavLink className="nav-item" key={path} to={path} onClick={onNavigate} aria-label={t(label)} title={t(label)}>
-          <Icon size={19} aria-hidden="true" /><span>{t(label)}</span>
-        </NavLink>
-      ))}
-    </nav>
   );
 }
 
@@ -67,7 +50,17 @@ export function Shell({ language, onLanguage, onScope, onSignOut, scope, t }: Wo
   const [mobile, setMobile] = useState(() => matchMedia('(max-width: 760px)').matches);
   const [collapsed, setCollapsed] = useState(false);
   const [navigationOpen, setNavigationOpen] = useState(false);
-  const [accountOpen, setAccountOpen] = useState(false);
+  const [menu, setMenu] = useState<{ routeKey: string; id?: string }>();
+  const expanded = menu?.routeKey === location.key ? menu.id : activeGroup(location.pathname);
+
+  const toggleGroup = (id: string) => {
+    if (!mobile && collapsed) {
+      setCollapsed(false);
+      setMenu({ routeKey: location.key, id });
+    } else {
+      setMenu({ routeKey: location.key, id: expanded === id ? undefined : id });
+    }
+  };
 
   useEffect(() => {
     const media = matchMedia('(max-width: 760px)');
@@ -98,7 +91,7 @@ export function Shell({ language, onLanguage, onScope, onSignOut, scope, t }: Wo
       <header className="topbar">
         <div className="topbar-start">
           <button type="button" className="icon-button" onClick={toggleNavigation} aria-label={t('menu')}
-            aria-expanded={mobile ? navigationOpen : !collapsed} aria-controls={mobile ? undefined : 'desktop-nav'}><Menu size={21} /></button>
+            aria-expanded={mobile ? navigationOpen : !collapsed} aria-controls={mobile ? undefined : 'desktop-nav'}><Menu /></button>
           <Brand />
         </div>
         <div className="topbar-controls">
@@ -108,31 +101,23 @@ export function Shell({ language, onLanguage, onScope, onSignOut, scope, t }: Wo
             <select value={scope.id} onChange={(event) => onScope(event.target.value)}>
               {scopes.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
             </select>
-            <ChevronDown size={14} />
+            <ExpandMore fontSize="small" />
           </label>
           <LanguagePicker language={language} onChange={onLanguage} t={t} />
-          <NavLink className="icon-button notification-shortcut" to="/notifications" aria-label={t('notification')}><Bell size={19} /></NavLink>
-          <button type="button" className="avatar" onClick={() => setAccountOpen(true)} aria-label={t('account')} aria-haspopup="dialog"><span aria-hidden="true">DO</span></button>
+          <NavLink className="icon-button notification-shortcut" to="/notifications" aria-label={t('notification')}><NotificationsNone /></NavLink>
+          <ProfileMenu t={t} rtl={language === 'ar'} onSignOut={onSignOut} />
         </div>
       </header>
-      <aside className="sidebar" id="desktop-nav"><Navigation t={t} /></aside>
+      <aside className="sidebar" id="desktop-nav"><Navigation t={t} expanded={collapsed ? undefined : expanded} onToggle={toggleGroup} /></aside>
       <main id="workspace" tabIndex={-1} className="workspace">
         <Outlet key={scope.id} context={{ scope, t, language } satisfies WorkspaceContext} />
       </main>
       {navigationOpen && mobile && (
         <Dialog title={t('workspace')} onClose={() => setNavigationOpen(false)} placement="start" t={t}>
-          <div className="mobile-nav"><Navigation t={t} onNavigate={() => setNavigationOpen(false)} /></div>
+          <div className="mobile-nav"><Navigation t={t} expanded={expanded} onToggle={toggleGroup} onNavigate={() => setNavigationOpen(false)} /></div>
         </Dialog>
       )}
-      {accountOpen && (
-        <Dialog title={t('account')} onClose={() => setAccountOpen(false)} placement="center" t={t}>
-          <div className="account-panel">
-            <p className="account-name">{t('demoIdentity')}</p>
-            <p>{t('about')} · {t('version')}</p>
-            <button type="button" className="secondary" onClick={onSignOut}>{t('signOut')}</button>
-          </div>
-        </Dialog>
-      )}
+
     </div>
   );
 }

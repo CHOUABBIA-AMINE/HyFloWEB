@@ -3,8 +3,9 @@ import { matchPath, Navigate, Route, Routes, useLocation, useNavigate } from 're
 
 import { scopes } from './demo';
 import { languages, translator, type Language, type Translate } from './i18n';
-import { Brand, LanguagePicker, Shell } from './Shell';
-import { AssetRecord, Engineering, Missing, Network, Operations, Overview, ScopeRegister, Updates, Work } from './Workspaces';
+import { LoginPage } from './LoginPage';
+import { Shell } from './Shell';
+import { AssetRecord, Engineering, Missing, Network, Operations, Overview, Profile, ScopeRegister, Updates, Work } from './Workspaces';
 
 const sessionKey = 'hyflow-demo-session';
 const localeKey = 'hyflow-locale';
@@ -95,15 +96,7 @@ export function App() {
     <RuntimeBoundary t={t}>
       <Routes>
         <Route path="/login" element={entered ? <Navigate to={entryDestination} replace /> : (
-          <main className="entry">
-            <div className="entry-toolbar"><Brand /><LanguagePicker language={language} onChange={setLanguage} t={t} /></div>
-            <div className="entry-panel">
-              <span className="demo-label">{t('demo')}</span>
-              <h1>{t('caption')}</h1>
-              <p>{t('demoIntro')}</p>
-              <button className="primary" onClick={enter}>{t('signIn')}</button>
-            </div>
-          </main>
+          <LoginPage language={language} onLanguage={setLanguage} onSignIn={enter} t={t} />
         )} />
         <Route element={entered ? (
           <Shell language={language} onLanguage={setLanguage} onScope={changeScope} onSignOut={signOut} scope={scope} t={t} />
@@ -111,6 +104,8 @@ export function App() {
           <Route index element={<Navigate to="/overview" replace />} />
           <Route path="overview" element={<Overview />} />
           <Route path="network" element={<Network />} />
+          <Route path="network/assets" element={<Network assetsOnly />} />
+          <Route path="profile" element={<Profile />} />
           <Route path="network/assets/:id" element={<AssetRecord />} />
           <Route path="operations" element={<Operations />} />
           <Route path="engineering" element={<Engineering />} />

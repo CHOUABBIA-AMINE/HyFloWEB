@@ -4,7 +4,9 @@ async function enter(page: Page, path = '/') {
   await page.goto(path);
   await expect(page).toHaveURL(/\/login$/);
   await expect(page.getByRole('navigation')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Enter demo workspace' }).click();
+  await page.getByLabel('Username').fill('operator');
+  await page.getByLabel('Password', { exact: true }).fill('hyflo-demo');
+  await page.getByRole('button', { name: 'Sign in' }).click();
 }
 
 test('restores a deep link after entry and closes it after sign-out', async ({ page }) => {
@@ -12,9 +14,19 @@ test('restores a deep link after entry and closes it after sign-out', async ({ p
   await expect(page).toHaveURL(/\/operations\?source=demo$/);
   await expect(page.getByRole('heading', { name: 'Operations', exact: true })).toBeVisible();
   await expect(page.getByText('62.4 bar')).toBeVisible();
+  const avatar = page.getByRole('button', { name: 'Account' });
+  await expect(avatar).toHaveText('DO');
+  await avatar.click();
+  const menu = page.getByRole('menu', { name: 'Account' });
+  await menu.getByRole('menuitem', { name: 'About HyFlo' }).click();
+  const about = page.getByRole('dialog', { name: 'About HyFlo' });
+  await expect(about).toContainText('Version 0.1.0');
+  await about.getByRole('button', { name: 'Close' }).click();
   await page.getByRole('button', { name: 'Account' }).click();
-  await expect(page.getByRole('dialog')).toContainText('Version 0.1.0');
-  await page.getByRole('button', { name: 'Sign out' }).click();
+  await menu.getByRole('menuitem', { name: 'Profile' }).click();
+  await expect(page.getByRole('heading', { name: 'Profile' })).toBeVisible();
+  await page.getByRole('button', { name: 'Account' }).click();
+  await menu.getByRole('menuitem', { name: 'Sign out' }).click();
   await expect(page).toHaveURL(/\/login$/);
   await page.goto('/operations');
   await expect(page).toHaveURL(/\/login$/);
@@ -54,7 +66,8 @@ test('switches languages and navigates from a mobile RTL drawer', async ({ page 
   const toggle = page.getByRole('button', { name: 'تبديل قائمة التنقل' });
   await toggle.click();
   const drawer = page.getByRole('dialog');
-  await drawer.getByRole('link', { name: 'الشبكة', exact: true }).click();
+  await drawer.getByRole('button', { name: 'الشبكة', exact: true }).click();
+  await drawer.getByRole('link', { name: 'طوبولوجيا الشبكة', exact: true }).click();
   await expect(drawer).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'الشبكة', exact: true })).toBeVisible();
   const dimensions = await page.evaluate(() => ({
@@ -74,7 +87,20 @@ test('collapses desktop navigation and opens tasks and notifications', async ({ 
   const menu = page.getByRole('button', { name: 'Toggle navigation' });
   await menu.click();
   await expect(menu).toHaveAttribute('aria-expanded', 'false');
-  await page.getByRole('navigation').getByRole('link', { name: 'My Work' }).click();
+  const nav = page.getByRole('navigation');
+  const work = nav.getByRole('button', { name: 'My Work' });
+  await work.click();
+  await expect(menu).toHaveAttribute('aria-expanded', 'true');
+  await expect(work).toHaveAttribute('aria-expanded', 'true');
+  const network = nav.getByRole('button', { name: 'Network', exact: true });
+  await network.click();
+  await expect(work).toHaveAttribute('aria-expanded', 'false');
+  await expect(network).toHaveAttribute('aria-expanded', 'true');
+  await nav.getByRole('link', { name: 'Asset list' }).click();
+  await expect(page.getByRole('heading', { name: 'Asset list', level: 1 })).toBeVisible();
+  await work.click();
+  await expect(network).toHaveAttribute('aria-expanded', 'false');
+  await nav.getByRole('link', { name: 'Tasks' }).click();
   await expect(page.getByRole('heading', { name: 'My Work', exact: true })).toBeVisible();
   await page.getByRole('banner').getByRole('link', { name: 'Notifications' }).click();
   await expect(page.getByRole('heading', { name: 'Notifications' })).toBeVisible();
@@ -103,4 +129,23 @@ test('switches scope while navigation to an asset record is pending', async ({ p
   await expect(page).toHaveURL(/\/network$/);
   await expect(page.getByRole('main')).toContainText('South Corridor');
   await expect(page.getByRole('main')).not.toContainText('Cedar Station');
+});
+
+test('rejects incorrect demo credentials and toggles password visibility', async ({ page }) => {
+  await page.goto('/login');
+  await expect(page.getByRole('heading', { name: 'Sign in to HyFlo' })).toBeVisible();
+  await page.getByLabel('Username').fill('operator');
+  const password = page.locator('#password');
+  await password.fill('incorrect');
+  await page.getByRole('button', { name: 'Show password' }).click();
+  await expect(password).toHaveAttribute('type', 'text');
+  await page.getByRole('button', { name: 'Hide password' }).click();
+  await expect(password).toHaveAttribute('type', 'password');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(page).toHaveURL(/\/login$/);
+  await password.fill('hyflo-demo');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible();
 });

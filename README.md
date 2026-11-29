@@ -11,9 +11,9 @@ npm ci
 npm run dev
 ```
 
-Open the URL printed by Vite and select **Enter demo workspace**. The demo supports English, French and Arabic, desktop and mobile navigation, two synthetic operating scopes, and an asset inspector.
+Open the URL printed by Vite and sign in using **operator / hyflo-demo**, the bundled demo account. The demo supports English, French and Arabic, desktop and mobile navigation, two synthetic operating scopes, and an asset inspector.
 
-The entry screen controls demo navigation through a browser-tab flag. It supplies no authentication or authorization guarantee. The application bundles all demo records and makes no API or telemetry requests. The demo session, selected scope and language are browser-tab preferences. Future backend-enabled workspaces require server authorization and approved API contracts.
+The login form checks the bundled demo account in the browser and controls demo navigation through a browser-tab flag. Use the displayed demo credentials only. It supplies no authentication or authorization guarantee. The application bundles all demo records and makes no API or telemetry requests. The demo session, selected scope and language are browser-tab preferences. Future backend-enabled workspaces require server authorization and approved API contracts.
 
 ## Verify
 

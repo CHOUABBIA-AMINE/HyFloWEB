@@ -1,4 +1,4 @@
-import { X } from 'lucide-react';
+import Close from '@mui/icons-material/Close';
 import { useEffect, useId, useRef, type ReactNode } from 'react';
 
 import type { Translate } from './i18n';
@@ -38,7 +38,7 @@ export function Dialog({ title, children, onClose, t, placement = 'end' }: {
       <div className="dialog-content">
         <div className="dialog-header">
           <h2 id={titleId}>{title}</h2>
-          <button className="icon-button" type="button" aria-label={t('close')} onClick={close}><X size={20} /></button>
+          <button className="icon-button" type="button" aria-label={t('close')} onClick={close}><Close fontSize="small" /></button>
         </div>
         {children}
       </div>

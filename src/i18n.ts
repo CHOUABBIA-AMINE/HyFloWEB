@@ -2,8 +2,17 @@ export const languages = ['en', 'fr', 'ar'] as const;
 export type Language = (typeof languages)[number];
 
 const messages = {
-  signIn: ['Enter demo workspace', 'Ouvrir la démonstration', 'دخول مساحة العرض'],
-  demoIntro: ['Explore the HyFlo pipeline operations workspace using synthetic data.', 'Explorez l’espace d’exploitation HyFlo avec des données synthétiques.', 'استكشف مساحة تشغيل خطوط الأنابيب باستخدام بيانات اصطناعية.'],
+  login: ['Sign in to HyFlo', 'Connexion à HyFlo', 'تسجيل الدخول إلى HyFlo'],
+  signIn: ['Sign in', 'Se connecter', 'تسجيل الدخول'],
+  username: ['Username', 'Identifiant', 'اسم المستخدم'],
+  password: ['Password', 'Mot de passe', 'كلمة المرور'],
+  showPassword: ['Show password', 'Afficher le mot de passe', 'إظهار كلمة المرور'],
+  hidePassword: ['Hide password', 'Masquer le mot de passe', 'إخفاء كلمة المرور'],
+  invalidLogin: ['Use the demo credentials shown below.', 'Utilisez les identifiants de démonstration ci-dessous.', 'استخدم بيانات حساب العرض أدناه.'],
+  demoCredentials: ['Demo credentials', 'Identifiants de démonstration', 'بيانات حساب العرض'],
+  demoIntro: ['Use the demo account to explore the workspace with synthetic data.', 'Utilisez le compte de démonstration pour explorer l’espace de travail avec des données synthétiques.', 'استخدم حساب العرض لاستكشاف مساحة العمل ببيانات اصطناعية.'],
+  profile: ['Profile', 'Profil', 'الملف الشخصي'],
+  tasks: ['Tasks', 'Tâches', 'المهام'],
   demoIdentity: ['Demo operator', 'Opérateur de démonstration', 'مشغّل العرض'],
   demo: ['Synthetic data', 'Données synthétiques', 'بيانات اصطناعية'],
   workspace: ['Workspace', 'Espace de travail', 'مساحة العمل'],
@@ -35,6 +44,7 @@ const messages = {
   activityNote: ['Updates for this operating scope', 'Mises à jour de ce périmètre', 'تحديثات نطاق التشغيل الحالي'],
   networkIntro: ['Explore the schematic and inspect connected assets.', 'Explorez le schéma et inspectez les actifs connectés.', 'استكشف المخطط وافحص الأصول المتصلة.'],
   table: ['Asset list', 'Liste des actifs', 'قائمة الأصول'],
+  assetListIntro: ['Search and inspect assets in the selected operating scope.', 'Recherchez et inspectez les actifs du périmètre sélectionné.', 'ابحث عن الأصول وافحصها في نطاق التشغيل المحدد.'],
   search: ['Search assets', 'Rechercher des actifs', 'البحث عن الأصول'],
   asset: ['Asset', 'Actif', 'الأصل'],
   kind: ['Type', 'Type', 'النوع'],
@@ -75,7 +85,6 @@ const messages = {
   naturalGas: ['Natural gas', 'Gaz naturel', 'الغاز الطبيعي'],
   liquid: ['Liquid product', 'Produit liquide', 'منتج سائل'],
   product: ['Product', 'Produit', 'المنتج'],
-  caption: ['Pipeline operations workspace', 'Espace d’exploitation des pipelines', 'مساحة تشغيل خطوط الأنابيب'],
 } satisfies Record<string, readonly [string, string, string]>;
 
 export type Message = keyof typeof messages;

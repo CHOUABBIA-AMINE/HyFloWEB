@@ -1,5 +1,11 @@
 import type { Message } from './i18n';
 
+export const demoOperator: { username: string; password: string; initials: string; picture?: string } = {
+  username: 'operator',
+  password: 'hyflo-demo',
+  initials: 'DO',
+};
+
 export interface Asset {
   id: string;
   name: string;
