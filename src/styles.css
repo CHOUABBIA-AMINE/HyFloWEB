@@ -66,6 +66,7 @@ svg { flex: none; }
 .topbar-start, .topbar-controls { display: flex; align-items: center; gap: .7rem; }
 .brand { display: block; width: auto; height: 40px; flex: none; }
 .entry-toolbar .brand { height: 48px; }
+.sidebar-toggle-mark { display: block; object-fit: contain; }
 .icon-button, .avatar {
   display: grid;
   place-items: center;

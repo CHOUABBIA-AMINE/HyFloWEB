@@ -85,6 +85,9 @@ test('collapses desktop navigation and opens tasks and notifications', async ({ 
   await enter(page);
   await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible();
   const menu = page.getByRole('button', { name: 'Toggle navigation' });
+  const mark = menu.locator('img');
+  await expect(mark).toHaveAttribute('src', /\/images\/favicon_64x64\.png$/);
+  await expect.poll(() => mark.evaluate((image) => (image as HTMLImageElement).naturalWidth)).toBe(64);
   await menu.click();
   await expect(menu).toHaveAttribute('aria-expanded', 'false');
   const nav = page.getByRole('navigation');

@@ -1,5 +1,4 @@
 import ExpandMore from '@mui/icons-material/ExpandMore';
-import Menu from '@mui/icons-material/Menu';
 import NotificationsNone from '@mui/icons-material/NotificationsNone';
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router';
@@ -90,7 +89,9 @@ export function Shell({ language, onLanguage, onScope, onSignOut, scope, t }: Wo
       <header className="topbar">
         <div className="topbar-start">
           <button type="button" className="icon-button" onClick={toggleNavigation} aria-label={t('menu')}
-            aria-expanded={mobile ? navigationOpen : !collapsed} aria-controls={mobile ? undefined : 'desktop-nav'}><Menu /></button>
+            aria-expanded={mobile ? navigationOpen : !collapsed} aria-controls={mobile ? undefined : 'desktop-nav'}>
+            <img className="sidebar-toggle-mark" src={import.meta.env.BASE_URL + 'images/favicon_64x64.png'} width="30" height="30" alt="" />
+          </button>
           <Brand />
         </div>
         <div className="topbar-controls">
