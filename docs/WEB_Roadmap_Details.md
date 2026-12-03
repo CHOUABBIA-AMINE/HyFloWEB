@@ -73,3 +73,9 @@ No new task envelope is approved by the creation of this file. R02 has an existi
 **Acceptance.** Test documentation-only, mixed, code-only, cross-boundary rename, deletion, symlink, invalid before SHA, missing base, non-ancestor and manual-dispatch cases. Include valid Markdown and a failing repository-relative link or unclosed fence. Confirm the implementation SHA selects full verification because it changes workflow and script files, and that the existing ordinary and live jobs pass along with the routing fixtures and final status. On the next documentation-only push, verify the Markdown job and final status pass while both full jobs are skipped. Use that push as direct hosted evidence for the documentation lane.
 
 **Publication.** Registration commit `docs(ci): register HyFloWEB documentation routing envelope` appends only to this file. After registration CI passes, the next owner `Next` selects implementation commit `ci(web): route documentation-only pushes to Markdown checks` within the allowlist above.
+
+### WEB-CI-01 hosted documentation check — 2026-12-03
+
+**Full route evidence.** [HyFloWEB Build #14](https://github.com/CHOUABBIA-AMINE/HyFloWEB/actions/runs/47117179353) passed on implementation commit [`07d0b2502e7f3bf27547a1b0af1c445571eff726`](https://github.com/CHOUABBIA-AMINE/HyFloWEB/commit/07d0b2502e7f3bf27547a1b0af1c445571eff726). The route job passed all eight routing and Markdown tests and selected `full` for the workflow and script changes. The browser verification, live Identity and final result jobs passed. The documentation job was skipped for that run.
+
+**Documentation route verification.** This commit updates only this Markdown file. Acceptance requires the exact-SHA workflow to select `docs`, pass the Markdown and final result jobs, and skip both `verify` and `live-identity`. Review that hosted run before closing WEB-CI-01. R03 remains the next delivery selection after this maintenance task.
