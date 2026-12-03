@@ -9,7 +9,42 @@ permissions:
   contents: read
 
 jobs:
+  route:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      lane: ${{ steps.route.outputs.lane }}
+      docs: ${{ steps.route.outputs.docs }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Test verification routing and Markdown validation
+        run: python3 .github/ci/test_verify_docs.py
+      - name: Select verification lane
+        id: route
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+        run: python3 .github/ci/verify_docs.py route "$GITHUB_EVENT_NAME" "$BEFORE_SHA" "$GITHUB_SHA"
+
+  documentation:
+    needs: route
+    if: needs.route.outputs.lane == 'docs'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check changed Markdown
+        env:
+          DOC_PATHS: ${{ needs.route.outputs.docs }}
+        run: python3 .github/ci/verify_docs.py docs "$DOC_PATHS"
+
   verify:
+    needs: route
+    if: needs.route.outputs.lane == 'full'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -24,6 +59,8 @@ jobs:
       - run: npm test
 
   live-identity:
+    needs: route
+    if: needs.route.outputs.lane == 'full'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -50,3 +87,28 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - name: Verify the live browser Identity journey
         run: bash .github/ci/run-live-identity.sh .hyflo-r02-api
+
+  result:
+    if: always()
+    needs: [route, documentation, verify, live-identity]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require the selected lane to pass
+        env:
+          ROUTE_RESULT: ${{ needs.route.result }}
+          LANE: ${{ needs.route.outputs.lane }}
+          DOC_RESULT: ${{ needs.documentation.result }}
+          VERIFY_RESULT: ${{ needs.verify.result }}
+          LIVE_RESULT: ${{ needs.live-identity.result }}
+        run: |
+          case "$ROUTE_RESULT:$LANE:$DOC_RESULT:$VERIFY_RESULT:$LIVE_RESULT" in
+            success:docs:success:skipped:skipped)
+              echo "Documentation checks passed." ;;
+            success:full:skipped:success:success)
+              echo "WEB verification and live Identity checks passed." ;;
+            *)
+              printf 'Unexpected results for lane %s: route=%s docs=%s verify=%s live=%s\n' \
+                "$LANE" "$ROUTE_RESULT" "$DOC_RESULT" "$VERIFY_RESULT" "$LIVE_RESULT" >&2
+              exit 1 ;;
+          esac
