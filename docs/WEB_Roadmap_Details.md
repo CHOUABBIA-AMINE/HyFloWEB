@@ -19,3 +19,28 @@ Use the API dependency and contract from its authoritative repository. A browser
 ## Current envelope register
 
 No new task envelope is approved by the creation of this file. R02 has an existing session client and fixture-based tests. Define the live backend smoke-test scope and evidence before the next implementation stage.
+
+## R02 — Verify the live Identity journey in HyFloWEB
+
+**Selection.** Owner `Next`, 2026-12-03. Registration only. R02 remains `in_progress`. HyFloWEB baseline `4a920643dcb3aa91e8b23edf9c18f2e818045ff8`, parent `e4df375881b314220d70298314eb3a0de9d0e758`, tree `2592c19ad287dea439c26ed2e862bd12e4bdbc72`. [HyFloWEB Build #9](https://github.com/CHOUABBIA-AMINE/HyFloWEB/actions/runs/47111635835) and [HyFloAPI Build #181](https://github.com/CHOUABBIA-AMINE/HyFloAPI/actions/runs/47111639489) passed on the exact R01 acceptance heads.
+
+**Outcome and boundaries.** Verify that the existing HyFloWEB API-mode browser session works through the Vite proxy with a running HyFloAPI and disposable MySQL. Preserve the existing demo and intercepted-API suites. Test only the Identity journey. Scope selection, operational data and production configuration belong to later work.
+
+**Dependencies and contracts.** R01 is accepted on [HyFloAPI Build #180](https://github.com/CHOUABBIA-AMINE/HyFloAPI/actions/runs/47110278606). Pin the live test backend to implementation SHA `405159b80e4f8df681c1d8441052a28890e3161f`. Reuse its public source, Java 25, MySQL 8.4 and existing disposable development startup. Provision an ephemeral synthetic first-use account via `POST /hyflo/api/v1/setup/initialize` before the browser run. This uses the running API's setup contract and does not re-import R01's test-only SQL. Exercise `POST /hyflo/api/v1/auth/login`, `POST /hyflo/api/v1/auth/refresh`, `GET /hyflo/api/v1/me/profile` and `POST /hyflo/api/v1/auth/logout` under the existing `/hyflo/api` proxy. Use the existing access and session lifetime configuration to make server-driven refresh and expiry observable.
+
+### Implementation allowlist
+
+| Operation | Exact path | Purpose |
+|---|---|---|
+| Create | `playwright.live.config.ts` | Dedicated Chromium live configuration using API-mode preview and the configured loopback API origin. |
+| Create | `tests/identity.live.spec.ts` | Real browser Identity smoke cases covering success, refresh, logout and errors. |
+| Create | `.github/ci/run-live-identity.sh` | Start isolated MySQL and the pinned API, provision the synthetic account, run the browser suite and clean up on exit. |
+| Update | `.github/workflows/build.yml` | Add a dedicated live Identity job without weakening the current verification job. |
+| Update | `README.md` | Document live CI and local execution, required inputs and what the suite proves. |
+| Delete | None | Preserve existing client behavior and tests. |
+
+**Implementation.** Check out the backend at the pinned SHA for the dedicated job and build its executable with the existing Maven wrapper. Run browser, API and MySQL on the isolated runner with loopback-bound API and database ports. Wait for actual API health, require setup success, and generate synthetic secrets per run. Keep authentication values out of committed files, logs and browser artifacts. Use the existing WEB API client and live responses for every success and error case. A separate API-mode preview targeting a confirmed unavailable loopback endpoint can exercise the genuine proxy failure. Keep all new coverage independently identifiable in CI.
+
+**Acceptance.** The browser rejects an invalid login without entering the shell and shows a usable error for an unavailable backend. A valid login loads the real synthetic account's profile. The browser observes successful refresh with a new server-issued session token, and logout revokes the session and returns to sign-in. A separate session reaches its actual server-configured expiry and returns to sign-in with the existing notice. Assert visible behavior and real network responses without intercepting Identity requests. Verify the exact HyFloWEB implementation SHA and pinned API SHA with passing ordinary and live CI jobs. No fixture-only or skipped live run closes R02.
+
+**Publication.** Registration commit `docs(roadmap): register R02 live identity smoke envelope` appends only to this file. After registration CI passes, the next owner `Next` selects implementation commit `test(identity): verify live browser sessions against HyFloAPI` within the allowlist above.
