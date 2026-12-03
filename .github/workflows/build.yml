@@ -22,3 +22,31 @@ jobs:
       - run: npm run build
       - run: npx playwright install --with-deps chromium
       - run: npm test
+
+  live-identity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: CHOUABBIA-AMINE/HyFloAPI
+          ref: 405159b80e4f8df681c1d8441052a28890e3161f
+          path: .hyflo-r02-api
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+          cache-dependency-path: .hyflo-r02-api/pom.xml
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Verify the live browser Identity journey
+        run: bash .github/ci/run-live-identity.sh .hyflo-r02-api

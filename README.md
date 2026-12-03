@@ -37,6 +37,20 @@ npm test
 
 The browser tests run against the demo and API-mode production builds. API-mode tests intercept identity requests using contract fixtures. For local review of that build, use `npm run preview`. A future static host needs a fallback to `index.html` for direct workspace URLs.
 
+## Live Identity smoke test
+
+The separate `live-identity` CI job builds HyFloAPI commit `405159b80e4f8df681c1d8441052a28890e3161f`, starts disposable MySQL 8.4 and provisions a synthetic account through first-use setup. Chromium exercises Identity through the actual Vite proxy. The job verifies login rejection, live profile, token rotation, logout and revocation, session expiry, and backend unavailability. The regular `npm test` job still runs the demo and intercepted-API tests separately.
+
+To reproduce locally, use Bash, Node 24, Java 25, Docker, curl, and OpenSSL. Check out the pinned HyFloAPI commit in a separate clean directory, then run from the HyFloWEB root:
+
+```sh
+npm ci
+npx playwright install chromium
+bash .github/ci/run-live-identity.sh ../HyFloAPI
+```
+
+The runner requires free loopback ports 18080, 18081, 14175 and 14176. It allocates a separate MySQL port, generates temporary credentials and removes its database container and application on exit. The run uses no existing account or database.
+
 ## Layout reference
 
 The initial shell was informed by legacy HyFloWEB at `b046272a78daa96ff6722969c89d0c6cbc6bc36f` and HidraWEB at `355016263cd3abb097bdcc71721a5b6db8b1188d`. This baseline covers the sign-in screen, top bar, navigation, main workspace, scoped views and inspector. The first review can assess navigation grouping, operating scope placement, inspector behavior and landing page.

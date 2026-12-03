@@ -1,0 +1,112 @@
+import { expect, test, type Page, type Response } from '@playwright/test';
+
+const identityPath = '/hyflo/api/v1';
+const account = 'r02-smoke';
+const email = 'r02-smoke@example.invalid';
+
+function smokePassword(): string {
+  const value = process.env.HYFLO_R02_PASSWORD;
+  if (!value) throw new Error('Run the live Identity suite with the isolated backend runner.');
+  return value;
+}
+
+function responseFor(page: Page, path: string, method = 'POST') {
+  return page.waitForResponse(
+    response => new URL(response.url()).pathname === identityPath + path
+      && response.request().method() === method,
+    { timeout: 20_000 },
+  );
+}
+
+async function signIn(page: Page, password: string) {
+  await page.getByLabel('Username').fill(account);
+  try {
+    await page.getByLabel('Password', { exact: true }).fill(password);
+  } catch {
+    throw new Error('Could not enter the synthetic password in the browser.');
+  }
+  await page.getByRole('button', { name: 'Sign in' }).click();
+}
+
+async function issuedTokens(response: Response) {
+  expect(response.status()).toBe(200);
+  return await response.json() as {
+    accessToken: string;
+    refreshToken: string;
+    sessionExpiresAt: string;
+  };
+}
+
+test('rejects an invalid password without opening the workspace', async ({ page }) => {
+  await page.goto('/overview');
+  const login = responseFor(page, '/auth/login');
+  await signIn(page, 'r02-invalid-password');
+  expect((await login).status()).toBe(401);
+  await expect(page.getByRole('alert')).toHaveText('Sign-in details were rejected.');
+  await expect(page).toHaveURL(/\/login$/);
+  await expect(page.getByRole('navigation')).toHaveCount(0);
+});
+
+test('loads the live profile, rotates tokens, and revokes the session at logout', async ({ page }) => {
+  await page.goto('/profile');
+  await expect(page).toHaveURL(/\/login$/);
+  const login = responseFor(page, '/auth/login');
+  const profile = responseFor(page, '/me/profile', 'GET');
+  const refresh = responseFor(page, '/auth/refresh');
+  await signIn(page, smokePassword());
+
+  const initial = await issuedTokens(await login);
+  expect((await profile).status()).toBe(200);
+  await expect(page.getByRole('heading', { name: 'Profile' })).toBeVisible();
+  await expect(page.getByText(email, { exact: true })).toBeVisible();
+
+  const rotated = await issuedTokens(await refresh);
+  // Compare without including token values in assertion output.
+  expect(Boolean(rotated.accessToken && rotated.accessToken !== initial.accessToken)).toBe(true);
+  expect(Boolean(rotated.refreshToken && rotated.refreshToken !== initial.refreshToken)).toBe(true);
+  expect(rotated.sessionExpiresAt).toBe(initial.sessionExpiresAt);
+
+  await page.getByRole('button', { name: 'Account' }).click();
+  const logout = responseFor(page, '/auth/logout');
+  await page.getByRole('menuitem', { name: 'Sign out' }).click();
+  const response = await logout;
+  expect(response.status()).toBe(204);
+  await expect(page).toHaveURL(/\/login$/);
+
+  const authorization = (await response.request().allHeaders()).authorization;
+  expect(Boolean(authorization?.startsWith('Bearer '))).toBe(true);
+  // Run the probe inside the browser to keep the bearer out of Playwright's HTTP error rendering.
+  const revokedStatus = await page.evaluate(async ({ path, bearer }) => {
+    const profileResponse = await fetch(path, { headers: { Authorization: bearer }, cache: 'no-store' });
+    return profileResponse.status;
+  }, { path: identityPath + '/me/profile', bearer: authorization });
+  expect(revokedStatus).toBe(401);
+});
+
+test('returns the browser to sign-in when the live session expires', async ({ page }) => {
+  await page.goto('/overview');
+  const login = responseFor(page, '/auth/login');
+  const refresh = responseFor(page, '/auth/refresh');
+  await signIn(page, smokePassword());
+  const issued = await issuedTokens(await login);
+  await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible();
+  const rotated = await issuedTokens(await refresh);
+  expect(rotated.sessionExpiresAt).toBe(issued.sessionExpiresAt);
+
+  const deadline = Date.parse(issued.sessionExpiresAt);
+  expect(Number.isFinite(deadline)).toBe(true);
+  await expect(page.getByRole('status')).toHaveText('Your session ended. Sign in again.', { timeout: 35_000 });
+  await expect(page).toHaveURL(/\/login$/);
+  // The client can end within one second of the absolute expiry instead of refreshing again.
+  expect(Date.now()).toBeGreaterThanOrEqual(deadline - 1_000);
+  await expect.poll(() => Date.now(), { timeout: 5_000 }).toBeGreaterThanOrEqual(deadline);
+});
+
+test('shows an unavailable message when the API proxy cannot connect', async ({ page }) => {
+  await page.goto('http://127.0.0.1:14176/login');
+  const login = responseFor(page, '/auth/login');
+  await signIn(page, 'r02-unavailable-check');
+  expect((await login).status()).toBeGreaterThanOrEqual(500);
+  await expect(page.getByRole('alert')).toHaveText('Sign-in is temporarily unavailable.');
+  await expect(page).toHaveURL(/\/login$/);
+});
