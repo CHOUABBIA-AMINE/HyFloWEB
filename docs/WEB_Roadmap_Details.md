@@ -52,3 +52,24 @@ No new task envelope is approved by the creation of this file. R02 has an existi
 **Verified scenario.** Through the WEB proxy, a rejected login stayed outside the application, a valid login loaded the real synthetic profile and rotated the server-issued tokens, and logout returned to sign-in and revoked the bearer. A separate browser session returned to sign-in at server-configured expiry. A preview with an unavailable upstream showed the sign-in error. The live suite used no intercepted Identity responses.
 
 **Boundary.** This is synthetic development acceptance for the Identity journey. The next delivery item is HyFloAPI R03 envelope registration for authorized operating scopes.
+
+## WEB-CI-01 — Route documentation-only HyFloWEB pushes
+
+**Selection.** Owner `Next` after the HyFloWEB full-suite routing finding, 2026-12-03. Registration only, in progress. HyFloWEB baseline `ae0f440644094622fb037063f18e2b4948768128`, parent `fa13215f52cc6ced5496afb4b0bb9022a3e08dd0`, tree `7117d148e828bc77bb6501983d463121ac27e694`. [HyFloWEB Build #12](https://github.com/CHOUABBIA-AMINE/HyFloWEB/actions/runs/47114273913) passed, but the documentation-only acceptance commit ran both `verify` and `live-identity`. [HyFloAPI Build #182](https://github.com/CHOUABBIA-AMINE/HyFloAPI/actions/runs/47114277575) used its documentation lane on the corresponding shared-roadmap update. This WEB maintenance stage precedes the next R03 delivery selection.
+
+**Outcome and dependencies.** Use the existing HyFloWEB push and manual workflow. A push whose entire commit range changes only regular Markdown files under `docs/` or the root `README.md` runs Markdown validation and a final status check. All other changes run the existing full build. Manual dispatch, a first push, an unavailable or invalid base, a non-ancestor base or an uncertain diff fall back to full verification. Use the HyFloAPI router as the reference for changed-path classification and local Markdown link checks. No cross-repository runtime dependency is required.
+
+### Implementation allowlist
+
+| Operation | Exact path | Purpose |
+|---|---|---|
+| Create | `.github/ci/verify_docs.py` | Classify pushes from the complete Git diff and check changed Markdown for valid UTF-8, balanced fences and existing repository-relative link targets. |
+| Create | `.github/ci/test_verify_docs.py` | Exercise real Git routing fixtures and Markdown validation with Python's standard library. |
+| Update | `.github/workflows/build.yml` | Add route, documentation and final result jobs. Gate the existing `verify` and `live-identity` jobs on the full lane and retain their checks and API pin. |
+| Delete | None | Preserve existing workflow behavior for code and mixed changes. |
+
+**Implementation.** Check out the selected SHA with enough history for the before-to-head diff. A move across the Markdown boundary or a symlink change runs full verification. Deleted Markdown can be classified as documentation, with validation limited to files present at the new SHA. Keep the current `verify` and `live-identity` job names and test steps. Make the final status fail if routing fails or the expected job results disagree with the selected lane. A documentation-only run must not provision Node, a browser, Java, MySQL or HyFloAPI for its validation job.
+
+**Acceptance.** Test documentation-only, mixed, code-only, cross-boundary rename, deletion, symlink, invalid before SHA, missing base, non-ancestor and manual-dispatch cases. Include valid Markdown and a failing repository-relative link or unclosed fence. Confirm the implementation SHA selects full verification because it changes workflow and script files, and that the existing ordinary and live jobs pass along with the routing fixtures and final status. On the next documentation-only push, verify the Markdown job and final status pass while both full jobs are skipped. Use that push as direct hosted evidence for the documentation lane.
+
+**Publication.** Registration commit `docs(ci): register HyFloWEB documentation routing envelope` appends only to this file. After registration CI passes, the next owner `Next` selects implementation commit `ci(web): route documentation-only pushes to Markdown checks` within the allowlist above.
