@@ -79,3 +79,9 @@ No new task envelope is approved by the creation of this file. R02 has an existi
 **Full route evidence.** [HyFloWEB Build #14](https://github.com/CHOUABBIA-AMINE/HyFloWEB/actions/runs/47117179353) passed on implementation commit [`07d0b2502e7f3bf27547a1b0af1c445571eff726`](https://github.com/CHOUABBIA-AMINE/HyFloWEB/commit/07d0b2502e7f3bf27547a1b0af1c445571eff726). The route job passed all eight routing and Markdown tests and selected `full` for the workflow and script changes. The browser verification, live Identity and final result jobs passed. The documentation job was skipped for that run.
 
 **Documentation route verification.** This commit updates only this Markdown file. Acceptance requires the exact-SHA workflow to select `docs`, pass the Markdown and final result jobs, and skip both `verify` and `live-identity`. Review that hosted run before closing WEB-CI-01. R03 remains the next delivery selection after this maintenance task.
+
+### WEB-CI-01 acceptance — 2026-12-05
+
+**Status.** Completed. [HyFloWEB Build #14](https://github.com/CHOUABBIA-AMINE/HyFloWEB/actions/runs/47117179353) verified the full lane on implementation SHA `07d0b2502e7f3bf27547a1b0af1c445571eff726`. All eight routing fixtures, browser verification, live Identity and the final result passed.
+
+**Documentation lane evidence.** [HyFloWEB Build #15](https://github.com/CHOUABBIA-AMINE/HyFloWEB/actions/runs/47117877010) completed successfully on Markdown-only commit [`345c64696f88e901f0882a116469b94b87a28796`](https://github.com/CHOUABBIA-AMINE/HyFloWEB/commit/345c64696f88e901f0882a116469b94b87a28796). The route selected `docs`, the documentation job checked `docs/WEB_Roadmap_Details.md`, and the final result passed. Both `verify` and `live-identity` were skipped. The next delivery selection is HyFloAPI R03 envelope registration.
