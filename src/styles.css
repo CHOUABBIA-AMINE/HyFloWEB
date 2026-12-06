@@ -361,3 +361,8 @@ tbody th { font-weight: 600; }
   .elevation-chart { font-size: .75rem; gap: .3rem; }
   .elevation-chart canvas { min-block-size: 140px; }
 }
+
+.gis-map { height: clamp(300px, 55vh, 630px); border-radius: .5rem; overflow: hidden; }
+.gis-controls, .gis-reference { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-block: .5rem; }
+.gis-place { pointer-events: none; color: #20352d; background: #fffffff0; border-radius: .2rem; padding: .1rem .3rem; font-size: .75rem; white-space: nowrap; }
+.gis-endpoint { width: 9px; height: 9px; border: 2px solid white; border-radius: 50%; background: #125e4e; pointer-events: none; }

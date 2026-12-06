@@ -126,7 +126,7 @@ function ApiNetworkRoute({ view }: { view: 'map' | 'elevation' }) {
       {route.value && <>
         <RevisionReference revision={route.value.latestPublishedRevision} />
         {view === 'map'
-          ? <NetworkMap route={route.value} language={language} t={t} />
+          ? <NetworkMap key={JSON.stringify([scopeId, selected])} route={route.value} language={language} t={t} />
           : <NetworkElevationProfile route={route.value} language={language} t={t} />}
       </>}
     </>

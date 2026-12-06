@@ -205,6 +205,14 @@ test('@r07 opens the live Network and switches to a genuinely empty scope', asyn
   await expect(map).toBeVisible();
   await expect(page.getByRole('list', { name: 'Route segments' })).toContainText('Insufficient coordinates');
 
+  await expect(page.getByText('Unspecified datum. The local plot is unreferenced.')).toBeVisible();
+  await page.getByRole('button', { name: 'Preview assuming WGS 84' }).click();
+  await expect(page.getByText('Approximate preview assuming WGS 84.', { exact: false })).toBeVisible();
+  const gis = page.getByRole('region', { name: 'Geographic pipeline map' });
+  await expect(gis.locator('.gis-endpoint')).toHaveCount(2);
+  await page.getByRole('button', { name: 'Return to local plot' }).click();
+  await expect(gis).toHaveCount(0);
+
   await page.getByRole('link', { name: 'Elevation', exact: true }).click();
   const profile = page.getByRole('region', { name: 'Longitudinal elevation profile' });
   await expect(profile.getByRole('img', { name: 'Elevation (m) · Chainage (km)' })).toBeVisible();
@@ -216,6 +224,9 @@ test('@r07 opens the live Network and switches to a genuinely empty scope', asyn
     'R07 east segment2/2 usable samples',
   ]);
   await expect(page.getByRole('combobox', { name: 'Pipeline', exact: true })).toHaveValue(pipeline.pipelineId);
+  await page.getByRole('link', { name: 'Map', exact: true }).click();
+  await page.getByRole('button', { name: 'Preview assuming WGS 84' }).click();
+  await expect(gis.locator('.gis-endpoint')).toHaveCount(2);
   const afterSwitch = responseFor(page, '/network/pipelines', 'GET');
   await picker.selectOption({ label: 'R07 Beta' });
   const result = await afterSwitch;
@@ -225,5 +236,6 @@ test('@r07 opens the live Network and switches to a genuinely empty scope', asyn
   await expect(page.getByRole('combobox', { name: 'Pipeline', exact: true })).toHaveCount(0);
   await expect(map).toHaveCount(0);
   await expect(profile).toHaveCount(0);
+  await expect(gis).toHaveCount(0);
   await expect(page.getByText('R07 west segment')).toHaveCount(0);
 });

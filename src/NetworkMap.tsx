@@ -1,6 +1,7 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import type { Language, Translate } from './i18n';
+import { NetworkGisMap, type RouteLines } from './NetworkGisMap';
 import type { RouteGeometry } from './workspaceApi';
 
 type Segment = RouteGeometry['segments'][number];
@@ -51,10 +52,29 @@ function drawRoute(context: CanvasRenderingContext2D, segments: Segment[]) {
 
 export function NetworkMap({ route, language, t }: { route: RouteGeometry; language: Language; t: Translate }) {
   const canvas = useRef<HTMLCanvasElement>(null);
+  const [preview, setPreview] = useState(false);
   const { segments } = route;
   const drawable = segments.filter(canDraw);
   const hasRoute = drawable.length > 0;
   const number = new Intl.NumberFormat(language);
+
+  const lines = useMemo<RouteLines | null>(() => {
+    const drawable = segments.filter(canDraw);
+    if (!drawable.length) return null;
+    const features = drawable.map(({ segmentId, points }) => ({
+      type: 'Feature' as const, id: segmentId, properties: {},
+      geometry: { type: 'LineString' as const, coordinates: points.map(({ longitudeDeg, latitudeDeg }) => [longitudeDeg, latitudeDeg]) },
+    }));
+    const points = features.flatMap(({ geometry }) => geometry.coordinates);
+    const longitude = points.map(([lon]) => lon);
+    if (points.some(([, lat]) => Math.abs(lat) > 85.05112878) ||
+        Math.max(...longitude) - Math.min(...longitude) > 180) return null;
+    return { type: 'FeatureCollection', features };
+  }, [segments]);
+  const reference = route.horizontalReference?.trim().toUpperCase();
+  const verified = reference === 'EPSG:4326' || reference === 'WGS 84';
+  const unknown = route.horizontalReference === null;
+  const gis = verified || (unknown && preview) ? lines : null;
 
   useEffect(() => {
     const context = canvas.current?.getContext('2d');
@@ -63,17 +83,28 @@ export function NetworkMap({ route, language, t }: { route: RouteGeometry; langu
       context.setTransform(2, 0, 0, 2, 0, 0);
       drawRoute(context, lines);
     }
-  }, [segments]);
+  }, [segments, gis]);
 
   return (
     <section className="panel network-map" aria-label={t('mapRoute')}>
       <h2><bdi>{route.pipeline.label}</bdi></h2>
       <p className="network-reference">{t('mapDatum')} <bdi>{route.horizontalReference ?? t('mapUnknownDatum')}</bdi></p>
+      {hasRoute && (!lines || (!verified && !unknown)) && <p role="status">{t('gisUnsupported')}</p>}
+      {hasRoute && unknown && lines && (
+        <div className="gis-reference" role="status">
+          {t(preview ? 'gisPreviewWarning' : 'gisUnknownReference')}
+          <button type="button" onClick={() => setPreview(!preview)}>{t(preview ? 'gisReset' : 'gisPreview')}</button>
+        </div>
+      )}
+      {gis && <NetworkGisMap route={gis} t={t} />}
       {hasRoute ? (
-        <div className="map-frame" dir="ltr">
+        <details open={!gis}>
+          <summary>{t('gisLocalPlot')}</summary>
+          <div className="map-frame" dir="ltr">
           <span className="map-north" aria-hidden="true">↑ {t('mapNorth')}</span>
           <canvas ref={canvas} role="img" aria-label={t('mapRoute')} width={width * 2} height={height * 2} />
-        </div>
+          </div>
+        </details>
       ) : <p role="status">{t('mapNoRoute')}</p>}
       {segments.length > 0 && (
         <ul className="map-segments" aria-label={t('mapSegments')}>
