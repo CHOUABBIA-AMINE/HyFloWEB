@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-readonly api_sha=405159b80e4f8df681c1d8441052a28890e3161f
+readonly api_sha=f69d56f4e25ce05d9d5955e6d2f091410de56698
 web_root=$(git rev-parse --show-toplevel)
 api_checkout=$(cd "${1:?Pass the pinned HyFloAPI checkout directory}" && pwd)
 if [[ $(git -C "$api_checkout" rev-parse HEAD) != "$api_sha" ]] ||
