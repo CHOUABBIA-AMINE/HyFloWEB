@@ -8,7 +8,7 @@ export default defineConfig({
   },
   projects: [
     { name: 'demo', testMatch: 'shell.spec.ts', use: { baseURL: 'http://127.0.0.1:4173' } },
-    { name: 'api', testMatch: 'identity.spec.ts', use: { baseURL: 'http://127.0.0.1:4174' } },
+    { name: 'api', testMatch: ['identity.spec.ts', 'workspace.spec.ts'], use: { baseURL: 'http://127.0.0.1:4174' } },
   ],
   webServer: [
     {

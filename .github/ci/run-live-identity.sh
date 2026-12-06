@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-readonly api_sha=f69d56f4e25ce05d9d5955e6d2f091410de56698
+readonly api_sha=${2:?Pass the expected HyFloAPI commit}
+if [[ ! $api_sha =~ ^[a-f0-9]{40}$ ]]; then
+  echo 'Expected an exact HyFloAPI commit SHA.' >&2
+  exit 1
+fi
 web_root=$(git rev-parse --show-toplevel)
 api_checkout=$(cd "${1:?Pass the pinned HyFloAPI checkout directory}" && pwd)
 if [[ $(git -C "$api_checkout" rev-parse HEAD) != "$api_sha" ]] ||
@@ -21,7 +25,7 @@ for (const port of [18080, 18081, 14175, 14176]) {
 }
 NODE
 
-printf 'R02 sources: HyFloWEB %s, HyFloAPI %s\n' "$(git rev-parse HEAD)" "$api_sha"
+printf 'Live browser sources: HyFloWEB %s, HyFloAPI %s\n' "$(git rev-parse HEAD)" "$api_sha"
 (cd "$api_checkout" && bash ./mvnw --batch-mode --no-transfer-progress -DskipTests package)
 shopt -s nullglob
 jars=("$api_checkout"/target/HyFloAPI-*.jar)
@@ -122,4 +126,10 @@ const response = await fetch('http://127.0.0.1:18080/hyflo/api/v1/setup/initiali
 });
 if (response.status !== 204) throw new Error('Synthetic setup failed with HTTP ' + response.status);
 NODE
-npx --no-install playwright test --config playwright.live.config.ts
+npx --no-install playwright test --config playwright.live.config.ts --grep-invert '@r07'
+
+echo 'Loading synthetic R07 inventory and topology in disposable MySQL.'
+MYSQL_PWD="$db_password" docker exec -i --env MYSQL_PWD "$mysql_id" \
+  mysql --protocol=tcp --host=127.0.0.1 --user=hyflo_r02 --database=hyflo_r02 \
+  < .github/ci/r07-live-network-fixture.sql
+npx --no-install playwright test --config playwright.live.config.ts --grep '@r07'

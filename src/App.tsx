@@ -4,11 +4,12 @@ import { matchPath, Navigate, Route, Routes, useLocation, useNavigate } from 're
 import { demoOperator, scopes } from './demo';
 import { languages, translator, type Language, type Translate } from './i18n';
 import { LoginPage } from './LoginPage';
+import { ApiAssetDetail, ApiAssetRegister, ApiNetwork, ApiOverview } from './ApiWorkspaces';
 import { Shell } from './Shell';
 import { useApiSession } from './useApiSession';
 import { useOperatingScopes } from './useOperatingScopes';
 import { IdentityApiError } from './identityApi';
-import { ApiOverview, ApiScopeRegister, AssetRecord, Engineering, Missing, Network, Operations, Overview, Profile, ScopeRegister, Updates, Work } from './Workspaces';
+import { ApiScopeRegister, AssetRecord, Engineering, Missing, Network, Operations, Overview, Profile, ScopeRegister, Updates, Work } from './Workspaces';
 
 const demoMode = import.meta.env.VITE_HYFLO_AUTH !== 'api';
 
@@ -107,6 +108,10 @@ export function App() {
 
   const changeScope = (id: string) => {
     if (!demoMode) {
+      if (id === operatingScopes.selectedId) return;
+      if (matchPath('/network/assets/:id', window.location.pathname)) {
+        void navigate('/network', { replace: true });
+      }
       operatingScopes.select(id);
       return;
     }
@@ -126,18 +131,18 @@ export function App() {
           <LoginPage language={language} onLanguage={setLanguage} onSignIn={enter} demoMode={demoMode} closing={api.closing} notice={api.notice} t={t} />
         )} />
         <Route element={entered ? (
-          <Shell language={language} onLanguage={setLanguage} onScope={changeScope} onSignOut={signOut} demoScope={demoMode ? scope : undefined} operatingScopes={demoMode ? undefined : operatingScopes} profile={api.profile} t={t} />
+          <Shell language={language} onLanguage={setLanguage} onScope={changeScope} onSignOut={signOut} demoScope={demoMode ? scope : undefined} operatingScopes={demoMode ? undefined : operatingScopes} profile={api.profile} readWorkspace={demoMode ? undefined : api.readWorkspace} t={t} />
         ) : <Navigate to="/login" replace state={{ returnTo: location.pathname + location.search + location.hash }} />}>
           <Route index element={<Navigate to="/overview" replace />} />
           <Route path="overview" element={demoMode ? <Overview /> : <ApiOverview />} />
           <Route path="administration" element={demoMode ? <ScopeRegister /> : <ApiScopeRegister />} />
           <Route path="profile" element={<Profile account={api.profile} />} />
+          <Route path="network" element={demoMode ? <Network /> : <ApiNetwork />} />
+          <Route path="network/assets" element={demoMode ? <Network assetsOnly /> : <ApiAssetRegister />} />
+          <Route path="network/assets/:id" element={demoMode ? <AssetRecord /> : <ApiAssetDetail />} />
+          <Route path="engineering" element={demoMode ? <Engineering /> : <ApiAssetRegister engineering />} />
           {demoMode && <>
-            <Route path="network" element={<Network />} />
-            <Route path="network/assets" element={<Network assetsOnly />} />
-            <Route path="network/assets/:id" element={<AssetRecord />} />
             <Route path="operations" element={<Operations />} />
-            <Route path="engineering" element={<Engineering />} />
             <Route path="work" element={<Work />} />
             <Route path="notifications" element={<Updates />} />
           </>}

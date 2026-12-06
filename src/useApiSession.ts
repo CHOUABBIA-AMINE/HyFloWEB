@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { Message } from './i18n';
-import { identityApi, IdentityApiError, type AccountProfile, type OperatingScopePage, type Tokens } from './identityApi';
+import { identityApi, IdentityApiError, readApiJson, type AccountProfile, type Tokens } from './identityApi';
 
 export function useApiSession() {
   const tokens = useRef<Tokens | null>(null);
@@ -95,7 +95,7 @@ export function useApiSession() {
     }
   }
 
-  const readOperatingScopes = useCallback(async (afterId: string | null, signal: AbortSignal) => {
+  const authenticatedRead = useCallback(async <T>(read: (access: string) => Promise<T>, signal: AbortSignal) => {
     const generation = session.current;
     const initial = tokens.current;
     if (!initial) throw new IdentityApiError(401);
@@ -105,9 +105,9 @@ export function useApiSession() {
       if (session.current !== generation) throw new DOMException('Session changed', 'AbortError');
     };
 
-    let page: OperatingScopePage;
+    let result: T;
     try {
-      page = await identityApi.operatingScopes(initial.accessToken, afterId, signal);
+      result = await read(initial.accessToken);
     } catch (error) {
       ensureCurrent();
       const current = tokens.current;
@@ -115,12 +115,18 @@ export function useApiSession() {
           !current || current.sessionExpiresAt <= Date.now()) throw error;
       const usable = current === initial ? await rotate(current) : current;
       ensureCurrent();
-      page = await identityApi.operatingScopes(usable.accessToken, afterId, signal);
+      result = await read(usable.accessToken);
     }
 
     ensureCurrent();
-    return page;
+    return result;
   }, [rotate]);
 
-  return { profile, signIn, signOut, notice, closing, readOperatingScopes };
+  const readOperatingScopes = useCallback((afterId: string | null, signal: AbortSignal) =>
+    authenticatedRead((access) => identityApi.operatingScopes(access, afterId, signal), signal), [authenticatedRead]);
+
+  const readWorkspace = useCallback((path: string, signal: AbortSignal) =>
+    authenticatedRead((access) => readApiJson(path, access, signal), signal), [authenticatedRead]);
+
+  return { profile, signIn, signOut, notice, closing, readOperatingScopes, readWorkspace };
 }

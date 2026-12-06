@@ -31,8 +31,13 @@ const entries: readonly (Destination | Group)[] = [
   { path: '/administration', label: 'admin', icon: People },
 ];
 
-const apiEntries: readonly Destination[] = [
+const apiEntries: readonly (Destination | Group)[] = [
   { path: '/overview', label: 'overview', icon: Speed },
+  { id: 'network', label: 'network', icon: AccountTree, children: [
+    { path: '/network', label: 'topology', icon: AccountTree, end: true },
+    { path: '/network/assets', label: 'table', icon: FactCheck },
+  ] },
+  { path: '/engineering', label: 'engineering', icon: Engineering },
   { path: '/administration', label: 'scopeRegister', icon: People },
 ];
 
@@ -42,14 +47,17 @@ export function activeGroup(pathname: string) {
   ))?.id;
 }
 
-export function Navigation({ demoMode, t, expanded, onToggle, onNavigate }: {
+export function Navigation({ demoMode, hasScope, t, expanded, onToggle, onNavigate }: {
   demoMode: boolean;
+  hasScope: boolean;
   t: Translate;
   expanded?: string;
   onToggle: (id: string) => void;
   onNavigate?: () => void;
 }) {
   const menuId = useId();
+  const visibleEntries = demoMode ? entries : apiEntries.filter((entry) =>
+    hasScope || entry.label === 'overview' || entry.label === 'scopeRegister');
   function destination({ path, label, icon: ItemIcon, end }: Destination) {
     return (
       <NavLink key={path} className="nav-item" to={path} end={end} onClick={onNavigate} aria-label={t(label)} title={t(label)}>
@@ -61,7 +69,7 @@ export function Navigation({ demoMode, t, expanded, onToggle, onNavigate }: {
   return (
     <nav className="navigation" aria-label={t('workspace')}>
       <p className="nav-label">{t('workspace')}</p>
-      {(demoMode ? entries : apiEntries).map((entry) => {
+      {visibleEntries.map((entry) => {
         if ('path' in entry) return destination(entry);
         const { id, icon: GroupIcon, label, children } = entry;
         const open = expanded === id;

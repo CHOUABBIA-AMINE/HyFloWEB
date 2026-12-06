@@ -258,3 +258,11 @@ tbody th { font-weight: 600; }
 .password-field input { padding-right: 3rem; }
 .password-field .icon-button { position: absolute; top: 1px; right: 1px; margin: 0; }
 .login-error { color: #9d3220; font-size: .9rem; }
+
+.network-reference { margin-block: .5rem 1rem; color: var(--muted); }
+.network-connections { display: grid; gap: .7rem; padding: 0; list-style: none; }
+.network-connection { display: flex; flex-wrap: wrap; align-items: baseline; gap: .6rem 1.4rem; padding: .85rem 1rem; }
+.network-endpoint { display: inline-flex; flex-wrap: wrap; gap: .4rem; }
+.network-endpoint > span, .network-edge-label { color: var(--muted); }
+.network-search { align-items: end; }
+.network-search label { display: grid; gap: .3rem; }

@@ -117,3 +117,48 @@ test('shows an unavailable message when the API proxy cannot connect', async ({ 
   await expect(page.getByRole('alert')).toHaveText('Sign-in is temporarily unavailable.');
   await expect(page).toHaveURL(/\/login$/);
 });
+
+test('@r07 opens the live Network and switches to a genuinely empty scope', async ({ page }) => {
+  await page.goto('/overview');
+  const scopeResponse = responseFor(page, '/me/operating-scopes', 'GET');
+  await signIn(page, smokePassword());
+  expect((await scopeResponse).status()).toBe(200);
+  const picker = page.getByRole('combobox', { name: 'Operating scope' });
+  await expect(picker).toHaveValue('');
+  const numbers = page.getByRole('region', { name: 'Network inventory' }).locator('strong, dd');
+
+  const alphaInventory = responseFor(page, '/overview/inventory', 'GET');
+  await picker.selectOption({ label: 'R07 Alpha' });
+  const alpha = await alphaInventory;
+  expect(alpha.status()).toBe(200);
+  expect(await alpha.json()).toMatchObject({
+    pipelineSystems: 1, pipelines: 1, stations: 1, inletTerminals: 0, outletTerminals: 1,
+  });
+  await expect(numbers).toHaveText(['1', '1', '1', '0', '1']);
+
+  await page.getByRole('button', { name: 'Network', exact: true }).click();
+  const alphaGraph = responseFor(page, '/network/graph', 'GET');
+  await page.getByRole('link', { name: 'Network topology' }).click();
+  expect((await alphaGraph).status()).toBe(200);
+  await page.getByRole('link', { name: 'R07 station node' }).click();
+  await expect(page.getByRole('heading', { name: 'R07 station' })).toBeVisible();
+  await expect(page.getByText('Latest published system revision', { exact: false })).toContainText('2');
+
+  const betaGraph = responseFor(page, '/network/graph', 'GET');
+  await picker.selectOption({ label: 'R07 Beta' });
+  const empty = await betaGraph;
+  expect(empty.status()).toBe(200);
+  expect(await empty.json()).toMatchObject({ nodes: [], connections: [], latestPublishedRevision: null });
+  await expect(page).toHaveURL(/\/network$/);
+  await expect(page.getByRole('status')).toHaveText('No connections for this operating scope.');
+  await expect(page.getByText('R07 station', { exact: false })).toHaveCount(0);
+
+  const betaInventory = responseFor(page, '/overview/inventory', 'GET');
+  await page.getByRole('link', { name: 'Overview' }).click();
+  const beta = await betaInventory;
+  expect(beta.status()).toBe(200);
+  expect(await beta.json()).toMatchObject({
+    pipelineSystems: 1, pipelines: 0, stations: 0, inletTerminals: 0, outletTerminals: 0,
+  });
+  await expect(numbers).toHaveText(['1', '0', '0', '0', '0']);
+});

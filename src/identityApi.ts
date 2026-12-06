@@ -45,6 +45,10 @@ async function request(path: string, options: { access?: string; body?: object; 
   return response;
 }
 
+export async function readApiJson(path: string, access: string, signal: AbortSignal): Promise<unknown> {
+  return (await request(path, { access, signal })).json();
+}
+
 async function issue(path: '/auth/login' | '/auth/refresh', body: object): Promise<Tokens> {
   const value = await (await request(path, { body })).json();
   const accessExpiresAt = Date.parse(value?.accessExpiresAt);

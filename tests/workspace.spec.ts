@@ -1,0 +1,187 @@
+import { expect, test, type Page } from '@playwright/test';
+
+const api = '/hyflo/api/v1';
+const alpha = 'pipeline-system:10';
+const beta = 'pipeline-system:20';
+const facility = { assetId: 'facility:31', code: 'STATION_31', label: 'Alpha station', facilityTypeCode: 'STATION' };
+const revision = { revisionId: '101', revisionNumber: 2, publishedAt: '2026-12-06T08:00:00Z' };
+const context = (scopeId: string) => ({
+  scopeId, asOfDate: '2026-12-06', latestPublishedRevision: scopeId === alpha ? revision : null,
+});
+const counts = (scopeId: string, populated: boolean) => ({
+  scopeId, asOfDate: '2026-12-06', pipelineSystems: 1, pipelines: populated ? 1 : 0,
+  stations: populated ? 1 : 0, inletTerminals: 0, outletTerminals: populated ? 1 : 0,
+});
+
+function graph(scopeId: string) {
+  return {
+    ...context(scopeId), source: 'CURRENT_RECORDS',
+    nodes: scopeId === alpha ? [
+      { nodeId: '21', code: 'N21', label: 'Alpha station node', assetId: facility.assetId },
+      { nodeId: '22', code: 'N22', label: 'Alpha endpoint', assetId: null },
+    ] : [],
+    connections: scopeId === alpha ? [{
+      connectionId: '12', code: 'LINK', fromNodeId: '21', toNodeId: '22',
+      connectionTypeCode: 'PIPE', flowDirectionCode: 'FORWARD',
+    }] : [],
+  };
+}
+
+test.beforeEach(async ({ page }) => {
+  await page.route('**' + api + '/auth/login', (route) => route.fulfill({ json: {
+    tokenType: 'Bearer', accessToken: 'fixture-workspace-token', refreshToken: 'fixture-workspace-refresh',
+    accessExpiresAt: new Date(Date.now() + 600_000).toISOString(),
+    sessionExpiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+  } }));
+  await page.route('**' + api + '/me/profile', (route) => route.fulfill({ json: { username: 'workspace', email: null } }));
+  await page.route('**' + api + '/me/operating-scopes', (route) => route.fulfill({ json: {
+    items: [{ scopeId: alpha, label: 'Alpha' }, { scopeId: beta, label: 'Beta' }], nextAfterId: null,
+  } }));
+});
+
+async function signIn(page: Page, path = '/overview') {
+  await page.goto(path);
+  await page.getByLabel('Username').fill('workspace');
+  await page.getByLabel('Password', { exact: true }).fill('fixture-password');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(picker(page)).toHaveValue('');
+}
+
+const picker = (page: Page) => page.getByRole('combobox', { name: 'Operating scope' });
+const inventoryNumbers = (page: Page) =>
+  page.getByRole('region', { name: 'Network inventory' }).locator('strong, dd');
+
+test('shows scoped inventory, follows a graph facility and clears it on a scope switch', async ({ page }) => {
+  const detailScopes: Array<string | null> = [];
+  await page.route('**' + api + '/overview/inventory?*', (route) => {
+    const url = new URL(route.request().url());
+    expect(url.origin).toBe('http://127.0.0.1:4174');
+    expect(route.request().headers().authorization).toBe('Bearer fixture-workspace-token');
+    const scope = url.searchParams.get('scopeId');
+    expect([alpha, beta]).toContain(scope);
+    return route.fulfill({ json: counts(scope!, scope === alpha) });
+  });
+  await page.route('**' + api + '/network/graph?*', (route) => {
+    const scope = new URL(route.request().url()).searchParams.get('scopeId');
+    expect([alpha, beta]).toContain(scope);
+    return route.fulfill({ json: graph(scope!) });
+  });
+  await page.route('**' + api + '/network/assets/*?*', (route) => {
+    const url = new URL(route.request().url());
+    expect(decodeURIComponent(url.pathname)).toBe(api + '/network/assets/' + facility.assetId);
+    detailScopes.push(url.searchParams.get('scopeId'));
+    return route.fulfill({ json: { ...context(alpha), asset: facility } });
+  });
+
+  await signIn(page);
+  await expect(inventoryNumbers(page)).toHaveCount(0);
+  await picker(page).selectOption(alpha);
+  await expect(inventoryNumbers(page)).toHaveText(['1', '1', '1', '0', '1']);
+  await page.getByRole('button', { name: 'Network', exact: true }).click();
+  await page.getByRole('link', { name: 'Network topology' }).click();
+  await expect(page.getByRole('list', { name: 'Network connections' })).toContainText('FORWARD');
+  await page.getByRole('link', { name: 'Alpha station node' }).click();
+  await expect(page.getByRole('heading', { name: 'Alpha station' })).toBeVisible();
+  await expect(page.getByText('Latest published system revision', { exact: false })).toBeVisible();
+
+  await picker(page).selectOption(beta);
+  await expect(page).toHaveURL(/\/network$/);
+  await expect(page.getByRole('status')).toHaveText('No connections for this operating scope.');
+  await expect(page.getByText('Alpha station', { exact: false })).toHaveCount(0);
+  expect(detailScopes).toEqual([alpha]);
+  await page.getByRole('link', { name: 'Overview' }).click();
+  await expect(inventoryNumbers(page)).toHaveText(['1', '0', '0', '0', '0']);
+});
+
+test('distinguishes unavailable inventory from zeros and discards a superseded scope response', async ({ page }) => {
+  let release!: () => void;
+  let settle!: () => void;
+  const delayed = new Promise<void>((resolve) => { release = resolve; });
+  const finished = new Promise<void>((resolve) => { settle = resolve; });
+  let betaRequests = 0;
+  await page.route('**' + api + '/overview/inventory?*', async (route) => {
+    const scope = new URL(route.request().url()).searchParams.get('scopeId');
+    if (scope === alpha) {
+      await delayed;
+      try {
+        await route.fulfill({ json: counts(alpha, true) });
+      } catch {
+        // The request can be aborted once Alpha is deselected.
+      } finally {
+        settle();
+      }
+      return;
+    }
+    betaRequests += 1;
+    if (betaRequests === 1) await route.fulfill({ status: 503 });
+    else await route.fulfill({ json: counts(beta, false) });
+  });
+  await signIn(page);
+  const started = page.waitForRequest((request) => request.url().includes('/overview/inventory'));
+  await picker(page).selectOption(alpha);
+  await started;
+  await expect(page.getByRole('status')).toHaveText('Loading workspace data…');
+  await picker(page).selectOption(beta);
+  await expect(page.getByRole('alert')).toHaveText('Workspace data could not be loaded.');
+  await expect(inventoryNumbers(page)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Retry' }).click();
+  await expect(inventoryNumbers(page)).toHaveText(['1', '0', '0', '0', '0']);
+  release();
+  await finished;
+  await expect(inventoryNumbers(page)).toHaveText(['1', '0', '0', '0', '0']);
+});
+
+test('searches and pages the facility register and rejects a denied inspector read', async ({ page }) => {
+  const itemTwo = { ...facility, assetId: 'facility:33', code: 'STATION_33', label: 'Second station' };
+  const stale = { ...facility, assetId: 'facility:41', label: 'Stale search result' };
+  let release!: () => void;
+  let settle!: () => void;
+  const delayed = new Promise<void>((resolve) => { release = resolve; });
+  const finished = new Promise<void>((resolve) => { settle = resolve; });
+  await page.route('**' + api + '/network/assets?*', async (route) => {
+    const url = new URL(route.request().url());
+    expect(url.searchParams.get('scopeId')).toBe(alpha);
+    const query = url.searchParams.get('q');
+    const after = url.searchParams.get('afterId');
+    if (query === 'old') {
+      await delayed;
+      try {
+        await route.fulfill({ json: { ...context(alpha), items: [stale], nextAfterId: null } });
+      } catch {
+        // The request can be aborted once the query is replaced.
+      } finally {
+        settle();
+      }
+      return;
+    }
+    if (after !== null) {
+      expect(after).toBe('31');
+      expect(query).toBe('Station%');
+    }
+    await route.fulfill({ json: {
+      ...context(alpha), items: [after ? itemTwo : facility], nextAfterId: query === 'Station%' && !after ? '31' : null,
+    } });
+  });
+  await page.route('**' + api + '/network/assets/*?*', (route) => route.fulfill({ status: 403 }));
+
+  await signIn(page, '/network/assets');
+  await picker(page).selectOption(alpha);
+  await expect(page.getByRole('rowheader', { name: 'Alpha station' })).toBeVisible();
+  const startOld = page.waitForRequest((request) => new URL(request.url()).searchParams.get('q') === 'old');
+  await page.getByRole('searchbox', { name: 'Search assets' }).fill('old');
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  await startOld;
+  await page.getByRole('searchbox', { name: 'Search assets' }).fill('Station%');
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  await page.getByRole('button', { name: 'Load more assets' }).click();
+  await expect(page.getByRole('rowheader', { name: 'Second station' })).toBeVisible();
+  release();
+  await finished;
+  await expect(page.getByText(stale.label)).toHaveCount(0);
+
+  await page.getByRole('link', { name: 'Engineering' }).click();
+  await expect(page.getByRole('heading', { name: 'Engineering' })).toBeVisible();
+  await page.getByRole('link', { name: 'Alpha station' }).click();
+  await expect(page.getByRole('alert')).toHaveText('This data is unavailable to your account.');
+  await expect(page.getByText('STATION_31')).toHaveCount(0);
+});

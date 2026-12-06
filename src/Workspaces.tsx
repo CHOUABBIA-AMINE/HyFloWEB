@@ -16,7 +16,7 @@ import type { AccountProfile } from './identityApi';
 import type { Translate } from './i18n';
 import type { WorkspaceContext } from './Shell';
 
-function useWorkspace() {
+export function useWorkspace() {
   return useOutletContext<WorkspaceContext>();
 }
 
@@ -103,6 +103,43 @@ function ActivityItems({ t }: { t: Translate }) {
   );
 }
 
+export function InventoryRow({ counts, language, t, asOfDate }: {
+  counts: { pipelineSystems: number; pipelines: number; stations: number; inletTerminals: number; outletTerminals: number };
+  language: WorkspaceContext['language'];
+  t: Translate;
+  asOfDate?: string;
+}) {
+  const number = new Intl.NumberFormat(language);
+  const inventory = [
+    { label: 'pipelineSystems', icon: AccountTree },
+    { label: 'pipelines', icon: Waves },
+    { label: 'stations', icon: Business },
+  ] as const;
+  return (
+    <section aria-labelledby="overview-inventory">
+      <h2 id="overview-inventory">{t('inventory')}</h2>
+      {asOfDate && <p className="network-reference">{t('reportingDay')} · <time dateTime={asOfDate}>{new Intl.DateTimeFormat(language, {
+        dateStyle: 'medium', timeZone: 'UTC',
+      }).format(new Date(asOfDate))}</time></p>}
+      <div className="inventory-grid">
+        {inventory.map(({ label, icon: Icon }) => (
+          <div className="panel summary-card" key={label}>
+            <span className="summary-label"><Icon fontSize="small" aria-hidden />{t(label)}</span>
+            <strong>{number.format(counts[label])}</strong>
+          </div>
+        ))}
+        <div className="panel summary-card">
+          <span className="summary-label"><Hub fontSize="small" aria-hidden />{t('terminals')}</span>
+          <dl className="terminal-counts">
+            <div><dt>{t('inlet')}</dt><dd>{number.format(counts.inletTerminals)}</dd></div>
+            <div><dt>{t('outlet')}</dt><dd>{number.format(counts.outletTerminals)}</dd></div>
+          </dl>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 export function Overview() {
   const { scope, t, language } = useDemoWorkspace();
   const number = new Intl.NumberFormat(language);
@@ -110,37 +147,16 @@ export function Overview() {
   const stations = scope.assets.filter(({ kind }) => kind === 'station').length;
   const terminals = scope.assets.filter(({ kind }) => kind === 'terminal');
   const pipelineIds = new Set(scope.pipelineSystems.flatMap(({ pipelineIds }) => pipelineIds));
-  const inventory = [
-    { label: 'pipelineSystems', count: scope.pipelineSystems.length, icon: AccountTree },
-    { label: 'pipelines', count: pipelineIds.size, icon: Waves },
-    { label: 'stations', count: stations, icon: Business },
-  ] as const;
-
   return (
     <Page title={t('overview')} description={t('overviewIntro')}>
       <div className="overview-rows">
-        <section aria-labelledby="overview-inventory">
-          <h2 id="overview-inventory">{t('inventory')}</h2>
-          <div className="inventory-grid">
-            {inventory.map(({ label, count, icon: Icon }) => (
-              <div className="panel summary-card" key={label}>
-                <span className="summary-label"><Icon fontSize="small" aria-hidden />{t(label)}</span>
-                <strong>{number.format(count)}</strong>
-              </div>
-            ))}
-            <div className="panel summary-card">
-              <span className="summary-label"><Hub fontSize="small" aria-hidden />{t('terminals')}</span>
-              <dl className="terminal-counts">
-                {(['inlet', 'outlet'] as const).map((direction) => (
-                  <div key={direction}>
-                    <dt>{t(direction)}</dt>
-                    <dd>{number.format(terminals.filter((terminal) => terminal.direction === direction).length)}</dd>
-                  </div>
-                ))}
-              </dl>
-            </div>
-          </div>
-        </section>
+        <InventoryRow t={t} language={language} counts={{
+          pipelineSystems: scope.pipelineSystems.length,
+          pipelines: pipelineIds.size,
+          stations,
+          inletTerminals: terminals.filter((terminal) => terminal.direction === 'inlet').length,
+          outletTerminals: terminals.filter((terminal) => terminal.direction === 'outlet').length,
+        }} />
 
         <section className="panel volume-row" aria-labelledby="overview-volume">
           <header className="panel-heading">
@@ -315,7 +331,7 @@ export function ScopeRegister() {
   );
 }
 
-function OperatingScopeStatus() {
+export function OperatingScopeStatus() {
   const { operatingScopes, t } = useWorkspace();
   if (!operatingScopes) return null;
   const { loading, error, items, selected, retry } = operatingScopes;
@@ -329,21 +345,6 @@ function OperatingScopeStatus() {
   if (items.length === 0) return <p role="status">{t('scopeEmpty')}</p>;
   if (!selected) return <p>{t('chooseScope')}</p>;
   return null;
-}
-
-export function ApiOverview() {
-  const { operatingScopes, t } = useWorkspace();
-  const selected = operatingScopes?.selected;
-  return (
-    <div className="page">
-      <header className="page-header">
-        {selected && <p className="page-context"><bdi>{selected.label}</bdi></p>}
-        <h1>{t('overview')}</h1>
-        {selected && <p>{t('operationalUnavailable')}</p>}
-      </header>
-      <OperatingScopeStatus />
-    </div>
-  );
 }
 
 export function ApiScopeRegister() {

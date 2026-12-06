@@ -1,0 +1,63 @@
+-- Run only in the disposable browser CI database after first-use setup.
+START TRANSACTION;
+SET @operator = (SELECT F_00 FROM T_10_01_08 WHERE F_01 = 'r02-smoke');
+SET @company = (SELECT F_00 FROM T_10_02_11 WHERE F_01 = 'R02_SMOKE');
+SET @company_role = (
+    SELECT r.F_00
+    FROM T_10_01_15 g
+    JOIN T_10_01_04 r ON r.F_00 = g.F_09
+    WHERE g.F_08 = @operator AND r.F_04 = FALSE AND g.F_03 IS NULL
+);
+INSERT INTO T_10_01_14 (F_01, F_02) VALUES
+    (@company_role, (SELECT F_00 FROM T_10_01_09 WHERE F_01 = 'operating-scope.read')),
+    (@company_role, (SELECT F_00 FROM T_10_01_09 WHERE F_01 = 'overview-inventory.read')),
+    (@company_role, (SELECT F_00 FROM T_10_01_09 WHERE F_01 = 'network.read'));
+
+INSERT INTO T_30_01_01 (F_01, F_04, F_05) VALUES ('R07_TRANSPORT', 'Synthetic transport', TRUE);
+SET @system_type = LAST_INSERT_ID();
+INSERT INTO T_30_01_02 (F_01, F_04, F_05) VALUES ('R07_GAS', 'Synthetic gas pipeline', TRUE);
+SET @pipeline_type = LAST_INSERT_ID();
+INSERT INTO T_30_01_03 (F_01, F_04, F_05) VALUES ('R07_OPERATING', 'Synthetic operating', TRUE);
+SET @operating = LAST_INSERT_ID();
+INSERT INTO T_30_01_04 (F_01, F_04, F_05) VALUES ('R07_LINK', 'Synthetic link', TRUE);
+SET @link_type = LAST_INSERT_ID();
+INSERT INTO T_30_01_05 (F_01, F_04, F_05) VALUES ('R07_FORWARD', 'Synthetic forward direction', TRUE);
+SET @direction = LAST_INSERT_ID();
+
+INSERT INTO T_30_01_06 (F_01, F_04, F_08, F_09, F_10)
+    VALUES ('R07_ALPHA', 'R07 Alpha', @company, @system_type, @operating);
+SET @alpha = LAST_INSERT_ID();
+INSERT INTO T_30_01_06 (F_01, F_04, F_08, F_09, F_10)
+    VALUES ('R07_BETA', 'R07 Beta', @company, @system_type, @operating);
+INSERT INTO T_30_02_01 (F_01, F_04, F_05) VALUES ('STATION', 'Station', TRUE);
+SET @station_type = LAST_INSERT_ID();
+INSERT INTO T_30_02_01 (F_01, F_04, F_05) VALUES ('TERMINAL', 'Terminal', TRUE);
+SET @terminal_type = LAST_INSERT_ID();
+INSERT INTO T_30_02_03 (F_01, F_04, F_05) VALUES ('R07_IN_SERVICE', 'Synthetic in service', TRUE);
+SET @asset_status = LAST_INSERT_ID();
+
+INSERT INTO T_30_02_04 (F_01, F_02, F_09, F_12, F_13)
+    VALUES ('R07_STATION', 'R07 station', @company, @station_type, @asset_status);
+SET @station = LAST_INSERT_ID();
+INSERT INTO T_30_02_04 (F_01, F_02, F_09, F_12, F_13)
+    VALUES ('R07_OUTLET', 'R07 outlet', @company, @terminal_type, @asset_status);
+SET @outlet = LAST_INSERT_ID();
+
+INSERT INTO T_30_01_07 (F_01, F_02, F_03, F_05, F_18, F_19, F_20, F_21, F_22, F_23)
+    VALUES ('R07_PIPE', 'R07 pipeline', 'DN500', 10, @company, @station, @outlet, @alpha, @pipeline_type, @operating);
+INSERT INTO T_30_01_13 (F_01, F_02) VALUES (@station, @alpha), (@outlet, @alpha);
+INSERT INTO T_30_01_10 (F_01, F_02, F_03) VALUES ('R07_FROM', 'R07 station node', @station);
+SET @origin = LAST_INSERT_ID();
+INSERT INTO T_30_01_10 (F_01, F_02, F_03) VALUES ('R07_TO', 'R07 outlet node', @outlet);
+SET @destination = LAST_INSERT_ID();
+INSERT INTO T_30_01_11 (F_01, F_02, F_03, F_04, F_06, F_07)
+    VALUES ('R07_EDGE', @alpha, @origin, @destination, @link_type, @direction);
+
+-- The Network API reads this publication reference. The fixture supplies its retained membership metadata.
+SET @members = CONCAT('PIPELINE_SYSTEM:', @alpha, CHAR(10));
+INSERT INTO T_10_00_01 (F_01, F_02, F_03, F_04, F_05)
+    VALUES ('r07-ci/topology.txt', 'topology.txt', 'text/plain', OCTET_LENGTH(@members), UTC_TIMESTAMP());
+SET @snapshot = LAST_INSERT_ID();
+INSERT INTO T_30_01_14 (F_01, F_02, F_03, F_04, F_05, F_06, F_07)
+    VALUES (2, SHA2(@members, 256), UTC_TIMESTAMP(), @snapshot, 1, @operator, @alpha);
+COMMIT;
