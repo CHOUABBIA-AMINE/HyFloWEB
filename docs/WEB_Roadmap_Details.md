@@ -172,3 +172,35 @@ No new task envelope is approved by the creation of this file. R02 has an existi
 **Browser evidence.** The regular job passed 16 Playwright tests. The four existing live Identity cases passed before seeding. The R07 live workspace case then signed in, chose the populated system, confirmed one system, one pipeline, one station, zero inlet terminals and one outlet terminal in the API and Overview, and opened a graph-linked facility with its system publication reference. Switching from that detail to the second scope returned the operator to Network, cleared the previous facility, displayed an empty graph and showed one system with zero pipelines, stations and terminals.
 
 **Scope.** Synthetic browser fixtures covered paginated search, Engineering register, denied and unavailable responses, and delayed results from a superseded scope or search. Live verification covered Overview row 1, the current graph and the facility inspector. R08 is the next delivery stage for the scoped manual observation API. Transported volumes and personal alarms and tasks have separate roadmap tasks.
+
+## R07.1 — Live 1D Network schematic
+
+**Selection.** Owner `Next`, 2026-12-06, after selecting the nearest Network representation. Register one WEB implementation stage immediately after R07 and before R08. WEB baseline `4ddb966757109ebda46dba5663297dfe66e7a6cd`, parent `06bf4a4cf89ab90bb43196b4b41995b2d6475dfb`, tree `e9756f4d32e481d5c4d5e4b90c256ee38c2d47cc`. [HyFloWEB Build #26](https://github.com/CHOUABBIA-AMINE/HyFloWEB/actions/runs/47641428332) and [HyFloAPI Build #194](https://github.com/CHOUABBIA-AMINE/HyFloAPI/actions/runs/47641430866) passed on the exact R07 closure heads. API closure `3e397e5d6b0cce7183b8883bbb0dc4c8c55e3163`, parent `f8d843ac5c1d920bcb4f848b45d702b9f3df8ef6`, tree `0d3d89faa69b072417be4fbe5fe8d346a10c4671`. [Build #25](https://github.com/CHOUABBIA-AMINE/HyFloWEB/actions/runs/47641028698) already verified the live R07 journey with the R06 API pin `9fa04b8246108b7a9c5ee004ef1f71010a2f4c43`, disposable MySQL 8.4 and two synthetic scopes.
+
+**Outcome.** Add a readable, horizontal schematic to the API-mode `/network` workspace. The same live R06 graph drives the schematic and the existing connection list. Use the earlier [linear demo layout](https://github.com/CHOUABBIA-AMINE/HyFloWEB/blob/b68a077a2d7bb0bc3ec3cffa1a6f0d7f4dfc6e83/src/Workspaces.tsx#L55) as a visual reference. Preserve the recorded from/to direction and display the stored flow-direction code. Use stable server IDs and node labels. A node with a server-supplied facility ID links to the existing facility inspector. Standalone nodes remain readable. Facility-specific categories beyond the supplied node labels can be seen in the inspector. Label the schematic **Not to scale**. It represents current topology and retains the separate latest-published-system reference. Map geometry, elevations and historical graph reconstruction are separate work.
+
+### Nested work
+
+| ID | Deliverable |
+|---|---|
+| R07.1.1 | Render nodes and connections in horizontal lanes. Use a deterministic order for disconnected components, branches, cycles and parallel connections. Draw direction from the graph endpoints. Keep each node discoverable once per diagram, and represent return or cross-lane connections with labeled directed links where a continuous connector would clutter the layout. Use the existing operational scope and graph response for every system. |
+| R07.1.2 | Connect the diagram to the existing facility detail route through native links. Preserve the companion connection list, loading, empty, unavailable and retry behavior. Keep labels localized in English, French and Arabic. On narrow screens, keep the diagram scrollable, keyboard reachable and readable. |
+| R07.1.3 | Extend mocked browser coverage with a branched or cyclic graph, stable order, and stale responses. Extend the pinned live R07 journey to open a facility from the schematic and switch to the existing empty scope. |
+
+**Implementation.** Reuse the scoped read, validated graph DTO, keyed workspace and asset detail navigation. One successful graph load supplies both representations. Use layout ranks for the horizontal axis, branch lanes for paths and stable IDs for ties. Preserve connection labels and directions when a branch rejoins or a cycle closes. Keep SVG or CSS connectors presentational and use semantic DOM content for node links and accessible connection text. No additional API request, package dependency, schema, fixture SQL or product route is required. The existing scope switch cancels old reads and leaves a facility detail route before opening the new graph.
+
+### R07.1 implementation allowlist
+
+| Operation | Exact path | Purpose |
+|---|---|---|
+| Create | `src/NetworkSchematic.tsx` | Render the deterministic schematic and linked facilities from the validated R06 graph. |
+| Update | `src/ApiWorkspaces.tsx` | Insert the schematic in the current Network workspace and reuse the shared graph and inspector links. |
+| Update | `src/styles.css` | Style responsive lanes, directed connections and visible focus. |
+| Update | `src/i18n.ts` | Localize the schematic heading, direction and scale labels. |
+| Update | `tests/workspace.spec.ts` | Exercise the diagram, its branch and cycle behavior, scope switching and a delayed former-scope graph. |
+| Update | `tests/identity.live.spec.ts` | Verify live diagram navigation and the empty-scope transition in the existing R07 journey. |
+| Delete | None | |
+
+**Acceptance.** A browser using the pinned API and disposable MySQL signs in, selects the populated system, reads its schematic, opens a linked facility directly from it and switches to the empty system. The old facility and schematic are cleared, the Network route returns to its empty state, and no diagram is shown until a current graph is available. Controlled browser responses additionally verify branch or cycle readability, directions, keyboard activation, and rejection of stale graph results after a switch. A failed graph request shows the existing unavailable state and retry. Require the production build, ordinary Playwright suite, four live Identity cases and live workspace case to pass on the exact WEB implementation SHA.
+
+**Publication.** Registration commit `docs(roadmap): register R07.1 live Network schematic` appends this envelope and updates the HyFloWEB shared roadmap copy. The HyFloAPI mirror uses `docs(roadmap): synchronize R07.1 schematic planning`. After both documentation checks pass, a subsequent owner `Next` selects `feat(network): draw the live schematic` within the WEB allowlist. R08 follows this work in the delivery sequence.
