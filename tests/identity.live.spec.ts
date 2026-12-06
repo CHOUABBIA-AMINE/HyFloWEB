@@ -191,19 +191,31 @@ test('@r07 opens the live Network and switches to a genuinely empty scope', asyn
     source: 'CURRENT_RECORDS', horizontalReference: null, pipeline,
     segments: [
       { code: 'R07_ROUTE_WEST', points: [
-        { sequence: 1, latitudeDeg: 34, longitudeDeg: 2 },
-        { sequence: 2, latitudeDeg: 34.0125, longitudeDeg: 2.025 },
+        { sequence: 1, latitudeDeg: 34, longitudeDeg: 2, chainageKm: 0, elevationM: 150 },
+        { sequence: 2, latitudeDeg: 34.0125, longitudeDeg: 2.025, chainageKm: 4, elevationM: null },
       ] },
       { code: 'R07_ROUTE_GAP', points: [] },
       { code: 'R07_ROUTE_EAST', points: [
-        { sequence: 1, latitudeDeg: 34.02, longitudeDeg: 2.055 },
-        { sequence: 2, latitudeDeg: 34.03, longitudeDeg: 2.085 },
+        { sequence: 1, latitudeDeg: 34.02, longitudeDeg: 2.055, chainageKm: 6, elevationM: 160 },
+        { sequence: 2, latitudeDeg: 34.03, longitudeDeg: 2.085, chainageKm: 10, elevationM: 162 },
       ] },
     ],
   });
   const map = page.getByRole('img', { name: 'Pipeline route map' });
   await expect(map).toBeVisible();
   await expect(page.getByRole('list', { name: 'Route segments' })).toContainText('Insufficient coordinates');
+
+  await page.getByRole('link', { name: 'Elevation', exact: true }).click();
+  const profile = page.getByRole('region', { name: 'Longitudinal elevation profile' });
+  await expect(profile.getByRole('img', { name: 'Elevation (m) · Chainage (km)' })).toBeVisible();
+  await expect(profile.getByText('Unspecified elevation reference')).toBeVisible();
+  await expect(profile.getByRole('status')).toHaveText('Partial elevation coverage.');
+  await expect(profile.getByRole('listitem')).toHaveText([
+    'R07 west segment1/2 usable samples · Isolated samples',
+    'R07 unsurveyed segment0/0 usable samples · No usable samples',
+    'R07 east segment2/2 usable samples',
+  ]);
+  await expect(page.getByRole('combobox', { name: 'Pipeline', exact: true })).toHaveValue(pipeline.pipelineId);
   const afterSwitch = responseFor(page, '/network/pipelines', 'GET');
   await picker.selectOption({ label: 'R07 Beta' });
   const result = await afterSwitch;
@@ -212,5 +224,6 @@ test('@r07 opens the live Network and switches to a genuinely empty scope', asyn
   await expect(page.getByRole('status')).toHaveText('No pipelines for this operating scope.');
   await expect(page.getByRole('combobox', { name: 'Pipeline', exact: true })).toHaveCount(0);
   await expect(map).toHaveCount(0);
+  await expect(profile).toHaveCount(0);
   await expect(page.getByText('R07 west segment')).toHaveCount(0);
 });

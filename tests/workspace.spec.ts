@@ -1,5 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
+import type { RouteGeometry } from '../src/workspaceApi';
+
 const api = '/hyflo/api/v1';
 const alpha = 'pipeline-system:10';
 const beta = 'pipeline-system:20';
@@ -278,7 +280,7 @@ function mapSegment(segmentId: string, label: string, longitudes: number[]) {
   };
 }
 
-function routeGeometry(scopeId: string, pipeline: ReturnType<typeof mapPipeline>, segments: ReturnType<typeof mapSegment>[]) {
+function routeGeometry(scopeId: string, pipeline: ReturnType<typeof mapPipeline>, segments: RouteGeometry['segments']) {
   return {
     ...context(scopeId), pipeline, source: 'CURRENT_RECORDS',
     horizontalReference: null, elevationReference: null, segments,
@@ -424,4 +426,130 @@ test('shows recoverable map read failures and distinguishes insufficient geometr
   await page.getByRole('button', { name: 'Retry' }).click();
   await expect(page.getByRole('status')).toHaveText('No drawable route for this pipeline.');
   await expect(routeMap(page)).toHaveCount(0);
+});
+
+function elevationSegment(segmentId: string, label: string, pairs: [number | null, number | null][]) {
+  return {
+    segmentId, code: 'SEG_' + segmentId, label, startChainageKm: 0, endChainageKm: 30,
+    points: pairs.map(([chainageKm, elevationM], index) => ({
+      sequence: index + 1, latitudeDeg: 34, longitudeDeg: 2 + 0.01 * index, chainageKm, elevationM,
+    })),
+  };
+}
+
+const elevationPlot = (page: Page) => page.getByRole('img', { name: 'Elevation (m) · Chainage (km)' });
+
+test('shares one pipeline with Map and plots recorded elevation without bridging gaps', async ({ page }) => {
+  let pipelineReads = 0;
+  let geometryReads = 0;
+  await page.route('**' + api + '/network/pipelines?*', (route) => {
+    pipelineReads++;
+    return route.fulfill({ json: { ...context(alpha), items: [westPipeline, eastPipeline], nextAfterId: null } });
+  });
+  await page.route('**' + api + '/network/pipelines/*/geometry?*', (route) => {
+    geometryReads++;
+    const url = new URL(route.request().url());
+    expect(url.pathname).toBe(api + '/network/pipelines/' + eastPipeline.pipelineId + '/geometry');
+    expect(url.searchParams.get('scopeId')).toBe(alpha);
+    return route.fulfill({ json: {
+      ...routeGeometry(alpha, eastPipeline, [
+        elevationSegment('21', 'West elevation reach', [
+          [1, -10], [3, 0], [5, null], [7, 0], [null, 5], [11, 0], [10, -5], [13, -5],
+        ]),
+        elevationSegment('22', 'Unsurveyed elevation reach', []),
+        elevationSegment('23', 'East elevation reach', [[17, 0], [21, 10]]),
+      ]),
+      elevationReference: 'Synthetic vertical reference',
+    } });
+  });
+
+  await signIn(page, '/network?view=elevation');
+  await picker(page).selectOption(alpha);
+  await expect(choosePipeline(page)).toHaveValue('');
+  await choosePipeline(page).selectOption(eastPipeline.pipelineId);
+  const profile = page.getByRole('region', { name: 'Longitudinal elevation profile' });
+  await expect(elevationPlot(page)).toBeVisible();
+  await expect(profile.getByText('Elevation (m)', { exact: true })).toBeVisible();
+  await expect(profile.getByText('Chainage (km)', { exact: true })).toBeVisible();
+  await expect(profile.getByText('Synthetic vertical reference')).toBeVisible();
+  await expect(profile.getByRole('status')).toHaveText('Partial elevation coverage.');
+  await expect(profile.getByRole('listitem')).toHaveText([
+    'West elevation reach6/8 usable samples',
+    'Unsurveyed elevation reach0/0 usable samples · No usable samples',
+    'East elevation reach2/2 usable samples',
+  ]);
+
+  // The fixtures define padded domains x=[0,22] km and y=[-11,11] m.
+  await expect.poll(() => elevationPlot(page).evaluate((element: HTMLCanvasElement) => {
+    const canvas = element.getContext('2d')!;
+    const locations = [[1, -10], [3, 0], [2, -5], [5, 0], [9, 0], [10.5, -2.5], [15, -2.5], [21, 10]];
+    return locations.map(([chainage, elevation]) => canvas.getImageData(
+      Math.floor(element.width * chainage / 22), Math.floor(element.height * (11 - elevation) / 22), 1, 1,
+    ).data[3] > 0);
+  })).toEqual([true, true, true, false, false, false, false, true]);
+
+  await page.getByRole('link', { name: 'Map', exact: true }).click();
+  await expect(routeMap(page)).toBeVisible();
+  await expect(choosePipeline(page)).toHaveValue(eastPipeline.pipelineId);
+  await page.getByRole('link', { name: 'Elevation', exact: true }).click();
+  await expect(elevationPlot(page)).toBeVisible();
+  await expect(choosePipeline(page)).toHaveValue(eastPipeline.pipelineId);
+  expect([pipelineReads, geometryReads]).toEqual([1, 1]);
+});
+
+test('clears elevation on pipeline and scope changes and distinguishes insufficient data', async ({ page }) => {
+  await page.route('**' + api + '/network/pipelines?*', (route) => {
+    const scope = new URL(route.request().url()).searchParams.get('scopeId')!;
+    return route.fulfill({ json: { ...context(scope), items: scope === alpha ? [westPipeline, eastPipeline] : [], nextAfterId: null } });
+  });
+  let entered!: () => void;
+  let release!: () => void;
+  let finished!: () => void;
+  const requested = new Promise<void>((resolve) => { entered = resolve; });
+  const delay = new Promise<void>((resolve) => { release = resolve; });
+  const settled = new Promise<void>((resolve) => { finished = resolve; });
+  let westReads = 0;
+  await page.route('**' + api + '/network/pipelines/*/geometry?*', async (route) => {
+    const id = new URL(route.request().url()).pathname.split('/').at(-2);
+    if (id === eastPipeline.pipelineId) {
+      await route.fulfill({ json: routeGeometry(alpha, eastPipeline, [
+        elevationSegment('11', 'Missing samples', [[null, 12], [5, null]]),
+      ]) });
+      return;
+    }
+    const payload = routeGeometry(alpha, westPipeline, [elevationSegment('12', 'West isolated sample', [[4, 0]])]);
+    if (++westReads === 1) {
+      await route.fulfill({ json: payload });
+      return;
+    }
+    entered();
+    await delay;
+    try {
+      await route.fulfill({ json: payload });
+    } catch {
+      // A switch can abort this request before the intercepted response is sent.
+    } finally {
+      finished();
+    }
+  });
+
+  await signIn(page, '/network?view=elevation');
+  await picker(page).selectOption(alpha);
+  await choosePipeline(page).selectOption(westPipeline.pipelineId);
+  await expect(elevationPlot(page)).toBeVisible();
+  await expect(page.getByText('Unspecified elevation reference')).toBeVisible();
+  await expect(page.getByRole('listitem')).toContainText('Isolated samples');
+  await choosePipeline(page).selectOption(eastPipeline.pipelineId);
+  await expect(page.getByRole('status')).toHaveText('No points with recorded chainage and elevation.');
+  await expect(elevationPlot(page)).toHaveCount(0);
+  await expect(page.getByText('West isolated sample')).toHaveCount(0);
+
+  await choosePipeline(page).selectOption(westPipeline.pipelineId);
+  await requested;
+  await picker(page).selectOption(beta);
+  release();
+  await settled;
+  await expect(page.getByRole('status')).toHaveText('No pipelines for this operating scope.');
+  await expect(elevationPlot(page)).toHaveCount(0);
+  await expect(page.getByText('West isolated sample')).toHaveCount(0);
 });

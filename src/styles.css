@@ -331,3 +331,33 @@ tbody th { font-weight: 600; }
 .map-segments { display: grid; gap: .35rem; padding: 0; margin-block-end: 0; list-style: none; }
 .map-segments li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .2rem 1rem; }
 .map-segments span { color: var(--muted); }
+
+.elevation-profile h2 { margin-block: 0 .25rem; }
+.elevation-chart {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: .35rem .55rem;
+  color: var(--muted);
+  font-size: .85rem;
+}
+.elevation-y-label, .elevation-x-label {
+  grid-column: 2;
+  justify-self: center;
+  color: var(--ink);
+  font-weight: 650;
+  text-align: center;
+}
+.elevation-y-ticks { display: flex; flex-direction: column; justify-content: space-between; align-items: end; }
+.elevation-x-ticks { grid-column: 2; display: flex; justify-content: space-between; }
+.elevation-chart canvas {
+  display: block;
+  inline-size: 100%;
+  block-size: auto;
+  border-inline-start: 1px solid var(--border);
+  border-block-end: 1px solid var(--border);
+  background: linear-gradient(transparent calc(50% - .5px), #dce9e5 50%, transparent calc(50% + .5px)), #f2f8f6;
+}
+@media (max-width: 480px) {
+  .elevation-chart { font-size: .75rem; gap: .3rem; }
+  .elevation-chart canvas { min-block-size: 140px; }
+}

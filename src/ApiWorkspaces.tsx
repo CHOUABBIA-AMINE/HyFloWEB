@@ -2,6 +2,7 @@ import { useCallback, useState, type ReactNode } from 'react';
 import { Link, useLocation, useParams } from 'react-router';
 
 import type { Translate } from './i18n';
+import { NetworkElevationProfile } from './NetworkElevationProfile';
 import { NetworkMap } from './NetworkMap';
 import { NetworkSchematic } from './NetworkSchematic';
 import { useScopedRead } from './useScopedRead';
@@ -70,20 +71,22 @@ export function ApiOverview() {
 
 export function ApiNetwork() {
   const { t } = useWorkspace();
-  const map = new URLSearchParams(useLocation().search).get('view') === 'map';
+  const view = new URLSearchParams(useLocation().search).get('view');
+  const routeView = view === 'map' || view === 'elevation' ? view : undefined;
   return (
     <WorkspacePage title={t('topology')}>
       <nav className="network-views" aria-label={t('networkViews')}>
-        <Link className="secondary" to="/network" aria-current={!map ? 'page' : undefined}>{t('networkSchematic')}</Link>
-        <Link className="secondary" to="/network?view=map" aria-current={map ? 'page' : undefined}>{t('networkMap')}</Link>
+        <Link className="secondary" to="/network" aria-current={!routeView ? 'page' : undefined}>{t('networkSchematic')}</Link>
+        <Link className="secondary" to="/network?view=map" aria-current={view === 'map' ? 'page' : undefined}>{t('networkMap')}</Link>
+        <Link className="secondary" to="/network?view=elevation" aria-current={view === 'elevation' ? 'page' : undefined}>{t('networkElevation')}</Link>
         <Link className="secondary" to="/network/assets">{t('table')}</Link>
       </nav>
-      {map ? <ApiNetworkMap /> : <ApiNetworkSchematic />}
+      {routeView ? <ApiNetworkRoute view={routeView} /> : <ApiNetworkSchematic />}
     </WorkspacePage>
   );
 }
 
-function ApiNetworkMap() {
+function ApiNetworkRoute({ view }: { view: 'map' | 'elevation' }) {
   const { operatingScopes, readWorkspace, language, t } = useWorkspace();
   const scopeId = operatingScopes?.selectedId;
   const [pipelineId, setPipelineId] = useState('');
@@ -122,7 +125,9 @@ function ApiNetworkMap() {
       <ReadStatus result={route} t={t} />
       {route.value && <>
         <RevisionReference revision={route.value.latestPublishedRevision} />
-        <NetworkMap route={route.value} language={language} t={t} />
+        {view === 'map'
+          ? <NetworkMap route={route.value} language={language} t={t} />
+          : <NetworkElevationProfile route={route.value} language={language} t={t} />}
       </>}
     </>
   );
