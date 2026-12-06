@@ -85,3 +85,35 @@ No new task envelope is approved by the creation of this file. R02 has an existi
 **Status.** Completed. [HyFloWEB Build #14](https://github.com/CHOUABBIA-AMINE/HyFloWEB/actions/runs/47117179353) verified the full lane on implementation SHA `07d0b2502e7f3bf27547a1b0af1c445571eff726`. All eight routing fixtures, browser verification, live Identity and the final result passed.
 
 **Documentation lane evidence.** [HyFloWEB Build #15](https://github.com/CHOUABBIA-AMINE/HyFloWEB/actions/runs/47117877010) completed successfully on Markdown-only commit [`345c64696f88e901f0882a116469b94b87a28796`](https://github.com/CHOUABBIA-AMINE/HyFloWEB/commit/345c64696f88e901f0882a116469b94b87a28796). The route selected `docs`, the documentation job checked `docs/WEB_Roadmap_Details.md`, and the final result passed. Both `verify` and `live-identity` were skipped. The next delivery selection is HyFloAPI R03 envelope registration.
+
+## R04 — Select an authorized operating scope
+
+**Selection.** Owner `Next`, 2026-12-06. Register the implementation envelope in HyFloWEB. The WEB baseline is `057e54a8e2ed16dfafba368d0182a2830679e362`, parent `b6ca65042dbc36774a3eba2cd69b8fa634e21cad`, tree `ab36225397b2cef1dd50b03d9c6f5ad965f68e2d`. [HyFloWEB Build #17](https://github.com/CHOUABBIA-AMINE/HyFloWEB/actions/runs/47630403466) and [HyFloAPI Build #186](https://github.com/CHOUABBIA-AMINE/HyFloAPI/actions/runs/47630402061) passed their documentation lanes on the exact R03 closure heads. The API closure head is `6195e5164baf118e1f1d251ee9e05c5b9ea886d4`, parent `f69d56f4e25ce05d9d5955e6d2f091410de56698`, tree `ea95b61fd7b2779a09d65910ff7f190682fe9233`. R02 supplies the authenticated browser session. R03 supplies the operating-scope contract and passed [HyFloAPI Build #185](https://github.com/CHOUABBIA-AMINE/HyFloAPI/actions/runs/47538695067) on `f69d56f4e25ce05d9d5955e6d2f091410de56698`.
+
+**Outcome.** After sign-in in API mode, users can choose a pipeline system they are authorized to operate and review their available systems in the read-only scope register. Reuse the header picker and the existing `/administration` route for the register. Keep the API selection in memory for the current session. Select the only scope automatically when the complete list has one entry. When several scopes exist, ask the operator to choose. On a switch, replace the displayed scope context and remount the scoped outlet so prior workspace state clears. Provide the server-issued ID in the API workspace context for later operational reads. R05–R07 deliver the inventory, graph and asset calls. Preserve the independent demo picker, fixtures and browser preferences.
+
+**API contract.** Use the existing same-origin proxy for authenticated `GET /hyflo/api/v1/me/operating-scopes` and pin live verification to `f69d56f4e25ce05d9d5955e6d2f091410de56698`. Consume `items[]` with string `scopeId` and `label`, plus nullable decimal-string `nextAfterId`. Keep IDs and cursors as strings. Send `afterId` only on continuation. Show the first page promptly and let users load additional pages from the register. Share the same options with the picker. Guard against repeated cursors, duplicate IDs and unusable responses. Use the existing in-memory session and token rotation for requests. Keep tokens inside the session hook and reuse the current single-flight refresh on an authentication failure when the session can still refresh. Limit a scope read to one retry after refresh.
+
+**Workspace behavior.** Show localized loading, empty, denied and unavailable states, with a retry for a failed read. An empty list permits profile and logout. Reload the register from page one to recheck access. Clear any prior selection and pending scope state on session exit or replacement. Ignore late responses from an older session or superseded load, including continuation responses. If reload invalidates the selection, clear the affected workspace state and determine the selection from the new authorized results. HyFloAPI remains authoritative for grants and resource access. No browser-side grant editing, new backend endpoint, schema change, or demo substitution in API mode.
+
+### R04 implementation allowlist
+
+| Operation | Exact path | Purpose |
+|---|---|---|
+| Create | `src/useOperatingScopes.ts` | Own the API-mode page, request lifecycle and selection state. |
+| Update | `src/identityApi.ts` | Read and validate the R03 response through the existing request path. |
+| Update | `src/useApiSession.ts` | Supply a session-bound scope read with bounded refresh and stale-session protection. |
+| Update | `src/App.tsx` | Pass live scope state into the shell and enable the API-mode read-only register. |
+| Update | `src/Shell.tsx` | Render live picker options and reset the scoped outlet on a selection change. |
+| Update | `src/Navigation.tsx` | Expose the read-only scope register in API mode. |
+| Update | `src/Workspaces.tsx` | Render the current scope context and the live register, with reload and continuation. |
+| Update | `src/i18n.ts` | Provide English, French and Arabic scope states and actions. |
+| Update | `src/styles.css` | Fit the picker and register controls into the existing responsive shell. |
+| Update | `tests/identity.spec.ts` | Cover picker, register, paging, failures and late responses using controlled browser fixtures. |
+| Update | `tests/identity.live.spec.ts` | Verify the live empty-scope response through the Vite proxy after synthetic sign-in. |
+| Update | `.github/workflows/build.yml` | Move the existing live backend pin to the accepted R03 API SHA. |
+| Delete | None | |
+
+**Acceptance.** The deterministic API-mode browser suite must cover initial loading, a sole scope, multiple scopes and switching, pagination using the returned cursor, an empty list, a failed load and retry, and rejection of stale results after reload or session exit. Verify the visible selected system changes and prior context is cleared. A delayed response must not restore the old state. Verify the live browser receives HTTP 200 with the empty R03 page from the pinned HyFloAPI and displays the empty state while keeping profile and logout usable. Reuse the existing disposable MySQL and first-use account. Multiple-scope UI coverage uses browser fixtures. Backend grant isolation and multiple authorized scopes are covered by R03's MySQL tests; operational result switching is verified when R07 wires the first live reads. Require `npm run build`, ordinary Playwright verification and the live Identity job to pass on the exact WEB implementation SHA.
+
+**Publication.** Registration appends only to `docs/WEB_Roadmap_Details.md` with commit `docs(roadmap): register R04 operating scope selector envelope`. Verify the documentation lane before a subsequent owner `Next` selects implementation with commit `feat(workspace): select authorized operating scopes`.
