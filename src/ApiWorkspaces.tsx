@@ -2,6 +2,7 @@ import { useCallback, useState, type ReactNode } from 'react';
 import { Link, useLocation, useParams } from 'react-router';
 
 import type { Translate } from './i18n';
+import { NetworkSchematic } from './NetworkSchematic';
 import { useScopedRead } from './useScopedRead';
 import {
   appendAssetPage, decodeAssetDetail, decodeAssetPage, decodeGraph, decodeInventory,
@@ -83,15 +84,18 @@ export function ApiNetwork() {
         <p className="network-reference">{t('currentTopology')}</p>
         <RevisionReference revision={graph.value.latestPublishedRevision} />
         {graph.value.connections.length === 0 ? <p role="status">{t('emptyNetwork')}</p> : (
-          <ul className="network-connections" aria-label={t('networkConnections')}>
-            {graph.value.connections.map((edge) => (
-              <li key={edge.connectionId} className="panel network-connection">
-                <span className="network-endpoint"><span>{t('connectionFrom')}</span>{endpoint(edge.from)}</span>
-                <span className="network-endpoint"><span>{t('connectionTo')}</span>{endpoint(edge.to)}</span>
-                <span className="network-edge-label"><bdi>{edge.code}</bdi> · <bdi>{edge.connectionTypeCode}</bdi> · <bdi>{edge.flowDirectionCode}</bdi></span>
-              </li>
-            ))}
-          </ul>
+          <>
+            <NetworkSchematic nodes={graph.value.nodes} connections={graph.value.connections} assetLink={assetLink} t={t} />
+            <ul className="network-connections" aria-label={t('networkConnections')}>
+              {graph.value.connections.map((edge) => (
+                <li key={edge.connectionId} className="panel network-connection">
+                  <span className="network-endpoint"><span>{t('connectionFrom')}</span>{endpoint(edge.from)}</span>
+                  <span className="network-endpoint"><span>{t('connectionTo')}</span>{endpoint(edge.to)}</span>
+                  <span className="network-edge-label"><bdi>{edge.code}</bdi> · <bdi>{edge.connectionTypeCode}</bdi> · <bdi>{edge.flowDirectionCode}</bdi></span>
+                </li>
+              ))}
+            </ul>
+          </>
         )}
       </>}
     </WorkspacePage>

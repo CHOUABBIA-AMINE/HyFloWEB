@@ -140,7 +140,9 @@ test('@r07 opens the live Network and switches to a genuinely empty scope', asyn
   const alphaGraph = responseFor(page, '/network/graph', 'GET');
   await page.getByRole('link', { name: 'Network topology' }).click();
   expect((await alphaGraph).status()).toBe(200);
-  await page.getByRole('link', { name: 'R07 station node' }).click();
+  const schematic = page.getByRole('region', { name: 'Network schematic' });
+  await expect(schematic.getByText('Not to scale')).toBeVisible();
+  await schematic.getByRole('link', { name: /R07 station node/ }).click();
   await expect(page.getByRole('heading', { name: 'R07 station' })).toBeVisible();
   await expect(page.getByText('Latest published system revision', { exact: false })).toContainText('2');
 
@@ -151,6 +153,7 @@ test('@r07 opens the live Network and switches to a genuinely empty scope', asyn
   expect(await empty.json()).toMatchObject({ nodes: [], connections: [], latestPublishedRevision: null });
   await expect(page).toHaveURL(/\/network$/);
   await expect(page.getByRole('status')).toHaveText('No connections for this operating scope.');
+  await expect(schematic).toHaveCount(0);
   await expect(page.getByText('R07 station', { exact: false })).toHaveCount(0);
 
   const betaInventory = responseFor(page, '/overview/inventory', 'GET');

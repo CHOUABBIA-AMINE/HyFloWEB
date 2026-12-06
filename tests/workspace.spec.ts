@@ -80,13 +80,18 @@ test('shows scoped inventory, follows a graph facility and clears it on a scope 
   await page.getByRole('button', { name: 'Network', exact: true }).click();
   await page.getByRole('link', { name: 'Network topology' }).click();
   await expect(page.getByRole('list', { name: 'Network connections' })).toContainText('FORWARD');
-  await page.getByRole('link', { name: 'Alpha station node' }).click();
+  const schematic = page.getByRole('region', { name: 'Network schematic' });
+  await expect(schematic.getByText('Not to scale')).toBeVisible();
+  const node = schematic.getByRole('link', { name: /Alpha station node/ });
+  await node.focus();
+  await node.press('Enter');
   await expect(page.getByRole('heading', { name: 'Alpha station' })).toBeVisible();
   await expect(page.getByText('Latest published system revision', { exact: false })).toBeVisible();
 
   await picker(page).selectOption(beta);
   await expect(page).toHaveURL(/\/network$/);
   await expect(page.getByRole('status')).toHaveText('No connections for this operating scope.');
+  await expect(schematic).toHaveCount(0);
   await expect(page.getByText('Alpha station', { exact: false })).toHaveCount(0);
   expect(detailScopes).toEqual([alpha]);
   await page.getByRole('link', { name: 'Overview' }).click();
@@ -184,4 +189,78 @@ test('searches and pages the facility register and rejects a denied inspector re
   await page.getByRole('link', { name: 'Alpha station' }).click();
   await expect(page.getByRole('alert')).toHaveText('This data is unavailable to your account.');
   await expect(page.getByText('STATION_31')).toHaveCount(0);
+});
+
+test('lays out a branch, a return and parallel connections in stable schematic order', async ({ page }) => {
+  const source = graph(alpha);
+  const branch = { nodeId: '23', code: 'N23', label: 'Branch endpoint', assetId: null };
+  const branchEdge = {
+    connectionId: '13', code: 'BRANCH', fromNodeId: '21', toNodeId: '23',
+    connectionTypeCode: 'PIPE', flowDirectionCode: 'FORWARD',
+  };
+  const loop = { ...branchEdge, connectionId: '14', code: 'RETURN', fromNodeId: '23', toNodeId: '21',
+    flowDirectionCode: 'RETURN_FLOW' };
+  const parallel = { ...source.connections[0], connectionId: '15', code: 'PARALLEL' };
+  await page.route('**' + api + '/network/graph?*', (route) => route.fulfill({ json: {
+    ...source, nodes: [branch, ...[...source.nodes].reverse()],
+    connections: [parallel, loop, branchEdge, ...source.connections],
+  } }));
+
+  await signIn(page, '/network');
+  await picker(page).selectOption(alpha);
+  const schematic = page.getByRole('region', { name: 'Network schematic' });
+  const cards = schematic.locator('.schematic-nodes > li');
+  await expect(cards.locator('bdi')).toHaveText(['Alpha station node', 'Alpha endpoint', 'Branch endpoint']);
+  const boxes = await cards.evaluateAll((items) => items.map((item) => {
+    const { x, y } = item.getBoundingClientRect();
+    return { x, y };
+  }));
+  expect(boxes[1].x).toBeGreaterThan(boxes[0].x);
+  expect(boxes[2].x).toBe(boxes[1].x);
+  expect(boxes[2].y).toBeGreaterThan(boxes[1].y);
+  const alternate = schematic.getByRole('list', { name: 'Return and parallel connections' });
+  await expect(alternate).toContainText('PARALLEL');
+  await expect(alternate).toContainText('From Branch endpoint');
+  await expect(alternate).toContainText('To Alpha station node');
+  await expect(alternate).toContainText('RETURN_FLOW');
+});
+
+test('ignores a delayed graph after switching to an empty system', async ({ page }) => {
+  let release!: () => void;
+  let settle!: () => void;
+  let betaReads = 0;
+  const delayed = new Promise<void>((resolve) => { release = resolve; });
+  const finished = new Promise<void>((resolve) => { settle = resolve; });
+  await page.route('**' + api + '/network/graph?*', async (route) => {
+    const scope = new URL(route.request().url()).searchParams.get('scopeId');
+    if (scope === alpha) {
+      await delayed;
+      try {
+        await route.fulfill({ json: graph(alpha) });
+      } catch {
+        // The stale request may already have been aborted.
+      } finally {
+        settle();
+      }
+      return;
+    }
+    betaReads += 1;
+    if (betaReads === 1) await route.fulfill({ status: 503 });
+    else await route.fulfill({ json: graph(beta) });
+  });
+  await signIn(page, '/network');
+  const started = page.waitForRequest((request) => request.url().includes('/network/graph'));
+  await picker(page).selectOption(alpha);
+  await started;
+  await expect(page.getByRole('status')).toHaveText('Loading workspace data…');
+  const schematic = page.getByRole('region', { name: 'Network schematic' });
+  await expect(schematic).toHaveCount(0);
+  await picker(page).selectOption(beta);
+  await expect(page.getByRole('alert')).toHaveText('Workspace data could not be loaded.');
+  await expect(schematic).toHaveCount(0);
+  await page.getByRole('button', { name: 'Retry' }).click();
+  await expect(page.getByRole('status')).toHaveText('No connections for this operating scope.');
+  release();
+  await finished;
+  await expect(schematic).toHaveCount(0);
 });
