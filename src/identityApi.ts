@@ -4,6 +4,16 @@ export interface AccountProfile {
   email: string | null;
 }
 
+export interface OperatingScope {
+  scopeId: string;
+  label: string;
+}
+
+export interface OperatingScopePage {
+  items: OperatingScope[];
+  nextAfterId: string | null;
+}
+
 export interface Tokens {
   accessToken: string;
   refreshToken: string;
@@ -17,10 +27,11 @@ export class IdentityApiError extends Error {
   }
 }
 
-async function request(path: string, options: { access?: string; body?: object; logout?: true } = {}) {
+async function request(path: string, options: { access?: string; body?: object; logout?: true; signal?: AbortSignal } = {}) {
   const headers = new Headers({ Accept: 'application/json' });
   if (options.access) headers.set('Authorization', 'Bearer ' + options.access);
   if (options.body) headers.set('Content-Type', 'application/json');
+  const timeout = AbortSignal.timeout(10_000);
   const response = await fetch('/hyflo/api/v1' + path, {
     method: options.body || options.logout ? 'POST' : 'GET',
     headers,
@@ -28,7 +39,7 @@ async function request(path: string, options: { access?: string; body?: object; 
     cache: 'no-store',
     credentials: 'omit',
     redirect: 'error',
-    signal: AbortSignal.timeout(10_000),
+    signal: options.signal ? AbortSignal.any([options.signal, timeout]) : timeout,
   });
   if (!response.ok) throw new IdentityApiError(response.status);
   return response;
@@ -46,7 +57,26 @@ async function issue(path: '/auth/login' | '/auth/refresh', body: object): Promi
   return { accessToken: value.accessToken, refreshToken: value.refreshToken, accessExpiresAt, sessionExpiresAt };
 }
 
+const positiveId = /^[1-9][0-9]{0,18}$/;
+const operatingScopeId = /^pipeline-system:[1-9][0-9]{0,18}$/;
+
+async function operatingScopes(access: string, afterId: string | null, signal: AbortSignal): Promise<OperatingScopePage> {
+  const query = afterId === null ? '' : '?' + new URLSearchParams({ afterId });
+  const value = await (await request('/me/operating-scopes' + query, { access, signal })).json();
+  const validItem = (item: unknown): item is OperatingScope =>
+    typeof item === 'object' && item !== null && 'scopeId' in item && 'label' in item &&
+    typeof item.scopeId === 'string' && operatingScopeId.test(item.scopeId) &&
+    typeof item.label === 'string' && Boolean(item.label.trim());
+  if (!Array.isArray(value?.items) || value.items.length > 100 || !value.items.every(validItem) ||
+      (value.nextAfterId !== null && (typeof value.nextAfterId !== 'string' ||
+        !positiveId.test(value.nextAfterId) || value.items.length === 0))) {
+    throw new Error('Invalid operating scope response');
+  }
+  return { items: value.items.map(({ scopeId, label }: OperatingScope) => ({ scopeId, label })), nextAfterId: value.nextAfterId };
+}
+
 export const identityApi = {
+  operatingScopes,
   login: (username: string, password: string) => issue('/auth/login', { username, password }),
   refresh: (refreshToken: string) => issue('/auth/refresh', { refreshToken }),
   logout: async (access: string) => { await request('/auth/logout', { access, logout: true }); },

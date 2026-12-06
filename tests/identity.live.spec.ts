@@ -52,6 +52,7 @@ test('loads the live profile, rotates tokens, and revokes the session at logout'
   await expect(page).toHaveURL(/\/login$/);
   const login = responseFor(page, '/auth/login');
   const profile = responseFor(page, '/me/profile', 'GET');
+  const scopes = responseFor(page, '/me/operating-scopes', 'GET');
   const refresh = responseFor(page, '/auth/refresh');
   await signIn(page, smokePassword());
 
@@ -59,6 +60,12 @@ test('loads the live profile, rotates tokens, and revokes the session at logout'
   expect((await profile).status()).toBe(200);
   await expect(page.getByRole('heading', { name: 'Profile' })).toBeVisible();
   await expect(page.getByText(email, { exact: true })).toBeVisible();
+  const scopeResponse = await scopes;
+  expect(scopeResponse.status()).toBe(200);
+  expect(await scopeResponse.json()).toEqual({ items: [], nextAfterId: null });
+  await page.getByRole('link', { name: 'Operating scopes' }).click();
+  await expect(page.getByRole('status')).toHaveText('No operating scopes are assigned to your account.');
+  await expect(page.getByRole('combobox', { name: 'Operating scope' })).toHaveCount(0);
 
   const rotated = await issuedTokens(await refresh);
   // Compare without including token values in assertion output.

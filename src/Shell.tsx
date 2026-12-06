@@ -10,9 +10,11 @@ import { languages, type Language, type Translate } from './i18n';
 
 import { activeGroup, Navigation } from './Navigation';
 import { ProfileMenu } from './ProfileMenu';
+import type { useOperatingScopes } from './useOperatingScopes';
 
 export interface WorkspaceContext {
-  scope: DemoScope;
+  demoScope?: DemoScope;
+  operatingScopes?: ReturnType<typeof useOperatingScopes>;
   t: Translate;
   language: Language;
 }
@@ -40,13 +42,13 @@ export function LanguagePicker({ language, onChange, t }: {
   );
 }
 
-export function Shell({ language, onLanguage, onScope, onSignOut, scope, demoMode, profile, t }: WorkspaceContext & {
+export function Shell({ language, onLanguage, onScope, onSignOut, demoScope, operatingScopes, profile, t }: WorkspaceContext & {
   onLanguage: (value: Language) => void;
-  demoMode: boolean;
   profile?: AccountProfile;
   onScope: (id: string) => void;
   onSignOut: () => void;
 }) {
+  const demoMode = demoScope !== undefined;
   const location = useLocation();
   const [mobile, setMobile] = useState(() => matchMedia('(max-width: 760px)').matches);
   const [collapsed, setCollapsed] = useState(false);
@@ -98,16 +100,19 @@ export function Shell({ language, onLanguage, onScope, onSignOut, scope, demoMod
           <Brand />
         </div>
         <div className="topbar-controls">
-          {demoMode && <>
-            <span className="demo-label">{t('demo')}</span>
+          {demoMode && <span className="demo-label">{t('demo')}</span>}
+          {(demoScope || (operatingScopes && operatingScopes.items.length > 0)) && (
             <label className="picker scope-picker">
               <span className="sr-only">{t('scope')}</span>
-              <select value={scope.id} onChange={(event) => onScope(event.target.value)}>
-                {scopes.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+              <select value={demoScope?.id ?? operatingScopes?.selectedId ?? ''} onChange={(event) => onScope(event.target.value)}>
+                {demoScope ? scopes.map((item) => <option key={item.id} value={item.id}>{item.name}</option>) : <>
+                  <option value="" disabled>{t('chooseScope')}</option>
+                  {operatingScopes?.items.map((item) => <option key={item.scopeId} value={item.scopeId}>{item.label}</option>)}
+                </>}
               </select>
               <ExpandMore fontSize="small" />
             </label>
-          </>}
+          )}
           <LanguagePicker language={language} onChange={onLanguage} t={t} />
           {demoMode && <NavLink className="icon-button notification-shortcut" to="/notifications" aria-label={t('notification')}><NotificationsNone /></NavLink>}
           <ProfileMenu username={profile?.username} t={t} rtl={language === 'ar'} onSignOut={onSignOut} />
@@ -115,7 +120,7 @@ export function Shell({ language, onLanguage, onScope, onSignOut, scope, demoMod
       </header>
       <aside className="sidebar" id="desktop-nav"><Navigation demoMode={demoMode} t={t} expanded={collapsed ? undefined : expanded} onToggle={toggleGroup} /></aside>
       <main id="workspace" tabIndex={-1} className="workspace">
-        <Outlet key={scope.id} context={{ scope, t, language } satisfies WorkspaceContext} />
+        <Outlet key={demoScope?.id ?? operatingScopes?.selectedId} context={{ demoScope, operatingScopes, t, language } satisfies WorkspaceContext} />
       </main>
       {navigationOpen && mobile && (
         <Dialog title={t('workspace')} onClose={() => setNavigationOpen(false)} placement="start" t={t}>

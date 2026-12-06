@@ -1,17 +1,18 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { Message } from './i18n';
-import { identityApi, IdentityApiError, type AccountProfile, type Tokens } from './identityApi';
+import { identityApi, IdentityApiError, type AccountProfile, type OperatingScopePage, type Tokens } from './identityApi';
 
 export function useApiSession() {
   const tokens = useRef<Tokens | null>(null);
+  const session = useRef(0);
   const rotation = useRef<Promise<Tokens> | null>(null);
   const [profile, setProfile] = useState<AccountProfile>();
   const [schedule, setSchedule] = useState<Tokens>();
   const [notice, setNotice] = useState<Message>();
   const [closing, setClosing] = useState(false);
 
-  function rotate(current: Tokens) {
+  const rotate = useCallback((current: Tokens) => {
     if (rotation.current) return rotation.current;
     const pending = identityApi.refresh(current.refreshToken).then((next) => {
       if (tokens.current === current) {
@@ -24,7 +25,7 @@ export function useApiSession() {
     });
     rotation.current = pending;
     return pending;
-  }
+  }, []);
 
   useEffect(() => {
     if (!schedule) return;
@@ -42,19 +43,21 @@ export function useApiSession() {
           if (tokens.current !== schedule) return;
         }
       }
+      session.current += 1;
       tokens.current = null;
       setSchedule(undefined);
       setProfile(undefined);
       setNotice('sessionEnded');
     }, Math.max(0, deadline - now - advance));
     return () => clearTimeout(id);
-  }, [schedule]);
+  }, [schedule, rotate]);
 
   async function signIn(username: string, password: string) {
     setNotice(undefined);
     const issued = await identityApi.login(username, password);
     try {
       const account = await identityApi.profile(issued.accessToken);
+      session.current += 1;
       tokens.current = issued;
       setProfile(account);
       setSchedule(issued);
@@ -66,6 +69,7 @@ export function useApiSession() {
 
   async function signOut() {
     const previous = tokens.current;
+    session.current += 1;
     tokens.current = null;
     setSchedule(undefined);
     setProfile(undefined);
@@ -91,5 +95,32 @@ export function useApiSession() {
     }
   }
 
-  return { profile, signIn, signOut, notice, closing };
+  const readOperatingScopes = useCallback(async (afterId: string | null, signal: AbortSignal) => {
+    const generation = session.current;
+    const initial = tokens.current;
+    if (!initial) throw new IdentityApiError(401);
+
+    const ensureCurrent = () => {
+      signal.throwIfAborted();
+      if (session.current !== generation) throw new DOMException('Session changed', 'AbortError');
+    };
+
+    let page: OperatingScopePage;
+    try {
+      page = await identityApi.operatingScopes(initial.accessToken, afterId, signal);
+    } catch (error) {
+      ensureCurrent();
+      const current = tokens.current;
+      if (!(error instanceof IdentityApiError) || error.status !== 401 ||
+          !current || current.sessionExpiresAt <= Date.now()) throw error;
+      const usable = current === initial ? await rotate(current) : current;
+      ensureCurrent();
+      page = await identityApi.operatingScopes(usable.accessToken, afterId, signal);
+    }
+
+    ensureCurrent();
+    return page;
+  }, [rotate]);
+
+  return { profile, signIn, signOut, notice, closing, readOperatingScopes };
 }

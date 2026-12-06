@@ -31,6 +31,11 @@ const entries: readonly (Destination | Group)[] = [
   { path: '/administration', label: 'admin', icon: People },
 ];
 
+const apiEntries: readonly Destination[] = [
+  { path: '/overview', label: 'overview', icon: Speed },
+  { path: '/administration', label: 'scopeRegister', icon: People },
+];
+
 export function activeGroup(pathname: string) {
   return entries.find((entry): entry is Group => 'children' in entry && entry.children.some(
     ({ path, end }) => matchPath({ path, end: end ?? false }, pathname),
@@ -56,7 +61,7 @@ export function Navigation({ demoMode, t, expanded, onToggle, onNavigate }: {
   return (
     <nav className="navigation" aria-label={t('workspace')}>
       <p className="nav-label">{t('workspace')}</p>
-      {(demoMode ? entries : entries.slice(0, 1)).map((entry) => {
+      {(demoMode ? entries : apiEntries).map((entry) => {
         if ('path' in entry) return destination(entry);
         const { id, icon: GroupIcon, label, children } = entry;
         const open = expanded === id;

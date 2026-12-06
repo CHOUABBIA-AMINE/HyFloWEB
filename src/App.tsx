@@ -6,8 +6,9 @@ import { languages, translator, type Language, type Translate } from './i18n';
 import { LoginPage } from './LoginPage';
 import { Shell } from './Shell';
 import { useApiSession } from './useApiSession';
+import { useOperatingScopes } from './useOperatingScopes';
 import { IdentityApiError } from './identityApi';
-import { AssetRecord, Engineering, Missing, Network, Operations, Overview, Profile, ScopeRegister, Updates, Work } from './Workspaces';
+import { ApiOverview, ApiScopeRegister, AssetRecord, Engineering, Missing, Network, Operations, Overview, Profile, ScopeRegister, Updates, Work } from './Workspaces';
 
 const demoMode = import.meta.env.VITE_HYFLO_AUTH !== 'api';
 
@@ -53,6 +54,7 @@ class RuntimeBoundary extends Component<{ children: ReactNode; t: Translate }, {
 export function App() {
   const [demoEntered, setDemoEntered] = useState(() => demoMode && readPreference(sessionKey) === 'entered');
   const api = useApiSession();
+  const operatingScopes = useOperatingScopes(demoMode ? undefined : api.profile, api.readOperatingScopes);
   const entered = demoMode ? demoEntered : Boolean(api.profile);
   const [language, setLanguage] = useState<Language>(
     () => languages.find((option) => option === readPreference(localeKey)) ?? 'en',
@@ -104,6 +106,10 @@ export function App() {
   };
 
   const changeScope = (id: string) => {
+    if (!demoMode) {
+      operatingScopes.select(id);
+      return;
+    }
     if (!scopes.some((item) => item.id === id) || id === scopeId) return;
     storePreference(scopeKey, id);
     setScopeId(id);
@@ -120,14 +126,11 @@ export function App() {
           <LoginPage language={language} onLanguage={setLanguage} onSignIn={enter} demoMode={demoMode} closing={api.closing} notice={api.notice} t={t} />
         )} />
         <Route element={entered ? (
-          <Shell language={language} onLanguage={setLanguage} onScope={changeScope} onSignOut={signOut} scope={scope} demoMode={demoMode} profile={api.profile} t={t} />
+          <Shell language={language} onLanguage={setLanguage} onScope={changeScope} onSignOut={signOut} demoScope={demoMode ? scope : undefined} operatingScopes={demoMode ? undefined : operatingScopes} profile={api.profile} t={t} />
         ) : <Navigate to="/login" replace state={{ returnTo: location.pathname + location.search + location.hash }} />}>
           <Route index element={<Navigate to="/overview" replace />} />
-          <Route path="overview" element={demoMode ? <Overview /> : (
-            <div className="page">
-              <header className="page-header"><h1>{t('overview')}</h1><p>{t('operationalUnavailable')}</p></header>
-            </div>
-          )} />
+          <Route path="overview" element={demoMode ? <Overview /> : <ApiOverview />} />
+          <Route path="administration" element={demoMode ? <ScopeRegister /> : <ApiScopeRegister />} />
           <Route path="profile" element={<Profile account={api.profile} />} />
           {demoMode && <>
             <Route path="network" element={<Network />} />
@@ -137,7 +140,6 @@ export function App() {
             <Route path="engineering" element={<Engineering />} />
             <Route path="work" element={<Work />} />
             <Route path="notifications" element={<Updates />} />
-            <Route path="administration" element={<ScopeRegister />} />
           </>}
           <Route path="*" element={<Missing />} />
         </Route>

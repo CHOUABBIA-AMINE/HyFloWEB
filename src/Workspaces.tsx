@@ -20,13 +20,19 @@ function useWorkspace() {
   return useOutletContext<WorkspaceContext>();
 }
 
+function useDemoWorkspace() {
+  const { demoScope, t, language } = useWorkspace();
+  if (!demoScope) throw new Error('Demo scope is unavailable');
+  return { scope: demoScope, t, language };
+}
+
 function Page({ title, description, children, wide = false }: {
   title: string;
   description: string;
   children: ReactNode;
   wide?: boolean;
 }) {
-  const { scope, t } = useWorkspace();
+  const { scope, t } = useDemoWorkspace();
   return (
     <div className={wide ? 'page page-wide' : 'page'}>
       <header className="page-header">
@@ -98,7 +104,7 @@ function ActivityItems({ t }: { t: Translate }) {
 }
 
 export function Overview() {
-  const { scope, t, language } = useWorkspace();
+  const { scope, t, language } = useDemoWorkspace();
   const number = new Intl.NumberFormat(language);
   const date = new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeZone: 'UTC' });
   const stations = scope.assets.filter(({ kind }) => kind === 'station').length;
@@ -194,7 +200,7 @@ function AssetTable({ assets, t, onSelect }: { assets: readonly Asset[]; t: Tran
 }
 
 export function Network({ assetsOnly = false }: { assetsOnly?: boolean }) {
-  const { scope, t } = useWorkspace();
+  const { scope, t } = useDemoWorkspace();
   const [selected, setSelected] = useState<Asset>();
   return (
     <Page title={t(assetsOnly ? 'table' : 'network')}
@@ -233,7 +239,7 @@ function AssetSearch({ scope, t, onSelect, showHeading }: {
 }
 
 export function AssetRecord() {
-  const { scope, t } = useWorkspace();
+  const { scope, t } = useDemoWorkspace();
   const { id } = useParams();
   const asset = scope.assets.find((item) => item.id === id);
   if (!asset) return <Missing />;
@@ -245,7 +251,7 @@ export function AssetRecord() {
 }
 
 export function Operations() {
-  const { scope, t, language } = useWorkspace();
+  const { scope, t, language } = useDemoWorkspace();
   const formatter = new Intl.NumberFormat(language);
   return (
     <Page title={t('operations')} description={t('operationsIntro')}>
@@ -269,7 +275,7 @@ export function Operations() {
 }
 
 export function Engineering() {
-  const { scope, t } = useWorkspace();
+  const { scope, t } = useDemoWorkspace();
   return (
     <Page title={t('engineering')} description={t('engineeringIntro')}>
       <section className="panel"><AssetTable assets={scope.assets} t={t} /></section>
@@ -278,7 +284,7 @@ export function Engineering() {
 }
 
 export function Work() {
-  const { scope, t } = useWorkspace();
+  const { scope, t } = useDemoWorkspace();
   return (
     <Page title={t('work')} description={t('workIntro')}>
       <ul className="panel work-list">
@@ -306,6 +312,59 @@ export function ScopeRegister() {
         </table>
       </section>
     </Page>
+  );
+}
+
+function OperatingScopeStatus() {
+  const { operatingScopes, t } = useWorkspace();
+  if (!operatingScopes) return null;
+  const { loading, error, items, selected, retry } = operatingScopes;
+  if (error) return (
+    <div className="scope-actions">
+      <p role="alert">{t(error)}</p>
+      <button type="button" className="secondary" onClick={retry}>{t('retryScopes')}</button>
+    </div>
+  );
+  if (loading) return <p role="status">{t('scopeLoading')}</p>;
+  if (items.length === 0) return <p role="status">{t('scopeEmpty')}</p>;
+  if (!selected) return <p>{t('chooseScope')}</p>;
+  return null;
+}
+
+export function ApiOverview() {
+  const { operatingScopes, t } = useWorkspace();
+  const selected = operatingScopes?.selected;
+  return (
+    <div className="page">
+      <header className="page-header">
+        {selected && <p className="page-context"><bdi>{selected.label}</bdi></p>}
+        <h1>{t('overview')}</h1>
+        {selected && <p>{t('operationalUnavailable')}</p>}
+      </header>
+      <OperatingScopeStatus />
+    </div>
+  );
+}
+
+export function ApiScopeRegister() {
+  const { operatingScopes, t } = useWorkspace();
+  if (!operatingScopes) return null;
+  const { items, loading, error, nextAfterId, reload, loadMore } = operatingScopes;
+  return (
+    <div className="page">
+      <header className="page-header"><h1>{t('scopeRegister')}</h1></header>
+      <OperatingScopeStatus />
+      {items.length > 0 && <section className="panel table-scroll">
+        <table>
+          <thead><tr><th scope="col">{t('scope')}</th></tr></thead>
+          <tbody>{items.map((item) => <tr key={item.scopeId}><th scope="row"><bdi>{item.label}</bdi></th></tr>)}</tbody>
+        </table>
+      </section>}
+      <div className="scope-actions">
+        {nextAfterId !== null && !error && <button type="button" className="secondary" disabled={loading} onClick={loadMore}>{t('loadMoreScopes')}</button>}
+        {!error && <button type="button" className="secondary" onClick={reload}>{t('reloadScopes')}</button>}
+      </div>
+    </div>
   );
 }
 

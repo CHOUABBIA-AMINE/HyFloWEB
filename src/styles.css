@@ -87,6 +87,9 @@ svg { flex: none; }
 .picker select { appearance: none; color: var(--ink); background: white; border: 1px solid var(--border); border-radius: .5rem; min-block-size: 38px; max-inline-size: 100%; padding: .32rem 1.65rem .32rem .65rem; padding-inline-start: .65rem; padding-inline-end: 1.65rem; font-size: .87rem; }
 .picker svg { position: absolute; inset-inline-end: .48rem; color: var(--muted); pointer-events: none; }
 
+.scope-picker select { max-inline-size: min(14rem, 31vw); text-overflow: ellipsis; }
+.scope-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem; margin-block: .85rem; }
+
 .sidebar { background: var(--rail); color: var(--rail-text); }
 .navigation { display: grid; gap: .22rem; padding: 1.35rem .8rem; }
 .sidebar .navigation { position: sticky; inset-block-start: var(--header-height); overflow-y: auto; max-block-size: calc(100dvh - var(--header-height)); }

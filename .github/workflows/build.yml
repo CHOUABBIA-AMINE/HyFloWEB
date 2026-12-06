@@ -70,7 +70,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: CHOUABBIA-AMINE/HyFloAPI
-          ref: 405159b80e4f8df681c1d8441052a28890e3161f
+          ref: f69d56f4e25ce05d9d5955e6d2f091410de56698
           path: .hyflo-r02-api
           persist-credentials: false
       - uses: actions/setup-node@v4
