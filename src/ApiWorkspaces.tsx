@@ -2,10 +2,12 @@ import { useCallback, useState, type ReactNode } from 'react';
 import { Link, useLocation, useParams } from 'react-router';
 
 import type { Translate } from './i18n';
+import { NetworkMap } from './NetworkMap';
 import { NetworkSchematic } from './NetworkSchematic';
 import { useScopedRead } from './useScopedRead';
 import {
   appendAssetPage, decodeAssetDetail, decodeAssetPage, decodeGraph, decodeInventory,
+  appendPipelinePage, decodePipelinePage, decodeRouteGeometry,
   facilityId, scopedPath, type PublishedRevision,
 } from './workspaceApi';
 import { InventoryRow, OperatingScopeStatus, useWorkspace } from './Workspaces';
@@ -67,6 +69,66 @@ export function ApiOverview() {
 }
 
 export function ApiNetwork() {
+  const { t } = useWorkspace();
+  const map = new URLSearchParams(useLocation().search).get('view') === 'map';
+  return (
+    <WorkspacePage title={t('topology')}>
+      <nav className="network-views" aria-label={t('networkViews')}>
+        <Link className="secondary" to="/network" aria-current={!map ? 'page' : undefined}>{t('networkSchematic')}</Link>
+        <Link className="secondary" to="/network?view=map" aria-current={map ? 'page' : undefined}>{t('networkMap')}</Link>
+        <Link className="secondary" to="/network/assets">{t('table')}</Link>
+      </nav>
+      {map ? <ApiNetworkMap /> : <ApiNetworkSchematic />}
+    </WorkspacePage>
+  );
+}
+
+function ApiNetworkMap() {
+  const { operatingScopes, readWorkspace, language, t } = useWorkspace();
+  const scopeId = operatingScopes?.selectedId;
+  const [pipelineId, setPipelineId] = useState('');
+  const path = (afterId?: string) => scopedPath('/network/pipelines', scopeId, afterId ? { afterId } : {});
+  const page = useScopedRead(readWorkspace, scopeId, path(), decodePipelinePage, appendPipelinePage);
+  const items = page.value?.items ?? [];
+  const solePipeline = items.length === 1 && page.value?.nextAfterId === null ? items[0].pipelineId : undefined;
+  const selected = pipelineId ? items.find((item) => item.pipelineId === pipelineId)?.pipelineId : solePipeline;
+  const decode = useCallback((value: unknown, expectedScope: string) =>
+    decodeRouteGeometry(value, expectedScope, selected ?? ''), [selected]);
+  const route = useScopedRead(readWorkspace, scopeId, selected && !page.failure
+    ? scopedPath('/network/pipelines/' + encodeURIComponent(selected) + '/geometry', scopeId)
+    : undefined, decode);
+
+  return (
+    <>
+      <ReadStatus result={page} t={t} />
+      {page.value && !items.length && !page.loading && !page.failure && <p role="status">{t('mapNoPipelines')}</p>}
+      {items.length > 0 && (
+        <div className="scope-actions map-picker">
+          <label>
+            {t('mapPipeline')}
+            <select value={selected ?? ''} onChange={(event) => setPipelineId(event.target.value)}>
+              <option value="" disabled>{t('mapChoosePipeline')}</option>
+              {items.map((item) => <option value={item.pipelineId} key={item.pipelineId}>{item.label}</option>)}
+            </select>
+          </label>
+          {page.value?.nextAfterId && !page.failure && (
+            <button type="button" className="secondary" disabled={page.loading} onClick={() => {
+              const cursor = page.value?.nextAfterId;
+              if (cursor) page.more(path(cursor));
+            }}>{t('mapLoadPipelines')}</button>
+          )}
+        </div>
+      )}
+      <ReadStatus result={route} t={t} />
+      {route.value && <>
+        <RevisionReference revision={route.value.latestPublishedRevision} />
+        <NetworkMap route={route.value} language={language} t={t} />
+      </>}
+    </>
+  );
+}
+
+function ApiNetworkSchematic() {
   const { operatingScopes, readWorkspace, t } = useWorkspace();
   const scopeId = operatingScopes?.selectedId;
   const graph = useScopedRead(readWorkspace, scopeId, scopedPath('/network/graph', scopeId), decodeGraph);
@@ -77,8 +139,7 @@ export function ApiNetwork() {
     return node.assetId ? <Link to={assetLink(node.assetId)}><bdi>{node.label}</bdi></Link> : <bdi>{node.label}</bdi>;
   }
   return (
-    <WorkspacePage title={t('topology')}>
-      <p><Link to="/network/assets">{t('table')}</Link></p>
+    <>
       <ReadStatus result={graph} t={t} />
       {graph.value && <>
         <p className="network-reference">{t('currentTopology')}</p>
@@ -98,7 +159,7 @@ export function ApiNetwork() {
           </>
         )}
       </>}
-    </WorkspacePage>
+    </>
   );
 }
 

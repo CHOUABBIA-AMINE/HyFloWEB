@@ -264,3 +264,164 @@ test('ignores a delayed graph after switching to an empty system', async ({ page
   await finished;
   await expect(schematic).toHaveCount(0);
 });
+
+const mapPipeline = (pipelineId: string, label: string) => ({ pipelineId, code: 'PIPE_' + pipelineId, label });
+const westPipeline = mapPipeline('91', 'West pipeline');
+const eastPipeline = mapPipeline('9223372036854775807', 'East pipeline');
+
+function mapSegment(segmentId: string, label: string, longitudes: number[]) {
+  return {
+    segmentId, code: 'SEG_' + segmentId, label, startChainageKm: 0, endChainageKm: 3,
+    points: longitudes.map((longitudeDeg, index) => ({
+      sequence: index + 1, latitudeDeg: 34, longitudeDeg, chainageKm: index, elevationM: null,
+    })),
+  };
+}
+
+function routeGeometry(scopeId: string, pipeline: ReturnType<typeof mapPipeline>, segments: ReturnType<typeof mapSegment>[]) {
+  return {
+    ...context(scopeId), pipeline, source: 'CURRENT_RECORDS',
+    horizontalReference: null, elevationReference: null, segments,
+  };
+}
+
+const choosePipeline = (page: Page) => page.getByRole('combobox', { name: 'Pipeline', exact: true });
+const routeMap = (page: Page) => page.getByRole('img', { name: 'Pipeline route map' });
+
+test('loads the geographic map on demand and draws separate fitted route segments', async ({ page }) => {
+  const cursors: (string | null)[] = [];
+  await page.route('**' + api + '/network/graph?*', (route) => route.fulfill({ json: graph(alpha) }));
+  await page.route('**' + api + '/network/pipelines?*', (route) => {
+    const url = new URL(route.request().url());
+    expect(url.searchParams.get('scopeId')).toBe(alpha);
+    const cursor = url.searchParams.get('afterId');
+    cursors.push(cursor);
+    if (!cursor || cursors.length === 2) {
+      return route.fulfill({ json: { ...context(alpha), items: [westPipeline], nextAfterId: westPipeline.pipelineId } });
+    }
+    expect(cursor).toBe(westPipeline.pipelineId);
+    return route.fulfill({ json: { ...context(alpha), items: [westPipeline, eastPipeline], nextAfterId: null } });
+  });
+  await page.route('**' + api + '/network/pipelines/*/geometry?*', (route) => {
+    const url = new URL(route.request().url());
+    expect(url.pathname).toBe(api + '/network/pipelines/' + eastPipeline.pipelineId + '/geometry');
+    expect(url.searchParams.get('scopeId')).toBe(alpha);
+    return route.fulfill({ json: routeGeometry(alpha, eastPipeline, [
+      mapSegment('8', 'West reach', [2, 2.03]),
+      mapSegment('2', 'Unsurveyed reach', [2.05]),
+      mapSegment('4', 'East reach', [2.07, 2.1]),
+    ]) });
+  });
+
+  await signIn(page, '/network');
+  await picker(page).selectOption(alpha);
+  await expect(page.getByRole('region', { name: 'Network schematic' })).toBeVisible();
+  expect(cursors).toEqual([]);
+
+  await page.getByRole('link', { name: 'Map', exact: true }).click();
+  await expect(page).toHaveURL(/\/network\?view=map$/);
+  await expect(choosePipeline(page)).toHaveValue('');
+  const more = page.getByRole('button', { name: 'Load more pipelines' });
+  await more.click();
+  await expect(page.getByRole('alert')).toHaveText('Workspace data could not be loaded.');
+  await page.getByRole('button', { name: 'Retry' }).click();
+  await expect(choosePipeline(page).getByRole('option')).toHaveCount(3);
+  expect(cursors).toEqual([null, westPipeline.pipelineId, westPipeline.pipelineId]);
+  await choosePipeline(page).selectOption(eastPipeline.pipelineId);
+  await expect(routeMap(page)).toBeVisible();
+  await expect(page.getByText('Unspecified datum')).toBeVisible();
+  const segments = page.getByRole('list', { name: 'Route segments' }).getByRole('listitem');
+  await expect(segments).toHaveText([
+    'West reachMapped · 2 recorded points', 'Unsurveyed reachInsufficient coordinates · 1 recorded points',
+    'East reachMapped · 2 recorded points',
+  ]);
+  await expect.poll(() => routeMap(page).evaluate((element: HTMLCanvasElement) => {
+    const canvas = element.getContext('2d')!;
+    return [0.2, 0.5, 0.8].map((x) =>
+      canvas.getImageData(Math.floor(element.width * x), Math.floor(element.height / 2), 1, 1).data[3] > 0);
+  })).toEqual([true, false, true]);
+  await page.getByRole('link', { name: 'Network schematic', exact: true }).click();
+  await expect(routeMap(page)).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Network schematic' })).toBeVisible();
+});
+
+test('rejects map responses from a superseded pipeline and operating scope', async ({ page }) => {
+  await page.route('**' + api + '/network/pipelines?*', (route) => {
+    const scope = new URL(route.request().url()).searchParams.get('scopeId')!;
+    return route.fulfill({ json: { ...context(scope), items: scope === alpha ? [westPipeline, eastPipeline] : [], nextAfterId: null } });
+  });
+  const releases: (() => void)[] = [];
+  const settled: (() => void)[] = [];
+  const delays = Array.from({ length: 2 }, () => new Promise<void>((resolve) => releases.push(resolve)));
+  const completions = Array.from({ length: 2 }, () => new Promise<void>((resolve) => settled.push(resolve)));
+  let held = 0;
+  await page.route('**' + api + '/network/pipelines/*/geometry?*', async (route) => {
+    const selected = new URL(route.request().url()).pathname.split('/').at(-2);
+    if (selected === westPipeline.pipelineId) {
+      const index = held++;
+      await delays[index];
+      try {
+        await route.fulfill({ json: routeGeometry(alpha, westPipeline, [mapSegment('9', 'Stale reach', [2, 3])]) });
+      } catch {
+        // The client can abort the HTTP request instead of letting it settle.
+      } finally {
+        settled[index]();
+      }
+    } else {
+      await route.fulfill({ json: routeGeometry(alpha, eastPipeline, [mapSegment('7', 'Current reach', [2, 3])]) });
+    }
+  });
+
+  await signIn(page, '/network?view=map');
+  await picker(page).selectOption(alpha);
+  await expect(choosePipeline(page)).toHaveValue('');
+  const requestedWest = () => page.waitForRequest((request) =>
+    new URL(request.url()).pathname.endsWith('/' + westPipeline.pipelineId + '/geometry'));
+  const formerPipeline = requestedWest();
+  await choosePipeline(page).selectOption(westPipeline.pipelineId);
+  await formerPipeline;
+  await choosePipeline(page).selectOption(eastPipeline.pipelineId);
+  await expect(routeMap(page)).toBeVisible();
+  releases[0]();
+  await completions[0];
+  await expect(page.getByText('Current reach')).toBeVisible();
+  await expect(page.getByText('Stale reach')).toHaveCount(0);
+
+  const formerScope = requestedWest();
+  await choosePipeline(page).selectOption(westPipeline.pipelineId);
+  await formerScope;
+  await expect(routeMap(page)).toHaveCount(0);
+  await picker(page).selectOption(beta);
+  releases[1]();
+  await completions[1];
+  await expect(page.getByRole('status')).toHaveText('No pipelines for this operating scope.');
+  await expect(choosePipeline(page)).toHaveCount(0);
+  await expect(routeMap(page)).toHaveCount(0);
+  await expect(page.getByText('Stale reach')).toHaveCount(0);
+});
+
+test('shows recoverable map read failures and distinguishes insufficient geometry', async ({ page }) => {
+  await page.route('**' + api + '/network/pipelines?*', (route) =>
+    route.fulfill({ json: { ...context(alpha), items: [westPipeline], nextAfterId: null } }));
+  let attempts = 0;
+  await page.route('**' + api + '/network/pipelines/*/geometry?*', async (route) => {
+    expect(new URL(route.request().url()).pathname).toBe(api + '/network/pipelines/' + westPipeline.pipelineId + '/geometry');
+    attempts++;
+    if (attempts === 1) await route.fulfill({ status: 403 });
+    else if (attempts === 2) await route.fulfill({ status: 503 });
+    else if (attempts === 3) await route.fulfill({ json: routeGeometry(alpha, eastPipeline, []) });
+    else await route.fulfill({ json: routeGeometry(alpha, westPipeline, [mapSegment('3', 'Recorded point', [2])]) });
+  });
+  await signIn(page, '/network?view=map');
+  await picker(page).selectOption(alpha);
+  await expect(choosePipeline(page)).toHaveValue(westPipeline.pipelineId);
+  await expect(page.getByRole('alert')).toHaveText('This data is unavailable to your account.');
+  await page.getByRole('button', { name: 'Retry' }).click();
+  await expect(page.getByRole('alert')).toHaveText('Workspace data could not be loaded.');
+  await page.getByRole('button', { name: 'Retry' }).click();
+  await expect.poll(() => attempts).toBe(3);
+  await expect(page.getByRole('alert')).toHaveText('Workspace data could not be loaded.');
+  await page.getByRole('button', { name: 'Retry' }).click();
+  await expect(page.getByRole('status')).toHaveText('No drawable route for this pipeline.');
+  await expect(routeMap(page)).toHaveCount(0);
+});

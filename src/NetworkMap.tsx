@@ -1,0 +1,90 @@
+import { useEffect, useRef } from 'react';
+
+import type { Language, Translate } from './i18n';
+import type { RouteGeometry } from './workspaceApi';
+
+type Segment = RouteGeometry['segments'][number];
+type Location = Segment['points'][number];
+
+const width = 720;
+const height = 380;
+const margin = 28;
+
+function canDraw({ points }: Segment) {
+  const first = points[0];
+  return first !== undefined && points.some((point) =>
+    point.latitudeDeg !== first.latitudeDeg || (point.longitudeDeg - first.longitudeDeg) % 360 !== 0);
+}
+
+function drawRoute(context: CanvasRenderingContext2D, segments: Segment[]) {
+  const points = segments.flatMap((segment) => segment.points);
+  const latitudes = points.map(({ latitudeDeg }) => latitudeDeg);
+  const lowLat = Math.min(...latitudes);
+  const highLat = Math.max(...latitudes);
+  const centerLat = (highLat + lowLat) / 2;
+  const latitudeScale = Math.max(0.01, Math.cos(centerLat * Math.PI / 180));
+  const firstLongitude = points[0].longitudeDeg;
+  const east = (point: Location) =>
+    (((point.longitudeDeg - firstLongitude + 540) % 360) - 180) * latitudeScale;
+  const longitudes = points.map(east);
+  const lowEast = Math.min(...longitudes);
+  const highEast = Math.max(...longitudes);
+  const centerEast = (lowEast + highEast) / 2;
+  const scale = Math.min((width - 2 * margin) / (highEast - lowEast), (height - 2 * margin) / (highLat - lowLat));
+
+  context.clearRect(0, 0, width, height);
+  context.strokeStyle = '#176d58';
+  context.lineWidth = 4;
+  context.lineCap = 'round';
+  context.lineJoin = 'round';
+  for (const segment of segments) {
+    context.beginPath();
+    segment.points.forEach((point, index) => {
+      const x = width / 2 + (east(point) - centerEast) * scale;
+      const y = height / 2 - (point.latitudeDeg - centerLat) * scale;
+      if (index === 0) context.moveTo(x, y);
+      else context.lineTo(x, y);
+    });
+    context.stroke();
+  }
+}
+
+export function NetworkMap({ route, language, t }: { route: RouteGeometry; language: Language; t: Translate }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const { segments } = route;
+  const drawable = segments.filter(canDraw);
+  const hasRoute = drawable.length > 0;
+  const number = new Intl.NumberFormat(language);
+
+  useEffect(() => {
+    const context = canvas.current?.getContext('2d');
+    const lines = segments.filter(canDraw);
+    if (context && lines.length) {
+      context.setTransform(2, 0, 0, 2, 0, 0);
+      drawRoute(context, lines);
+    }
+  }, [segments]);
+
+  return (
+    <section className="panel network-map" aria-label={t('mapRoute')}>
+      <h2><bdi>{route.pipeline.label}</bdi></h2>
+      <p className="network-reference">{t('mapDatum')} <bdi>{route.horizontalReference ?? t('mapUnknownDatum')}</bdi></p>
+      {hasRoute ? (
+        <div className="map-frame" dir="ltr">
+          <span className="map-north" aria-hidden="true">↑ {t('mapNorth')}</span>
+          <canvas ref={canvas} role="img" aria-label={t('mapRoute')} width={width * 2} height={height * 2} />
+        </div>
+      ) : <p role="status">{t('mapNoRoute')}</p>}
+      {segments.length > 0 && (
+        <ul className="map-segments" aria-label={t('mapSegments')}>
+          {segments.map((segment) => (
+            <li key={segment.segmentId}>
+              <bdi>{segment.label}</bdi>
+              <span>{canDraw(segment) ? t('mapDrawn') : t('mapGap')} · {number.format(segment.points.length)} {t('mapPoints')}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}

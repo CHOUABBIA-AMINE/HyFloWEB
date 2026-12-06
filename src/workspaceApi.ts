@@ -115,6 +115,79 @@ export function appendAssetPage(previous: ReturnType<typeof decodeAssetPage>, pa
   return { ...page, items: [...previous.items, ...additions] };
 }
 
+function pipeline(value: unknown) {
+  const row = object(value);
+  return { pipelineId: text(row.pipelineId, decimalId), code: text(row.code), label: text(row.label) };
+}
+
+export function decodePipelinePage(value: unknown, scopeId: string) {
+  const { item } = scoped(value, scopeId);
+  const items = array(item.items, 50).map(pipeline);
+  const nextAfterId = item.nextAfterId === null ? null : text(item.nextAfterId, decimalId);
+  if (nextAfterId !== null && items.at(-1)?.pipelineId !== nextAfterId) invalid();
+  return { items, nextAfterId };
+}
+
+export function appendPipelinePage(
+  previous: ReturnType<typeof decodePipelinePage>,
+  next: ReturnType<typeof decodePipelinePage>,
+) {
+  if (next.nextAfterId !== null && previous.nextAfterId !== null &&
+      BigInt(next.nextAfterId) <= BigInt(previous.nextAfterId)) invalid();
+
+  const seen = new Set(previous.items.map(({ pipelineId }) => pipelineId));
+  const additions = next.items.filter(({ pipelineId }) => {
+    if (seen.has(pipelineId)) return false;
+    seen.add(pipelineId);
+    return true;
+  });
+  return { ...next, items: [...previous.items, ...additions] };
+}
+
+function finite(value: unknown, min = -Infinity, max = Infinity): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max) invalid();
+  return value;
+}
+
+export function decodeRouteGeometry(value: unknown, scopeId: string, pipelineId: string) {
+  const { item } = scoped(value, scopeId);
+  const selected = pipeline(item.pipeline);
+  if (item.source !== 'CURRENT_RECORDS' || selected.pipelineId !== pipelineId) invalid();
+
+  const segmentIds = new Set<string>();
+  let remainingPoints = 10_000;
+  const segments = array(item.segments, 500).map((value) => {
+    const segment = object(value);
+    const segmentId = text(segment.segmentId, decimalId);
+    if (segmentIds.has(segmentId)) invalid();
+    segmentIds.add(segmentId);
+    const startChainageKm = finite(segment.startChainageKm, 0);
+    const endChainageKm = finite(segment.endChainageKm, startChainageKm);
+    const samples = array(segment.points, remainingPoints);
+    remainingPoints -= samples.length;
+    let previousSequence = 0;
+    const points = samples.map((value) => {
+      const point = object(value);
+      const sequence = integer(point.sequence);
+      if (sequence <= previousSequence) invalid();
+      previousSequence = sequence;
+      return {
+        sequence, latitudeDeg: finite(point.latitudeDeg, -90, 90), longitudeDeg: finite(point.longitudeDeg, -180, 180),
+        chainageKm: point.chainageKm === null ? null : finite(point.chainageKm, startChainageKm, endChainageKm),
+        elevationM: point.elevationM === null ? null : finite(point.elevationM),
+      };
+    });
+    return { segmentId, code: text(segment.code), label: text(segment.label), startChainageKm, endChainageKm, points };
+  });
+  return {
+    pipeline: selected, latestPublishedRevision: revision(item.latestPublishedRevision), segments,
+    horizontalReference: item.horizontalReference === null ? null : text(item.horizontalReference),
+    elevationReference: item.elevationReference === null ? null : text(item.elevationReference),
+  };
+}
+
+export type RouteGeometry = ReturnType<typeof decodeRouteGeometry>;
+
 export type PublishedRevision = NonNullable<ReturnType<typeof revision>>;
 
 export function scopedPath(path: string, scopeId: string | undefined, fields: Record<string, string> = {}) {

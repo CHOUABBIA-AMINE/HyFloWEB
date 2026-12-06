@@ -45,6 +45,20 @@ SET @outlet = LAST_INSERT_ID();
 
 INSERT INTO T_30_01_07 (F_01, F_02, F_03, F_05, F_18, F_19, F_20, F_21, F_22, F_23)
     VALUES ('R07_PIPE', 'R07 pipeline', 'DN500', 10, @company, @station, @outlet, @alpha, @pipeline_type, @operating);
+SET @pipeline = LAST_INSERT_ID();
+INSERT INTO T_30_01_08 (F_01, F_02, F_03, F_04, F_05, F_07, F_08, F_20, F_21)
+    VALUES ('R07_ROUTE_WEST', 'R07 west segment', 500, 10, 4, 0, 4, @pipeline, @operating);
+SET @route_west = LAST_INSERT_ID();
+INSERT INTO T_30_01_08 (F_01, F_02, F_03, F_04, F_05, F_07, F_08, F_20, F_21)
+    VALUES ('R07_ROUTE_GAP', 'R07 unsurveyed segment', 500, 10, 2, 4, 6, @pipeline, @operating);
+INSERT INTO T_30_01_08 (F_01, F_02, F_03, F_04, F_05, F_07, F_08, F_20, F_21)
+    VALUES ('R07_ROUTE_EAST', 'R07 east segment', 500, 10, 4, 6, 10, @pipeline, @operating);
+SET @route_east = LAST_INSERT_ID();
+INSERT INTO T_30_01_09 (F_01, F_02, F_03, F_04, F_05, F_06) VALUES
+    (2, 34.0125, 2.025, NULL, 4, @route_west),
+    (1, 34, 2, 150, 0, @route_west),
+    (1, 34.02, 2.055, 160, 6, @route_east),
+    (2, 34.03, 2.085, 162, 10, @route_east);
 INSERT INTO T_30_01_13 (F_01, F_02) VALUES (@station, @alpha), (@outlet, @alpha);
 INSERT INTO T_30_01_10 (F_01, F_02, F_03) VALUES ('R07_FROM', 'R07 station node', @station);
 SET @origin = LAST_INSERT_ID();

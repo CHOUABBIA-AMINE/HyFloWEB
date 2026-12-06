@@ -164,4 +164,53 @@ test('@r07 opens the live Network and switches to a genuinely empty scope', asyn
     pipelineSystems: 1, pipelines: 0, stations: 0, inletTerminals: 0, outletTerminals: 0,
   });
   await expect(numbers).toHaveText(['1', '0', '0', '0', '0']);
+
+  await page.getByRole('button', { name: 'Network', exact: true }).click();
+  await page.getByRole('link', { name: 'Network topology' }).click();
+  const emptyPipelines = responseFor(page, '/network/pipelines', 'GET');
+  await page.getByRole('link', { name: 'Map', exact: true }).click();
+  expect(await (await emptyPipelines).json()).toMatchObject({ items: [], nextAfterId: null });
+  await expect(page.getByRole('status')).toHaveText('No pipelines for this operating scope.');
+
+  const pipelinePage = responseFor(page, '/network/pipelines', 'GET');
+  const geometryResponse = page.waitForResponse(response =>
+    new RegExp('^' + identityPath + '/network/pipelines/[1-9][0-9]*/geometry$').test(new URL(response.url()).pathname)
+      && response.request().method() === 'GET');
+  await picker.selectOption({ label: 'R07 Alpha' });
+  const list = await pipelinePage;
+  expect(list.status()).toBe(200);
+  const payload = await list.json();
+  expect(payload.items).toHaveLength(1);
+  const pipeline = payload.items[0];
+  expect(pipeline).toMatchObject({ code: 'R07_PIPE', label: 'R07 pipeline' });
+  const routeResponse = await geometryResponse;
+  expect(routeResponse.status()).toBe(200);
+  expect(new URL(routeResponse.url()).pathname).toBe(identityPath + '/network/pipelines/' + pipeline.pipelineId + '/geometry');
+  expect(new URL(routeResponse.url()).searchParams.get('scopeId')).toBe(payload.scopeId);
+  expect(await routeResponse.json()).toMatchObject({
+    source: 'CURRENT_RECORDS', horizontalReference: null, pipeline,
+    segments: [
+      { code: 'R07_ROUTE_WEST', points: [
+        { sequence: 1, latitudeDeg: 34, longitudeDeg: 2 },
+        { sequence: 2, latitudeDeg: 34.0125, longitudeDeg: 2.025 },
+      ] },
+      { code: 'R07_ROUTE_GAP', points: [] },
+      { code: 'R07_ROUTE_EAST', points: [
+        { sequence: 1, latitudeDeg: 34.02, longitudeDeg: 2.055 },
+        { sequence: 2, latitudeDeg: 34.03, longitudeDeg: 2.085 },
+      ] },
+    ],
+  });
+  const map = page.getByRole('img', { name: 'Pipeline route map' });
+  await expect(map).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Route segments' })).toContainText('Insufficient coordinates');
+  const afterSwitch = responseFor(page, '/network/pipelines', 'GET');
+  await picker.selectOption({ label: 'R07 Beta' });
+  const result = await afterSwitch;
+  expect(result.status()).toBe(200);
+  expect(await result.json()).toMatchObject({ items: [], nextAfterId: null });
+  await expect(page.getByRole('status')).toHaveText('No pipelines for this operating scope.');
+  await expect(page.getByRole('combobox', { name: 'Pipeline', exact: true })).toHaveCount(0);
+  await expect(map).toHaveCount(0);
+  await expect(page.getByText('R07 west segment')).toHaveCount(0);
 });

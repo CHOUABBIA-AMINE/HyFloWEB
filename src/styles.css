@@ -301,3 +301,33 @@ tbody th { font-weight: 600; }
 .schematic-other { display: grid; gap: .4rem; padding: .7rem 1rem; margin: 0; list-style: none; }
 .schematic-other li { display: flex; flex-wrap: wrap; gap: .2rem .75rem; }
 .schematic-other li > bdi { color: var(--muted); }
+
+.network-views { display: flex; flex-wrap: wrap; gap: .5rem; margin-block-end: 1rem; }
+.network-views [aria-current] { background: var(--accent-dark); color: white; border-color: var(--accent-dark); }
+.map-picker { align-items: end; }
+.map-picker label { display: grid; gap: .3rem; min-inline-size: 0; font-weight: 650; }
+.map-picker select {
+  min-block-size: 42px;
+  max-inline-size: 100%;
+  inline-size: min(22rem, 100%);
+  padding: .35rem .7rem;
+  border: 1px solid var(--border);
+  border-radius: .5rem;
+  background: white;
+  color: var(--ink);
+}
+.network-map h2 { margin-block: 0 .25rem; }
+.map-frame {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: .6rem;
+  background-color: #f2f8f6;
+  background-image: linear-gradient(#dce9e5 1px, transparent 1px), linear-gradient(90deg, #dce9e5 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+.map-frame canvas { display: block; inline-size: 100%; block-size: auto; }
+.map-north { position: absolute; inset-block-start: .5rem; inset-inline-start: .65rem; font-weight: 700; color: var(--accent-dark); }
+.map-segments { display: grid; gap: .35rem; padding: 0; margin-block-end: 0; list-style: none; }
+.map-segments li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .2rem 1rem; }
+.map-segments span { color: var(--muted); }
