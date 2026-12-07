@@ -95,6 +95,8 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, onSe
         instance.touchZoomRotate.disableRotation();
         fitPositions.current = (positions) => {
           if (!positions.length) return;
+          // A fit can be requested before ResizeObserver delivers the new container size.
+          instance.resize();
           const bounds = new LngLatBounds();
           for (const [lon, lat] of positions) bounds.extend([lon, lat]);
           instance.fitBounds(bounds, { padding: 44, maxZoom: 14, duration: 0 });

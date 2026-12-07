@@ -633,7 +633,20 @@ test('renders referenced GIS with local layers, geographic fit and independent b
   await expect.poll(async () => (await endpoints.first().boundingBox())!.x).toBeGreaterThan(left.x + 25);
   await page.setViewportSize({ width: 850, height: 700 });
   await page.getByRole('button', { name: 'Fit to selected route' }).click();
+  // The map may sit below the viewport after the coverage panel wraps.
+  // Scroll the map itself, not an endpoint, then prove the geographic fit.
+  await map.scrollIntoViewIfNeeded();
+  await expect.poll(async () => {
+    const frame = await map.boundingBox();
+    const markers = await Promise.all([endpoints.first().boundingBox(), endpoints.last().boundingBox()]);
+    if (!frame) return false;
+    return markers.every(marker => marker !== null &&
+      marker.x >= frame.x && marker.y >= frame.y &&
+      marker.x + marker.width <= frame.x + frame.width &&
+      marker.y + marker.height <= frame.y + frame.height);
+  }).toBe(true);
   await expect(endpoints.first()).toBeInViewport();
+  await expect(endpoints.last()).toBeInViewport();
   expect(external).toEqual([]);
   await picker(page).selectOption(beta);
   await expect(map).toHaveCount(0);
