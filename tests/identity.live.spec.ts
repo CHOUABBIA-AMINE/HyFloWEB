@@ -1,4 +1,4 @@
-import { expect, test, type Page, type Response } from '@playwright/test';
+import { expect, test, type Locator, type Page, type Request, type Response } from '@playwright/test';
 
 const identityPath = '/hyflo/api/v1';
 const account = 'r02-smoke';
@@ -118,7 +118,108 @@ test('shows an unavailable message when the API proxy cannot connect', async ({ 
   await expect(page).toHaveURL(/\/login$/);
 });
 
-test('@r07 opens the live Network and switches to a genuinely empty scope', async ({ page }) => {
+function networkRequestKind(path: string) {
+  if (path === identityPath + '/network/pipelines') return 'pipelineLists';
+  if (path === identityPath + '/network/assets') return 'assetLists';
+  if (path.startsWith(identityPath + '/network/pipelines/') && path.endsWith('/geometry')) return 'geometryReads';
+  if (path.startsWith(identityPath + '/network/assets/')) return 'inspectorReads';
+  if (path.startsWith('/maps/natural-earth/') && path.endsWith('.geojson')) return 'basemapReads';
+  return undefined;
+}
+
+async function measureUsableMap(page: Page) {
+  const requests = { pipelineLists: 0, geometryReads: 0, assetLists: 0, basemapReads: 0, inspectorReads: 0 };
+  const countRequest = (request: Request) => {
+    if (request.method() !== 'GET') return;
+    const kind = networkRequestKind(new URL(request.url()).pathname);
+    if (kind) requests[kind]++;
+  };
+  page.on('request', countRequest);
+  try {
+    const started = await page.evaluate(() => performance.now());
+    await page.getByRole('link', { name: 'Map', exact: true }).click();
+    await page.getByRole('button', { name: 'Preview assuming WGS 84' }).click();
+    const map = page.getByRole('region', { name: 'Geographic pipeline map' });
+    await Promise.all([
+      expect(map.locator('.gis-endpoint')).toHaveCount(4),
+      expect(map.getByText('R07 pipeline', { exact: true })).toBeVisible(),
+      expect(map.getByText('R07 branch pipeline', { exact: true })).toBeVisible(),
+      expect(map.getByRole('link', { name: 'Station: R07 station' })).toBeVisible(),
+      expect(map.getByRole('link', { name: 'Terminal: R07 outlet' })).toBeVisible(),
+      expect(map.locator('.gis-facility')).toHaveCount(2),
+      expect(map.getByRole('group', { name: 'Map scale' })).toBeVisible(),
+      expect(page.getByRole('list', { name: 'Map legend' })).toBeVisible(),
+      expect(page.getByRole('button', { name: 'Fit to system' })).toBeEnabled(),
+    ]);
+    const workload = await page.evaluate(async ({ started, routePrefix }) => {
+      // Observe a frame after the map and controls become usable.
+      await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+      const geometry = (performance.getEntriesByType('resource') as PerformanceResourceTiming[])
+        .filter(entry => entry.startTime >= started && new URL(entry.name).pathname.startsWith(routePrefix)
+          && new URL(entry.name).pathname.endsWith('/geometry'));
+      return {
+        usableMs: Math.round(performance.now() - started),
+        geometryResponses: geometry.length,
+        encodedGeometryBodyBytes: geometry.reduce((total, entry) =>
+          total + (entry.transferSize > 0 ? entry.encodedBodySize : 0), 0),
+        decodedGeometryBodyBytes: geometry.reduce((total, entry) => total + entry.decodedBodySize, 0),
+        zeroTransferGeometryResponses: geometry.filter(entry => entry.transferSize === 0).length,
+        compressedGeometryResponses: geometry.filter(entry => entry.encodedBodySize < entry.decodedBodySize).length,
+      };
+    }, { started, routePrefix: identityPath + '/network/pipelines/' });
+    expect(requests).toMatchObject({ pipelineLists: 1, geometryReads: 2, assetLists: 1, inspectorReads: 0 });
+    expect(workload.geometryResponses).toBe(requests.geometryReads);
+    expect(workload.decodedGeometryBodyBytes).toBeGreaterThan(0);
+    return { ...requests, ...workload };
+  } finally {
+    page.off('request', countRequest);
+  }
+}
+
+async function selectRouteOnMap(map: Locator, pipelineId: string) {
+  await map.scrollIntoViewIfNeeded();
+  const endpoint = map.locator(`.gis-endpoint[data-pipeline-id="${pipelineId}"]`).first();
+  const canvas = map.locator('.maplibregl-canvas');
+  const [point, frame] = await Promise.all([endpoint.boundingBox(), canvas.boundingBox()]);
+  if (!point || !frame) throw new Error('The synthetic route endpoint is outside the map.');
+  await canvas.click({ position: {
+    x: point.x + point.width / 2 - frame.x,
+    y: point.y + point.height / 2 - frame.y,
+  } });
+  await expect(endpoint).toHaveClass(/gis-endpoint-selected/);
+}
+
+async function verifyProtectedScopeDenials(page: Page, beta: Response, pipelineId: string, assetId: string) {
+  const authorization = (await beta.request().allHeaders()).authorization;
+  expect(Boolean(authorization?.startsWith('Bearer '))).toBe(true);
+  const scopeId = new URL(beta.url()).searchParams.get('scopeId');
+  expect(Boolean(scopeId)).toBe(true);
+  const knownAbsent = '999999999';
+  const endpoints = [
+    `/network/pipelines/${pipelineId}/geometry`, `/network/pipelines/${knownAbsent}/geometry`,
+    `/network/assets/${encodeURIComponent(assetId)}`, `/network/assets/facility:${knownAbsent}`,
+  ];
+  const outcomes = await page.evaluate(async ({ endpoints, scope, bearer, prefix }) => {
+    // Keep the existing bearer and synthetic resource identifiers out of output.
+    return await Promise.all(endpoints.map(async path => {
+      const response = await fetch(prefix + path + '?' + new URLSearchParams({ scopeId: scope! }), {
+        headers: { Authorization: bearer }, cache: 'no-store',
+      });
+      const problem = await response.json();
+      const protectedKeys = ['pipeline', 'pipelineId', 'segments', 'asset', 'assetId', 'scopeId', 'latestPublishedRevision'];
+      return {
+        status: response.status, code: problem.code, detail: problem.detail,
+        noStore: response.headers.get('cache-control')?.includes('no-store'),
+        containsProtectedFields: protectedKeys.some(key => Object.hasOwn(problem, key)),
+      };
+    }));
+  }, { endpoints, scope: scopeId, bearer: authorization, prefix: identityPath });
+  expect(outcomes).toEqual(Array.from({ length: 4 }, () => ({
+    status: 403, code: 'ACCESS_DENIED', detail: 'Access denied', noStore: true, containsProtectedFields: false,
+  })));
+}
+
+test('@r07 verifies and measures the live GIS handover', async ({ page, browser }) => {
   await page.goto('/overview');
   const scopeResponse = responseFor(page, '/me/operating-scopes', 'GET');
   await signIn(page, smokePassword());
@@ -142,6 +243,14 @@ test('@r07 opens the live Network and switches to a genuinely empty scope', asyn
   expect((await alphaGraph).status()).toBe(200);
   const schematic = page.getByRole('region', { name: 'Network schematic' });
   await expect(schematic.getByText('Not to scale')).toBeVisible();
+  const trials = [];
+  const views = page.getByRole('navigation', { name: 'Network views' });
+  for (let trial = 0; trial < 4; trial++) {
+    trials.push(await measureUsableMap(page));
+    await views.getByRole('link', { name: 'Network schematic' }).click();
+    await expect(schematic).toBeVisible();
+  }
+  console.log('R07.3.7 map workload ' + JSON.stringify({ chromium: browser.version(), trials }));
   await schematic.getByRole('link', { name: /R07 station node/ }).click();
   await expect(page.getByRole('heading', { name: 'R07 station' })).toBeVisible();
   await expect(page.getByText('Latest published system revision', { exact: false })).toContainText('2');
@@ -215,25 +324,29 @@ test('@r07 opens the live Network and switches to a genuinely empty scope', asyn
     expect.objectContaining({ code: 'R07_NO_LOCATION', facilityTypeCode: 'TERMINAL', location: null }),
   ]));
   const station = assetList.items.find(({ code }: { code: string }) => code === 'R07_STATION');
+  const terminal = assetList.items.find(({ code }: { code: string }) => code === 'R07_OUTLET');
   const facilityMap = page.getByRole('region', { name: 'Geographic facility map' });
   const stationMarker = facilityMap.getByRole('link', { name: 'Station: R07 station' });
   await expect(stationMarker).toBeVisible();
   await expect(facilityMap.getByRole('link', { name: 'Terminal: R07 outlet' })).toBeVisible();
   await expect(facilityMap.locator('.gis-facility')).toHaveCount(2);
   await expect(facilityMap.getByText('R07 terminal without location')).toHaveCount(0);
-  const facilityDetail = page.waitForResponse(response => {
-    const url = new URL(response.url());
-    return response.request().method() === 'GET' &&
-      decodeURIComponent(url.pathname) === identityPath + '/network/assets/' + station.assetId;
-  });
-  await stationMarker.focus();
-  await stationMarker.press('Enter');
-  const detail = await facilityDetail;
-  expect(detail.status()).toBe(200);
-  expect(new URL(detail.url()).searchParams.get('scopeId')).toBe(payload.scopeId);
-  expect(await detail.json()).toMatchObject({ scopeId: payload.scopeId, asset: station });
-  await expect(page.getByRole('heading', { name: 'R07 station' })).toBeVisible();
-  await page.goBack();
+  for (const [asset, markerName] of [[station, 'Station: R07 station'], [terminal, 'Terminal: R07 outlet']] as const) {
+    const facilityDetail = page.waitForResponse(response => {
+      const url = new URL(response.url());
+      return response.request().method() === 'GET' &&
+        decodeURIComponent(url.pathname) === identityPath + '/network/assets/' + asset.assetId;
+    });
+    const marker = facilityMap.getByRole('link', { name: markerName });
+    await marker.focus();
+    await marker.press('Enter');
+    const detail = await facilityDetail;
+    expect(detail.status()).toBe(200);
+    expect(new URL(detail.url()).searchParams.get('scopeId')).toBe(payload.scopeId);
+    expect(await detail.json()).toMatchObject({ scopeId: payload.scopeId, asset });
+    await expect(page.getByRole('heading', { name: asset.label })).toBeVisible();
+    await page.goBack();
+  }
 
   const pipelineSelector = page.getByRole('combobox', { name: 'Pipeline', exact: true });
   const search = page.getByRole('searchbox', { name: 'Search pipelines' });
@@ -251,6 +364,19 @@ test('@r07 opens the live Network and switches to a genuinely empty scope', asyn
   await expect(page.getByText('Approximate preview assuming WGS 84.', { exact: false })).toBeVisible();
   const gis = page.getByRole('region', { name: 'Geographic pipeline map' });
   await expect(gis.locator('.gis-endpoint')).toHaveCount(4);
+  await pipelineSelector.selectOption(branch.pipelineId);
+  await selectRouteOnMap(gis, pipeline.pipelineId);
+  await expect(pipelineSelector).toHaveValue(pipeline.pipelineId);
+  await expect(page.getByRole('list', { name: 'Map legend' })).toContainText('Stations');
+  await expect(page.getByRole('list', { name: 'Map legend' })).toContainText('Terminals');
+  const labels = page.getByRole('checkbox', { name: 'Map labels' });
+  await labels.uncheck();
+  await expect(gis.locator('.gis-route-label').first()).toBeHidden();
+  await labels.check();
+  const routes = page.getByRole('checkbox', { name: 'Pipeline routes' });
+  await routes.uncheck();
+  await expect(gis.locator('.gis-endpoint').first()).toBeHidden();
+  await routes.check();
   const facilityLayer = page.getByRole('checkbox', { name: 'Facility markers' });
   await facilityLayer.uncheck();
   await expect(gis.getByRole('link', { name: 'Station: R07 station' })).toHaveCount(0);
@@ -278,7 +404,7 @@ test('@r07 opens the live Network and switches to a genuinely empty scope', asyn
   await page.getByRole('link', { name: 'Map', exact: true }).click();
   await page.getByRole('button', { name: 'Preview assuming WGS 84' }).click();
   await expect(gis.locator('.gis-endpoint')).toHaveCount(4);
-  await pipelineSelector.selectOption(branch.pipelineId);
+  await selectRouteOnMap(gis, branch.pipelineId);
   await page.getByRole('link', { name: 'Elevation', exact: true }).click();
   await expect(pipelineSelector).toHaveValue(branch.pipelineId);
   await expect(profile.getByRole('listitem')).toContainText('R07 branch segment');
@@ -286,10 +412,15 @@ test('@r07 opens the live Network and switches to a genuinely empty scope', asyn
   await page.getByRole('button', { name: 'Preview assuming WGS 84' }).click();
   await expect(gis.locator('.gis-endpoint')).toHaveCount(4);
   const afterSwitch = responseFor(page, '/network/pipelines', 'GET');
+  const afterAssetSwitch = responseFor(page, '/network/assets', 'GET');
   await picker.selectOption({ label: 'R07 Beta' });
   const result = await afterSwitch;
   expect(result.status()).toBe(200);
   expect(await result.json()).toMatchObject({ items: [], nextAfterId: null });
+  const emptyAssets = await afterAssetSwitch;
+  expect(emptyAssets.status()).toBe(200);
+  expect(await emptyAssets.json()).toMatchObject({ items: [], nextAfterId: null });
+  await verifyProtectedScopeDenials(page, result, pipeline.pipelineId, station.assetId);
   await expect(page.getByRole('status')).toHaveText('No pipelines for this operating scope.');
   await expect(page.getByRole('combobox', { name: 'Pipeline', exact: true })).toHaveCount(0);
   await expect(map).toHaveCount(0);
@@ -298,4 +429,5 @@ test('@r07 opens the live Network and switches to a genuinely empty scope', asyn
   await expect(page.locator('.gis-facility, .gis-route-label')).toHaveCount(0);
   await expect(search).toHaveCount(0);
   await expect(page.getByText('R07 west segment')).toHaveCount(0);
+  console.log('R07.3.7 gated reads: 2 marker inspectors, 1 pipeline list and 1 asset list for empty scope, 4 protected denials.');
 });
