@@ -4,7 +4,7 @@ import { matchPath, Navigate, Route, Routes, useLocation, useNavigate } from 're
 import { demoOperator, scopes } from './demo';
 import { languages, translator, type Language, type Translate } from './i18n';
 import { LoginPage } from './LoginPage';
-import { ApiAssetDetail, ApiAssetRegister, ApiNetwork, ApiOverview } from './ApiWorkspaces';
+import { ApiAssetDetail, ApiAssetRegister, ApiNetwork, ApiOverview, ApiPipelineInformation } from './ApiWorkspaces';
 import { Shell } from './Shell';
 import { useApiSession } from './useApiSession';
 import { useOperatingScopes } from './useOperatingScopes';
@@ -109,7 +109,9 @@ export function App() {
   const changeScope = (id: string) => {
     if (!demoMode) {
       if (id === operatingScopes.selectedId) return;
-      if (matchPath('/network/assets/:id', window.location.pathname)) {
+      if (operatingScopes.selectedId && matchPath('/network/pipelines/:pipelineId', window.location.pathname)) {
+        void navigate('/network?view=map', { replace: true });
+      } else if (matchPath('/network/assets/:id', window.location.pathname)) {
         void navigate('/network', { replace: true });
       }
       operatingScopes.select(id);
@@ -138,6 +140,7 @@ export function App() {
           <Route path="administration" element={demoMode ? <ScopeRegister /> : <ApiScopeRegister />} />
           <Route path="profile" element={<Profile account={api.profile} />} />
           <Route path="network" element={demoMode ? <Network /> : <ApiNetwork />} />
+          {!demoMode && <Route path="network/pipelines/:pipelineId" element={<ApiPipelineInformation />} />}
           <Route path="network/assets" element={demoMode ? <Network assetsOnly /> : <ApiAssetRegister />} />
           <Route path="network/assets/:id" element={demoMode ? <AssetRecord /> : <ApiAssetDetail />} />
           <Route path="engineering" element={demoMode ? <Engineering /> : <ApiAssetRegister engineering />} />

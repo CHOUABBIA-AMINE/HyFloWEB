@@ -435,9 +435,31 @@ test('@r07 verifies and measures the live GIS handover', async ({ page, browser 
   await page.getByRole('link', { name: 'Map', exact: true }).click();
   await page.getByRole('button', { name: 'Preview assuming WGS 84' }).click();
   await expect(gis.locator('.gis-endpoint')).toHaveCount(4);
+  const informationLink = page.getByRole('link', { name: 'Pipeline information' });
+  const branchPath = '/network/pipelines/' + branch.pipelineId + '/geometry';
+  const informationRead = responseFor(page, branchPath, 'GET');
+  await informationLink.click();
+  const authorizedInformation = await informationRead;
+  expect(authorizedInformation.status()).toBe(200);
+  expect(new URL(authorizedInformation.url()).searchParams.get('scopeId')).toBe(payload.scopeId);
+  await expect(page.getByRole('heading', { name: 'R07 branch pipeline' })).toBeVisible();
+  await expect(page.getByText('R07_BRANCH', { exact: true })).toBeVisible();
+  await page.getByRole('link', { name: 'Back to system map' }).click();
+  await expect(pipelineSelector).toHaveValue(branch.pipelineId);
+  await informationLink.click();
+  await expect(page.getByRole('heading', { name: 'R07 branch pipeline' })).toBeVisible();
+
+  const mismatchedReads: string[] = [];
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (url.pathname === identityPath + branchPath && url.searchParams.get('scopeId') !== payload.scopeId) {
+      mismatchedReads.push(url.pathname);
+    }
+  });
   const afterSwitch = responseFor(page, '/network/pipelines', 'GET');
   const afterAssetSwitch = responseFor(page, '/network/assets', 'GET');
   await picker.selectOption({ label: 'R07 Beta' });
+  await expect(page).toHaveURL(/\/network\?view=map$/);
   const result = await afterSwitch;
   expect(result.status()).toBe(200);
   expect(await result.json()).toMatchObject({ items: [], nextAfterId: null });
@@ -453,6 +475,7 @@ test('@r07 verifies and measures the live GIS handover', async ({ page, browser 
   await expect(page.locator('.gis-facility, .gis-route-label')).toHaveCount(0);
   await expect(search).toHaveCount(0);
   await expect(page.getByText('R07 west segment')).toHaveCount(0);
+  expect(mismatchedReads).toEqual([]);
   expect(onlineRequests).toEqual([]);
   console.log('R07.3.7 gated reads: 2 marker inspectors, 1 pipeline list and 1 asset list for empty scope, 4 protected denials.');
 });

@@ -56,6 +56,8 @@ const messages = {
   emptyNetwork: ['No connections for this operating scope.', 'Aucune connexion dans ce périmètre opérationnel.', 'لا توجد وصلات في نطاق التشغيل هذا.'],
   networkViews: ['Network views', 'Vues du réseau', 'طرق عرض الشبكة'],
   networkMap: ['Map', 'Carte', 'الخريطة'],
+  pipelineInformation: ['Pipeline information', 'Informations sur la conduite', 'معلومات خط الأنابيب'],
+  pipelineBackMap: ['Back to system map', 'Retour à la carte du système', 'العودة إلى خريطة النظام'],
   networkElevation: ['Elevation', 'Altitude', 'الارتفاع'],
   elevationProfile: ['Longitudinal elevation profile', 'Profil altimétrique longitudinal', 'المقطع الطولي للارتفاع'],
   elevationReference: ['Elevation reference', 'Référentiel altimétrique', 'مرجع الارتفاع'],

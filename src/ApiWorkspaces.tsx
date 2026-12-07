@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Link, useLocation, useParams } from 'react-router';
+import { Link, useLocation, useNavigate, useParams } from 'react-router';
 
 import type { Translate } from './i18n';
 import { NetworkElevationProfile } from './NetworkElevationProfile';
@@ -17,6 +17,19 @@ import { InventoryRow, OperatingScopeStatus, useWorkspace } from './Workspaces';
 
 function assetLink(id: string) {
   return '/network/assets/' + encodeURIComponent(id);
+}
+
+const pipelineIdentifier = /^[1-9][0-9]*$/;
+
+function pipelineLink(id: string) {
+  return '/network/pipelines/' + encodeURIComponent(id);
+}
+
+function pipelineHistory(state: unknown) {
+  if (!state || typeof state !== 'object' || !('pipelineId' in state) || !('scopeId' in state)
+    || typeof state.pipelineId !== 'string' || !pipelineIdentifier.test(state.pipelineId)
+    || typeof state.scopeId !== 'string') return undefined;
+  return { pipelineId: state.pipelineId, scopeId: state.scopeId };
 }
 
 function WorkspacePage({ title, children }: { title: string; children: ReactNode }) {
@@ -73,14 +86,17 @@ export function ApiOverview() {
 
 export function ApiNetwork() {
   const { t, operatingScopes } = useWorkspace();
-  const view = new URLSearchParams(useLocation().search).get('view');
+  const location = useLocation();
+  const view = new URLSearchParams(location.search).get('view');
+  const history = pipelineHistory(location.state);
+  const context = history?.scopeId === operatingScopes?.selectedId ? history : undefined;
   const routeView = view === 'map' || view === 'elevation' ? view : undefined;
   return (
     <WorkspacePage title={t('topology')}>
       <nav className="network-views" aria-label={t('networkViews')}>
         <Link className="secondary" to="/network" aria-current={!routeView ? 'page' : undefined}>{t('networkSchematic')}</Link>
-        <Link className="secondary" to="/network?view=map" aria-current={view === 'map' ? 'page' : undefined}>{t('networkMap')}</Link>
-        <Link className="secondary" to="/network?view=elevation" aria-current={view === 'elevation' ? 'page' : undefined}>{t('networkElevation')}</Link>
+        <Link className="secondary" to="/network?view=map" state={context} aria-current={view === 'map' ? 'page' : undefined}>{t('networkMap')}</Link>
+        <Link className="secondary" to="/network?view=elevation" state={context} aria-current={view === 'elevation' ? 'page' : undefined}>{t('networkElevation')}</Link>
         <Link className="secondary" to="/network/assets">{t('table')}</Link>
       </nav>
       {routeView ? <ApiNetworkRoute key={operatingScopes?.selectedId} view={routeView} /> : <ApiNetworkSchematic />}
@@ -91,7 +107,12 @@ export function ApiNetwork() {
 function ApiNetworkRoute({ view }: { view: 'map' | 'elevation' }) {
   const { operatingScopes, readWorkspace, language, t } = useWorkspace();
   const scopeId = operatingScopes?.selectedId;
-  const [pipelineId, setPipelineId] = useState('');
+  const navigate = useNavigate();
+  const history = pipelineHistory(useLocation().state);
+  const pipelineId = history?.scopeId === scopeId ? history?.pipelineId : undefined;
+  const selectPipeline = useCallback((id: string) => {
+    void navigate('/network?view=' + view, { replace: true, state: { scopeId, pipelineId: id }, preventScrollReset: true });
+  }, [navigate, scopeId, view]);
   const [pipelineSearch, setPipelineSearch] = useState('');
   const path = (afterId?: string) => scopedPath('/network/pipelines', scopeId, afterId ? { afterId } : {});
   const page = useScopedRead(readWorkspace, scopeId, path(), decodePipelinePage, appendPipelinePage);
@@ -114,7 +135,8 @@ function ApiNetworkRoute({ view }: { view: 'map' | 'elevation' }) {
   const [mapStarted, setMapStarted] = useState(view === 'map');
   useEffect(() => {
     if (view === 'map') setMapStarted(true);
-    if (view === 'map' && cursor && !page.loading && !page.failure) page.more(path(cursor));
+    const lookingForSelection = !!pipelineId && !items.some(item => item.pipelineId === pipelineId);
+    if ((view === 'map' || lookingForSelection) && cursor && !page.loading && !page.failure) page.more(path(cursor));
   });
   // Start the initial geometry queue after the list settles; retain successful
   // geometries while recovering a failed continuation or switching to Elevation.
@@ -134,7 +156,7 @@ function ApiNetworkRoute({ view }: { view: 'map' | 'elevation' }) {
     return route ? [route] : [];
   }), [activeIds, system.routes]);
   const solePipeline = items.length === 1 && cursor === null ? items[0].pipelineId : undefined;
-  const selected = items.some(item => item.pipelineId === pipelineId) ? pipelineId : solePipeline;
+  const selected = pipelineId && items.some(item => item.pipelineId === pipelineId) ? pipelineId : solePipeline;
   const systemResult = selected ? system.routes?.get(selected) : undefined;
   const included = !!selected && !!activeIds?.includes(selected);
   const useBatch = view === 'map' || included;
@@ -171,7 +193,7 @@ function ApiNetworkRoute({ view }: { view: 'map' | 'elevation' }) {
           )}
           <label>
             {t('mapPipeline')}
-            <select value={selected ?? ''} onChange={(event) => setPipelineId(event.target.value)}>
+            <select value={selected ?? ''} onChange={(event) => selectPipeline(event.target.value)}>
               <option value="" disabled>{t('mapChoosePipeline')}</option>
               {selectedOutsideSearch && (
                 <optgroup label={t('gisCurrentSelection')}>
@@ -181,6 +203,11 @@ function ApiNetworkRoute({ view }: { view: 'map' | 'elevation' }) {
               {matches.map((item) => <option value={item.pipelineId} key={item.pipelineId}>{item.label}</option>)}
             </select>
           </label>
+          {view === 'map' && selected && (
+            <Link className="secondary" to={pipelineLink(selected)} state={{ scopeId, pipelineId: selected }}>
+              {t('pipelineInformation')}
+            </Link>
+          )}
           {view === 'elevation' && cursor && !page.failure && (
             <button type="button" className="secondary" disabled={page.loading} onClick={() => {
               const cursor = page.value?.nextAfterId;
@@ -210,7 +237,7 @@ function ApiNetworkRoute({ view }: { view: 'map' | 'elevation' }) {
           eligible={items.length} failed={failures.length} pending={pending}
           listIncomplete={!!cursor || !!page.failure || page.loading}
           facilityIncomplete={!!assetCursor || !!assetPage.failure || assetPage.loading}
-          selected={selected} onSelect={solePipeline ? undefined : setPipelineId} t={t} />
+          selected={selected} onSelect={solePipeline ? undefined : selectPipeline} t={t} />
       </>}
       <ReadStatus result={route} t={t} />
       {route.value && <>
@@ -220,6 +247,46 @@ function ApiNetworkRoute({ view }: { view: 'map' | 'elevation' }) {
           : <NetworkElevationProfile route={route.value} language={language} t={t} />}
       </>}
     </>
+  );
+}
+
+export function ApiPipelineInformation() {
+  const { operatingScopes, readWorkspace, language, t } = useWorkspace();
+  const { pipelineId } = useParams();
+  const location = useLocation();
+  const scopeId = operatingScopes?.selectedId;
+  const history = pipelineHistory(location.state);
+  const permittedContext = !history || (history.pipelineId === pipelineId && history.scopeId === scopeId);
+  const valid = pipelineId !== undefined && pipelineIdentifier.test(pipelineId);
+  // A scope switch can replace the browser URL before the route unmounts.
+  const path = valid && permittedContext && location.pathname === window.location.pathname
+    ? scopedPath(pipelineLink(pipelineId) + '/geometry', scopeId) : undefined;
+  const decode = useCallback((value: unknown, expectedScope: string) =>
+    decodeRouteGeometry(value, expectedScope, pipelineId ?? ''), [pipelineId]);
+  const result = useScopedRead(readWorkspace, scopeId, path, decode);
+  const info = result.value;
+  const returnContext = info ? { scopeId, pipelineId: info.pipeline.pipelineId } : undefined;
+
+  return (
+    <WorkspacePage title={t('pipelineInformation')}>
+      <nav className="network-views" aria-label={t('networkViews')}>
+        <Link className="secondary" to="/network?view=map" state={returnContext}>{t('pipelineBackMap')}</Link>
+        {info && <Link className="secondary" to="/network?view=elevation" state={returnContext}>{t('networkElevation')}</Link>}
+      </nav>
+      {(!valid || !permittedContext) && <p role="alert">{t('workspaceReadDenied')}</p>}
+      <ReadStatus result={result} t={t} />
+      {info && <>
+        <section className="panel asset-detail">
+          <p>{t('currentTopology')}</p>
+          <dl className="record-fields">
+            <div><dt>{t('reference')}</dt><dd><bdi>{info.pipeline.code}</bdi></dd></div>
+            <div><dt>{t('elevationReference')}</dt><dd><bdi>{info.elevationReference ?? t('elevationUnknownReference')}</bdi></dd></div>
+          </dl>
+          <RevisionReference revision={info.latestPublishedRevision} />
+        </section>
+        <GeographicRouteDetails route={info} language={language} t={t} />
+      </>}
+    </WorkspacePage>
   );
 }
 

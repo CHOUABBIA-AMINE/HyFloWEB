@@ -734,6 +734,25 @@ test('fits the system and selects a route from the geographic layer or keyboard'
   expect(requested.sort()).toEqual([westPipeline.pipelineId, eastPipeline.pipelineId].sort());
   await page.getByRole('button', { name: 'Preview assuming WGS 84' }).click();
   await expect(map.locator('.gis-endpoint')).toHaveCount(4);
+  await choosePipeline(page).selectOption(eastPipeline.pipelineId);
+  const information = page.getByRole('link', { name: 'Pipeline information' });
+  await expect(information).toHaveAttribute('href', '/network/pipelines/' + eastPipeline.pipelineId);
+  await information.focus();
+  await information.press('Enter');
+  await expect(page.getByRole('heading', { name: 'Pipeline information' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'East pipeline' })).toBeVisible();
+  await expect(page.getByText(eastPipeline.code, { exact: true })).toBeVisible();
+  await expect(page.getByText('Latest published system revision', { exact: false })).toContainText('2');
+  await page.goBack();
+  await expect(choosePipeline(page)).toHaveValue(eastPipeline.pipelineId);
+  await information.click();
+  await page.getByRole('link', { name: 'Elevation', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Longitudinal elevation profile' })).toContainText('East reach');
+  await page.getByRole('link', { name: 'Map', exact: true }).click();
+  await expect(choosePipeline(page)).toHaveValue(eastPipeline.pipelineId);
+  await information.click();
+  await page.getByRole('link', { name: 'Back to system map' }).click();
+  await expect(choosePipeline(page)).toHaveValue(eastPipeline.pipelineId);
   await page.getByRole('button', { name: 'Account' }).click();
   await page.getByRole('menuitem', { name: 'Sign out' }).click();
   await expect(map).toHaveCount(0);
@@ -1575,4 +1594,82 @@ test('rejects online tile errors and redirects without disrupting the geographic
   }
   releaseTimeout?.();
   expect(unexpected).toEqual([]);
+});
+
+test('validates direct pipeline information against the selected scope and returned identity', async ({ page }) => {
+  const pipelinePath = '/network/pipelines/' + eastPipeline.pipelineId;
+  const reads: Array<string | null> = [];
+  let scenario = 'transient';
+  await page.route('**' + api + '/network/pipelines/*/geometry?*', route => {
+    reads.push(new URL(route.request().url()).searchParams.get('scopeId'));
+    if (scenario === 'transient') return route.fulfill({ status: 503, json: {} });
+    if (scenario === 'wrongId') return route.fulfill({ json: routeGeometry(alpha, westPipeline, []) });
+    if (scenario === 'wrongScope') return route.fulfill({ json: routeGeometry(beta, eastPipeline, []) });
+    if (scenario === 'denied') return route.fulfill({ status: 403, json: { code: 'ACCESS_DENIED' } });
+    return route.fulfill({ json: routeGeometry(alpha, eastPipeline, []) });
+  });
+  await signIn(page, pipelinePath);
+  await expect(page.getByText('Choose an operating scope', { exact: true }).last()).toBeVisible();
+  expect(reads).toEqual([]);
+  await picker(page).selectOption(alpha);
+  const unavailable = page.getByRole('alert');
+  const retry = page.getByRole('button', { name: 'Retry', exact: true });
+  await expect(unavailable).toBeVisible();
+  for (const issue of ['wrongId', 'wrongScope', 'denied']) {
+    const count = reads.length + 1;
+    scenario = issue;
+    await retry.click();
+    await expect.poll(() => reads.length).toBe(count);
+    await expect(unavailable).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'East pipeline' })).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'West pipeline' })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Elevation', exact: true })).toHaveCount(0);
+  }
+  await expect(unavailable).toHaveText('This data is unavailable to your account.');
+  scenario = 'empty';
+  await retry.click();
+  await expect(page.getByRole('heading', { name: 'East pipeline' })).toBeVisible();
+  await expect(page.getByText('No drawable route for this pipeline.')).toBeVisible();
+  await expect(page.getByText('Unspecified elevation reference')).toBeVisible();
+  expect(reads).toEqual(Array(5).fill(alpha));
+  await page.getByRole('combobox', { name: 'Language' }).selectOption('fr');
+  await expect(page.getByRole('heading', { name: 'Informations sur la conduite' })).toBeVisible();
+  await page.locator('select').filter({ has: page.locator('option[value="ar"]') }).selectOption('ar');
+  await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
+  await expect(page.getByRole('link', { name: 'العودة إلى خريطة النظام' })).toBeVisible();
+});
+
+test('rejects malformed pipeline IDs and discards delayed information on scope change', async ({ page }) => {
+  const reads: Array<string | null> = [];
+  let received!: () => void;
+  const requestSeen = new Promise<void>(resolve => { received = resolve; });
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**' + api + '/network/pipelines?*', route => {
+    const scope = new URL(route.request().url()).searchParams.get('scopeId')!;
+    return route.fulfill({ json: { ...context(scope), items: [], nextAfterId: null } });
+  });
+  await page.route('**' + api + '/network/pipelines/*/geometry?*', async route => {
+    reads.push(new URL(route.request().url()).searchParams.get('scopeId'));
+    received();
+    await pending;
+    await route.fulfill({ json: routeGeometry(alpha, eastPipeline, []) }).catch(() => {});
+  });
+  await signIn(page, '/network/pipelines/01');
+  await picker(page).selectOption(alpha);
+  await expect(page.getByRole('alert')).toHaveText('This data is unavailable to your account.');
+  expect(reads).toEqual([]);
+
+  await signIn(page, '/network/pipelines/' + eastPipeline.pipelineId);
+  await picker(page).selectOption(alpha);
+  await requestSeen;
+  await picker(page).selectOption(beta);
+  try {
+    await expect(page).toHaveURL(/\/network\?view=map$/);
+    await expect(page.getByText('No pipelines for this operating scope.')).toBeVisible();
+  } finally {
+    release();
+  }
+  await expect(page.getByRole('heading', { name: 'East pipeline' })).toHaveCount(0);
+  expect(reads).toEqual([alpha]);
 });
