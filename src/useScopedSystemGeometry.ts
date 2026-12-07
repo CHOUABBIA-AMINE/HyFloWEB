@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { IdentityApiError } from './identityApi';
 import { decodeRouteGeometry, scopedPath, type RouteGeometry } from './workspaceApi';
@@ -6,31 +6,49 @@ import { decodeRouteGeometry, scopedPath, type RouteGeometry } from './workspace
 type Read = (path: string, signal: AbortSignal) => Promise<unknown>;
 type Failure = 'workspaceReadDenied' | 'workspaceReadUnavailable';
 type Result = { route: RouteGeometry; failure?: never } | { route?: never; failure: Failure };
-export const systemRouteLimit = 51;
+type Batch = { scope: string; read: Read; routes: Map<string, Result>; loading: boolean };
 
 export function useScopedSystemGeometry(read: Read | undefined, scopeId: string | undefined, ids: string[] | undefined) {
-  const key = ids && scopeId ? JSON.stringify([scopeId, ids]) : undefined;
+  const key = ids && scopeId ? JSON.stringify([...new Set(ids)]) : undefined;
   const [attempt, setAttempt] = useState(0);
-  const [batch, setBatch] = useState<{ key: string; attempt: number; routes: Map<string, Result>; loading: boolean }>();
-  const current = batch?.key === key && batch?.attempt === attempt ? batch : undefined;
+  const [batch, setBatch] = useState<Batch>();
+  const cache = useRef<Batch | undefined>(undefined);
+  const current = key && batch?.scope === scopeId && batch?.read === read ? batch : undefined;
 
   useEffect(() => {
-    if (!key || !read) return;
+    if (!key || !read || !scopeId) {
+      cache.current = undefined;
+      setBatch(undefined);
+      return;
+    }
+    const scope = scopeId;
     const fetchGeometry = read;
-    const [scope, pipelines]: [string, string[]] = JSON.parse(key);
+    const pipelines: string[] = JSON.parse(key);
     const request = new AbortController();
+    const prior = cache.current;
     const routes = new Map<string, Result>();
+    if (prior?.scope === scopeId && prior.read === read) {
+      for (const id of pipelines) {
+        const existing = prior.routes.get(id);
+        if (existing?.route) routes.set(id, existing);
+      }
+    }
+    const pending = pipelines.filter(id => !routes.has(id));
     const update = (loading: boolean) => {
-      if (!request.signal.aborted) setBatch({ key, attempt, routes: new Map(routes), loading });
+      if (request.signal.aborted) return;
+      const next = { scope, read: fetchGeometry, routes: new Map(routes), loading };
+      cache.current = next;
+      setBatch(next);
     };
-
+    update(pending.length > 0);
     let next = 0;
     async function worker() {
-      while (!request.signal.aborted && next < pipelines.length) {
-        const id = pipelines[next++];
+      while (!request.signal.aborted && next < pending.length) {
+        const id = pending[next++];
         const path = scopedPath('/network/pipelines/' + encodeURIComponent(id) + '/geometry', scope)!;
         try {
           const raw = await fetchGeometry(path, request.signal);
+          if (request.signal.aborted) return;
           routes.set(id, { route: decodeRouteGeometry(raw, scope, id) });
         } catch (error) {
           if (request.signal.aborted || (error instanceof DOMException && error.name === 'AbortError')) return;
@@ -40,14 +58,13 @@ export function useScopedSystemGeometry(read: Read | undefined, scopeId: string 
         update(true);
       }
     }
-
-    void Promise.all(Array.from({ length: Math.min(4, pipelines.length) }, worker)).then(() => update(false));
+    void Promise.all(Array.from({ length: Math.min(4, pending.length) }, worker)).then(() => update(false));
     return () => request.abort();
-  }, [key, read, attempt]);
+  }, [key, scopeId, read, attempt]);
 
   return {
     routes: current?.routes,
     loading: !!key && (current?.loading ?? true),
-    retry: () => setAttempt((value) => value + 1),
+    retry: () => setAttempt(value => value + 1),
   };
 }

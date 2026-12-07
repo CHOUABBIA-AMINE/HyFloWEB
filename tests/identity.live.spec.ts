@@ -356,10 +356,10 @@ test('@r07 verifies and measures the live GIS handover', async ({ page, browser 
   await search.clear();
   await pipelineSelector.selectOption(pipeline.pipelineId);
   const map = page.getByRole('img', { name: 'Pipeline route map' });
-  await expect(map).toBeVisible();
+  await expect(map).toHaveCount(0);
   await expect(page.getByRole('list', { name: 'Route segments' })).toContainText('Insufficient coordinates');
 
-  await expect(page.getByText('Unspecified datum. The local plot is unreferenced.')).toBeVisible();
+  await expect(page.getByText('Unspecified datum. Geographic display requires an explicit approximate preview.')).toBeVisible();
   await page.getByRole('button', { name: 'Preview assuming WGS 84' }).click();
   await expect(page.getByText('Approximate preview assuming WGS 84.', { exact: false })).toBeVisible();
   const gis = page.getByRole('region', { name: 'Geographic pipeline map' });
@@ -377,7 +377,7 @@ test('@r07 verifies and measures the live GIS handover', async ({ page, browser 
   await routes.uncheck();
   await expect(gis.locator('.gis-endpoint').first()).toBeHidden();
   await routes.check();
-  const facilityLayer = page.getByRole('checkbox', { name: 'Facility markers' });
+  const facilityLayer = page.getByRole('checkbox', { name: 'Stations', exact: true });
   await facilityLayer.uncheck();
   await expect(gis.getByRole('link', { name: 'Station: R07 station' })).toHaveCount(0);
   await expect(pipelineSelector).toHaveValue(pipeline.pipelineId);
@@ -385,8 +385,13 @@ test('@r07 verifies and measures the live GIS handover', async ({ page, browser 
   await expect(gis.getByRole('group', { name: 'Map scale' })).toBeVisible();
   await facilityLayer.check();
   await expect(gis.getByRole('link', { name: 'Station: R07 station' })).toBeVisible();
+  const terminalLayer = page.getByRole('checkbox', { name: 'Terminals', exact: true });
+  await terminalLayer.uncheck();
+  await expect(gis.getByRole('link', { name: 'Terminal: R07 outlet' })).toHaveCount(0);
+  await expect(gis.getByRole('link', { name: 'Station: R07 station' })).toBeVisible();
+  await terminalLayer.check();
   await page.getByRole('button', { name: 'Fit to system' }).click();
-  await page.getByRole('button', { name: 'Return to local plot' }).click();
+  await page.getByRole('button', { name: 'Stop approximate preview' }).click();
   await expect(gis).toHaveCount(0);
   await expect(facilityMap.locator('.gis-facility')).toHaveCount(2);
 

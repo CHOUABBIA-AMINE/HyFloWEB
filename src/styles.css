@@ -373,7 +373,7 @@ tbody th { font-weight: 600; }
 .gis-layers { min-inline-size: 0; display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1rem; margin: .5rem 0; }
 .gis-layers label { display: inline-flex; align-items: center; gap: .35rem; }
 .gis-map[data-hidden-layers~="pipelines"] .gis-endpoint, .gis-map[data-hidden-layers~="pipelines"] .gis-route-label,
-.gis-map[data-hidden-layers~="facilities"] .gis-facility, .gis-map[data-hidden-layers~="labels"] .gis-route-label, .gis-map[data-hidden-layers~="labels"] .gis-facility bdi { display: none; }
+.gis-map[data-hidden-layers~="stations"] .gis-facility[data-facility-kind="station"], .gis-map[data-hidden-layers~="terminals"] .gis-facility[data-facility-kind="terminal"], .gis-map[data-hidden-layers~="labels"] .gis-route-label, .gis-map[data-hidden-layers~="labels"] .gis-facility bdi { display: none; }
 .gis-map .maplibregl-ctrl-scale { unicode-bidi: isolate; }
 .gis-legend { display: flex; flex-wrap: wrap; gap: .5rem 1rem; margin: .5rem 0; padding: 0; list-style: none; }
 .gis-legend li { display: inline-flex; align-items: center; gap: .4rem; }
@@ -389,3 +389,6 @@ tbody th { font-weight: 600; }
 .gis-facility bdi, .gis-route-label { max-inline-size: 14rem; overflow: hidden; text-overflow: ellipsis; }
 .gis-route-label { pointer-events: none; }
 .gis-route-label.gis-marker-selected { border-width: 2px; font-weight: 700; z-index: 1; }
+
+.gis-coverage { overflow-wrap: anywhere; font-size: .875rem; }
+.gis-coverage p { margin-block: .3rem; }

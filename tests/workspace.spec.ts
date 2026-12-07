@@ -335,18 +335,17 @@ test('loads the geographic map on demand and draws separate fitted route segment
   await expect(choosePipeline(page).getByRole('option')).toHaveCount(3);
   expect(cursors).toEqual([null, westPipeline.pipelineId, westPipeline.pipelineId]);
   await choosePipeline(page).selectOption(eastPipeline.pipelineId);
-  await expect(routeMap(page)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Preview assuming WGS 84' })).toBeVisible();
+  await page.getByRole('button', { name: 'Preview assuming WGS 84' }).click();
+  await expect(page.locator('.gis-endpoint')).toHaveCount(4);
+  await expect(routeMap(page)).toHaveCount(0);
   await expect(page.getByText('Unspecified datum', { exact: true })).toBeVisible();
   const segments = page.getByRole('list', { name: 'Route segments' }).getByRole('listitem');
   await expect(segments).toHaveText([
     'West reachMapped · 2 recorded points', 'Unsurveyed reachInsufficient coordinates · 1 recorded points',
     'East reachMapped · 2 recorded points',
   ]);
-  await expect.poll(() => routeMap(page).evaluate((element: HTMLCanvasElement) => {
-    const canvas = element.getContext('2d')!;
-    return [0.2, 0.5, 0.8].map((x) =>
-      canvas.getImageData(Math.floor(element.width * x), Math.floor(element.height / 2), 1, 1).data[3] > 0);
-  })).toEqual([true, false, true]);
+  await expect(page.getByRole('region', { name: 'Geographic pipeline map' })).toHaveCount(1);
   await page.getByRole('link', { name: 'Network schematic', exact: true }).click();
   await expect(routeMap(page)).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Network schematic' })).toBeVisible();
@@ -387,7 +386,8 @@ test('rejects map responses from a superseded pipeline and operating scope', asy
   await expect.poll(() => held).toBe(1);
   await choosePipeline(page).selectOption(westPipeline.pipelineId);
   await choosePipeline(page).selectOption(eastPipeline.pipelineId);
-  await expect(routeMap(page)).toBeVisible();
+  await expect(page.getByText('Current reach')).toBeVisible();
+  await expect(routeMap(page)).toHaveCount(0);
   releases[0]();
   await completions[0];
   await expect(page.getByText('Current reach')).toBeVisible();
@@ -503,7 +503,8 @@ test('shares one pipeline with Map and plots recorded elevation without bridging
   })).toEqual([true, true, true, false, false, false, false, true]);
 
   await page.getByRole('link', { name: 'Map', exact: true }).click();
-  await expect(routeMap(page)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Preview assuming WGS 84' })).toBeVisible();
+  await expect(routeMap(page)).toHaveCount(0);
   await expect(choosePipeline(page)).toHaveValue(eastPipeline.pipelineId);
   await page.getByRole('link', { name: 'Elevation', exact: true }).click();
   await expect(elevationPlot(page)).toBeVisible();
@@ -638,7 +639,7 @@ test('renders referenced GIS with local layers, geographic fit and independent b
   await expect(map).toHaveCount(0);
 });
 
-test('retains the local plot when rendering fails and rejects a known unsupported reference', async ({ page }) => {
+test('reports geographic rendering failure without a local plot and rejects a known unsupported reference', async ({ page }) => {
   await page.addInitScript(() => {
     const original = HTMLCanvasElement.prototype.getContext;
     Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
@@ -659,17 +660,17 @@ test('retains the local plot when rendering fails and rejects a known unsupporte
   await signIn(page, '/network?view=map');
   await picker(page).selectOption(alpha);
   await choosePipeline(page).selectOption(westPipeline.pipelineId);
-  await expect(routeMap(page)).toBeVisible();
+  await expect(routeMap(page)).toHaveCount(0);
   await page.getByRole('button', { name: 'Preview assuming WGS 84' }).click();
   await expect(page.getByRole('alert')).toContainText('Geographic rendering unavailable');
   await page.getByRole('button', { name: 'Retry map' }).click();
   await expect(page.getByRole('alert')).toContainText('Geographic rendering unavailable');
-  await page.getByRole('button', { name: 'Return to local plot' }).click();
-  await expect(routeMap(page)).toBeVisible();
+  await page.getByRole('button', { name: 'Stop approximate preview' }).click();
+  await expect(routeMap(page)).toHaveCount(0);
   await choosePipeline(page).selectOption(eastPipeline.pipelineId);
   await expect(page.getByRole('status')).toContainText('This reference or route extent cannot be displayed');
   await expect(page.getByRole('button', { name: 'Preview assuming WGS 84' })).toBeVisible();
-  await expect(routeMap(page)).toBeVisible();
+  await expect(routeMap(page)).toHaveCount(0);
 });
 
 test('fits the system and selects a route from the geographic layer or keyboard', async ({ page }) => {
@@ -728,7 +729,7 @@ test('fits the system and selects a route from the geographic layer or keyboard'
   await expect(choosePipeline(page)).toHaveValue('');
 });
 
-test('limits system pages, route requests and rendered points with visible partial results', async ({ page }) => {
+test('loads all system pages and bounds concurrent reads and rendered points with visible partial results', async ({ page }) => {
   const pipelines = Array.from({ length: 53 }, (_, index) => mapPipeline(String(index + 1), 'Route ' + (index + 1)));
   const cursors: (string | null)[] = [];
   const requested: string[] = [];
@@ -740,8 +741,8 @@ test('limits system pages, route requests and rendered points with visible parti
   await page.route('**' + api + '/network/pipelines?*', (route) => {
     const cursor = new URL(route.request().url()).searchParams.get('afterId');
     cursors.push(cursor);
-    const items = cursor ? pipelines.slice(49, 52) : pipelines.slice(0, 50);
-    return route.fulfill({ json: { ...context(alpha), items, nextAfterId: items.at(-1)!.pipelineId } });
+    const items = cursor === '52' ? pipelines.slice(52) : cursor ? pipelines.slice(49, 52) : pipelines.slice(0, 50);
+    return route.fulfill({ json: { ...context(alpha), items, nextAfterId: cursor === '52' ? null : items.at(-1)!.pipelineId } });
   });
   await page.route('**' + api + '/network/pipelines/*/geometry?*', async (route) => {
     const id = new URL(route.request().url()).pathname.split('/').at(-2)!;
@@ -766,12 +767,12 @@ test('limits system pages, route requests and rendered points with visible parti
   });
   await signIn(page, '/network?view=map');
   await picker(page).selectOption(alpha);
-  await expect.poll(() => requested.length).toBe(51);
+  await expect.poll(() => requested.length).toBe(53);
   const map = page.getByRole('region', { name: 'Geographic pipeline map' });
   await expect(map.locator('.gis-endpoint')).toHaveCount(4);
   await expect(map.locator('.gis-endpoint[data-pipeline-id="3"]')).toHaveCount(0);
-  expect(cursors).toEqual([null, '50']);
-  expect(new Set(requested).size).toBe(51);
+  expect(cursors).toEqual([null, '50', '52']);
+  expect(new Set(requested).size).toBe(53);
   expect(peak).toBe(4);
   await expect(page.getByText('Some pipelines are outside the map load', { exact: false })).toBeVisible();
   await expect(page.getByText('the map point limit was reached', { exact: false })).toBeVisible();
@@ -841,7 +842,7 @@ test('plots scoped facility markers and route labels and opens the existing insp
   expect(external).toEqual([]);
 });
 
-test('bounds facility-only paging, retries independently and clears markers on denial', async ({ page }) => {
+test('continues facility-only paging, retries independently and clears markers on denial', async ({ page }) => {
   let scopeAttempts = 0;
   const cursors: Array<string | null> = [];
   await page.route('**' + api + '/network/pipelines?*', (route) => {
@@ -856,6 +857,7 @@ test('bounds facility-only paging, retries independently and clears markers on d
     cursors.push(cursor);
     if (!cursor) return route.fulfill({ json: { ...context(alpha), items: [mappedStation], nextAfterId: '31' } });
     if (++scopeAttempts === 1) return route.fulfill({ status: 503 });
+    if (cursor === '32') return route.fulfill({ json: { ...context(alpha), items: [], nextAfterId: null } });
     return route.fulfill({ json: { ...context(alpha), items: [mappedStation, mappedTerminal], nextAfterId: '32' } });
   });
   await signIn(page, '/network?view=map');
@@ -865,8 +867,8 @@ test('bounds facility-only paging, retries independently and clears markers on d
   await expect(page.getByRole('alert')).toHaveText('Map facilities could not be loaded.');
   await page.getByRole('button', { name: 'Retry facilities' }).click();
   await expect(map.locator('.gis-facility')).toHaveCount(2);
-  await expect(page.getByText('Some facilities are outside the map load.', { exact: false })).toBeVisible();
-  expect(cursors).toEqual([null, '31', '31']);
+  await expect.poll(() => cursors).toEqual([null, '31', '31', '32']);
+  await expect(page.getByText('Some facilities are outside the map load.', { exact: false })).toHaveCount(0);
   await picker(page).selectOption(beta);
   await expect(page.getByRole('alert')).toHaveText('Map facilities are unavailable to your account.');
   await expect(map).toHaveCount(0);
@@ -947,7 +949,7 @@ test('searches loaded authorized pipelines and keeps the selection across filter
   const search = page.getByRole('searchbox', { name: 'Search pipelines' });
   const select = choosePipeline(page);
   const map = page.getByRole('region', { name: 'Geographic pipeline map' });
-  await expect(map.locator('.gis-endpoint')).toHaveCount(4);
+  await expect(map.locator('.gis-endpoint')).toHaveCount(6);
   await search.fill(' wEsT ');
   await expect(select.getByRole('option', { name: westPipeline.label })).toHaveCount(1);
   await expect(select.getByRole('option', { name: 'Central pipeline' })).toHaveCount(0);
@@ -955,10 +957,6 @@ test('searches loaded authorized pipelines and keeps the selection across filter
   await search.fill(' north_extra ');
   await expect(select).toHaveValue(westPipeline.pipelineId);
   await expect(select.locator('optgroup')).toHaveAttribute('label', 'Current selection');
-  await expect(page.getByText('No matching loaded pipelines.')).toBeVisible();
-  await expect(page.getByText('Search covers loaded pipelines.', { exact: false })).toBeVisible();
-  expect(geometries.has(north.pipelineId)).toBe(false);
-  await page.getByRole('button', { name: 'Load more pipelines' }).click();
   await expect(select.getByRole('option', { name: north.label })).toHaveCount(1);
   await expect(search).toHaveValue(' north_extra ');
   await expect(page.getByText('No matching loaded pipelines.')).toHaveCount(0);
@@ -1019,7 +1017,7 @@ test('toggles live map layers without moving the map and fits visible targets wi
   await expect(station).toBeVisible();
   await expect.poll(spread).toBeCloseTo(overview, 0);
 
-  const markers = layer.getByRole('checkbox', { name: 'Facility markers' });
+  const markers = layer.getByRole('checkbox', { name: 'Stations' });
   await layer.evaluate((element) => element.scrollIntoView({ block: 'center' }));
   await markers.uncheck();
   await expect(map.getByRole('link', { name: 'Station: Scope station' })).toHaveCount(0);
@@ -1043,7 +1041,123 @@ test('toggles live map layers without moving the map and fits visible targets wi
   await page.getByRole('combobox', { name: 'Langue' }).selectOption('ar');
   await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
   await page.setViewportSize({ width: 570, height: 720 });
-  await expect(page.getByRole('checkbox', { name: 'علامات المنشآت' })).toBeChecked();
+  await expect(page.getByRole('checkbox', { name: 'المحطات' })).toBeChecked();
   await expect(page.getByRole('group', { name: 'مقياس الخريطة' })).toHaveText(/\S+\s*(?:كم|م)$/);
   await page.getByRole('button', { name: 'ملاءمة عرض النظام' }).click();
+});
+
+
+test('draws 102 authorized routes over three pages and retries only failed geometry', async ({ page }) => {
+  const pipelines = Array.from({ length: 102 }, (_, i) => mapPipeline(String(i + 1), 'Route ' + (i + 1)));
+  const cursors: (string | null)[] = [];
+  const requests: string[] = [];
+  let active = 0, peak = 0, bytes = 0;
+  await page.route('**' + api + '/network/pipelines?*', route => {
+    const after = new URL(route.request().url()).searchParams.get('afterId');
+    cursors.push(after);
+    const offset = Number(after ?? 0);
+    const items = pipelines.slice(offset, offset + 50);
+    return route.fulfill({ json: { ...context(alpha), items, nextAfterId: offset + 50 < pipelines.length ? items.at(-1)!.pipelineId : null } });
+  });
+  await page.route('**' + api + '/network/pipelines/*/geometry?*', async route => {
+    const id = new URL(route.request().url()).pathname.split('/').at(-2)!;
+    requests.push(id);
+    active++;
+    peak = Math.max(peak, active);
+    try {
+      if (id === '102' && requests.filter(value => value === id).length === 1) return await route.fulfill({ status: 503 });
+      const geometry = { ...routeGeometry(alpha, pipelines[Number(id) - 1],
+        [mapSegment(id, 'Reach ' + id, [2 + Number(id) / 1000, 2.1 + Number(id) / 1000])]), horizontalReference: 'EPSG:4326' };
+      const body = JSON.stringify(geometry);
+      bytes += Buffer.byteLength(body);
+      await route.fulfill({ contentType: 'application/json', body });
+    } finally { active--; }
+  });
+  await signIn(page, '/network?view=map');
+  const started = Date.now();
+  await picker(page).selectOption(alpha);
+  const map = page.getByRole('region', { name: 'Geographic pipeline map' });
+  await expect(page.getByText('Pending: 0 · Read failed or denied: 1', { exact: false })).toBeVisible();
+  await expect(map.locator('.gis-endpoint')).toHaveCount(202);
+  await page.getByRole('button', { name: 'Retry', exact: true }).click();
+  await expect(page.getByText('Eligible routes: 102 · Displayed: 102 · Not displayed: 0')).toBeVisible();
+  await expect(map.locator('.gis-endpoint')).toHaveCount(204);
+  expect(cursors).toEqual([null, '50', '100']);
+  expect(requests).toHaveLength(103);
+  expect(new Set(requests).size).toBe(102);
+  expect(peak).toBeLessThanOrEqual(4);
+  console.log('R07.3.7 synthetic coverage', { listRequests: cursors.length, geometryRequests: requests.length, peak, bytes, usableMs: Date.now() - started });
+});
+
+test('places both facility kinds from later pages and toggles them independently', async ({ page }) => {
+  const cursors: (string | null)[] = [];
+  await page.route('**' + api + '/network/pipelines?*', route => route.fulfill({ json: {
+    ...context(alpha), items: [westPipeline], nextAfterId: null,
+  } }));
+  await page.route('**' + api + '/network/pipelines/*/geometry?*', route => route.fulfill({ json: {
+    ...routeGeometry(alpha, westPipeline, [mapSegment('1', 'West reach', [2, 3])]), horizontalReference: 'EPSG:4326',
+  } }));
+  await page.route('**' + api + '/network/assets?*', route => {
+    const after = new URL(route.request().url()).searchParams.get('afterId');
+    cursors.push(after);
+    const first = { ...facility, assetId: 'facility:30', location: null };
+    return route.fulfill({ json: { ...context(alpha), items: after ? [mappedStation, mappedTerminal] : [first], nextAfterId: after ? null : '30' } });
+  });
+  await page.route('**' + api + '/network/assets/*?*', route => {
+    const url = new URL(route.request().url());
+    expect(url.searchParams.get('scopeId')).toBe(alpha);
+    const asset = [mappedStation, mappedTerminal].find(item => decodeURIComponent(url.pathname).endsWith('/' + item.assetId));
+    expect(asset).toBeTruthy();
+    return route.fulfill({ json: { ...context(alpha), asset } });
+  });
+  await signIn(page, '/network?view=map');
+  await picker(page).selectOption(alpha);
+  const map = page.getByRole('region', { name: 'Geographic pipeline map' });
+  const station = map.getByRole('link', { name: 'Station: Alpha station' });
+  const terminal = map.getByRole('link', { name: 'Terminal: Alpha terminal' });
+  await expect(station).toBeVisible();
+  await expect(terminal).toBeVisible();
+  expect(cursors).toEqual([null, '30']);
+  await page.getByRole('checkbox', { name: 'Stations', exact: true }).uncheck();
+  await expect(station).toHaveCount(0);
+  await expect(terminal).toBeVisible();
+  await page.getByRole('checkbox', { name: 'Stations', exact: true }).check();
+  await page.getByRole('checkbox', { name: 'Terminals', exact: true }).uncheck();
+  await expect(terminal).toHaveCount(0);
+  await expect(station).toBeVisible();
+  await page.getByRole('checkbox', { name: 'Terminals', exact: true }).check();
+  await terminal.focus();
+  await terminal.press('Enter');
+  await expect(page.getByRole('heading', { name: 'Alpha terminal' })).toBeVisible();
+});
+
+
+test('keeps invalid, missing and unsupported geometry out of the geographic map', async ({ page }) => {
+  const pipelines = ['1', '2', '3', '4'].map(id => mapPipeline(id, 'Route ' + id));
+  await page.route('**' + api + '/network/pipelines?*', route => route.fulfill({ json: {
+    ...context(alpha), items: pipelines, nextAfterId: null,
+  } }));
+  await page.route('**' + api + '/network/pipelines/*/geometry?*', route => {
+    const id = new URL(route.request().url()).pathname.split('/').at(-2)!;
+    const segment = mapSegment(id, 'Reach ' + id, [2, 3]);
+    const segments = id === '4' ? [] : id === '3' ? [{
+      ...segment, points: segment.points.map(point => ({ ...point, latitudeDeg: 89 })),
+    }] : [segment];
+    return route.fulfill({ json: {
+      ...routeGeometry(alpha, pipelines[Number(id) - 1], segments),
+      horizontalReference: id === '2' ? 'EPSG:3857' : 'EPSG:4326',
+    } });
+  });
+  await signIn(page, '/network?view=map');
+  await picker(page).selectOption(alpha);
+  const map = page.getByRole('region', { name: 'Geographic pipeline map' });
+  await expect(page.getByText('Eligible routes: 4 · Displayed: 1 · Not displayed: 3')).toBeVisible();
+  await expect(page.getByText('Unavailable geometry/reference: 3', { exact: false })).toBeVisible();
+  await expect(map.locator('.gis-endpoint')).toHaveCount(2);
+  await expect(map.locator('.gis-endpoint[data-pipeline-id="1"]')).toHaveCount(2);
+  await expect(routeMap(page)).toHaveCount(0);
+  await choosePipeline(page).selectOption('2');
+  await expect(page.getByText('This reference or route extent cannot be displayed on the geographic map.')).toBeVisible();
+  await choosePipeline(page).selectOption('4');
+  await expect(page.getByText('No drawable route for this pipeline.')).toBeVisible();
 });
