@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
-import type { FeatureCollection, LineString, Point } from 'geojson';
+import type { FeatureCollection, LineString, Point, Position } from 'geojson';
 import type { ExpressionSpecification, Map as MapLibreMap, Marker as MapMarker } from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import 'maplibre-gl/dist/maplibre-gl.css';
@@ -16,6 +16,15 @@ export type FacilityMarker = {
   coordinates: [number, number];
 };
 const noFacilities: FacilityMarker[] = [];
+const defaultVisibility = { pipelines: true, facilities: true, labels: true };
+type Visibility = typeof defaultVisibility;
+
+function visiblePositions(route: RouteLines, facilities: FacilityMarker[], visibility: Visibility): Position[] {
+  return [
+    ...(visibility.pipelines ? route.features.flatMap(({ geometry }) => geometry.coordinates) : []),
+    ...(visibility.facilities ? facilities.map(({ coordinates }) => coordinates) : []),
+  ];
+}
 type Places = FeatureCollection<Point, { NAME: string; SCALERANK: number }>;
 
 const basePath = import.meta.env.BASE_URL + 'maps/natural-earth/';
@@ -37,7 +46,9 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, onSe
   const mapRef = useRef<MapLibreMap | null>(null);
   const host = useRef<HTMLDivElement>(null);
   const retryLayers = useRef<(() => void) | null>(null);
-  const fitRoute = useRef<(() => void) | null>(null);
+  const fitPositions = useRef<((positions: Position[]) => void) | null>(null);
+  const [visibility, setVisibility] = useState(defaultVisibility);
+  const visibilityRef = useRef(visibility);
   const [attempt, retry] = useState(0);
   const [ready, setReady] = useState(false);
   const [rendererError, setRendererError] = useState(false);
@@ -61,12 +72,13 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, onSe
     setBasemapError(false);
     void (async () => {
       try {
-        const { Map: LibreMap, Marker, LngLatBounds, setWorkerUrl } = await import('maplibre-gl');
+        const { Map: LibreMap, Marker, LngLatBounds, ScaleControl, setWorkerUrl } = await import('maplibre-gl');
         if (lifetime.signal.aborted) return;
         setWorkerUrl(new URL(workerUrl, location.href).href);
         const instance = new LibreMap({
           container, center: [0, 0], zoom: 1, maxZoom: 18,
           dragRotate: false, pitchWithRotate: false, touchPitch: false, attributionControl: false,
+          locale: { 'ScaleControl.Meters': t('gisMetres'), 'ScaleControl.Kilometers': t('gisKilometres') },
           style: { version: 8, sources: { route: { type: 'geojson', data: route } }, layers: [
             { id: 'water', type: 'background', paint: { 'background-color': '#dceef6' } },
             { id: 'pipeline', type: 'line', source: 'route',
@@ -78,12 +90,12 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, onSe
         map = instance;
         mapRef.current = instance;
         instance.touchZoomRotate.disableRotation();
-        const bounds = new LngLatBounds();
-        for (const { geometry } of route.features) {
-          for (const [lon, lat] of geometry.coordinates) bounds.extend([lon, lat]);
-        }
-        for (const { coordinates } of facilities) bounds.extend(coordinates);
-        fitRoute.current = () => instance.fitBounds(bounds, { padding: 44, maxZoom: 14, duration: 0 });
+        fitPositions.current = (positions) => {
+          if (!positions.length) return;
+          const bounds = new LngLatBounds();
+          for (const [lon, lat] of positions) bounds.extend([lon, lat]);
+          instance.fitBounds(bounds, { padding: 44, maxZoom: 14, duration: 0 });
+        };
         let places: Places | undefined;
         const showPlaces = () => {
           tidy();
@@ -139,7 +151,12 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, onSe
           instance.on('mouseleave', 'pipeline', () => { instance.getCanvas().style.cursor = ''; });
         }
         instance.once('load', () => {
-          fitRoute.current?.();
+          instance.setLayoutProperty('pipeline', 'visibility', visibilityRef.current.pipelines ? 'visible' : 'none');
+          fitPositions.current?.(visiblePositions(route, facilities, visibilityRef.current));
+          instance.addControl(new ScaleControl({ unit: 'metric' }));
+          const scale = container.querySelector('.maplibregl-ctrl-scale');
+          scale?.setAttribute('role', 'group');
+          scale?.setAttribute('aria-label', t('gisScale'));
           const routeEnds = new Map<string, [number[], number[]]>();
           for (const { geometry, properties } of route.features) {
             const previous = routeEnds.get(properties.pipelineId);
@@ -204,9 +221,17 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, onSe
       map?.remove();
       mapRef.current = null;
       retryLayers.current = null;
-      fitRoute.current = null;
+      fitPositions.current = null;
     };
   }, [attempt, route, facilities, onSelect, navigate, t]);
+
+  useEffect(() => {
+    visibilityRef.current = visibility;
+    const map = mapRef.current;
+    if (ready && map?.getLayer('pipeline')) {
+      map.setLayoutProperty('pipeline', 'visibility', visibility.pipelines ? 'visible' : 'none');
+    }
+  }, [ready, visibility]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -226,14 +251,54 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, onSe
     ]);
   }, [ready, selected, route]);
 
+  const showPipelines = visibility.pipelines && route.features.length > 0;
+  const showFacilities = visibility.facilities && facilities.length > 0;
+  const selectedId = selected ?? (onSelect ? undefined : route.features[0]?.properties.pipelineId);
+  const selectedFeatures = route.features.filter(({ properties }) => properties.pipelineId === selectedId);
+  const mapUnavailable = !ready || rendererError;
+  const layers = [
+    { key: 'pipelines', label: 'gisPipelines', available: route.features.length > 0 },
+    { key: 'facilities', label: 'gisFacilities', available: facilities.length > 0 },
+    { key: 'labels', label: 'gisLabels', available: facilities.length > 0 || route.features.some(({ properties }) => properties.label) },
+  ] as const;
+  const hiddenLayers = layers.filter(({ key }) => !visibility[key]).map(({ key }) => key).join(' ');
+
   return (
     <>
+      <fieldset className="gis-layers" disabled={mapUnavailable}>
+        <legend>{t('gisLayers')}</legend>
+        {layers.filter(({ available }) => available).map(({ key, label }) => (
+          <label key={key}>
+            <input type="checkbox" checked={visibility[key]} onChange={(event) => {
+              const checked = event.target.checked;
+              setVisibility((current) => ({ ...current, [key]: checked }));
+            }} />
+            {t(label)}
+          </label>
+        ))}
+      </fieldset>
+      {(showPipelines || showFacilities) && (
+        <ul className="gis-legend" aria-label={t('gisLegend')}>
+          {showPipelines && <li><span className="gis-legend-line" aria-hidden="true" />{t('gisPipeline')}</li>}
+          {showFacilities && facilities.some(({ kind }) => kind === 'station') && (
+            <li><span className="gis-facility-symbol" aria-hidden="true" />{t('stations')}</li>
+          )}
+          {showFacilities && facilities.some(({ kind }) => kind === 'terminal') && (
+            <li><span className="gis-facility-symbol gis-facility-terminal" aria-hidden="true" />{t('terminals')}</li>
+          )}
+        </ul>
+      )}
       <div className="gis-controls">
         <button type="button" disabled={!ready || rendererError} onClick={() => mapRef.current?.zoomIn({ duration: 0 })}>{t('gisZoomIn')}</button>
         <button type="button" disabled={!ready || rendererError} onClick={() => mapRef.current?.zoomOut({ duration: 0 })}>{t('gisZoomOut')}</button>
-        <button type="button" disabled={!ready || rendererError} onClick={() => fitRoute.current?.()}>{t(onSelect || facilities.length ? 'gisFitSystem' : 'gisFit')}</button>
+        <button type="button" disabled={mapUnavailable || (!showPipelines && !showFacilities)}
+          onClick={() => fitPositions.current?.(visiblePositions(route, facilities, visibility))}>{t('gisFitSystem')}</button>
+        <button type="button" disabled={mapUnavailable || !showPipelines || !selectedFeatures.length}
+          onClick={() => fitPositions.current?.(selectedFeatures.flatMap(({ geometry }) => geometry.coordinates))}>
+          {t('gisFit')}
+        </button>
       </div>
-      <div ref={host} className="gis-map" dir="ltr" role="region" aria-label={t(route.features.length ? 'gisView' : 'gisFacilityView')} hidden={rendererError} />
+      <div ref={host} className="gis-map" data-hidden-layers={hiddenLayers} dir="ltr" role="region" aria-label={t(route.features.length ? 'gisView' : 'gisFacilityView')} hidden={rendererError} />
       <p className="network-reference">{t('gisAttribution')}</p>
       {rendererError ? (
         <p role="alert">{t('gisRendererError')} <button type="button" onClick={() => retry((n) => n + 1)}>{t('gisRetry')}</button></p>

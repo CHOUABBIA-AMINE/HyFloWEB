@@ -608,7 +608,7 @@ test('renders referenced GIS with local layers, geographic fit and independent b
   expect(fitted).toBeGreaterThan(100);
   await page.getByRole('button', { name: 'Zoom out' }).click();
   await expect.poll(spread).toBeLessThan(fitted * 0.6);
-  await page.getByRole('button', { name: 'Fit to route' }).click();
+  await page.getByRole('button', { name: 'Fit to selected route' }).click();
   await expect.poll(spread).toBeGreaterThan(fitted * 0.95);
   available = true;
   const requests = ['countries', 'places'].map(name => page.waitForResponse(r =>
@@ -631,7 +631,7 @@ test('renders referenced GIS with local layers, geographic fit and independent b
   await page.mouse.up();
   await expect.poll(async () => (await endpoints.first().boundingBox())!.x).toBeGreaterThan(left.x + 25);
   await page.setViewportSize({ width: 850, height: 700 });
-  await page.getByRole('button', { name: 'Fit to route' }).click();
+  await page.getByRole('button', { name: 'Fit to selected route' }).click();
   await expect(endpoints.first()).toBeInViewport();
   expect(external).toEqual([]);
   await picker(page).selectOption(beta);
@@ -695,11 +695,17 @@ test('fits the system and selects a route from the geographic layer or keyboard'
   await expect(map.locator('.gis-endpoint')).toHaveCount(4);
   await page.getByRole('button', { name: 'Fit to system' }).click();
 
+  await map.scrollIntoViewIfNeeded();
   const ends = map.locator(`.gis-endpoint[data-pipeline-id="${eastPipeline.pipelineId}"]`);
   const [start, end] = await Promise.all([ends.nth(0).boundingBox(), ends.nth(1).boundingBox()]);
   expect(start).not.toBeNull();
   expect(end).not.toBeNull();
-  await page.mouse.click((start!.x + end!.x + start!.width) / 2, start!.y + start!.height / 2);
+  const canvas = map.locator('.maplibregl-canvas');
+  const frame = (await canvas.boundingBox())!;
+  await canvas.click({ position: {
+    x: (start!.x + end!.x + start!.width) / 2 - frame.x,
+    y: start!.y + start!.height / 2 - frame.y,
+  } });
   await expect(choosePipeline(page)).toHaveValue(eastPipeline.pipelineId);
   await expect(ends.first()).toHaveClass(/gis-endpoint-selected/);
   await page.getByRole('link', { name: 'Elevation', exact: true }).click();
@@ -906,4 +912,138 @@ test('discards facility continuations after scope changes and sign-out', async (
   await completed[1];
   await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
   await expect(page.locator('.gis-facility')).toHaveCount(0);
+});
+
+test('searches loaded authorized pipelines and keeps the selection across filtering and continuation', async ({ page }) => {
+  const north = { ...mapPipeline('9223372036854775806', 'North pipeline'), code: 'NORTH_EXTRA' };
+  const cursorReads: Array<string | null> = [];
+  const geometries = new Set<string>();
+  await page.route('**' + api + '/network/pipelines?*', (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    const scope = params.get('scopeId');
+    expect(params.has('q')).toBe(false);
+    if (scope === beta) return route.fulfill({ json: { ...context(beta), items: [], nextAfterId: null } });
+    expect(scope).toBe(alpha);
+    const after = params.get('afterId');
+    cursorReads.push(after);
+    const mid = mapPipeline('92', 'Central pipeline');
+    const [item, cursor] = !after ? [westPipeline, westPipeline.pipelineId]
+      : after === westPipeline.pipelineId ? [mid, mid.pipelineId] : [north, null];
+    return route.fulfill({ json: { ...context(alpha), items: [item], nextAfterId: cursor } });
+  });
+  await page.route('**' + api + '/network/pipelines/*/geometry?*', (route) => {
+    const url = new URL(route.request().url());
+    expect(url.searchParams.get('scopeId')).toBe(alpha);
+    const id = url.pathname.split('/').at(-2)!;
+    geometries.add(id);
+    const item = id === westPipeline.pipelineId ? westPipeline
+      : id === north.pipelineId ? north : mapPipeline('92', 'Central pipeline');
+    const segment = id === north.pipelineId ? mapSegment('2', 'Northern reach', [2.8, 3.1])
+      : mapSegment('1', 'Existing reach', [2, 2.2]);
+    return route.fulfill({ json: { ...routeGeometry(alpha, item, [segment]), horizontalReference: 'EPSG:4326' } });
+  });
+  await signIn(page, '/network?view=map');
+  await picker(page).selectOption(alpha);
+  const search = page.getByRole('searchbox', { name: 'Search pipelines' });
+  const select = choosePipeline(page);
+  const map = page.getByRole('region', { name: 'Geographic pipeline map' });
+  await expect(map.locator('.gis-endpoint')).toHaveCount(4);
+  await search.fill(' wEsT ');
+  await expect(select.getByRole('option', { name: westPipeline.label })).toHaveCount(1);
+  await expect(select.getByRole('option', { name: 'Central pipeline' })).toHaveCount(0);
+  await select.selectOption(westPipeline.pipelineId);
+  await search.fill(' north_extra ');
+  await expect(select).toHaveValue(westPipeline.pipelineId);
+  await expect(select.locator('optgroup')).toHaveAttribute('label', 'Current selection');
+  await expect(page.getByText('No matching loaded pipelines.')).toBeVisible();
+  await expect(page.getByText('Search covers loaded pipelines.', { exact: false })).toBeVisible();
+  expect(geometries.has(north.pipelineId)).toBe(false);
+  await page.getByRole('button', { name: 'Load more pipelines' }).click();
+  await expect(select.getByRole('option', { name: north.label })).toHaveCount(1);
+  await expect(search).toHaveValue(' north_extra ');
+  await expect(page.getByText('No matching loaded pipelines.')).toHaveCount(0);
+  await expect(page.getByText('Search covers loaded pipelines.', { exact: false })).toHaveCount(0);
+  await select.selectOption(north.pipelineId);
+  await expect(map.locator('.gis-route-label').filter({ hasText: north.label })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Fit to selected route' })).toBeEnabled();
+  expect(cursorReads).toEqual([null, westPipeline.pipelineId, '92']);
+  expect(geometries.size).toBe(3);
+  await picker(page).selectOption(beta);
+  await expect(map).toHaveCount(0);
+  await expect(search).toHaveCount(0);
+});
+
+test('toggles live map layers without moving the map and fits visible targets with a metric scale', async ({ page }) => {
+  await page.route('**' + api + '/network/assets?*', (route) => {
+    const scope = new URL(route.request().url()).searchParams.get('scopeId')!;
+    return route.fulfill({ json: { ...context(scope), nextAfterId: null, items: [
+      { ...mappedStation, label: 'Scope station', location: { latitudeDeg: 34, longitudeDeg: 2.9 } },
+    ] } });
+  });
+  await page.route('**' + api + '/network/pipelines?*', (route) => {
+    const scope = new URL(route.request().url()).searchParams.get('scopeId')!;
+    return route.fulfill({ json: { ...context(scope), items: scope === alpha ? [westPipeline] : [], nextAfterId: null } });
+  });
+  await page.route('**' + api + '/network/pipelines/*/geometry?*', (route) =>
+    route.fulfill({ json: { ...routeGeometry(alpha, westPipeline, [mapSegment('1', 'West reach', [2, 2.1])]),
+      horizontalReference: 'EPSG:4326' } }));
+  await page.setViewportSize({ width: 940, height: 720 });
+  await signIn(page, '/network?view=map');
+  await picker(page).selectOption(alpha);
+  const map = page.getByRole('region', { name: 'Geographic pipeline map' });
+  const station = map.getByRole('link', { name: 'Station: Scope station' });
+  const endpoints = map.locator('.gis-endpoint');
+  const scale = map.getByRole('group', { name: 'Map scale' });
+  const layer = page.getByRole('group', { name: 'Map layers' });
+  const fitSystem = page.getByRole('button', { name: 'Fit to system' });
+  const fitSelected = page.getByRole('button', { name: 'Fit to selected route' });
+  await expect(station).toBeVisible();
+  await expect(scale).toHaveText(/\d+\s*(?:km|m)$/);
+  const before = await scale.textContent();
+  await page.getByRole('button', { name: 'Zoom out' }).click();
+  await expect(scale).not.toHaveText(before!);
+  await fitSystem.click();
+  const spread = async () => (await endpoints.last().boundingBox())!.x - (await endpoints.first().boundingBox())!.x;
+  const overview = await spread();
+  await fitSelected.click();
+  await expect.poll(spread).toBeGreaterThan(overview * 2);
+  await fitSystem.click();
+  await expect.poll(spread).toBeCloseTo(overview, 0);
+
+  const labels = layer.getByRole('checkbox', { name: 'Map labels' });
+  await labels.focus();
+  await labels.press('Space');
+  await expect(labels).not.toBeChecked();
+  await expect(map.locator('.gis-route-label')).toBeHidden();
+  await expect(station.locator('bdi')).toBeHidden();
+  await expect(station).toBeVisible();
+  await expect.poll(spread).toBeCloseTo(overview, 0);
+
+  const markers = layer.getByRole('checkbox', { name: 'Facility markers' });
+  await layer.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+  await markers.uncheck();
+  await expect(map.getByRole('link', { name: 'Station: Scope station' })).toHaveCount(0);
+  await expect.poll(spread).toBeCloseTo(overview, 0);
+  await expect(choosePipeline(page)).toHaveValue(westPipeline.pipelineId);
+  await layer.getByRole('checkbox', { name: 'Pipeline routes' }).uncheck();
+  await expect(endpoints.first()).toBeHidden();
+  await expect(fitSelected).toBeDisabled();
+  await expect(fitSystem).toBeDisabled();
+
+  await picker(page).selectOption(beta);
+  const facilityOnly = page.getByRole('region', { name: 'Geographic facility map' });
+  await expect(facilityOnly.getByRole('link', { name: 'Station: Scope station' })).toBeVisible();
+  await expect(fitSelected).toBeDisabled();
+  await fitSystem.click();
+  await expect(facilityOnly.getByRole('group', { name: 'Map scale' })).toBeVisible();
+
+  await page.getByRole('combobox', { name: 'Language' }).selectOption('fr');
+  await expect(page.getByRole('group', { name: 'Couches de la carte' })).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Échelle de la carte' })).toBeVisible();
+  await page.getByRole('combobox', { name: 'Langue' }).selectOption('ar');
+  await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
+  await page.setViewportSize({ width: 570, height: 720 });
+  await expect(page.getByRole('checkbox', { name: 'علامات المنشآت' })).toBeChecked();
+  await expect(page.getByRole('group', { name: 'مقياس الخريطة' })).toHaveText(/\S+\s*(?:كم|م)$/);
+  await page.getByRole('button', { name: 'ملاءمة عرض النظام' }).click();
 });

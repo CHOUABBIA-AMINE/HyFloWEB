@@ -236,6 +236,11 @@ test('@r07 opens the live Network and switches to a genuinely empty scope', asyn
   await page.goBack();
 
   const pipelineSelector = page.getByRole('combobox', { name: 'Pipeline', exact: true });
+  const search = page.getByRole('searchbox', { name: 'Search pipelines' });
+  await search.fill(' r07_branch ');
+  await expect(pipelineSelector.getByRole('option', { name: 'R07 branch pipeline' })).toHaveCount(1);
+  await expect(pipelineSelector.getByRole('option', { name: 'R07 pipeline', exact: true })).toHaveCount(0);
+  await search.clear();
   await pipelineSelector.selectOption(pipeline.pipelineId);
   const map = page.getByRole('img', { name: 'Pipeline route map' });
   await expect(map).toBeVisible();
@@ -246,6 +251,15 @@ test('@r07 opens the live Network and switches to a genuinely empty scope', asyn
   await expect(page.getByText('Approximate preview assuming WGS 84.', { exact: false })).toBeVisible();
   const gis = page.getByRole('region', { name: 'Geographic pipeline map' });
   await expect(gis.locator('.gis-endpoint')).toHaveCount(4);
+  const facilityLayer = page.getByRole('checkbox', { name: 'Facility markers' });
+  await facilityLayer.uncheck();
+  await expect(gis.getByRole('link', { name: 'Station: R07 station' })).toHaveCount(0);
+  await expect(pipelineSelector).toHaveValue(pipeline.pipelineId);
+  await page.getByRole('button', { name: 'Fit to selected route' }).click();
+  await expect(gis.getByRole('group', { name: 'Map scale' })).toBeVisible();
+  await facilityLayer.check();
+  await expect(gis.getByRole('link', { name: 'Station: R07 station' })).toBeVisible();
+  await page.getByRole('button', { name: 'Fit to system' }).click();
   await page.getByRole('button', { name: 'Return to local plot' }).click();
   await expect(gis).toHaveCount(0);
   await expect(facilityMap.locator('.gis-facility')).toHaveCount(2);
@@ -282,5 +296,6 @@ test('@r07 opens the live Network and switches to a genuinely empty scope', asyn
   await expect(profile).toHaveCount(0);
   await expect(gis).toHaveCount(0);
   await expect(page.locator('.gis-facility, .gis-route-label')).toHaveCount(0);
+  await expect(search).toHaveCount(0);
   await expect(page.getByText('R07 west segment')).toHaveCount(0);
 });

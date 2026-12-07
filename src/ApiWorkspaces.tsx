@@ -92,6 +92,7 @@ function ApiNetworkRoute({ view }: { view: 'map' | 'elevation' }) {
   const { operatingScopes, readWorkspace, language, t } = useWorkspace();
   const scopeId = operatingScopes?.selectedId;
   const [pipelineId, setPipelineId] = useState('');
+  const [pipelineSearch, setPipelineSearch] = useState('');
   const path = (afterId?: string) => scopedPath('/network/pipelines', scopeId, afterId ? { afterId } : {});
   const page = useScopedRead(readWorkspace, scopeId, path(), decodePipelinePage, appendPipelinePage);
   const assetPath = view === 'map' ? scopedPath('/network/assets', scopeId) : undefined;
@@ -134,10 +135,16 @@ function ApiNetworkRoute({ view }: { view: 'map' | 'elevation' }) {
   const systemResult = selected ? system.routes?.get(selected) : undefined;
   const included = !!selected && !!overviewIds?.includes(selected);
   const useBatch = included || (view === 'map' && !overviewIds);
+  const waitingForBatch = view === 'map' && !!selected && !included && system.loading;
+  const query = view === 'map' ? pipelineSearch.trim().toLocaleLowerCase(language) : '';
+  const matches = items.filter((item) => [item.code, item.label].some((text) =>
+    text.toLocaleLowerCase(language).includes(query)));
+  const selectedOutsideSearch = matches.some((item) => item.pipelineId === selected)
+    ? undefined : items.find((item) => item.pipelineId === selected);
   const decode = useCallback((value: unknown, expectedScope: string) =>
     decodeRouteGeometry(value, expectedScope, selected ?? ''), [selected]);
   const individual = useScopedRead(readWorkspace, scopeId, selected && (!page.failure || page.value) &&
-    !useBatch && !systemResult?.route
+    !useBatch && !waitingForBatch && !systemResult?.route
     ? scopedPath('/network/pipelines/' + encodeURIComponent(selected) + '/geometry', scopeId)
     : undefined, decode);
   const route = useBatch ? {
@@ -145,7 +152,8 @@ function ApiNetworkRoute({ view }: { view: 'map' | 'elevation' }) {
     failure: systemResult?.failure,
     loading: !!selected && !systemResult && (system.loading || !overviewIds),
     retry: system.retry,
-  } : { ...individual, value: systemResult?.route ?? individual.value };
+  } : { ...individual, loading: individual.loading || waitingForBatch, value: systemResult?.route ?? individual.value };
+  const extraRoute = included ? undefined : route.value;
   const systemVisible = view === 'map' && !!overviewIds?.length && !solePipeline;
   const batchFailed = !!overviewIds?.some((id) => !!system.routes?.get(id)?.failure);
   const partial = !!(page.failure || cursor || items.length > (overviewIds?.length ?? systemRouteLimit) || batchFailed);
@@ -162,11 +170,22 @@ function ApiNetworkRoute({ view }: { view: 'map' | 'elevation' }) {
       {page.value && !items.length && !page.loading && !page.failure && <p role="status">{t('mapNoPipelines')}</p>}
       {items.length > 0 && (
         <div className="scope-actions map-picker">
+          {view === 'map' && (
+            <label>
+              {t('gisPipelineSearch')}
+              <input type="search" maxLength={100} value={pipelineSearch} onChange={(event) => setPipelineSearch(event.target.value)} />
+            </label>
+          )}
           <label>
             {t('mapPipeline')}
             <select value={selected ?? ''} onChange={(event) => setPipelineId(event.target.value)}>
               <option value="" disabled>{t('mapChoosePipeline')}</option>
-              {items.map((item) => <option value={item.pipelineId} key={item.pipelineId}>{item.label}</option>)}
+              {selectedOutsideSearch && (
+                <optgroup label={t('gisCurrentSelection')}>
+                  <option value={selectedOutsideSearch.pipelineId}>{selectedOutsideSearch.label}</option>
+                </optgroup>
+              )}
+              {matches.map((item) => <option value={item.pipelineId} key={item.pipelineId}>{item.label}</option>)}
             </select>
           </label>
           {cursor && !page.failure && (
@@ -177,6 +196,8 @@ function ApiNetworkRoute({ view }: { view: 'map' | 'elevation' }) {
           )}
         </div>
       )}
+      {query && !page.loading && !page.failure && !matches.length && <p role="status">{t('gisNoPipelineMatch')}</p>}
+      {query && cursor && !page.loading && <p>{t('gisSearchPartial')}</p>}
       {systemVisible && <>
         {system.loading && !route.loading && <p role="status">{t('workspaceReadLoading')}</p>}
         {partial && <p>{t('gisSystemPartial')}{batchFailed && !route.failure && (
@@ -197,7 +218,7 @@ function ApiNetworkRoute({ view }: { view: 'map' | 'elevation' }) {
         {!assetPage.loading && assetCursor && (followedAssetCursor.current || assetPage.failure) && (
           <p role="status">{t('gisFacilityPartial')} <Link to="/network/assets">{t('table')}</Link></p>
         )}
-        <NetworkSystemMap routes={systemRoutes} assets={mapAssets} assetLink={assetLink}
+        <NetworkSystemMap routes={systemRoutes} extraRoute={extraRoute} assets={mapAssets} assetLink={assetLink}
           selected={selected} onSelect={solePipeline ? undefined : setPipelineId} t={t} />
       </>}
       <ReadStatus result={route} t={t} />

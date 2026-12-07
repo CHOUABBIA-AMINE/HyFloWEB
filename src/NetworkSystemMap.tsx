@@ -7,8 +7,9 @@ import type { NetworkAsset, RouteGeometry } from './workspaceApi';
 
 const renderPointLimit = 20_000;
 
-export function NetworkSystemMap({ routes, assets, assetLink, selected, onSelect, t }: {
+export function NetworkSystemMap({ routes, extraRoute, assets, assetLink, selected, onSelect, t }: {
   routes: RouteGeometry[];
+  extraRoute?: RouteGeometry;
   assets: NetworkAsset[];
   assetLink: (id: string) => string;
   selected?: string;
@@ -35,7 +36,7 @@ export function NetworkSystemMap({ routes, assets, assetLink, selected, onSelect
     let pointCount = 0;
     let hasUnknown = false;
     let incomplete = false;
-    for (const route of routes) {
+    for (const route of extraRoute ? [extraRoute, ...routes] : routes) {
       const reference = routeReference(route);
       const lines = reference === 'unsupported' ? null : geographicRouteLines(route);
       if (!lines) {
@@ -61,7 +62,7 @@ export function NetworkSystemMap({ routes, assets, assetLink, selected, onSelect
     }
     const lines: RouteLines = { type: 'FeatureCollection', features };
     return { lines, hasUnknown, incomplete };
-  }, [routes, preview]);
+  }, [routes, extraRoute, preview]);
 
   const hasMap = lines.features.length > 0 || markers.length > 0;
   if (!hasMap && !hasUnknown && !(incomplete && onSelect)) return null;
@@ -75,22 +76,7 @@ export function NetworkSystemMap({ routes, assets, assetLink, selected, onSelect
         </div>
       )}
       {incomplete && onSelect && <p>{t('gisSystemCoverage')}</p>}
-      {hasMap && (
-        <>
-          <ul className="gis-legend" aria-label={t('gisLegend')}>
-            {lines.features.length > 0 && (
-              <li><span className="gis-legend-line" aria-hidden="true" />{t('gisPipeline')}</li>
-            )}
-            {markers.some((marker) => marker.kind === 'station') && (
-              <li><span className="gis-facility-symbol" aria-hidden="true" />{t('stations')}</li>
-            )}
-            {markers.some((marker) => marker.kind === 'terminal') && (
-              <li><span className="gis-facility-symbol gis-facility-terminal" aria-hidden="true" />{t('terminals')}</li>
-            )}
-          </ul>
-          <NetworkGisMap route={lines} facilities={markers} selected={selected} onSelect={onSelect} t={t} />
-        </>
-      )}
+      {hasMap && <NetworkGisMap route={lines} facilities={markers} selected={selected} onSelect={onSelect} t={t} />}
     </section>
   );
 }

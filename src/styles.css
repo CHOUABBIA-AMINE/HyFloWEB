@@ -370,6 +370,11 @@ tbody th { font-weight: 600; }
 .system-map { margin-block: 1rem; }
 .system-map .gis-reference p { margin-block: 0 .5rem; }
 .gis-endpoint-selected { outline: 2px solid currentColor; }
+.gis-layers { min-inline-size: 0; display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1rem; margin: .5rem 0; }
+.gis-layers label { display: inline-flex; align-items: center; gap: .35rem; }
+.gis-map[data-hidden-layers~="pipelines"] .gis-endpoint, .gis-map[data-hidden-layers~="pipelines"] .gis-route-label,
+.gis-map[data-hidden-layers~="facilities"] .gis-facility, .gis-map[data-hidden-layers~="labels"] .gis-route-label, .gis-map[data-hidden-layers~="labels"] .gis-facility bdi { display: none; }
+.gis-map .maplibregl-ctrl-scale { unicode-bidi: isolate; }
 .gis-legend { display: flex; flex-wrap: wrap; gap: .5rem 1rem; margin: .5rem 0; padding: 0; list-style: none; }
 .gis-legend li { display: inline-flex; align-items: center; gap: .4rem; }
 .gis-legend-line { width: 1rem; border-block-start: 3px solid #125e4e; }
