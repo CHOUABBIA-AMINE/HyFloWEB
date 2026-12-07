@@ -1222,6 +1222,26 @@ async function syntheticJpeg(page: Page) {
   return Buffer.from(encoded, 'base64');
 }
 
+async function expectSyntheticRaster(page: Page, map: ReturnType<Page['locator']>) {
+  await expect.poll(async () => {
+    const png = await map.locator('.maplibregl-canvas').screenshot();
+    return await page.evaluate(async base64 => {
+      const image = await createImageBitmap(await (await fetch('data:image/png;base64,' + base64)).blob());
+      const canvas = document.createElement('canvas');
+      canvas.width = image.width; canvas.height = image.height;
+      const ctx = canvas.getContext('2d')!;
+      ctx.drawImage(image, 0, 0); image.close();
+      const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+      let matched = 0, sampled = 0;
+      for (let i = 0; i < data.length; i += 4 * 97) {
+        sampled++;
+        if (Math.abs(data[i] - 157) < 6 && Math.abs(data[i + 1] - 55) < 6 && Math.abs(data[i + 2] - 193) < 6) matched++;
+      }
+      return matched / sampled;
+    }, png.toString('base64'));
+  }).toBeGreaterThan(0.65);
+}
+
 test('switches a decoded local raster backdrop without changing authorized overlays or camera', async ({ page }) => {
   const external: string[] = [];
   const imageryRequests: string[] = [];
@@ -1254,7 +1274,7 @@ test('switches a decoded local raster backdrop without changing authorized overl
     await route.fulfill({ contentType: 'image/jpeg', body: jpeg });
   });
   const standard = page.getByRole('button', { name: 'Standard', exact: true });
-  const satellite = page.getByRole('button', { name: 'Satellite', exact: true });
+  const satellite = page.getByRole('button', { name: 'Satellite (Local)', exact: true });
   const labels = page.getByRole('checkbox', { name: 'Map labels' });
   const stations = page.getByRole('checkbox', { name: 'Stations', exact: true });
   await expect(standard).toHaveAttribute('aria-pressed', 'true');
@@ -1275,24 +1295,7 @@ test('switches a decoded local raster backdrop without changing authorized overl
   await expect(satellite).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByText('NASA Earth Observatory · MODIS Blue Marble', { exact: false })).toBeVisible();
   await expect.poll(() => imageryRequests.some(path => path.includes('/tiles/'))).toBe(true);
-  // Inspect the rendered canvas, not merely the presence of a source or request.
-  await expect.poll(async () => {
-    const png = await map.locator('.maplibregl-canvas').screenshot();
-    return await page.evaluate(async base64 => {
-      const image = await createImageBitmap(await (await fetch('data:image/png;base64,' + base64)).blob());
-      const canvas = document.createElement('canvas');
-      canvas.width = image.width; canvas.height = image.height;
-      const ctx = canvas.getContext('2d')!;
-      ctx.drawImage(image, 0, 0); image.close();
-      const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
-      let matched = 0, sampled = 0;
-      for (let i = 0; i < data.length; i += 4 * 97) {
-        sampled++;
-        if (Math.abs(data[i] - 157) < 6 && Math.abs(data[i + 1] - 55) < 6 && Math.abs(data[i + 2] - 193) < 6) matched++;
-      }
-      return matched / sampled;
-    }, png.toString('base64'));
-  }).toBeGreaterThan(0.65);
+  await expectSyntheticRaster(page, map);
   await expect.poll(relativeEndpoints).toEqual(before);
   await expect(endpoints.first()).toHaveClass(/gis-endpoint-selected/);
   await expect(choosePipeline(page)).toHaveValue(westPipeline.pipelineId);
@@ -1335,7 +1338,7 @@ test('rejects absent, unsafe and out-of-view satellite manifests without replaci
     return route.fulfill({ json: { ...localSatelliteManifest, bounds: [110, -45, 115, -40] } });
   });
   const standard = page.getByRole('button', { name: 'Standard', exact: true });
-  const satellite = page.getByRole('button', { name: 'Satellite', exact: true });
+  const satellite = page.getByRole('button', { name: 'Satellite (Local)', exact: true });
   const retry = page.getByRole('button', { name: 'Retry satellite imagery' });
   for (scenario = 0; scenario < 5; scenario++) {
     if (scenario === 0) await satellite.click();
@@ -1369,7 +1372,7 @@ test('keeps overlays when local raster tiles fail or are corrupt, and restores S
     return route.fulfill({ status: 302, headers: { location: 'https://example.invalid/tile.jpg' } });
   });
   const standard = page.getByRole('button', { name: 'Standard', exact: true });
-  const satellite = page.getByRole('button', { name: 'Satellite', exact: true });
+  const satellite = page.getByRole('button', { name: 'Satellite (Local)', exact: true });
   const restore = page.getByRole('button', { name: 'Restore Standard' });
   const markers = map.locator('.gis-endpoint');
   const spread = async () => (await markers.last().boundingBox())!.x - (await markers.first().boundingBox())!.x;
@@ -1399,7 +1402,7 @@ test('reports regional satellite coverage outside the current viewport without l
     ...localSatelliteManifest, bounds: [2.45, 33, 3.5, 35],
   } }));
   await page.route('**/maps/satellite/tiles/**', route => route.fulfill({ contentType: 'image/jpeg', body: jpeg }));
-  await page.getByRole('button', { name: 'Satellite', exact: true }).click();
+  await page.getByRole('button', { name: 'Satellite (Local)', exact: true }).click();
   await expect(page.getByText('Satellite coverage is incomplete.', { exact: false })).toBeVisible();
   await expect(map.locator('.gis-endpoint')).toHaveCount(2);
   await page.getByRole('button', { name: 'Restore Standard' }).click();
@@ -1426,7 +1429,7 @@ test('discards a pending local imagery manifest when the operating scope changes
     } finally { finished(); }
   });
   await page.route('**/maps/satellite/tiles/**', route => { tiles++; return route.abort(); });
-  await page.getByRole('button', { name: 'Satellite', exact: true }).click();
+  await page.getByRole('button', { name: 'Satellite (Local)', exact: true }).click();
   await requested;
   await picker(page).selectOption(beta);
   await expect(map.locator('.gis-endpoint[data-pipeline-id="' + eastPipeline.pipelineId + '"]')).toHaveCount(2);
@@ -1435,4 +1438,141 @@ test('discards a pending local imagery manifest when the operating scope changes
   await expect(page.getByRole('button', { name: 'Standard', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByText('NASA Earth Observatory · MODIS Blue Marble', { exact: false })).toHaveCount(0);
   expect(tiles).toBe(0);
+});
+
+const onlineTileBase = 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/BlueMarble_ShadedRelief_Bathymetry/default/GoogleMapsCompatible_Level8/';
+
+async function activateOnline(page: Page) {
+  await page.getByRole('button', { name: 'Satellite (Online)', exact: true }).click();
+  await expect(page.getByText('NASA GIBS receives the tile indices', { exact: false })).toBeVisible();
+  await page.getByRole('button', { name: 'Load online imagery' }).click();
+}
+
+test('opts in to decoded online WMTS tiles, preserves map state and cancels stale imagery', async ({ page }) => {
+  const onlinePaths: string[] = [];
+  const denied: string[] = [];
+  const map = await satelliteWorkspace(page);
+  const jpeg = await syntheticJpeg(page);
+  await page.context().addCookies([{ name: 'probe', value: 'fixture', url: onlineTileBase }]);
+  await page.route(/^https?:\/\//, async route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.origin === 'http://127.0.0.1:4174') return route.fallback();
+    if (!url.href.startsWith(onlineTileBase)) {
+      denied.push(url.origin);
+      return route.abort();
+    }
+    const tile = url.href.slice(onlineTileBase.length);
+    expect(tile).toMatch(/^\d+\/\d+\/\d+\.jpeg$/);
+    const headers = await request.allHeaders();
+    expect(headers.authorization).toBeUndefined();
+    expect(headers.cookie).toBeUndefined();
+    expect(headers.referer).toBeUndefined();
+    onlinePaths.push(tile);
+    await route.fulfill({ contentType: 'image/jpeg', body: jpeg });
+  });
+  let localAvailable = false;
+  await page.route('**/maps/satellite/manifest.json', route =>
+    localAvailable ? route.fulfill({ json: localSatelliteManifest }) : route.fulfill({ status: 404 }));
+  await page.route('**/maps/satellite/tiles/**', route => route.fulfill({ contentType: 'image/jpeg', body: jpeg }));
+  const standard = page.getByRole('button', { name: 'Standard', exact: true });
+  const local = page.getByRole('button', { name: 'Satellite (Local)', exact: true });
+  const online = page.getByRole('button', { name: 'Satellite (Online)', exact: true });
+  const labels = page.getByRole('checkbox', { name: 'Map labels' });
+  await expect(standard).toHaveAttribute('aria-pressed', 'true');
+  await labels.uncheck();
+  const camera = async () => map.locator('.gis-endpoint').evaluateAll(markers =>
+    markers.map(marker => (marker as HTMLElement).style.transform));
+  const before = await camera();
+  await local.click();
+  await expect(page.getByText('Local satellite imagery is unavailable', { exact: false })).toBeVisible();
+  await online.focus();
+  await online.press('Enter');
+  await expect(page.getByRole('button', { name: 'Load online imagery' })).toBeVisible();
+  expect(onlinePaths).toEqual([]);
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  expect(onlinePaths).toEqual([]);
+
+  await activateOnline(page);
+  await expect(online).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByText('NASA GIBS · Historical imagery', { exact: false })).toBeVisible();
+  // At this fixture viewport the native zoom-8 tiles have row near 102 and column near 129.
+  await expect.poll(() => onlinePaths.some(path => /^8\/(10[0-4])\/(12[7-9]|13[0-1])\.jpeg$/.test(path))).toBe(true);
+  await expectSyntheticRaster(page, map);
+  await expect.poll(camera).toEqual(before);
+  await expect(labels).not.toBeChecked();
+  await expect(choosePipeline(page)).toHaveValue(westPipeline.pipelineId);
+  await expect(map.locator('.gis-facility')).toHaveCount(2);
+  localAvailable = true;
+  await local.click();
+  await expect(local).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByText('NASA GIBS · Historical imagery', { exact: false })).toHaveCount(0);
+  await expect.poll(camera).toEqual(before);
+  const count = onlinePaths.length;
+  await page.getByRole('button', { name: 'Zoom out' }).click();
+  await page.getByRole('button', { name: 'Fit to system' }).click();
+  await expect.poll(camera).toEqual(before);
+  expect(onlinePaths.length).toBe(count);
+
+  let receiveTile!: () => void;
+  const tileStarted = new Promise<void>(resolve => { receiveTile = resolve; });
+  let finishTile!: () => void;
+  const delayedTile = new Promise<void>(resolve => { finishTile = resolve; });
+  await page.route(onlineTileBase + '**', async route => {
+    receiveTile();
+    await delayedTile;
+    await route.fulfill({ contentType: 'image/jpeg', body: jpeg }).catch(() => {});
+  });
+  await activateOnline(page);
+  await tileStarted;
+  const cancelled = page.waitForEvent('requestfailed', request => request.url().startsWith(onlineTileBase));
+  await picker(page).selectOption(beta);
+  await cancelled;
+  finishTile();
+  await expect(standard).toHaveAttribute('aria-pressed', 'true');
+  await expect(map.locator('.gis-facility')).toHaveCount(0);
+  await expect(choosePipeline(page)).toHaveValue(eastPipeline.pipelineId);
+  await expect(page.getByText('Online satellite coverage is incomplete.', { exact: false })).toHaveCount(0);
+  await page.getByRole('combobox', { name: 'Language' }).selectOption('ar');
+  await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
+  await expect(page.getByRole('button', { name: 'صور الأقمار الصناعية (عبر الإنترنت)' })).toBeVisible();
+  expect(denied).toEqual([]);
+});
+
+test('rejects online tile errors and redirects without disrupting the geographic map', async ({ page }) => {
+  test.setTimeout(45_000);
+  const map = await satelliteWorkspace(page);
+  const unexpected: string[] = [];
+  await page.route(/^https?:\/\//, route => {
+    if (new URL(route.request().url()).origin === 'http://127.0.0.1:4174') return route.fallback();
+    unexpected.push(route.request().url());
+    return route.abort();
+  });
+  let scenario = 0;
+  let releaseTimeout: (() => void) | undefined;
+  const timeoutHold = new Promise<void>(resolve => { releaseTimeout = resolve; });
+  await page.route(onlineTileBase + '**', async route => {
+    if (scenario === 0) return route.fulfill({ status: 503 });
+    if (scenario === 1) return route.fulfill({ contentType: 'image/jpeg', body: Buffer.from([255, 216, 255, 0]) });
+    if (scenario === 2) return route.fulfill({ status: 302, headers: { location: 'https://example.invalid/tile.jpeg' } });
+    if (scenario === 3) return route.fulfill({ contentType: 'image/jpeg', body: Buffer.alloc(2_097_153) });
+    await timeoutHold;
+    await route.abort().catch(() => {});
+  });
+  for (scenario = 0; scenario < 5; scenario++) {
+    await activateOnline(page);
+    const restore = page.getByRole('button', { name: 'Restore Standard' });
+    await expect(restore).toBeVisible({ timeout: 15_000 });
+    await expect(map).toBeVisible();
+    await expect(map.locator('.gis-facility')).toHaveCount(2);
+    await expect(page.getByText('Geographic rendering unavailable.', { exact: true })).toHaveCount(0);
+    if (scenario === 0) {
+      await page.getByRole('button', { name: 'Retry satellite imagery' }).click();
+      await expect(restore).toBeVisible();
+    }
+    await restore.click();
+    await expect(page.getByRole('button', { name: 'Standard', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  }
+  releaseTimeout?.();
+  expect(unexpected).toEqual([]);
 });

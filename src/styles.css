@@ -394,5 +394,7 @@ tbody th { font-weight: 600; }
 .gis-coverage p { margin-block: .3rem; }
 
 .gis-basemap { min-inline-size: 0; display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: .5rem 0; }
+.gis-imagery-notice { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-block: .5rem; }
+.gis-imagery-notice p { flex-basis: 100%; margin: 0; }
 .gis-basemap button[aria-pressed="true"] { outline: 2px solid currentColor; outline-offset: 2px; font-weight: 700; }
 .gis-imagery-status { overflow-wrap: anywhere; font-size: .875rem; }

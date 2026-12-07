@@ -365,8 +365,15 @@ test('@r07 verifies and measures the live GIS handover', async ({ page, browser 
   const gis = page.getByRole('region', { name: 'Geographic pipeline map' });
   await expect(gis.locator('.gis-endpoint')).toHaveCount(4);
   // Live API data, but the optional imagery directory is not provisioned in CI.
+  const online = page.getByRole('button', { name: 'Satellite (Online)', exact: true });
+  const onlineRequests: string[] = [];
+  page.on('request', request => {
+    if (new URL(request.url()).hostname === 'gibs.earthdata.nasa.gov') onlineRequests.push(request.url());
+  });
+  await expect(online).toBeDisabled();
+  await expect(page.getByText('VITE_HYFLO_ONLINE_SATELLITE=true', { exact: false })).toBeVisible();
   const standard = page.getByRole('button', { name: 'Standard', exact: true });
-  const satellite = page.getByRole('button', { name: 'Satellite', exact: true });
+  const satellite = page.getByRole('button', { name: 'Satellite (Local)', exact: true });
   await expect(standard).toHaveAttribute('aria-pressed', 'true');
   await satellite.click();
   await expect(page.getByText('Local satellite imagery is unavailable or outside this view.', { exact: false })).toBeVisible();
@@ -446,5 +453,6 @@ test('@r07 verifies and measures the live GIS handover', async ({ page, browser 
   await expect(page.locator('.gis-facility, .gis-route-label')).toHaveCount(0);
   await expect(search).toHaveCount(0);
   await expect(page.getByText('R07 west segment')).toHaveCount(0);
+  expect(onlineRequests).toEqual([]);
   console.log('R07.3.7 gated reads: 2 marker inspectors, 1 pipeline list and 1 asset list for empty scope, 4 protected denials.');
 });

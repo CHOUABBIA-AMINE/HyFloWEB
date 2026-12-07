@@ -29,9 +29,16 @@ type Places = FeatureCollection<Point, { NAME: string; SCALERANK: number }>;
 
 const basePath = import.meta.env.BASE_URL + 'maps/natural-earth/';
 const satellitePath = import.meta.env.BASE_URL + 'maps/satellite/';
-const satelliteSource = 'local-satellite';
 const satelliteLayer = 'satellite-raster';
-const satelliteProtocol = 'hyflosatellite';
+const satelliteProtocols = { local: 'hyflosatellite', online: 'hyfloonlinesatellite' };
+const onlineEnabled = import.meta.env.VITE_HYFLO_ONLINE_SATELLITE === 'true';
+const onlineBase = 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/BlueMarble_ShadedRelief_Bathymetry/default/GoogleMapsCompatible_Level8/';
+const onlineCoverage: Pick<SatelliteManifest, 'minZoom' | 'maxZoom' | 'bounds'> = {
+  minZoom: 0, maxZoom: 8, bounds: [-180, -85.05112878, 180, 85.05112878],
+};
+type ImageryMode = keyof typeof satelliteProtocols;
+let imagerySequence = 0;
+const imageryRequests = new Map<number, { mode: ImageryMode; signal: AbortSignal }>();
 const satelliteAttribution = 'NASA Earth Observatory · MODIS Blue Marble';
 type SatelliteManifest = {
   source: 'BlueMarble_ShadedRelief_Bathymetry';
@@ -50,7 +57,7 @@ function localSatelliteUrl(file: string) {
 }
 
 async function readLimited(response: Response, limit: number): Promise<ArrayBuffer> {
-  if (!response.ok || !response.body) throw new Error('Local imagery unavailable');
+  if (!response.ok || !response.body) throw new Error('Imagery unavailable');
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
   let size = 0;
@@ -59,7 +66,7 @@ async function readLimited(response: Response, limit: number): Promise<ArrayBuff
       const { done, value } = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > limit) throw new Error('Local imagery response exceeds limit');
+      if (size > limit) throw new Error('Imagery response exceeds limit');
       chunks.push(value);
     }
     const bytes = new Uint8Array(size);
@@ -100,43 +107,50 @@ async function readSatelliteManifest(signal: AbortSignal): Promise<SatelliteMani
     minZoom: item.minZoom, maxZoom: item.maxZoom, bounds: [west, south, east, north] };
 }
 
-// A stateless protocol resolves only canonical local XYZ paths. Redirects are
-// rejected before a browser can send a tile request to another origin.
+// A source can fetch tiles only while it is selected on a live map instance.
 let satelliteProtocolRegistered = false;
 function registerSatelliteProtocol(addProtocol: typeof import('maplibre-gl').addProtocol) {
   if (satelliteProtocolRegistered) return;
-  addProtocol(satelliteProtocol, async (request, controller) => {
-    try {
-      const match = /^hyflosatellite:\/\/tiles\/(\d+)\/(\d+)\/(\d+)\.jpg$/.exec(request.url);
-      if (!match) throw new Error('Invalid tile path');
-      const [z, x, y] = match.slice(1).map(Number);
-      if (![z, x, y].every(Number.isSafeInteger) || z < 0 || z > 18 ||
-          x < 0 || y < 0 || x >= 2 ** z || y >= 2 ** z) throw new Error('Invalid tile index');
-      const response = await fetch(localSatelliteUrl('tiles/' + z + '/' + x + '/' + y + '.jpg'), {
-        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]),
-        credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer',
-      });
-      const bytes = await readLimited(response, 2_097_152);
-      if (controller.signal.aborted) throw new DOMException('Aborted', 'AbortError');
-      // Reject non-JPEG and wrong-sized or corrupt tiles, even with HTTP 200.
-      const signature = new Uint8Array(bytes, 0, Math.min(bytes.byteLength, 3));
-      if (signature[0] !== 255 || signature[1] !== 216 || signature[2] !== 255) throw new Error('Invalid JPEG');
-      const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/jpeg' }));
-      if (bitmap.width !== 256 || bitmap.height !== 256 || controller.signal.aborted) {
-        bitmap.close();
-        throw new Error('Invalid tile dimensions or cancelled request');
+  for (const mode of ['local', 'online'] as const) {
+    if (mode === 'online' && !onlineEnabled) continue;
+    addProtocol(satelliteProtocols[mode], async (request, controller) => {
+      const match = /^[a-z]+:\/\/tiles\/([1-9]\d*)\/(0|[1-9]\d*)\/(0|[1-9]\d*)\/(0|[1-9]\d*)\.jpg$/.exec(request.url);
+      if (!match) throw new Error('Invalid satellite tile path');
+      const [generation, z, x, y] = match.slice(1).map(Number);
+      const active = imageryRequests.get(generation);
+      if (!active || active.mode !== mode || active.signal.aborted || controller.signal.aborted) {
+        throw new DOMException('Aborted', 'AbortError');
       }
-      bitmap.close();
-      return { data: bytes };
-    } catch (error) {
-      if (controller.signal.aborted) throw new DOMException('Aborted', 'AbortError');
-      throw new Error('Local satellite tile unavailable', { cause: error });
-    }
-  });
+      const cancelled = AbortSignal.any([controller.signal, active.signal]);
+      try {
+        if (![z, x, y].every(Number.isSafeInteger) || z > (mode === 'online' ? onlineCoverage.maxZoom : 18) ||
+            x >= 2 ** z || y >= 2 ** z) throw new Error('Invalid tile index');
+        const url = mode === 'online' ? onlineBase + z + '/' + y + '/' + x + '.jpeg'
+          : localSatelliteUrl('tiles/' + z + '/' + x + '/' + y + '.jpg');
+        const signal = AbortSignal.any([cancelled, AbortSignal.timeout(10_000)]);
+        const response = await fetch(url, {
+          signal, credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer',
+        });
+        const bytes = await readLimited(response, 2_097_152);
+        signal.throwIfAborted();
+        const signature = new Uint8Array(bytes, 0, Math.min(bytes.byteLength, 3));
+        if (signature[0] !== 255 || signature[1] !== 216 || signature[2] !== 255) throw new Error('Invalid JPEG');
+        const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/jpeg' }));
+        const valid = bitmap.width === 256 && bitmap.height === 256;
+        bitmap.close();
+        signal.throwIfAborted();
+        if (!valid) throw new Error('Invalid tile dimensions');
+        return { data: bytes };
+      } catch (error) {
+        if (cancelled.aborted) throw new DOMException('Aborted', 'AbortError');
+        throw new Error('Satellite tile unavailable: ' + generation, { cause: error });
+      }
+    });
+  }
   satelliteProtocolRegistered = true;
 }
 
-function satelliteCoverage(map: MapLibreMap, manifest: SatelliteManifest) {
+function satelliteCoverage(map: MapLibreMap, manifest: Pick<SatelliteManifest, 'bounds' | 'minZoom'>) {
   const view = map.getBounds();
   const [west, south, east, north] = manifest.bounds;
   const overlapLat = view.getNorth() > south && view.getSouth() < north;
@@ -166,6 +180,12 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, onSe
   route: RouteLines; facilities?: FacilityMarker[]; selected?: string; onSelect?: (id: string) => void; t: Translate;
 }) {
   const navigate = useNavigate();
+  // Keep a session refresh from rebuilding the map when the locale is unchanged.
+  const metresLabel = t('gisMetres');
+  const kilometresLabel = t('gisKilometres');
+  const scaleLabel = t('gisScale');
+  const stationLabel = t('station');
+  const terminalLabel = t('terminal');
   const mapRef = useRef<MapLibreMap | null>(null);
   const host = useRef<HTMLDivElement>(null);
   const retryLayers = useRef<(() => void) | null>(null);
@@ -180,14 +200,22 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, onSe
   const [rendererError, setRendererError] = useState(false);
   const [basemapError, setBasemapError] = useState(false);
   const [basemap, setBasemap] = useState<BasemapStatus>('standard');
-  const switchBasemap = useRef<((satellite: boolean) => void) | null>(null);
+  const [imageryMode, setImageryMode] = useState<ImageryMode>('local');
+  const [confirmOnline, setConfirmOnline] = useState(false);
+  const switchBasemap = useRef<((mode: 'standard' | ImageryMode) => void) | null>(null);
 
   useEffect(() => {
     const container = host.current;
     if (!container) return;
     const lifetime = new AbortController();
     let layers: AbortController | undefined;
-    let imagery: AbortController | undefined;
+    let imagery: { controller: AbortController; generation: number } | undefined;
+    const stopImagery = () => {
+      if (!imagery) return;
+      imagery.controller.abort();
+      imageryRequests.delete(imagery.generation);
+      imagery = undefined;
+    };
     let observer: ResizeObserver | undefined;
     let map: MapLibreMap | undefined;
     let labels: MapMarker[] = [];
@@ -200,6 +228,7 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, onSe
     setRendererError(false);
     setBasemapError(false);
     setBasemap('standard');
+    setConfirmOnline(false);
     void (async () => {
       try {
         const { Map: LibreMap, Marker, LngLatBounds, ScaleControl, setWorkerUrl, addProtocol } = await import('maplibre-gl');
@@ -209,7 +238,7 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, onSe
         const instance = new LibreMap({
           container, center: [0, 0], zoom: 1, maxZoom: 18,
           dragRotate: false, pitchWithRotate: false, touchPitch: false, attributionControl: false,
-          locale: { 'ScaleControl.Meters': t('gisMetres'), 'ScaleControl.Kilometers': t('gisKilometres') },
+          locale: { 'ScaleControl.Meters': metresLabel, 'ScaleControl.Kilometers': kilometresLabel },
           style: { version: 8, sources: { route: { type: 'geojson', data: data.current.route } }, layers: [
             { id: 'water', type: 'background', paint: { 'background-color': '#dceef6' } },
             { id: 'pipeline-casing', type: 'line', source: 'route',
@@ -233,49 +262,59 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, onSe
           instance.fitBounds(bounds, { padding: 44, maxZoom: 14, duration: 0 });
         };
         let places: Places | undefined;
-        let manifest: SatelliteManifest | undefined;
-        let activeSatellite = false;
+        let coverage: Pick<SatelliteManifest, 'minZoom' | 'maxZoom' | 'bounds'> | undefined;
+        let activeSource: string | undefined;
         let tileFailure = false;
+        let imageryLoaded = false;
         const updateCoverage = () => {
-          if (!activeSatellite || !manifest) return;
-          setBasemap(tileFailure || !satelliteCoverage(instance, manifest).complete ? 'partial' : 'satellite');
+          if (!activeSource || !coverage) return;
+          if (tileFailure || !satelliteCoverage(instance, coverage).complete) setBasemap('partial');
+          else setBasemap(imageryLoaded ? 'satellite' : 'loading');
         };
         const restoreStandard = () => {
-          activeSatellite = false;
-          manifest = undefined;
+          const previous = activeSource;
+          activeSource = undefined;
+          coverage = undefined;
           tileFailure = false;
+          imageryLoaded = false;
           if (instance.getLayer(satelliteLayer)) instance.removeLayer(satelliteLayer);
-          if (instance.getSource(satelliteSource)) instance.removeSource(satelliteSource);
+          if (previous && instance.getSource(previous)) instance.removeSource(previous);
           if (instance.getLayer('pipeline-casing')) instance.setLayoutProperty('pipeline-casing', 'visibility', 'none');
         };
-        switchBasemap.current = (useSatellite) => {
-          imagery?.abort();
-          if (!useSatellite) {
-            restoreStandard();
+        switchBasemap.current = (mode) => {
+          if (mode === 'online' && !onlineEnabled) return;
+          stopImagery();
+          restoreStandard();
+          setConfirmOnline(false);
+          if (mode === 'standard') {
             setBasemap('standard');
             return;
           }
           const request = new AbortController();
-          imagery = request;
+          const generation = ++imagerySequence;
+          imagery = { controller: request, generation };
+          imageryRequests.set(generation, { mode, signal: request.signal });
+          setImageryMode(mode);
           setBasemap('loading');
           void (async () => {
             try {
-              const available = await readSatelliteManifest(request.signal);
+              const available = mode === 'online' ? onlineCoverage : await readSatelliteManifest(request.signal);
               if (request.signal.aborted || lifetime.signal.aborted) return;
               if (!satelliteCoverage(instance, available).overlaps) throw new Error('Imagery outside viewport');
-              manifest = available;
-              activeSatellite = true;
-              tileFailure = false;
-              instance.addSource(satelliteSource, {
-                type: 'raster', tiles: [satelliteProtocol + '://tiles/{z}/{x}/{y}.jpg'],
+              coverage = available;
+              const source = mode + '-satellite-' + generation;
+              activeSource = source;
+              instance.addSource(source, {
+                type: 'raster', tiles: [satelliteProtocols[mode] + '://tiles/' + generation + '/{z}/{x}/{y}.jpg'],
                 tileSize: 256, minzoom: available.minZoom, maxzoom: available.maxZoom, bounds: available.bounds,
               });
-              instance.addLayer({ id: satelliteLayer, type: 'raster', source: satelliteSource,
+              instance.addLayer({ id: satelliteLayer, type: 'raster', source,
                 paint: { 'raster-fade-duration': 0 } }, 'pipeline-casing');
               instance.setLayoutProperty('pipeline-casing', 'visibility', visibilityRef.current.pipelines ? 'visible' : 'none');
               updateCoverage();
             } catch {
               if (request.signal.aborted || lifetime.signal.aborted) return;
+              stopImagery();
               restoreStandard();
               setBasemap('unavailable');
             }
@@ -326,14 +365,22 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, onSe
         const failRenderer = () => setRendererError(true);
         instance.on('error', event => {
           const sourceId = (event as { sourceId?: string }).sourceId;
-          if (sourceId === satelliteSource || event.error?.message.includes('Local satellite tile unavailable')) {
-            if (activeSatellite) {
+          const tileError = /^Satellite tile unavailable: (\d+)$/.exec(event.error?.message ?? '');
+          if (sourceId?.match(/^(local|online)-satellite-/) || tileError) {
+            if ((sourceId && sourceId === activeSource) ||
+                (tileError && Number(tileError[1]) === imagery?.generation)) {
               tileFailure = true;
               updateCoverage();
             }
             return;
           }
           failRenderer();
+        });
+        instance.on('sourcedata', event => {
+          if (activeSource && event.sourceId === activeSource && event.isSourceLoaded) {
+            imageryLoaded = true;
+            updateCoverage();
+          }
         });
         instance.on('webglcontextlost', failRenderer);
         instance.on('moveend', showPlaces);
@@ -351,7 +398,7 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, onSe
           instance.addControl(new ScaleControl({ unit: 'metric' }));
           const scale = container.querySelector('.maplibregl-ctrl-scale');
           scale?.setAttribute('role', 'group');
-          scale?.setAttribute('aria-label', t('gisScale'));
+          scale?.setAttribute('aria-label', scaleLabel);
           updateNetwork.current = (route, facilities) => {
             networkMarkers.splice(0).forEach(marker => marker.remove());
             const source = instance.getSource('route');
@@ -388,7 +435,7 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, onSe
               element.dataset.assetId = facility.id;
               element.dataset.facilityKind = facility.kind;
               element.href = facility.href;
-              element.setAttribute('aria-label', t(facility.kind) + ': ' + facility.label);
+              element.setAttribute('aria-label', (facility.kind === 'station' ? stationLabel : terminalLabel) + ': ' + facility.label);
               const symbol = document.createElement('span');
               symbol.className = 'gis-facility-symbol' + (facility.kind === 'terminal' ? ' gis-facility-terminal' : '');
               symbol.setAttribute('aria-hidden', 'true');
@@ -417,7 +464,7 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, onSe
     return () => {
       lifetime.abort();
       layers?.abort();
-      imagery?.abort();
+      stopImagery();
       switchBasemap.current = null;
       observer?.disconnect();
       tidy();
@@ -428,7 +475,7 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, onSe
       fitPositions.current = null;
       updateNetwork.current = null;
     };
-  }, [attempt, onSelect, navigate, t]);
+  }, [attempt, onSelect, navigate, metresLabel, kilometresLabel, scaleLabel, stationLabel, terminalLabel]);
 
   useEffect(() => { if (ready) updateNetwork.current?.(route, facilities); }, [route, facilities, ready]);
 
@@ -479,11 +526,22 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, onSe
     <>
       <fieldset className="gis-basemap" disabled={mapUnavailable}>
         <legend>{t('gisBasemap')}</legend>
-        <button type="button" aria-pressed={!satelliteActive} onClick={() => switchBasemap.current?.(false)}>{t('gisStandard')}</button>
-        <button type="button" aria-pressed={satelliteActive}
-          disabled={basemap === 'loading' || basemap === 'unavailable'}
-          onClick={() => { if (!satelliteActive) switchBasemap.current?.(true); }}>{t('gisSatellite')}</button>
+        <button type="button" aria-pressed={!satelliteActive} onClick={() => switchBasemap.current?.('standard')}>{t('gisStandard')}</button>
+        <button type="button" aria-pressed={satelliteActive && imageryMode === 'local'}
+          disabled={imageryMode === 'local' && (basemap === 'loading' || basemap === 'unavailable')}
+          onClick={() => { if (!satelliteActive || imageryMode !== 'local') switchBasemap.current?.('local'); }}>{t('gisSatelliteLocal')}</button>
+        <button type="button" aria-pressed={satelliteActive && imageryMode === 'online'}
+          disabled={!onlineEnabled}
+          onClick={() => { if (!satelliteActive || imageryMode !== 'online') setConfirmOnline(true); }}>{t('gisSatelliteOnline')}</button>
       </fieldset>
+      {!onlineEnabled && <p className="gis-imagery-status">{t('gisOnlineDisabled')}</p>}
+      {confirmOnline && (
+        <div className="gis-imagery-notice">
+          <p role="status">{t('gisOnlineNotice')}</p>
+          <button type="button" disabled={mapUnavailable} onClick={() => switchBasemap.current?.('online')}>{t('gisOnlineActivate')}</button>
+          <button type="button" onClick={() => setConfirmOnline(false)}>{t('gisOnlineCancel')}</button>
+        </div>
+      )}
       <fieldset className="gis-layers" disabled={mapUnavailable}>
         <legend>{t('gisLayers')}</legend>
         {layers.filter(({ available }) => available).map(({ key, label }) => (
@@ -518,12 +576,14 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, onSe
         </button>
       </div>
       <div ref={host} className="gis-map" data-hidden-layers={hiddenLayers} dir="ltr" role="region" aria-label={t(route.features.length ? 'gisView' : 'gisFacilityView')} hidden={rendererError} />
-      <p className="network-reference">{t('gisAttribution')}{satelliteActive && <> · {satelliteAttribution} · {t('gisSatelliteHistorical')}</>}</p>
-      {basemap === 'loading' && <p className="gis-imagery-status">{t('gisSatelliteLoading')}</p>}
-      {basemap === 'unavailable' && <p className="gis-imagery-status" role="alert">{t('gisSatelliteUnavailable')}{' '}
-        <button type="button" disabled={mapUnavailable} onClick={() => switchBasemap.current?.(true)}>{t('gisSatelliteRetry')}</button></p>}
-      {basemap === 'partial' && <p className="gis-imagery-status" role="alert">{t('gisSatellitePartial')}{' '}
-        <button type="button" disabled={mapUnavailable} onClick={() => switchBasemap.current?.(false)}>{t('gisRestoreStandard')}</button></p>}
+      <p className="network-reference">{t('gisAttribution')}{satelliteActive && <> · {satelliteAttribution}{imageryMode === 'online' && ' · NASA GIBS'} · {t('gisSatelliteHistorical')}</>}</p>
+      {basemap === 'loading' && <p className="gis-imagery-status">{t(imageryMode === 'online' ? 'gisOnlineLoading' : 'gisSatelliteLoading')}</p>}
+      {basemap === 'unavailable' && <p className="gis-imagery-status" role="alert">{t(imageryMode === 'online' ? 'gisOnlineUnavailable' : 'gisSatelliteUnavailable')}{' '}
+        <button type="button" disabled={mapUnavailable} onClick={() => switchBasemap.current?.(imageryMode)}>{t('gisSatelliteRetry')}</button></p>}
+      {basemap === 'partial' && <p className="gis-imagery-status" role="alert">{t(imageryMode === 'online' ? 'gisOnlinePartial' : 'gisSatellitePartial')}{' '}
+        {imageryMode === 'online' && <button type="button" disabled={mapUnavailable}
+          onClick={() => switchBasemap.current?.('online')}>{t('gisSatelliteRetry')}</button>}{' '}
+        <button type="button" disabled={mapUnavailable} onClick={() => switchBasemap.current?.('standard')}>{t('gisRestoreStandard')}</button></p>}
       {rendererError ? (
         <p role="alert">{t('gisRendererError')} <button type="button" onClick={() => retry((n) => n + 1)}>{t('gisRetry')}</button></p>
       ) : basemapError ? (
