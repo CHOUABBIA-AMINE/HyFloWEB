@@ -94,6 +94,21 @@ function ApiNetworkRoute({ view }: { view: 'map' | 'elevation' }) {
   const [pipelineId, setPipelineId] = useState('');
   const path = (afterId?: string) => scopedPath('/network/pipelines', scopeId, afterId ? { afterId } : {});
   const page = useScopedRead(readWorkspace, scopeId, path(), decodePipelinePage, appendPipelinePage);
+  const assetPath = view === 'map' ? scopedPath('/network/assets', scopeId) : undefined;
+  const assetPage = useScopedRead(readWorkspace, scopeId, assetPath, decodeAssetPage, appendAssetPage);
+  const assetCursor = assetPage.value?.nextAfterId;
+  const followedAssetCursor = useRef(false);
+  useEffect(() => {
+    if (!assetPath) {
+      followedAssetCursor.current = false;
+    } else if (assetCursor && !assetPage.loading && !assetPage.failure && !followedAssetCursor.current) {
+      followedAssetCursor.current = true;
+      assetPage.more(scopedPath('/network/assets', scopeId, { afterId: assetCursor }));
+    }
+  });
+  const mapAssets = useMemo(() => [...new Map(
+    assetPage.value?.items.map((item) => [item.assetId, item]),
+  ).values()], [assetPage.value]);
   const items = useMemo(() =>
     [...new Map(page.value?.items.map((item) => [item.pipelineId, item])).values()], [page.value]);
   const [overviewIds, setOverviewIds] = useState<string[]>();
@@ -131,7 +146,7 @@ function ApiNetworkRoute({ view }: { view: 'map' | 'elevation' }) {
     loading: !!selected && !systemResult && (system.loading || !overviewIds),
     retry: system.retry,
   } : { ...individual, value: systemResult?.route ?? individual.value };
-  const systemVisible = view === 'map' && !!items.length && !!overviewIds?.length && !solePipeline;
+  const systemVisible = view === 'map' && !!overviewIds?.length && !solePipeline;
   const batchFailed = !!overviewIds?.some((id) => !!system.routes?.get(id)?.failure);
   const partial = !!(page.failure || cursor || items.length > (overviewIds?.length ?? systemRouteLimit) || batchFailed);
 
@@ -167,13 +182,29 @@ function ApiNetworkRoute({ view }: { view: 'map' | 'elevation' }) {
         {partial && <p>{t('gisSystemPartial')}{batchFailed && !route.failure && (
           <> <button type="button" className="secondary" onClick={system.retry}>{t('retryScopes')}</button></>
         )}</p>}
-        <NetworkSystemMap routes={systemRoutes} selected={selected} onSelect={setPipelineId} t={t} />
+      </>}
+      {view === 'map' && <>
+        {assetPage.loading && <p role="status">{t('gisFacilityLoading')}</p>}
+        {assetPage.failure && (
+          <div className="scope-actions">
+            <p role="alert">{t(assetPage.failure === 'workspaceReadDenied' ? 'gisFacilityDenied' : 'gisFacilityUnavailable')}</p>
+            <button type="button" className="secondary" onClick={() => {
+              if (!assetPage.value) followedAssetCursor.current = false;
+              assetPage.retry();
+            }}>{t('gisRetryFacilities')}</button>
+          </div>
+        )}
+        {!assetPage.loading && assetCursor && (followedAssetCursor.current || assetPage.failure) && (
+          <p role="status">{t('gisFacilityPartial')} <Link to="/network/assets">{t('table')}</Link></p>
+        )}
+        <NetworkSystemMap routes={systemRoutes} assets={mapAssets} assetLink={assetLink}
+          selected={selected} onSelect={solePipeline ? undefined : setPipelineId} t={t} />
       </>}
       <ReadStatus result={route} t={t} />
       {route.value && <>
         <RevisionReference revision={route.value.latestPublishedRevision} />
         {view === 'map'
-          ? <NetworkMap key={JSON.stringify([scopeId, selected])} route={route.value} language={language} t={t} localOnly={systemVisible} />
+          ? <NetworkMap key={JSON.stringify([scopeId, selected])} route={route.value} language={language} t={t} localOnly />
           : <NetworkElevationProfile route={route.value} language={language} t={t} />}
       </>}
     </>

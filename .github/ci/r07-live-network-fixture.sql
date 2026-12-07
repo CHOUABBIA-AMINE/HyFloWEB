@@ -36,12 +36,19 @@ SET @terminal_type = LAST_INSERT_ID();
 INSERT INTO T_30_02_03 (F_01, F_04, F_05) VALUES ('R07_IN_SERVICE', 'Synthetic in service', TRUE);
 SET @asset_status = LAST_INSERT_ID();
 
-INSERT INTO T_30_02_04 (F_01, F_02, F_09, F_12, F_13)
-    VALUES ('R07_STATION', 'R07 station', @company, @station_type, @asset_status);
+INSERT INTO T_10_03_07 (F_03, F_04, F_05) VALUES ('R07 station point', 34.015, 2.025);
+SET @station_location = LAST_INSERT_ID();
+INSERT INTO T_10_03_07 (F_03, F_04, F_05) VALUES ('R07 outlet point', 34.05, 2.077);
+SET @outlet_location = LAST_INSERT_ID();
+INSERT INTO T_30_02_04 (F_01, F_02, F_08, F_09, F_12, F_13)
+    VALUES ('R07_STATION', 'R07 station', @station_location, @company, @station_type, @asset_status);
 SET @station = LAST_INSERT_ID();
-INSERT INTO T_30_02_04 (F_01, F_02, F_09, F_12, F_13)
-    VALUES ('R07_OUTLET', 'R07 outlet', @company, @terminal_type, @asset_status);
+INSERT INTO T_30_02_04 (F_01, F_02, F_08, F_09, F_12, F_13)
+    VALUES ('R07_OUTLET', 'R07 outlet', @outlet_location, @company, @terminal_type, @asset_status);
 SET @outlet = LAST_INSERT_ID();
+INSERT INTO T_30_02_04 (F_01, F_02, F_09, F_12, F_13)
+    VALUES ('R07_NO_LOCATION', 'R07 terminal without location', @company, @terminal_type, @asset_status);
+SET @unlocated = LAST_INSERT_ID();
 
 INSERT INTO T_30_01_07 (F_01, F_02, F_03, F_05, F_18, F_19, F_20, F_21, F_22, F_23)
     VALUES ('R07_PIPE', 'R07 pipeline', 'DN500', 10, @company, @station, @outlet, @alpha, @pipeline_type, @operating);
@@ -59,7 +66,7 @@ INSERT INTO T_30_01_09 (F_01, F_02, F_03, F_04, F_05, F_06) VALUES
     (1, 34, 2, 150, 0, @route_west),
     (1, 34.02, 2.055, 160, 6, @route_east),
     (2, 34.03, 2.085, 162, 10, @route_east);
-INSERT INTO T_30_01_13 (F_01, F_02) VALUES (@station, @alpha), (@outlet, @alpha);
+INSERT INTO T_30_01_13 (F_01, F_02) VALUES (@station, @alpha), (@outlet, @alpha), (@unlocated, @alpha);
 INSERT INTO T_30_01_10 (F_01, F_02, F_03) VALUES ('R07_FROM', 'R07 station node', @station);
 SET @origin = LAST_INSERT_ID();
 INSERT INTO T_30_01_10 (F_01, F_02, F_03) VALUES ('R07_TO', 'R07 outlet node', @outlet);

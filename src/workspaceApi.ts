@@ -81,13 +81,23 @@ export function decodeGraph(value: unknown, scopeId: string) {
   return { latestPublishedRevision: revision(item.latestPublishedRevision), nodes, connections };
 }
 
+function assetLocation(value: unknown) {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
+  const { latitudeDeg, longitudeDeg } = value as RecordValue;
+  if (typeof latitudeDeg !== 'number' || !Number.isFinite(latitudeDeg) || Math.abs(latitudeDeg) > 90 ||
+      typeof longitudeDeg !== 'number' || !Number.isFinite(longitudeDeg) || Math.abs(longitudeDeg) > 180) return null;
+  return { latitudeDeg, longitudeDeg };
+}
+
 function asset(value: unknown) {
   const row = object(value);
   return {
     assetId: text(row.assetId, facilityId), code: text(row.code), label: text(row.label),
-    facilityTypeCode: text(row.facilityTypeCode),
+    facilityTypeCode: text(row.facilityTypeCode), location: assetLocation(row.location),
   };
 }
+
+export type NetworkAsset = ReturnType<typeof asset>;
 
 export function decodeAssetPage(value: unknown, scopeId: string) {
   const { item } = scoped(value, scopeId);

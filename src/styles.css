@@ -370,3 +370,17 @@ tbody th { font-weight: 600; }
 .system-map { margin-block: 1rem; }
 .system-map .gis-reference p { margin-block: 0 .5rem; }
 .gis-endpoint-selected { outline: 2px solid currentColor; }
+.gis-legend { display: flex; flex-wrap: wrap; gap: .5rem 1rem; margin: .5rem 0; padding: 0; list-style: none; }
+.gis-legend li { display: inline-flex; align-items: center; gap: .4rem; }
+.gis-legend-line { width: 1rem; border-block-start: 3px solid #125e4e; }
+.gis-facility-symbol { flex: 0 0 auto; width: .7rem; height: .7rem; border: 1px solid currentColor; border-radius: 50%; background: #b7e4d4; }
+.gis-facility-terminal { border-radius: 0; background: #d9dbf5; }
+.gis-facility, .gis-route-label {
+  color: #20352d; background: #fffffff5; border: 1px solid #748879; border-radius: .25rem;
+  padding: .15rem .35rem; font-size: .75rem; line-height: 1.25; white-space: nowrap;
+}
+.gis-facility { display: flex; align-items: center; gap: .3rem; z-index: 2; text-decoration: none; }
+.gis-facility:focus-visible { outline: 3px solid #125e4e; outline-offset: 2px; z-index: 3; }
+.gis-facility bdi, .gis-route-label { max-inline-size: 14rem; overflow: hidden; text-overflow: ellipsis; }
+.gis-route-label { pointer-events: none; }
+.gis-route-label.gis-marker-selected { border-width: 2px; font-weight: 700; z-index: 1; }

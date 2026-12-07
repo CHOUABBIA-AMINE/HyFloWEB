@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router';
 import type { FeatureCollection, LineString, Point } from 'geojson';
 import type { ExpressionSpecification, Map as MapLibreMap, Marker as MapMarker } from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
@@ -6,7 +7,15 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 
 import type { Translate } from './i18n';
 
-export type RouteLines = FeatureCollection<LineString, { pipelineId: string; approximate: boolean }>;
+export type RouteLines = FeatureCollection<LineString, { pipelineId: string; approximate: boolean; label?: string }>;
+export type FacilityMarker = {
+  id: string;
+  href: string;
+  label: string;
+  kind: 'station' | 'terminal';
+  coordinates: [number, number];
+};
+const noFacilities: FacilityMarker[] = [];
 type Places = FeatureCollection<Point, { NAME: string; SCALERANK: number }>;
 
 const basePath = import.meta.env.BASE_URL + 'maps/natural-earth/';
@@ -21,9 +30,10 @@ async function readLayer<T>(name: string, signal: AbortSignal): Promise<T> {
   return data;
 }
 
-export function NetworkGisMap({ route, selected, onSelect, t }: {
-  route: RouteLines; selected?: string; onSelect?: (id: string) => void; t: Translate;
+export function NetworkGisMap({ route, facilities = noFacilities, selected, onSelect, t }: {
+  route: RouteLines; facilities?: FacilityMarker[]; selected?: string; onSelect?: (id: string) => void; t: Translate;
 }) {
+  const navigate = useNavigate();
   const mapRef = useRef<MapLibreMap | null>(null);
   const host = useRef<HTMLDivElement>(null);
   const retryLayers = useRef<(() => void) | null>(null);
@@ -41,7 +51,7 @@ export function NetworkGisMap({ route, selected, onSelect, t }: {
     let observer: ResizeObserver | undefined;
     let map: MapLibreMap | undefined;
     let labels: MapMarker[] = [];
-    let endpoints: MapMarker[] = [];
+    const networkMarkers: MapMarker[] = [];
     const tidy = () => {
       labels.forEach((marker) => marker.remove());
       labels = [];
@@ -72,6 +82,7 @@ export function NetworkGisMap({ route, selected, onSelect, t }: {
         for (const { geometry } of route.features) {
           for (const [lon, lat] of geometry.coordinates) bounds.extend([lon, lat]);
         }
+        for (const { coordinates } of facilities) bounds.extend(coordinates);
         fitRoute.current = () => instance.fitBounds(bounds, { padding: 44, maxZoom: 14, duration: 0 });
         let places: Places | undefined;
         const showPlaces = () => {
@@ -136,13 +147,45 @@ export function NetworkGisMap({ route, selected, onSelect, t }: {
               previous?.[0] ?? geometry.coordinates[0], geometry.coordinates.at(-1)!,
             ]);
           }
-          endpoints = [...routeEnds].flatMap(([id, ends]) => ends.map(([lon, lat]) => {
-            const element = document.createElement('span');
-            element.className = 'gis-endpoint';
-            element.dataset.pipelineId = id;
-            element.setAttribute('aria-hidden', 'true');
-            return new Marker({ element }).setLngLat([lon, lat]).addTo(instance);
-          }));
+          for (const [id, ends] of routeEnds) {
+            for (const [lon, lat] of ends) {
+              const element = document.createElement('span');
+              element.className = 'gis-endpoint';
+              element.dataset.pipelineId = id;
+              element.setAttribute('aria-hidden', 'true');
+              networkMarkers.push(new Marker({ element }).setLngLat([lon, lat]).addTo(instance));
+            }
+          }
+          for (const { geometry, properties } of route.features) {
+            if (!properties.label) continue;
+            const [lon, lat] = geometry.coordinates[Math.floor((geometry.coordinates.length - 1) / 2)];
+            const element = document.createElement('bdi');
+            element.className = 'gis-route-label';
+            element.dataset.pipelineId = properties.pipelineId;
+            element.textContent = properties.label;
+            networkMarkers.push(new Marker({ element, anchor: 'bottom', offset: [0, -9] })
+              .setLngLat([lon, lat]).addTo(instance));
+          }
+          for (const facility of facilities) {
+            const element = document.createElement('a');
+            element.className = 'gis-facility';
+            element.dataset.assetId = facility.id;
+            element.href = facility.href;
+            element.setAttribute('aria-label', t(facility.kind) + ': ' + facility.label);
+            const symbol = document.createElement('span');
+            symbol.className = 'gis-facility-symbol' + (facility.kind === 'terminal' ? ' gis-facility-terminal' : '');
+            symbol.setAttribute('aria-hidden', 'true');
+            const name = document.createElement('bdi');
+            name.textContent = facility.label;
+            element.append(symbol, name);
+            element.addEventListener('click', (event) => {
+              if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+              event.preventDefault();
+              void navigate(facility.href);
+            });
+            networkMarkers.push(new Marker({ element, anchor: 'left', offset: [-10, 0] })
+              .setLngLat(facility.coordinates).addTo(instance));
+          }
           setReady(true);
           void loadBasemap();
         });
@@ -157,20 +200,23 @@ export function NetworkGisMap({ route, selected, onSelect, t }: {
       layers?.abort();
       observer?.disconnect();
       tidy();
-      endpoints.forEach((marker) => marker.remove());
+      networkMarkers.forEach((marker) => marker.remove());
       map?.remove();
       mapRef.current = null;
       retryLayers.current = null;
       fitRoute.current = null;
     };
-  }, [attempt, route, onSelect]);
+  }, [attempt, route, facilities, onSelect, navigate, t]);
 
   useEffect(() => {
     const map = mapRef.current;
     if (!ready || !map?.getLayer('pipeline')) return;
     const selection: ExpressionSpecification = ['==', ['get', 'pipelineId'], selected ?? ''];
-    for (const endpoint of host.current?.querySelectorAll<HTMLElement>('.gis-endpoint') ?? []) {
-      endpoint.classList.toggle('gis-endpoint-selected', endpoint.dataset.pipelineId === selected);
+    for (const marker of host.current?.querySelectorAll<HTMLElement>('[data-pipeline-id]') ?? []) {
+      marker.classList.toggle('gis-marker-selected', marker.dataset.pipelineId === selected);
+      if (marker.classList.contains('gis-endpoint')) {
+        marker.classList.toggle('gis-endpoint-selected', marker.dataset.pipelineId === selected);
+      }
     }
     map.setPaintProperty('pipeline', 'line-width', ['case', selection, 8, 4]);
     map.setPaintProperty('pipeline', 'line-color', [
@@ -185,9 +231,9 @@ export function NetworkGisMap({ route, selected, onSelect, t }: {
       <div className="gis-controls">
         <button type="button" disabled={!ready || rendererError} onClick={() => mapRef.current?.zoomIn({ duration: 0 })}>{t('gisZoomIn')}</button>
         <button type="button" disabled={!ready || rendererError} onClick={() => mapRef.current?.zoomOut({ duration: 0 })}>{t('gisZoomOut')}</button>
-        <button type="button" disabled={!ready || rendererError} onClick={() => fitRoute.current?.()}>{t(onSelect ? 'gisFitSystem' : 'gisFit')}</button>
+        <button type="button" disabled={!ready || rendererError} onClick={() => fitRoute.current?.()}>{t(onSelect || facilities.length ? 'gisFitSystem' : 'gisFit')}</button>
       </div>
-      <div ref={host} className="gis-map" dir="ltr" role="region" aria-label={t('gisView')} hidden={rendererError} />
+      <div ref={host} className="gis-map" dir="ltr" role="region" aria-label={t(route.features.length ? 'gisView' : 'gisFacilityView')} hidden={rendererError} />
       <p className="network-reference">{t('gisAttribution')}</p>
       {rendererError ? (
         <p role="alert">{t('gisRendererError')} <button type="button" onClick={() => retry((n) => n + 1)}>{t('gisRetry')}</button></p>

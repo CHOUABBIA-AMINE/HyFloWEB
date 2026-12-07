@@ -172,6 +172,7 @@ test('@r07 opens the live Network and switches to a genuinely empty scope', asyn
   expect(await (await emptyPipelines).json()).toMatchObject({ items: [], nextAfterId: null });
   await expect(page.getByRole('status')).toHaveText('No pipelines for this operating scope.');
 
+  const assetPage = responseFor(page, '/network/assets', 'GET');
   const pipelinePage = responseFor(page, '/network/pipelines', 'GET');
   const geometryResponse = page.waitForResponse(async response =>
     new RegExp('^' + identityPath + '/network/pipelines/[1-9][0-9]*/geometry$').test(new URL(response.url()).pathname)
@@ -204,6 +205,36 @@ test('@r07 opens the live Network and switches to a genuinely empty scope', asyn
       ] },
     ],
   });
+  const assets = await assetPage;
+  expect(assets.status()).toBe(200);
+  const assetList = await assets.json();
+  expect(assetList.scopeId).toBe(payload.scopeId);
+  expect(assetList.items).toEqual(expect.arrayContaining([
+    expect.objectContaining({ code: 'R07_STATION', facilityTypeCode: 'STATION', location: { latitudeDeg: 34.015, longitudeDeg: 2.025 } }),
+    expect.objectContaining({ code: 'R07_OUTLET', facilityTypeCode: 'TERMINAL', location: { latitudeDeg: 34.05, longitudeDeg: 2.077 } }),
+    expect.objectContaining({ code: 'R07_NO_LOCATION', facilityTypeCode: 'TERMINAL', location: null }),
+  ]));
+  const station = assetList.items.find(({ code }: { code: string }) => code === 'R07_STATION');
+  const facilityMap = page.getByRole('region', { name: 'Geographic facility map' });
+  const stationMarker = facilityMap.getByRole('link', { name: 'Station: R07 station' });
+  await expect(stationMarker).toBeVisible();
+  await expect(facilityMap.getByRole('link', { name: 'Terminal: R07 outlet' })).toBeVisible();
+  await expect(facilityMap.locator('.gis-facility')).toHaveCount(2);
+  await expect(facilityMap.getByText('R07 terminal without location')).toHaveCount(0);
+  const facilityDetail = page.waitForResponse(response => {
+    const url = new URL(response.url());
+    return response.request().method() === 'GET' &&
+      decodeURIComponent(url.pathname) === identityPath + '/network/assets/' + station.assetId;
+  });
+  await stationMarker.focus();
+  await stationMarker.press('Enter');
+  const detail = await facilityDetail;
+  expect(detail.status()).toBe(200);
+  expect(new URL(detail.url()).searchParams.get('scopeId')).toBe(payload.scopeId);
+  expect(await detail.json()).toMatchObject({ scopeId: payload.scopeId, asset: station });
+  await expect(page.getByRole('heading', { name: 'R07 station' })).toBeVisible();
+  await page.goBack();
+
   const pipelineSelector = page.getByRole('combobox', { name: 'Pipeline', exact: true });
   await pipelineSelector.selectOption(pipeline.pipelineId);
   const map = page.getByRole('img', { name: 'Pipeline route map' });
@@ -217,6 +248,7 @@ test('@r07 opens the live Network and switches to a genuinely empty scope', asyn
   await expect(gis.locator('.gis-endpoint')).toHaveCount(4);
   await page.getByRole('button', { name: 'Return to local plot' }).click();
   await expect(gis).toHaveCount(0);
+  await expect(facilityMap.locator('.gis-facility')).toHaveCount(2);
 
   await page.getByRole('link', { name: 'Elevation', exact: true }).click();
   const profile = page.getByRole('region', { name: 'Longitudinal elevation profile' });
@@ -249,5 +281,6 @@ test('@r07 opens the live Network and switches to a genuinely empty scope', asyn
   await expect(map).toHaveCount(0);
   await expect(profile).toHaveCount(0);
   await expect(gis).toHaveCount(0);
+  await expect(page.locator('.gis-facility, .gis-route-label')).toHaveCount(0);
   await expect(page.getByText('R07 west segment')).toHaveCount(0);
 });

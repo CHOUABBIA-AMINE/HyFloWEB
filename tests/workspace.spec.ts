@@ -30,6 +30,10 @@ function graph(scopeId: string) {
 }
 
 test.beforeEach(async ({ page }) => {
+  await page.route('**' + api + '/network/assets?*', (route) => {
+    const scope = new URL(route.request().url()).searchParams.get('scopeId')!;
+    return route.fulfill({ json: { ...context(scope), items: [], nextAfterId: null } });
+  });
   await page.route('**' + api + '/auth/login', (route) => route.fulfill({ json: {
     tokenType: 'Bearer', accessToken: 'fixture-workspace-token', refreshToken: 'fixture-workspace-refresh',
     accessExpiresAt: new Date(Date.now() + 600_000).toISOString(),
@@ -766,4 +770,140 @@ test('limits system pages, route requests and rendered points with visible parti
   await expect(page.getByText('Some pipelines are outside the map load', { exact: false })).toBeVisible();
   await expect(page.getByText('the map point limit was reached', { exact: false })).toBeVisible();
   await expect(choosePipeline(page).getByRole('option', { name: 'Route 52' })).toBeAttached();
+});
+
+const mappedStation = { ...facility, location: { latitudeDeg: 34, longitudeDeg: 2.25 } };
+const mappedTerminal = {
+  assetId: 'facility:32', code: 'TERMINAL_32', label: 'Alpha terminal', facilityTypeCode: 'TERMINAL',
+  location: { latitudeDeg: 34, longitudeDeg: 2.75 },
+};
+
+test('plots scoped facility markers and route labels and opens the existing inspector', async ({ page }) => {
+  const external: string[] = [];
+  page.on('request', (request) => {
+    if (!request.url().startsWith('http://127.0.0.1:4174/')) external.push(request.url());
+  });
+  await page.route('**' + api + '/network/assets?*', (route) => {
+    expect(route.request().headers().authorization).toBe('Bearer fixture-workspace-token');
+    expect(new URL(route.request().url()).searchParams.get('scopeId')).toBe(alpha);
+    return route.fulfill({ json: { ...context(alpha), nextAfterId: null, items: [
+      mappedStation, mappedTerminal,
+      { ...mappedTerminal, assetId: 'facility:33', label: 'Unlocated terminal', location: null },
+      { ...mappedTerminal, assetId: 'facility:34', label: 'Unprojectable terminal', location: { latitudeDeg: 89, longitudeDeg: 2 } },
+      { ...mappedTerminal, assetId: 'facility:35', label: 'Malformed terminal', location: { latitudeDeg: '34', longitudeDeg: 2 } },
+    ] } });
+  });
+  await page.route('**' + api + '/network/assets/*?*', (route) => {
+    const url = new URL(route.request().url());
+    expect(url.searchParams.get('scopeId')).toBe(alpha);
+    expect(decodeURIComponent(url.pathname)).toBe(api + '/network/assets/' + facility.assetId);
+    return route.fulfill({ json: { ...context(alpha), asset: mappedStation } });
+  });
+  await page.route('**' + api + '/network/pipelines?*', (route) =>
+    route.fulfill({ json: { ...context(alpha), items: [westPipeline], nextAfterId: null } }));
+  await page.route('**' + api + '/network/pipelines/*/geometry?*', (route) =>
+    route.fulfill({ json: routeGeometry(alpha, westPipeline, [mapSegment('1', 'West reach', [2, 3])]) }));
+
+  await signIn(page, '/network?view=map');
+  await picker(page).selectOption(alpha);
+  const facilities = page.getByRole('region', { name: 'Geographic facility map' });
+  await expect(facilities.locator('.gis-facility')).toHaveCount(2);
+  await page.getByRole('button', { name: 'Preview assuming WGS 84' }).click();
+  const map = page.getByRole('region', { name: 'Geographic pipeline map' });
+  const station = map.getByRole('link', { name: 'Station: Alpha station' });
+  const terminal = map.getByRole('link', { name: 'Terminal: Alpha terminal' });
+  await expect(station).toBeVisible();
+  await expect(terminal).toBeVisible();
+  await expect(map.locator('.gis-facility')).toHaveCount(2);
+  await expect(map.locator('.gis-route-label')).toHaveText(westPipeline.label);
+  await expect(page.getByRole('list', { name: 'Map legend' })).toContainText('Stations');
+  await expect(map.locator('.gis-endpoint')).toHaveCount(2);
+  const center = async (locator: ReturnType<Page['locator']>) => {
+    const box = (await locator.boundingBox())!;
+    return box.x + box.width / 2;
+  };
+  const left = await center(map.locator('.gis-endpoint').first());
+  const right = await center(map.locator('.gis-endpoint').last());
+  for (const [marker, fraction] of [[station, 0.25], [terminal, 0.75]] as const) {
+    const position = await center(marker.locator('.gis-facility-symbol'));
+    expect((position - left) / (right - left)).toBeCloseTo(fraction, 1);
+  }
+
+  await station.focus();
+  await station.press('Enter');
+  await expect(page.getByRole('heading', { name: 'Alpha station' })).toBeVisible();
+  expect(external).toEqual([]);
+});
+
+test('bounds facility-only paging, retries independently and clears markers on denial', async ({ page }) => {
+  let scopeAttempts = 0;
+  const cursors: Array<string | null> = [];
+  await page.route('**' + api + '/network/pipelines?*', (route) => {
+    const scope = new URL(route.request().url()).searchParams.get('scopeId')!;
+    return route.fulfill({ json: { ...context(scope), items: [], nextAfterId: null } });
+  });
+  await page.route('**' + api + '/network/assets?*', (route) => {
+    const url = new URL(route.request().url());
+    const cursor = url.searchParams.get('afterId');
+    const scope = url.searchParams.get('scopeId')!;
+    if (scope === beta) return route.fulfill({ status: 403 });
+    cursors.push(cursor);
+    if (!cursor) return route.fulfill({ json: { ...context(alpha), items: [mappedStation], nextAfterId: '31' } });
+    if (++scopeAttempts === 1) return route.fulfill({ status: 503 });
+    return route.fulfill({ json: { ...context(alpha), items: [mappedStation, mappedTerminal], nextAfterId: '32' } });
+  });
+  await signIn(page, '/network?view=map');
+  await picker(page).selectOption(alpha);
+  const map = page.getByRole('region', { name: 'Geographic facility map' });
+  await expect(map.getByRole('link', { name: 'Station: Alpha station' })).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveText('Map facilities could not be loaded.');
+  await page.getByRole('button', { name: 'Retry facilities' }).click();
+  await expect(map.locator('.gis-facility')).toHaveCount(2);
+  await expect(page.getByText('Some facilities are outside the map load.', { exact: false })).toBeVisible();
+  expect(cursors).toEqual([null, '31', '31']);
+  await picker(page).selectOption(beta);
+  await expect(page.getByRole('alert')).toHaveText('Map facilities are unavailable to your account.');
+  await expect(map).toHaveCount(0);
+});
+
+test('discards facility continuations after scope changes and sign-out', async ({ page }) => {
+  const held: Array<() => void> = [];
+  const completed: Promise<void>[] = [];
+  const finished = (gate: Promise<void>, done: () => void) => gate.finally(done);
+  await page.route('**' + api + '/auth/logout', (route) => route.fulfill({ status: 204 }));
+  await page.route('**' + api + '/network/pipelines?*', (route) => {
+    const scope = new URL(route.request().url()).searchParams.get('scopeId')!;
+    return route.fulfill({ json: { ...context(scope), items: [], nextAfterId: null } });
+  });
+  await page.route('**' + api + '/network/assets?*', async (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    if (params.get('scopeId') === beta) return route.fulfill({ json: { ...context(beta), items: [], nextAfterId: null } });
+    if (!params.get('afterId')) return route.fulfill({ json: { ...context(alpha), items: [mappedStation], nextAfterId: '31' } });
+    let done!: () => void;
+    completed.push(new Promise<void>((resolve) => { done = resolve; }));
+    await finished((async () => {
+      await new Promise<void>((resolve) => held.push(resolve));
+      try {
+        await route.fulfill({ json: { ...context(alpha), items: [mappedTerminal], nextAfterId: null } });
+      } catch {
+        // Changing the read context can abort the pending request.
+      }
+    })(), done);
+  });
+  await signIn(page, '/network?view=map');
+  await picker(page).selectOption(alpha);
+  await expect.poll(() => held.length).toBe(1);
+  await expect(page.getByRole('link', { name: 'Station: Alpha station' })).toBeVisible();
+  await picker(page).selectOption(beta);
+  held[0]();
+  await completed[0];
+  await expect(page.locator('.gis-facility')).toHaveCount(0);
+  await picker(page).selectOption(alpha);
+  await expect.poll(() => held.length).toBe(2);
+  await page.getByRole('button', { name: 'Account' }).click();
+  await page.getByRole('menuitem', { name: 'Sign out' }).click();
+  held[1]();
+  await completed[1];
+  await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
+  await expect(page.locator('.gis-facility')).toHaveCount(0);
 });
