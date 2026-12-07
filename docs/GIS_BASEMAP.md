@@ -36,4 +36,30 @@ PY
 sha256sum countries.zip places.zip countries.geojson places.geojson
 ```
 
-The country conversion printed two source ring warnings. All 242 country features were retained. The delivered rings were checked for closure and minimum ring length. Route data remains separate from the public assets. A missing route reference permits an explicit, temporary approximate preview. A known unsupported reference, out-of-range latitude or unsupported route extent uses the local plot.
+The country conversion printed two source ring warnings. All 242 country features were retained. The delivered rings were checked for closure and minimum ring length. Route data remains separate from the public assets. A missing route reference permits an explicit, temporary approximate preview. A known unsupported reference, out-of-range latitude or unsupported route extent is reported as unavailable in the geographic workspace; no automatic local plot is shown.
+
+
+## Optional local Satellite backdrop (R07.3.7)
+
+Standard remains the default and requires no satellite files. The Satellite selection uses historical NASA Earth Observatory MODIS Blue Marble (August 2004), layer identifier `BlueMarble_ShadedRelief_Bathymetry`. This generalized imagery is not current, survey-grade, or sufficient to inspect individual stations. Consult [NASA Worldview](https://worldview.earthdata.nasa.gov/) and [NASA media usage guidelines](https://www.nasa.gov/nasa-brand-center/images-and-media/) and verify the actual downloaded product terms before local redistribution. Keep the source credit, do not use the NASA logo or imply endorsement.
+
+The browser never downloads tiles from NASA or another external provider. Provision a generic public imagery coverage area offline, independently of private operating scopes or asset extents. Obtain a licensed copy of the selected dataset from the official distribution; record exact source URL/version, acquisition date, source SHA-256, product terms, coverage and native resolution. Prepare an EPSG:3857 256-pixel JPEG XYZ tile pyramid using a verified GDAL version and documented reprojection and resampling commands. Choose integer zoom bounds justified by the source resolution, with no claim of increased native detail from overzoom. For example, for a suitably licensed georeferenced Blue Marble source raster, use GDAL 3.9 or later with `gdal2tiles.py --xyz --profile=mercator --tilesize=256 --tiledriver=JPEG --zoom=0-5 <source.tif> <staging>/tiles` (confirm options against installed GDAL; adapt the zoom and coverage to the actual source). Check tile dimensions, ordering, bounds, missing tiles and image quality; record output hashes and exact tool versions. This example is a provisioning instruction, not an executed download or conversion.
+
+Serve the prepared directory from the HyFloWEB origin: place it under `public/maps/satellite/` in a local development checkout before building, or provision equivalent static paths in the WEB host. Do not commit a large pyramid. Serve the manifest and tiles without authentication redirects, external forwarding, credential requirements or external URLs. Keep imagery access logs within the company boundary. Browser requests use the fixed manifest and tile paths with credentials omitted, redirects rejected and no referrer; only public XYZ indices are sent to the local static host. The map never forwards operational geometry or scope IDs. The manifest must contain exactly the following six properties; the sample is an illustrative global coverage declaration, not evidence of provisioned tiles.
+
+```json
+{
+  "source": "BlueMarble_ShadedRelief_Bathymetry",
+  "date": "2004-08",
+  "attribution": "NASA Earth Observatory · MODIS Blue Marble",
+  "minZoom": 0,
+  "maxZoom": 5,
+  "bounds": [-180, -85.05112878, 180, 85.05112878]
+}
+```
+
+Paths: `maps/satellite/manifest.json` and `maps/satellite/tiles/{z}/{x}/{y}.jpg`, relative to the application base. Bounds are [west, south, east, north] in WGS 84 degrees, non-crossing and within the Web Mercator latitude range. Min/max zoom are integer 0–18, min <= max. Use the actual coverage, not the example bounds for a regional dataset. Reject extra properties, arbitrary attribution, wrong dataset/date, nonfinite/invalid bounds, unsupported zoom, redirects and unavailable manifest. The manifest read is capped at 16 KiB and each tile at 2 MiB; both are time bounded. Only valid 256×256 JPEG tiles are admitted.
+
+Use the Basemap controls on the existing map. Satellite is checked on demand; unavailable or outside-view imagery leaves Standard usable and offers a retry. Partial coverage or tile failure retains the Standard background, authorized overlays and a Restore Standard action. Switching does not replace the map instance or alter its viewport, selected pipeline or layer preferences. The selection is ephemeral and resets with scope/session changes. Historical imagery credit is displayed while Satellite is active; no source-data verification is implied by a screenshot.
+
+CI uses generated uniform synthetic JPEG tiles intercepted within browser tests. These are not NASA imagery. Real-image acceptance remains open until the above source, terms, coverage, hashes and provisioning evidence are recorded and the owner reviews a representative map. High-resolution current imagery and production hosting remain separate decisions.

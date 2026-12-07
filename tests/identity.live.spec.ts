@@ -364,6 +364,18 @@ test('@r07 verifies and measures the live GIS handover', async ({ page, browser 
   await expect(page.getByText('Approximate preview assuming WGS 84.', { exact: false })).toBeVisible();
   const gis = page.getByRole('region', { name: 'Geographic pipeline map' });
   await expect(gis.locator('.gis-endpoint')).toHaveCount(4);
+  // Live API data, but the optional imagery directory is not provisioned in CI.
+  const standard = page.getByRole('button', { name: 'Standard', exact: true });
+  const satellite = page.getByRole('button', { name: 'Satellite', exact: true });
+  await expect(standard).toHaveAttribute('aria-pressed', 'true');
+  await satellite.click();
+  await expect(page.getByText('Local satellite imagery is unavailable or outside this view.', { exact: false })).toBeVisible();
+  await expect(satellite).toBeDisabled();
+  await expect(gis.locator('.gis-endpoint')).toHaveCount(4);
+  await expect(gis.locator('.gis-facility')).toHaveCount(2);
+  await standard.click();
+  await expect(standard).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: 'Retry satellite imagery' })).toHaveCount(0);
   await pipelineSelector.selectOption(branch.pipelineId);
   await selectRouteOnMap(gis, pipeline.pipelineId);
   await expect(pipelineSelector).toHaveValue(pipeline.pipelineId);
