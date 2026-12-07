@@ -366,3 +366,7 @@ tbody th { font-weight: 600; }
 .gis-controls, .gis-reference { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-block: .5rem; }
 .gis-place { pointer-events: none; color: #20352d; background: #fffffff0; border-radius: .2rem; padding: .1rem .3rem; font-size: .75rem; white-space: nowrap; }
 .gis-endpoint { width: 9px; height: 9px; border: 2px solid white; border-radius: 50%; background: #125e4e; pointer-events: none; }
+
+.system-map { margin-block: 1rem; }
+.system-map .gis-reference p { margin-block: 0 .5rem; }
+.gis-endpoint-selected { outline: 2px solid currentColor; }

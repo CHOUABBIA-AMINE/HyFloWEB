@@ -306,8 +306,11 @@ test('loads the geographic map on demand and draws separate fitted route segment
   });
   await page.route('**' + api + '/network/pipelines/*/geometry?*', (route) => {
     const url = new URL(route.request().url());
-    expect(url.pathname).toBe(api + '/network/pipelines/' + eastPipeline.pipelineId + '/geometry');
     expect(url.searchParams.get('scopeId')).toBe(alpha);
+    if (url.pathname.endsWith('/' + westPipeline.pipelineId + '/geometry')) {
+      return route.fulfill({ json: routeGeometry(alpha, westPipeline, [mapSegment('9', 'West route', [2, 3])]) });
+    }
+    expect(url.pathname).toBe(api + '/network/pipelines/' + eastPipeline.pipelineId + '/geometry');
     return route.fulfill({ json: routeGeometry(alpha, eastPipeline, [
       mapSegment('8', 'West reach', [2, 2.03]),
       mapSegment('2', 'Unsurveyed reach', [2.05]),
@@ -323,8 +326,6 @@ test('loads the geographic map on demand and draws separate fitted route segment
   await page.getByRole('link', { name: 'Map', exact: true }).click();
   await expect(page).toHaveURL(/\/network\?view=map$/);
   await expect(choosePipeline(page)).toHaveValue('');
-  const more = page.getByRole('button', { name: 'Load more pipelines' });
-  await more.click();
   await expect(page.getByRole('alert')).toHaveText('Workspace data could not be loaded.');
   await page.getByRole('button', { name: 'Retry' }).click();
   await expect(choosePipeline(page).getByRole('option')).toHaveCount(3);
@@ -379,9 +380,8 @@ test('rejects map responses from a superseded pipeline and operating scope', asy
   await expect(choosePipeline(page)).toHaveValue('');
   const requestedWest = () => page.waitForRequest((request) =>
     new URL(request.url()).pathname.endsWith('/' + westPipeline.pipelineId + '/geometry'));
-  const formerPipeline = requestedWest();
+  await expect.poll(() => held).toBe(1);
   await choosePipeline(page).selectOption(westPipeline.pipelineId);
-  await formerPipeline;
   await choosePipeline(page).selectOption(eastPipeline.pipelineId);
   await expect(routeMap(page)).toBeVisible();
   releases[0]();
@@ -389,9 +389,16 @@ test('rejects map responses from a superseded pipeline and operating scope', asy
   await expect(page.getByText('Current reach')).toBeVisible();
   await expect(page.getByText('Stale reach')).toHaveCount(0);
 
+  await expect(page.getByRole('button', { name: 'Preview assuming WGS 84' })).toBeVisible();
+  await page.getByRole('button', { name: 'Preview assuming WGS 84' }).click();
+  await expect(page.locator('.gis-endpoint')).toHaveCount(4);
+  await picker(page).selectOption(beta);
+  await expect(page.locator('.gis-endpoint')).toHaveCount(0);
+
   const formerScope = requestedWest();
-  await choosePipeline(page).selectOption(westPipeline.pipelineId);
+  await picker(page).selectOption(alpha);
   await formerScope;
+  await choosePipeline(page).selectOption(westPipeline.pipelineId);
   await expect(routeMap(page)).toHaveCount(0);
   await picker(page).selectOption(beta);
   releases[1]();
@@ -449,8 +456,11 @@ test('shares one pipeline with Map and plots recorded elevation without bridging
   await page.route('**' + api + '/network/pipelines/*/geometry?*', (route) => {
     geometryReads++;
     const url = new URL(route.request().url());
-    expect(url.pathname).toBe(api + '/network/pipelines/' + eastPipeline.pipelineId + '/geometry');
     expect(url.searchParams.get('scopeId')).toBe(alpha);
+    if (url.pathname.endsWith('/' + westPipeline.pipelineId + '/geometry')) {
+      return route.fulfill({ json: routeGeometry(alpha, westPipeline, [mapSegment('9', 'West route', [2, 3])]) });
+    }
+    expect(url.pathname).toBe(api + '/network/pipelines/' + eastPipeline.pipelineId + '/geometry');
     return route.fulfill({ json: {
       ...routeGeometry(alpha, eastPipeline, [
         elevationSegment('21', 'West elevation reach', [
@@ -494,7 +504,7 @@ test('shares one pipeline with Map and plots recorded elevation without bridging
   await page.getByRole('link', { name: 'Elevation', exact: true }).click();
   await expect(elevationPlot(page)).toBeVisible();
   await expect(choosePipeline(page)).toHaveValue(eastPipeline.pipelineId);
-  expect([pipelineReads, geometryReads]).toEqual([1, 1]);
+  expect([pipelineReads, geometryReads]).toEqual([1, 3]);
 });
 
 test('clears elevation on pipeline and scope changes and distinguishes insufficient data', async ({ page }) => {
@@ -654,6 +664,106 @@ test('retains the local plot when rendering fails and rejects a known unsupporte
   await expect(routeMap(page)).toBeVisible();
   await choosePipeline(page).selectOption(eastPipeline.pipelineId);
   await expect(page.getByRole('status')).toContainText('This reference or route extent cannot be displayed');
-  await expect(page.getByRole('button', { name: 'Preview assuming WGS 84' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Preview assuming WGS 84' })).toBeVisible();
   await expect(routeMap(page)).toBeVisible();
+});
+
+test('fits the system and selects a route from the geographic layer or keyboard', async ({ page }) => {
+  const requested: string[] = [];
+  await page.route('**' + api + '/auth/logout', (route) => route.fulfill({ status: 204 }));
+  await page.route('**' + api + '/network/pipelines?*', (route) =>
+    route.fulfill({ json: { ...context(alpha), items: [westPipeline, eastPipeline], nextAfterId: null } }));
+  await page.route('**' + api + '/network/pipelines/*/geometry?*', (route) => {
+    const id = new URL(route.request().url()).pathname.split('/').at(-2)!;
+    requested.push(id);
+    const west = id === westPipeline.pipelineId;
+    const segment = mapSegment('1', west ? 'West reach' : 'East reach', west ? [2, 2.1] : [2.3, 2.4]);
+    const base = routeGeometry(alpha, west ? westPipeline : eastPipeline, [{
+      ...segment, points: segment.points.map((point) => ({ ...point, elevationM: 150 })),
+    }]);
+    return route.fulfill({ json: { ...base, horizontalReference: west ? 'EPSG:4326' : null } });
+  });
+  await signIn(page, '/network?view=map');
+  await picker(page).selectOption(alpha);
+  const map = page.getByRole('region', { name: 'Geographic pipeline map' });
+  await expect(map.locator('.gis-endpoint')).toHaveCount(2);
+  await page.getByRole('button', { name: 'Preview assuming WGS 84' }).click();
+  await expect(map.locator('.gis-endpoint')).toHaveCount(4);
+  await page.getByRole('button', { name: 'Fit to system' }).click();
+
+  const ends = map.locator(`.gis-endpoint[data-pipeline-id="${eastPipeline.pipelineId}"]`);
+  const [start, end] = await Promise.all([ends.nth(0).boundingBox(), ends.nth(1).boundingBox()]);
+  expect(start).not.toBeNull();
+  expect(end).not.toBeNull();
+  await page.mouse.click((start!.x + end!.x + start!.width) / 2, start!.y + start!.height / 2);
+  await expect(choosePipeline(page)).toHaveValue(eastPipeline.pipelineId);
+  await expect(ends.first()).toHaveClass(/gis-endpoint-selected/);
+  await page.getByRole('link', { name: 'Elevation', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Longitudinal elevation profile' })).toContainText('East reach');
+  await expect(choosePipeline(page)).toHaveValue(eastPipeline.pipelineId);
+  await choosePipeline(page).press('Home');
+  await expect(choosePipeline(page)).toHaveValue(westPipeline.pipelineId);
+
+  await page.getByRole('link', { name: 'Map', exact: true }).click();
+  await expect(map.locator('.gis-endpoint')).toHaveCount(2);
+  expect(requested.sort()).toEqual([westPipeline.pipelineId, eastPipeline.pipelineId].sort());
+  await page.getByRole('button', { name: 'Preview assuming WGS 84' }).click();
+  await expect(map.locator('.gis-endpoint')).toHaveCount(4);
+  await page.getByRole('button', { name: 'Account' }).click();
+  await page.getByRole('menuitem', { name: 'Sign out' }).click();
+  await expect(map).toHaveCount(0);
+  await signIn(page, '/network?view=map');
+  await picker(page).selectOption(alpha);
+  await expect(map.locator('.gis-endpoint')).toHaveCount(2);
+  await expect(choosePipeline(page)).toHaveValue('');
+});
+
+test('limits system pages, route requests and rendered points with visible partial results', async ({ page }) => {
+  const pipelines = Array.from({ length: 53 }, (_, index) => mapPipeline(String(index + 1), 'Route ' + (index + 1)));
+  const cursors: (string | null)[] = [];
+  const requested: string[] = [];
+  let inFlight = 0;
+  let peak = 0;
+  let releaseFirstGroup!: () => void;
+  const firstGroup = new Promise<void>(resolve => { releaseFirstGroup = resolve; });
+
+  await page.route('**' + api + '/network/pipelines?*', (route) => {
+    const cursor = new URL(route.request().url()).searchParams.get('afterId');
+    cursors.push(cursor);
+    const items = cursor ? pipelines.slice(49, 52) : pipelines.slice(0, 50);
+    return route.fulfill({ json: { ...context(alpha), items, nextAfterId: items.at(-1)!.pipelineId } });
+  });
+  await page.route('**' + api + '/network/pipelines/*/geometry?*', async (route) => {
+    const id = new URL(route.request().url()).pathname.split('/').at(-2)!;
+    requested.push(id);
+    inFlight++;
+    peak = Math.max(peak, inFlight);
+    try {
+      if (requested.length <= 4) {
+        if (requested.length === 4) releaseFirstGroup();
+        await firstGroup;
+      }
+      if (id === '4') return await route.fulfill({ status: 503 });
+      const points = Number(id) <= 3 ? Array.from({ length: 10_000 }, (_, index) => 2 + index * 0.00001) : [];
+      const segment = mapSegment('1', 'Measured reach', points);
+      const segments = points.length ? [{ ...segment, endChainageKm: 10_000 }] : [];
+      return await route.fulfill({ json: {
+        ...routeGeometry(alpha, pipelines[Number(id) - 1], segments), horizontalReference: 'EPSG:4326',
+      } });
+    } finally {
+      inFlight--;
+    }
+  });
+  await signIn(page, '/network?view=map');
+  await picker(page).selectOption(alpha);
+  await expect.poll(() => requested.length).toBe(51);
+  const map = page.getByRole('region', { name: 'Geographic pipeline map' });
+  await expect(map.locator('.gis-endpoint')).toHaveCount(4);
+  await expect(map.locator('.gis-endpoint[data-pipeline-id="3"]')).toHaveCount(0);
+  expect(cursors).toEqual([null, '50']);
+  expect(new Set(requested).size).toBe(51);
+  expect(peak).toBe(4);
+  await expect(page.getByText('Some pipelines are outside the map load', { exact: false })).toBeVisible();
+  await expect(page.getByText('the map point limit was reached', { exact: false })).toBeVisible();
+  await expect(choosePipeline(page).getByRole('option', { name: 'Route 52' })).toBeAttached();
 });

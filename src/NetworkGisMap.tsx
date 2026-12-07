@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FeatureCollection, LineString, Point } from 'geojson';
-import type { Map as MapLibreMap, Marker as MapMarker } from 'maplibre-gl';
+import type { ExpressionSpecification, Map as MapLibreMap, Marker as MapMarker } from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import 'maplibre-gl/dist/maplibre-gl.css';
 
 import type { Translate } from './i18n';
 
-export type RouteLines = FeatureCollection<LineString>;
+export type RouteLines = FeatureCollection<LineString, { pipelineId: string; approximate: boolean }>;
 type Places = FeatureCollection<Point, { NAME: string; SCALERANK: number }>;
 
 const basePath = import.meta.env.BASE_URL + 'maps/natural-earth/';
@@ -21,7 +21,9 @@ async function readLayer<T>(name: string, signal: AbortSignal): Promise<T> {
   return data;
 }
 
-export function NetworkGisMap({ route, t }: { route: RouteLines; t: Translate }) {
+export function NetworkGisMap({ route, selected, onSelect, t }: {
+  route: RouteLines; selected?: string; onSelect?: (id: string) => void; t: Translate;
+}) {
   const mapRef = useRef<MapLibreMap | null>(null);
   const host = useRef<HTMLDivElement>(null);
   const retryLayers = useRef<(() => void) | null>(null);
@@ -49,17 +51,18 @@ export function NetworkGisMap({ route, t }: { route: RouteLines; t: Translate })
     setBasemapError(false);
     void (async () => {
       try {
-        const { Map, Marker, LngLatBounds, setWorkerUrl } = await import('maplibre-gl');
+        const { Map: LibreMap, Marker, LngLatBounds, setWorkerUrl } = await import('maplibre-gl');
         if (lifetime.signal.aborted) return;
         setWorkerUrl(new URL(workerUrl, location.href).href);
-        const instance = new Map({
+        const instance = new LibreMap({
           container, center: [0, 0], zoom: 1, maxZoom: 18,
           dragRotate: false, pitchWithRotate: false, touchPitch: false, attributionControl: false,
           style: { version: 8, sources: { route: { type: 'geojson', data: route } }, layers: [
             { id: 'water', type: 'background', paint: { 'background-color': '#dceef6' } },
             { id: 'pipeline', type: 'line', source: 'route',
               layout: { 'line-cap': 'round', 'line-join': 'round' },
-              paint: { 'line-color': '#125e4e', 'line-width': 4 } },
+              paint: { 'line-color': ['case', ['boolean', ['get', 'approximate'], false], '#984719', '#125e4e'],
+                'line-width': 4 } },
           ] },
         });
         map = instance;
@@ -116,16 +119,30 @@ export function NetworkGisMap({ route, t }: { route: RouteLines; t: Translate })
         instance.on('error', failRenderer);
         instance.on('webglcontextlost', failRenderer);
         instance.on('moveend', showPlaces);
+        if (onSelect) {
+          instance.on('click', 'pipeline', (event) => {
+            const id = event.features?.[0]?.properties.pipelineId;
+            if (typeof id === 'string') onSelect(id);
+          });
+          instance.on('mouseenter', 'pipeline', () => { instance.getCanvas().style.cursor = 'pointer'; });
+          instance.on('mouseleave', 'pipeline', () => { instance.getCanvas().style.cursor = ''; });
+        }
         instance.once('load', () => {
           fitRoute.current?.();
-          const start = route.features[0].geometry.coordinates[0];
-          const end = route.features.at(-1)!.geometry.coordinates.at(-1)!;
-          endpoints = [start, end].map(([lon, lat]) => {
+          const routeEnds = new Map<string, [number[], number[]]>();
+          for (const { geometry, properties } of route.features) {
+            const previous = routeEnds.get(properties.pipelineId);
+            routeEnds.set(properties.pipelineId, [
+              previous?.[0] ?? geometry.coordinates[0], geometry.coordinates.at(-1)!,
+            ]);
+          }
+          endpoints = [...routeEnds].flatMap(([id, ends]) => ends.map(([lon, lat]) => {
             const element = document.createElement('span');
             element.className = 'gis-endpoint';
+            element.dataset.pipelineId = id;
             element.setAttribute('aria-hidden', 'true');
             return new Marker({ element }).setLngLat([lon, lat]).addTo(instance);
-          });
+          }));
           setReady(true);
           void loadBasemap();
         });
@@ -146,14 +163,29 @@ export function NetworkGisMap({ route, t }: { route: RouteLines; t: Translate })
       retryLayers.current = null;
       fitRoute.current = null;
     };
-  }, [attempt, route]);
+  }, [attempt, route, onSelect]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map?.getLayer('pipeline')) return;
+    const selection: ExpressionSpecification = ['==', ['get', 'pipelineId'], selected ?? ''];
+    for (const endpoint of host.current?.querySelectorAll<HTMLElement>('.gis-endpoint') ?? []) {
+      endpoint.classList.toggle('gis-endpoint-selected', endpoint.dataset.pipelineId === selected);
+    }
+    map.setPaintProperty('pipeline', 'line-width', ['case', selection, 8, 4]);
+    map.setPaintProperty('pipeline', 'line-color', [
+      'case', selection,
+      ['case', ['boolean', ['get', 'approximate'], false], '#9c340b', '#063d30'],
+      ['case', ['boolean', ['get', 'approximate'], false], '#984719', '#125e4e'],
+    ]);
+  }, [ready, selected, route]);
 
   return (
     <>
       <div className="gis-controls">
         <button type="button" disabled={!ready || rendererError} onClick={() => mapRef.current?.zoomIn({ duration: 0 })}>{t('gisZoomIn')}</button>
         <button type="button" disabled={!ready || rendererError} onClick={() => mapRef.current?.zoomOut({ duration: 0 })}>{t('gisZoomOut')}</button>
-        <button type="button" disabled={!ready || rendererError} onClick={() => fitRoute.current?.()}>{t('gisFit')}</button>
+        <button type="button" disabled={!ready || rendererError} onClick={() => fitRoute.current?.()}>{t(onSelect ? 'gisFitSystem' : 'gisFit')}</button>
       </div>
       <div ref={host} className="gis-map" dir="ltr" role="region" aria-label={t('gisView')} hidden={rendererError} />
       <p className="network-reference">{t('gisAttribution')}</p>

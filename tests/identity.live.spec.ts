@@ -132,9 +132,9 @@ test('@r07 opens the live Network and switches to a genuinely empty scope', asyn
   const alpha = await alphaInventory;
   expect(alpha.status()).toBe(200);
   expect(await alpha.json()).toMatchObject({
-    pipelineSystems: 1, pipelines: 1, stations: 1, inletTerminals: 0, outletTerminals: 1,
+    pipelineSystems: 1, pipelines: 2, stations: 1, inletTerminals: 0, outletTerminals: 1,
   });
-  await expect(numbers).toHaveText(['1', '1', '1', '0', '1']);
+  await expect(numbers).toHaveText(['1', '2', '1', '0', '1']);
 
   await page.getByRole('button', { name: 'Network', exact: true }).click();
   const alphaGraph = responseFor(page, '/network/graph', 'GET');
@@ -173,15 +173,18 @@ test('@r07 opens the live Network and switches to a genuinely empty scope', asyn
   await expect(page.getByRole('status')).toHaveText('No pipelines for this operating scope.');
 
   const pipelinePage = responseFor(page, '/network/pipelines', 'GET');
-  const geometryResponse = page.waitForResponse(response =>
+  const geometryResponse = page.waitForResponse(async response =>
     new RegExp('^' + identityPath + '/network/pipelines/[1-9][0-9]*/geometry$').test(new URL(response.url()).pathname)
-      && response.request().method() === 'GET');
+      && response.request().method() === 'GET' && response.ok()
+      && (await response.json()).pipeline.code === 'R07_PIPE');
   await picker.selectOption({ label: 'R07 Alpha' });
   const list = await pipelinePage;
   expect(list.status()).toBe(200);
   const payload = await list.json();
-  expect(payload.items).toHaveLength(1);
-  const pipeline = payload.items[0];
+  expect(payload.items).toHaveLength(2);
+  const pipeline = payload.items.find(({ code }: { code: string }) => code === 'R07_PIPE');
+  const branch = payload.items.find(({ code }: { code: string }) => code === 'R07_BRANCH');
+  expect(branch.label).toBe('R07 branch pipeline');
   expect(pipeline).toMatchObject({ code: 'R07_PIPE', label: 'R07 pipeline' });
   const routeResponse = await geometryResponse;
   expect(routeResponse.status()).toBe(200);
@@ -201,6 +204,8 @@ test('@r07 opens the live Network and switches to a genuinely empty scope', asyn
       ] },
     ],
   });
+  const pipelineSelector = page.getByRole('combobox', { name: 'Pipeline', exact: true });
+  await pipelineSelector.selectOption(pipeline.pipelineId);
   const map = page.getByRole('img', { name: 'Pipeline route map' });
   await expect(map).toBeVisible();
   await expect(page.getByRole('list', { name: 'Route segments' })).toContainText('Insufficient coordinates');
@@ -209,7 +214,7 @@ test('@r07 opens the live Network and switches to a genuinely empty scope', asyn
   await page.getByRole('button', { name: 'Preview assuming WGS 84' }).click();
   await expect(page.getByText('Approximate preview assuming WGS 84.', { exact: false })).toBeVisible();
   const gis = page.getByRole('region', { name: 'Geographic pipeline map' });
-  await expect(gis.locator('.gis-endpoint')).toHaveCount(2);
+  await expect(gis.locator('.gis-endpoint')).toHaveCount(4);
   await page.getByRole('button', { name: 'Return to local plot' }).click();
   await expect(gis).toHaveCount(0);
 
@@ -226,7 +231,14 @@ test('@r07 opens the live Network and switches to a genuinely empty scope', asyn
   await expect(page.getByRole('combobox', { name: 'Pipeline', exact: true })).toHaveValue(pipeline.pipelineId);
   await page.getByRole('link', { name: 'Map', exact: true }).click();
   await page.getByRole('button', { name: 'Preview assuming WGS 84' }).click();
-  await expect(gis.locator('.gis-endpoint')).toHaveCount(2);
+  await expect(gis.locator('.gis-endpoint')).toHaveCount(4);
+  await pipelineSelector.selectOption(branch.pipelineId);
+  await page.getByRole('link', { name: 'Elevation', exact: true }).click();
+  await expect(pipelineSelector).toHaveValue(branch.pipelineId);
+  await expect(profile.getByRole('listitem')).toContainText('R07 branch segment');
+  await page.getByRole('link', { name: 'Map', exact: true }).click();
+  await page.getByRole('button', { name: 'Preview assuming WGS 84' }).click();
+  await expect(gis.locator('.gis-endpoint')).toHaveCount(4);
   const afterSwitch = responseFor(page, '/network/pipelines', 'GET');
   await picker.selectOption({ label: 'R07 Beta' });
   const result = await afterSwitch;

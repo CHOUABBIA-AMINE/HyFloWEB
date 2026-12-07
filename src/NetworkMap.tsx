@@ -50,7 +50,30 @@ function drawRoute(context: CanvasRenderingContext2D, segments: Segment[]) {
   }
 }
 
-export function NetworkMap({ route, language, t }: { route: RouteGeometry; language: Language; t: Translate }) {
+export function routeReference(route: RouteGeometry) {
+  const reference = route.horizontalReference?.trim().toUpperCase();
+  if (reference === 'EPSG:4326' || reference === 'WGS 84') return 'supported';
+  return route.horizontalReference === null ? 'unknown' : 'unsupported';
+}
+
+export function geographicRouteLines(route: RouteGeometry): RouteLines | null {
+  const drawable = route.segments.filter(canDraw);
+  if (!drawable.length) return null;
+  const features = drawable.map(({ segmentId, points }) => ({
+    type: 'Feature' as const, id: segmentId,
+    properties: { pipelineId: route.pipeline.pipelineId, approximate: routeReference(route) === 'unknown' },
+    geometry: { type: 'LineString' as const, coordinates: points.map(({ longitudeDeg, latitudeDeg }) => [longitudeDeg, latitudeDeg]) },
+  }));
+  const points = features.flatMap(({ geometry }) => geometry.coordinates);
+  const longitude = points.map(([lon]) => lon);
+  if (points.some(([, lat]) => Math.abs(lat) > 85.05112878) ||
+      Math.max(...longitude) - Math.min(...longitude) > 180) return null;
+  return { type: 'FeatureCollection', features };
+}
+
+export function NetworkMap({ route, language, t, localOnly = false }: {
+  route: RouteGeometry; language: Language; t: Translate; localOnly?: boolean;
+}) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [preview, setPreview] = useState(false);
   const { segments } = route;
@@ -58,23 +81,9 @@ export function NetworkMap({ route, language, t }: { route: RouteGeometry; langu
   const hasRoute = drawable.length > 0;
   const number = new Intl.NumberFormat(language);
 
-  const lines = useMemo<RouteLines | null>(() => {
-    const drawable = segments.filter(canDraw);
-    if (!drawable.length) return null;
-    const features = drawable.map(({ segmentId, points }) => ({
-      type: 'Feature' as const, id: segmentId, properties: {},
-      geometry: { type: 'LineString' as const, coordinates: points.map(({ longitudeDeg, latitudeDeg }) => [longitudeDeg, latitudeDeg]) },
-    }));
-    const points = features.flatMap(({ geometry }) => geometry.coordinates);
-    const longitude = points.map(([lon]) => lon);
-    if (points.some(([, lat]) => Math.abs(lat) > 85.05112878) ||
-        Math.max(...longitude) - Math.min(...longitude) > 180) return null;
-    return { type: 'FeatureCollection', features };
-  }, [segments]);
-  const reference = route.horizontalReference?.trim().toUpperCase();
-  const verified = reference === 'EPSG:4326' || reference === 'WGS 84';
-  const unknown = route.horizontalReference === null;
-  const gis = verified || (unknown && preview) ? lines : null;
+  const lines = useMemo(() => geographicRouteLines(route), [route]);
+  const reference = routeReference(route);
+  const gis = !localOnly && (reference === 'supported' || (reference === 'unknown' && preview)) ? lines : null;
 
   useEffect(() => {
     const context = canvas.current?.getContext('2d');
@@ -89,8 +98,8 @@ export function NetworkMap({ route, language, t }: { route: RouteGeometry; langu
     <section className="panel network-map" aria-label={t('mapRoute')}>
       <h2><bdi>{route.pipeline.label}</bdi></h2>
       <p className="network-reference">{t('mapDatum')} <bdi>{route.horizontalReference ?? t('mapUnknownDatum')}</bdi></p>
-      {hasRoute && (!lines || (!verified && !unknown)) && <p role="status">{t('gisUnsupported')}</p>}
-      {hasRoute && unknown && lines && (
+      {hasRoute && (!lines || reference === 'unsupported') && <p role="status">{t('gisUnsupported')}</p>}
+      {!localOnly && hasRoute && reference === 'unknown' && lines && (
         <div className="gis-reference" role="status">
           {t(preview ? 'gisPreviewWarning' : 'gisUnknownReference')}
           <button type="button" onClick={() => setPreview(!preview)}>{t(preview ? 'gisReset' : 'gisPreview')}</button>

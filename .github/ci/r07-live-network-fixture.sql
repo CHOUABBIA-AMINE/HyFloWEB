@@ -74,4 +74,14 @@ INSERT INTO T_10_00_01 (F_01, F_02, F_03, F_04, F_05)
 SET @snapshot = LAST_INSERT_ID();
 INSERT INTO T_30_01_14 (F_01, F_02, F_03, F_04, F_05, F_06, F_07)
     VALUES (2, SHA2(@members, 256), UTC_TIMESTAMP(), @snapshot, 1, @operator, @alpha);
+-- Add a second eligible route for system-map and elevation drill-down.
+INSERT INTO T_30_01_07 (F_01, F_02, F_03, F_05, F_18, F_19, F_20, F_21, F_22, F_23)
+    VALUES ('R07_BRANCH', 'R07 branch pipeline', 'DN500', 7, @company, @station, @outlet, @alpha, @pipeline_type, @operating);
+SET @branch = LAST_INSERT_ID();
+INSERT INTO T_30_01_08 (F_01, F_02, F_03, F_04, F_05, F_07, F_08, F_20, F_21)
+    VALUES ('R07_ROUTE_BRANCH', 'R07 branch segment', 500, 10, 7, 0, 7, @branch, @operating);
+SET @branch_segment = LAST_INSERT_ID();
+INSERT INTO T_30_01_09 (F_01, F_02, F_03, F_04, F_05, F_06) VALUES
+    (1, 34.06, 2.015, 170, 0, @branch_segment),
+    (2, 34.09, 2.075, 185, 7, @branch_segment);
 COMMIT;
