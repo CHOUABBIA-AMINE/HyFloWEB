@@ -615,3 +615,27 @@ Publication for this bounded amendment: append only to `docs/WEB_Roadmap_Details
 **Acceptance.** For a scoped synthetic six-route fixture matching the report, verify one initial status and one preview action, no geographic rendering for unverified routes before consent, and the three remaining omissions visible in details. Verify that preview never adds unsupported or missing geometry, that approximate status stays visible, and that hide and scope reset remove previewed routes. Exercise all-visible, partially visible, pending, unavailable, facility-only, point-limit and failed-read states. Preserve bounded loading, protected access and stale-response behavior. Verify pointer and keyboard access to details and preview in EN, FR and AR including narrow RTL. Run the production build, controlled Playwright suite and live Identity/GIS cases against the pinned API on disposable MySQL, then record exact-SHA CI and owner walkthrough disposition.
 
 **Registration publication.** Append only to `docs/WEB_Roadmap_Details.md` with commit message `docs(roadmap): register R07.3.7 map message cleanup`.
+
+
+
+### R07.3.7 — Default approximate route display
+
+**Owner decision, 8 December 2026.** Show drawable routes with an unspecified horizontal coordinate reference immediately when the operator opens the geographic map. Use WGS 84 as the display assumption and remove both preview toggle buttons. This supersedes the manual-preview and hide-button requirements in the preceding map-message envelope. Keep one visible approximate-route notice whenever such routes are shown and explain the WGS 84 assumption and engineering-use limitation under Map details. Preserve existing route styling, scoped authorization, location validation, geometry gaps, render limits, stale-response cancellation and user-selected satellite sources. A known unsupported reference or unusable geometry remains excluded. The display assumption leaves the source reference unknown and does not change stored coordinates, survey status, chainage or elevation.
+
+**Verified baseline.** HyFloWEB main `cd6e021d16b6f185dcd730af2c76702662588fac`, parent `a0578855f177cc59c50a5f89e5aee0ba27ed5e92`, tree `d256f2537af3dce45f4e47caa737c15529d68f1a`, passed [HyFloWEB Build #71](https://github.com/CHOUABBIA-AMINE/HyFloWEB/actions/runs/48028140707), including the live lane. Reuse API pin `74ce20a3c145fdd65cd05870da660643ed25a0a6` and existing protected contracts. No API or schema changes are in scope.
+
+**Exact implementation scope.** After registration CI passes, owner `Next` selects one WEB commit, `fix(network): display approximate GIS routes by default`. Updates only. Creates and deletes: none.
+
+| Exact path | Purpose |
+|---|---|
+| `src/NetworkSystemMap.tsx` | Render drawable unknown-reference routes by default within the existing point budget. Remove preview interaction and pending-preview count. Retain approximate status and compact coverage details. |
+| `src/NetworkMap.tsx` | Apply the same default to individual geographic route display. Preserve local-only rendering and segment evidence. |
+| `src/i18n.ts` | Remove obsolete preview-action messages and retain localized WGS 84 display and engineering-use wording. |
+| `tests/workspace.spec.ts` | Replace manual-preview expectations and verify automatic display, omitted geometry and protected scope transitions in the six-route case and existing regressions. |
+| `tests/identity.live.spec.ts` | Verify immediate geographic display from live scoped API routes and preserve map, profile, facility and pipeline detail navigation. |
+
+**Acceptance.** From the reported synthetic six-route case, show three approximated routes and keep the other three out of the geographic map. Display one approximate status with the partial total, and explain WGS 84 under Map details. Assert that preview and hide controls are absent. Exercise known WGS 84, null or unspecified reference, known unsupported reference, missing or invalid points, and mixed legal and unauthorized scopes. The map must fit authorized displayed routes, discard stale data on scope change, and preserve independent facility, satellite and profile behavior. Run the production build, controlled Playwright cases including narrow RTL, and the live synthetic Identity/GIS suite on the pinned API and disposable MySQL. Owner GIS acceptance still includes the real imagery walkthrough.
+
+**Related GIS addendum.** The regional camera boundary, the consolidated Map/Schematic/Elevation layout, connected-facility parity at pipeline and system levels, and system elevation profiles are separate proposed extensions. The existing system geographic map and schematic, facility markers, and per-pipeline profile are their reuse baseline. This entry selects the approximate-route display correction only.
+
+**Registration publication.** Append only to `docs/WEB_Roadmap_Details.md` with commit message `docs(roadmap): register default approximate GIS display`.
