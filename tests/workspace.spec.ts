@@ -335,8 +335,8 @@ test('loads the geographic map on demand and draws separate fitted route segment
   await expect(choosePipeline(page).getByRole('option')).toHaveCount(3);
   expect(cursors).toEqual([null, westPipeline.pipelineId, westPipeline.pipelineId]);
   await choosePipeline(page).selectOption(eastPipeline.pipelineId);
-  await expect(page.getByRole('button', { name: 'Preview assuming WGS 84' })).toBeVisible();
-  await page.getByRole('button', { name: 'Preview assuming WGS 84' }).click();
+  await expect(page.getByRole('button', { name: 'Preview approximate routes' })).toBeVisible();
+  await page.getByRole('button', { name: 'Preview approximate routes' }).click();
   await expect(page.locator('.gis-endpoint')).toHaveCount(4);
   await expect(routeMap(page)).toHaveCount(0);
   await expect(page.getByText('Unspecified datum', { exact: true })).toBeVisible();
@@ -393,8 +393,8 @@ test('rejects map responses from a superseded pipeline and operating scope', asy
   await expect(page.getByText('Current reach')).toBeVisible();
   await expect(page.getByText('Stale reach')).toHaveCount(0);
 
-  await expect(page.getByRole('button', { name: 'Preview assuming WGS 84' })).toBeVisible();
-  await page.getByRole('button', { name: 'Preview assuming WGS 84' }).click();
+  await expect(page.getByRole('button', { name: 'Preview approximate routes' })).toBeVisible();
+  await page.getByRole('button', { name: 'Preview approximate routes' }).click();
   await expect(page.locator('.gis-endpoint')).toHaveCount(4);
   await picker(page).selectOption(beta);
   await expect(page.locator('.gis-endpoint')).toHaveCount(0);
@@ -435,7 +435,7 @@ test('shows recoverable map read failures and distinguishes insufficient geometr
   await expect.poll(() => attempts).toBe(3);
   await expect(page.getByRole('alert')).toHaveText('Workspace data could not be loaded.');
   await page.getByRole('button', { name: 'Retry' }).click();
-  await expect(page.getByRole('status')).toHaveText('No drawable route for this pipeline.');
+  await expect(page.getByRole('region', { name: 'Pipeline route map' }).getByRole('status')).toHaveText('No drawable route for this pipeline.');
   await expect(routeMap(page)).toHaveCount(0);
 });
 
@@ -503,7 +503,7 @@ test('shares one pipeline with Map and plots recorded elevation without bridging
   })).toEqual([true, true, true, false, false, false, false, true]);
 
   await page.getByRole('link', { name: 'Map', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Preview assuming WGS 84' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Preview approximate routes' })).toBeVisible();
   await expect(routeMap(page)).toHaveCount(0);
   await expect(choosePipeline(page)).toHaveValue(eastPipeline.pipelineId);
   await page.getByRole('link', { name: 'Elevation', exact: true }).click();
@@ -675,15 +675,15 @@ test('reports geographic rendering failure without a local plot and rejects a kn
   await picker(page).selectOption(alpha);
   await choosePipeline(page).selectOption(westPipeline.pipelineId);
   await expect(routeMap(page)).toHaveCount(0);
-  await page.getByRole('button', { name: 'Preview assuming WGS 84' }).click();
+  await page.getByRole('button', { name: 'Preview approximate routes' }).click();
   await expect(page.getByRole('alert')).toContainText('Geographic rendering unavailable');
   await page.getByRole('button', { name: 'Retry map' }).click();
   await expect(page.getByRole('alert')).toContainText('Geographic rendering unavailable');
-  await page.getByRole('button', { name: 'Stop approximate preview' }).click();
+  await page.getByRole('button', { name: 'Hide approximate routes' }).click();
   await expect(routeMap(page)).toHaveCount(0);
   await choosePipeline(page).selectOption(eastPipeline.pipelineId);
-  await expect(page.getByRole('status')).toContainText('This reference or route extent cannot be displayed');
-  await expect(page.getByRole('button', { name: 'Preview assuming WGS 84' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Pipeline route map' }).getByRole('status')).toContainText('This reference or route extent cannot be displayed');
+  await expect(page.getByRole('button', { name: 'Preview approximate routes' })).toBeVisible();
   await expect(routeMap(page)).toHaveCount(0);
 });
 
@@ -706,7 +706,7 @@ test('fits the system and selects a route from the geographic layer or keyboard'
   await picker(page).selectOption(alpha);
   const map = page.getByRole('region', { name: 'Geographic pipeline map' });
   await expect(map.locator('.gis-endpoint')).toHaveCount(2);
-  await page.getByRole('button', { name: 'Preview assuming WGS 84' }).click();
+  await page.getByRole('button', { name: 'Preview approximate routes' }).click();
   await expect(map.locator('.gis-endpoint')).toHaveCount(4);
   await page.getByRole('button', { name: 'Fit to system' }).click();
 
@@ -732,7 +732,7 @@ test('fits the system and selects a route from the geographic layer or keyboard'
   await page.getByRole('link', { name: 'Map', exact: true }).click();
   await expect(map.locator('.gis-endpoint')).toHaveCount(2);
   expect(requested.sort()).toEqual([westPipeline.pipelineId, eastPipeline.pipelineId].sort());
-  await page.getByRole('button', { name: 'Preview assuming WGS 84' }).click();
+  await page.getByRole('button', { name: 'Preview approximate routes' }).click();
   await expect(map.locator('.gis-endpoint')).toHaveCount(4);
   await choosePipeline(page).selectOption(eastPipeline.pipelineId);
   const information = page.getByRole('link', { name: 'Pipeline information' });
@@ -808,7 +808,9 @@ test('loads all system pages and bounds concurrent reads and rendered points wit
   expect(new Set(requested).size).toBe(53);
   expect(peak).toBe(4);
   await expect(page.getByText('Some pipelines are outside the map load', { exact: false })).toBeVisible();
-  await expect(page.getByText('the map point limit was reached', { exact: false })).toBeVisible();
+  await expect(page.getByText('Showing 2 of 53 routes.')).toBeVisible();
+  await page.getByText('Map details', { exact: true }).click();
+  await expect(page.getByText('Point limit: 1', { exact: true })).toBeVisible();
   await expect(choosePipeline(page).getByRole('option', { name: 'Route 52' })).toBeAttached();
 });
 
@@ -848,7 +850,7 @@ test('plots scoped facility markers and route labels and opens the existing insp
   await picker(page).selectOption(alpha);
   const facilities = page.getByRole('region', { name: 'Geographic facility map' });
   await expect(facilities.locator('.gis-facility')).toHaveCount(2);
-  await page.getByRole('button', { name: 'Preview assuming WGS 84' }).click();
+  await page.getByRole('button', { name: 'Preview approximate routes' }).click();
   const map = page.getByRole('region', { name: 'Geographic pipeline map' });
   const station = map.getByRole('link', { name: 'Station: Alpha station' });
   const terminal = map.getByRole('link', { name: 'Terminal: Alpha terminal' });
@@ -1110,10 +1112,13 @@ test('draws 102 authorized routes over three pages and retries only failed geome
   const started = Date.now();
   await picker(page).selectOption(alpha);
   const map = page.getByRole('region', { name: 'Geographic pipeline map' });
-  await expect(page.getByText('Pending: 0 · Read failed or denied: 1', { exact: false })).toBeVisible();
+  await expect(page.getByText('Showing 101 of 102 routes.')).toBeVisible();
+  await page.getByText('Map details', { exact: true }).click();
+  await expect(page.getByText('Read failed or denied: 1', { exact: true })).toBeVisible();
   await expect(map.locator('.gis-endpoint')).toHaveCount(202);
   await page.getByRole('button', { name: 'Retry', exact: true }).click();
-  await expect(page.getByText('Eligible routes: 102 · Displayed: 102 · Not displayed: 0')).toBeVisible();
+  await expect(page.getByText('Displayed: 102', { exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'System route map' }).locator('.gis-map-status')).toHaveCount(0);
   await expect(map.locator('.gis-endpoint')).toHaveCount(204);
   expect(cursors).toEqual([null, '50', '100']);
   expect(requests).toHaveLength(103);
@@ -1165,36 +1170,79 @@ test('places both facility kinds from later pages and toggles them independently
 });
 
 
-test('keeps invalid, missing and unsupported geometry out of the geographic map', async ({ page }) => {
-  const pipelines = ['1', '2', '3', '4'].map(id => mapPipeline(id, 'Route ' + id));
-  await page.route('**' + api + '/network/pipelines?*', route => route.fulfill({ json: {
-    ...context(alpha), items: pipelines, nextAfterId: null,
-  } }));
-  await page.route('**' + api + '/network/pipelines/*/geometry?*', route => {
-    const id = new URL(route.request().url()).pathname.split('/').at(-2)!;
+test('shows one actionable map status for previewable and unavailable routes', async ({ page }) => {
+  await page.setViewportSize({ width: 480, height: 800 });
+  const pipelines = ['1', '2', '3', '4', '5', '6'].map(id => mapPipeline(id, 'Route ' + id));
+  await page.route('**' + api + '/network/pipelines?*', route => {
+    const scopeId = new URL(route.request().url()).searchParams.get('scopeId');
+    return route.fulfill({ json: { ...context(scopeId === beta ? beta : alpha), items: pipelines, nextAfterId: null } });
+  });
+  let releaseGeometry!: () => void;
+  const geometryReady = new Promise<void>(resolve => { releaseGeometry = resolve; });
+  await page.route('**' + api + '/network/pipelines/*/geometry?*', async route => {
+    const url = new URL(route.request().url());
+    const id = url.pathname.split('/').at(-2)!;
     const segment = mapSegment(id, 'Reach ' + id, [2, 3]);
-    const segments = id === '4' ? [] : id === '3' ? [{
+    const segments = id === '6' ? [] : id === '5' ? [{
       ...segment, points: segment.points.map(point => ({ ...point, latitudeDeg: 89 })),
     }] : [segment];
+    await geometryReady;
     return route.fulfill({ json: {
-      ...routeGeometry(alpha, pipelines[Number(id) - 1], segments),
-      horizontalReference: id === '2' ? 'EPSG:3857' : 'EPSG:4326',
+      ...routeGeometry(url.searchParams.get('scopeId') === beta ? beta : alpha, pipelines[Number(id) - 1], segments),
+      horizontalReference: id === '4' ? 'EPSG:3857' : null,
     } });
   });
   await signIn(page, '/network?view=map');
   await picker(page).selectOption(alpha);
+  const systemMap = page.getByRole('region', { name: 'System route map' });
+  const status = systemMap.locator('.gis-map-status').getByRole('status');
   const map = page.getByRole('region', { name: 'Geographic pipeline map' });
-  await expect(page.getByText('Eligible routes: 4 · Displayed: 1 · Not displayed: 3')).toBeVisible();
-  await expect(page.getByText('Unavailable geometry/reference: 3', { exact: false })).toBeVisible();
-  await expect(map.locator('.gis-endpoint')).toHaveCount(2);
-  await expect(map.locator('.gis-endpoint[data-pipeline-id="1"]')).toHaveCount(2);
-  await expect(routeMap(page)).toHaveCount(0);
-  await choosePipeline(page).selectOption('2');
-  await expect(page.getByText('This reference or route extent cannot be displayed on the geographic map.')).toBeVisible();
+  await expect(status).toHaveText('Loading pipeline routes…');
+  releaseGeometry();
+  await expect(status).toHaveText('No pipelines are shown. You can preview 3 routes with unverified coordinates.');
+  await expect(map).toHaveCount(0);
+  const details = systemMap.getByText('Map details', { exact: true });
+  const unavailable = systemMap.getByText('Unavailable geometry/reference: 3', { exact: true });
+  await expect(unavailable).toBeHidden();
+  await details.focus();
+  await details.press('Enter');
+  await expect(unavailable).toBeVisible();
+  await expect(systemMap.getByText('Awaiting preview: 3', { exact: true })).toBeVisible();
+  await expect(systemMap.getByText(/^Pending:|^Read failed or denied:|^Point limit:/)).toHaveCount(0);
+  await expect(systemMap.getByText('The preview assumes WGS 84.', { exact: false })).toBeVisible();
+  await details.press('Enter');
+
+  await systemMap.getByRole('button', { name: 'Preview approximate routes' }).click();
+  await expect(status).toHaveText('Showing 3 of 6 routes. Approximate routes are shown.');
+  await expect(map.locator('.gis-endpoint')).toHaveCount(6);
+  for (const id of ['4', '5', '6']) {
+    await expect(map.locator(`.gis-endpoint[data-pipeline-id="${id}"]`)).toHaveCount(0);
+  }
+  await systemMap.getByRole('button', { name: 'Hide approximate routes' }).click();
+  await expect(map).toHaveCount(0);
+
+  const language = page.getByRole('combobox', { name: 'Language' });
+  await language.selectOption('fr');
+  await expect(page.getByText('Détails de la carte', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Prévisualiser les tracés approximatifs' })).toBeVisible();
+  await page.getByRole('combobox', { name: 'Langue' }).selectOption('ar');
+  await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
+  const arabicDetails = page.getByText('تفاصيل الخريطة', { exact: true });
+  await arabicDetails.focus();
+  await arabicDetails.press('Enter');
+  await expect(page.getByText('هندسة أو مرجع غير متاح: 3', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'معاينة المسارات التقريبية' }).press('Enter');
+  await expect(page.getByRole('region', { name: 'الخريطة الجغرافية لخط الأنابيب' }).locator('.gis-endpoint')).toHaveCount(6);
+  await page.getByRole('combobox', { name: 'نطاق التشغيل' }).selectOption(beta);
+  await expect(page.getByRole('region', { name: 'الخريطة الجغرافية لخط الأنابيب' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'معاينة المسارات التقريبية' })).toBeVisible();
+
+  await page.getByRole('combobox', { name: 'اللغة' }).selectOption('en');
   await choosePipeline(page).selectOption('4');
+  await expect(page.getByText('This reference or route extent cannot be displayed on the geographic map.')).toBeVisible();
+  await choosePipeline(page).selectOption('6');
   await expect(page.getByText('No drawable route for this pipeline.')).toBeVisible();
 });
-
 
 const localSatelliteManifest = {
   source: 'BlueMarble_ShadedRelief_Bathymetry', date: '2004-08',

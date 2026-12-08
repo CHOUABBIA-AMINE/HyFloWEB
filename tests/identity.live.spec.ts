@@ -138,7 +138,7 @@ async function measureUsableMap(page: Page) {
   try {
     const started = await page.evaluate(() => performance.now());
     await page.getByRole('link', { name: 'Map', exact: true }).click();
-    await page.getByRole('button', { name: 'Preview assuming WGS 84' }).click();
+    await page.getByRole('button', { name: 'Preview approximate routes' }).click();
     const map = page.getByRole('region', { name: 'Geographic pipeline map' });
     await Promise.all([
       expect(map.locator('.gis-endpoint')).toHaveCount(4),
@@ -359,9 +359,9 @@ test('@r07 verifies and measures the live GIS handover', async ({ page, browser 
   await expect(map).toHaveCount(0);
   await expect(page.getByRole('list', { name: 'Route segments' })).toContainText('Insufficient coordinates');
 
-  await expect(page.getByText('Unspecified datum. Geographic display requires an explicit approximate preview.')).toBeVisible();
-  await page.getByRole('button', { name: 'Preview assuming WGS 84' }).click();
-  await expect(page.getByText('Approximate preview assuming WGS 84.', { exact: false })).toBeVisible();
+  await expect(page.getByText('No pipelines are shown. You can preview 2 routes with unverified coordinates.')).toBeVisible();
+  await page.getByRole('button', { name: 'Preview approximate routes' }).click();
+  await expect(page.getByText('Approximate routes are shown.', { exact: false })).toBeVisible();
   const gis = page.getByRole('region', { name: 'Geographic pipeline map' });
   await expect(gis.locator('.gis-endpoint')).toHaveCount(4);
   // Live API data, but the optional imagery directory is not provisioned in CI.
@@ -418,7 +418,7 @@ test('@r07 verifies and measures the live GIS handover', async ({ page, browser 
   await expect(gis.getByRole('link', { name: 'Station: R07 station' })).toBeVisible();
   await terminalLayer.check();
   await page.getByRole('button', { name: 'Fit to system' }).click();
-  await page.getByRole('button', { name: 'Stop approximate preview' }).click();
+  await page.getByRole('button', { name: 'Hide approximate routes' }).click();
   await expect(gis).toHaveCount(0);
   await expect(facilityMap.locator('.gis-facility')).toHaveCount(2);
 
@@ -434,14 +434,14 @@ test('@r07 verifies and measures the live GIS handover', async ({ page, browser 
   ]);
   await expect(page.getByRole('combobox', { name: 'Pipeline', exact: true })).toHaveValue(pipeline.pipelineId);
   await page.getByRole('link', { name: 'Map', exact: true }).click();
-  await page.getByRole('button', { name: 'Preview assuming WGS 84' }).click();
+  await page.getByRole('button', { name: 'Preview approximate routes' }).click();
   await expect(gis.locator('.gis-endpoint')).toHaveCount(4);
   await selectRouteOnMap(gis, branch.pipelineId);
   await page.getByRole('link', { name: 'Elevation', exact: true }).click();
   await expect(pipelineSelector).toHaveValue(branch.pipelineId);
   await expect(profile.getByRole('listitem')).toContainText('R07 branch segment');
   await page.getByRole('link', { name: 'Map', exact: true }).click();
-  await page.getByRole('button', { name: 'Preview assuming WGS 84' }).click();
+  await page.getByRole('button', { name: 'Preview approximate routes' }).click();
   await expect(gis.locator('.gis-endpoint')).toHaveCount(4);
   const informationLink = page.getByRole('link', { name: 'Pipeline information' });
   const branchPath = '/network/pipelines/' + branch.pipelineId + '/geometry';

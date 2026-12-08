@@ -100,10 +100,16 @@ export function NetworkMap({ route, language, t, localOnly = false }: {
       <p className="network-reference">{t('mapDatum')} <bdi>{route.horizontalReference ?? t('mapUnknownDatum')}</bdi></p>
       {hasRoute && (!lines || reference === 'unsupported') && <p role="status">{t('gisUnsupported')}</p>}
       {!localOnly && hasRoute && reference === 'unknown' && lines && (
-        <div className="gis-reference" role="status">
-          {t(preview ? 'gisPreviewWarning' : 'gisUnknownReference')}
-          <button type="button" onClick={() => setPreview(!preview)}>{t(preview ? 'gisReset' : 'gisPreview')}</button>
-        </div>
+        <>
+          <div className="gis-reference gis-map-status">
+            <p role="status">{t(preview ? 'gisApproximateVisible' : 'gisCanPreviewOne')}</p>
+            <button type="button" onClick={() => setPreview(!preview)}>{t(preview ? 'gisReset' : 'gisPreview')}</button>
+          </div>
+          <details className="gis-map-details">
+            <summary>{t('gisMapDetails')}</summary>
+            <p>{t('gisPreviewWarning')}</p>
+          </details>
+        </>
       )}
       {gis && <NetworkGisMap route={gis} t={t} />}
       {hasRoute ? (

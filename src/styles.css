@@ -368,7 +368,12 @@ tbody th { font-weight: 600; }
 .gis-endpoint { width: 9px; height: 9px; border: 2px solid white; border-radius: 50%; background: #125e4e; pointer-events: none; }
 
 .system-map { margin-block: 1rem; }
-.system-map .gis-reference p { margin-block: 0 .5rem; }
+.gis-map-status p { margin: 0; }
+.gis-map-details { margin-block: .5rem; overflow-wrap: anywhere; font-size: .875rem; }
+.gis-map-details summary { cursor: pointer; width: fit-content; }
+.gis-map-details summary:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.gis-map-details ul { margin-block: .35rem; padding-inline-start: 1.25rem; }
+.gis-map-details p { margin-block: .35rem; }
 .gis-endpoint-selected { outline: 2px solid currentColor; }
 .gis-layers { min-inline-size: 0; display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1rem; margin: .5rem 0; }
 .gis-layers label { display: inline-flex; align-items: center; gap: .35rem; }
@@ -390,8 +395,6 @@ tbody th { font-weight: 600; }
 .gis-route-label { pointer-events: none; }
 .gis-route-label.gis-marker-selected { border-width: 2px; font-weight: 700; z-index: 1; }
 
-.gis-coverage { overflow-wrap: anywhere; font-size: .875rem; }
-.gis-coverage p { margin-block: .3rem; }
 
 .gis-basemap { min-inline-size: 0; display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: .5rem 0; }
 .gis-imagery-notice { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-block: .5rem; }
