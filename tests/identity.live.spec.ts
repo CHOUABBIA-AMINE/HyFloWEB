@@ -252,6 +252,13 @@ test('@r07 verifies and measures the live GIS handover', async ({ page, browser 
   await expect(page.getByRole('list', { name: 'Network connections' })).toContainText('R07_BRANCH_EDGE');
   await expect(schematic.getByRole('link', { name: /R07 unlocated node/ })).toBeVisible();
   await expect(page.getByRole('list', { name: 'Network connections' })).not.toContainText('R07_MAIN_EDGE');
+  await schematic.getByRole('link', { name: /R07 unlocated node/ }).press('Enter');
+  await expect(page.getByRole('heading', { name: 'R07 terminal without location' })).toBeVisible();
+  await page.getByRole('link', { name: 'Back to Network' }).press('Enter');
+  await expect(schematicSelector.locator('option:checked')).toHaveText('R07 branch pipeline');
+  const facilityLink = page.getByRole('link', { name: 'R07 terminal without location', exact: true });
+  await expect(facilityLink).toBeFocused();
+  await expect(page.getByRole('list', { name: 'Network connections' })).toContainText('R07_BRANCH_EDGE');
   await schematicSelector.selectOption('');
   await expect(page.getByRole('list', { name: 'Network connections' })).toContainText('R07_EDGE');
   const trials = [];

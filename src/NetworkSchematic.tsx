@@ -110,10 +110,11 @@ function nodeY(lane: number) {
   return padding + lane * laneStep;
 }
 
-export function NetworkSchematic({ nodes, connections, assetLink, t }: {
+export function NetworkSchematic({ nodes, connections, assetLink, facilityState, t }: {
   nodes: Graph['nodes'];
   connections: Graph['connections'];
   assetLink: (id: string) => string;
+  facilityState: (id: string) => { scopeId?: string; pipelineId?: string; facility: string; fromSchematic: boolean };
   t: Translate;
 }) {
   const id = useId();
@@ -157,7 +158,7 @@ export function NetworkSchematic({ nodes, connections, assetLink, t }: {
                     <li key={node.nodeId} className="schematic-node"
                       style={{ left: nodeX(rank), top: nodeY(lane), width: nodeWidth, height: nodeHeight }}>
                       {node.assetId ? (
-                        <Link to={assetLink(node.assetId)} className="schematic-facility" title={node.label}>
+                        <Link to={assetLink(node.assetId)} state={facilityState(node.assetId)} className="schematic-facility" title={node.label}>
                           <bdi>{node.label}</bdi>
                           <small dir="auto">{node.code}</small>
                         </Link>

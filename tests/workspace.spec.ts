@@ -304,7 +304,13 @@ const routeMap = (page: Page) => page.getByRole('img', { name: 'Pipeline route m
 
 test('loads the geographic map on demand and draws separate fitted route segments', async ({ page }) => {
   const cursors: (string | null)[] = [];
-  await page.route('**' + api + '/network/schematic?*', (route) => route.fulfill({ json: graph(alpha) }));
+  await page.route('**' + api + '/network/schematic?*', route => {
+    const id = new URL(route.request().url()).searchParams.get('pipelineId');
+    const source = graph(alpha);
+    return route.fulfill({ json: id ? { ...source, pipeline: eastPipeline,
+      connections: source.connections.map(edge => ({ ...edge, pipelineId: id })),
+    } : source });
+  });
   await page.route('**' + api + '/network/pipelines?*', (route) => {
     const url = new URL(route.request().url());
     expect(url.searchParams.get('scopeId')).toBe(alpha);
@@ -1402,7 +1408,13 @@ test('defaults to a wide map with accessible collapsed settings and route detail
   await page.route('**' + api + '/network/pipelines/*/geometry?*', route => route.fulfill({ json:
     routeGeometry(alpha, westPipeline, [mapSegment('1', 'Visible reach', [2, 3])]),
   }));
-  await page.route('**' + api + '/network/schematic?*', route => route.fulfill({ json: graph(alpha) }));
+  await page.route('**' + api + '/network/schematic?*', route => {
+    const id = new URL(route.request().url()).searchParams.get('pipelineId');
+    const source = graph(alpha);
+    return route.fulfill({ json: id ? { ...source, pipeline: westPipeline,
+      connections: source.connections.map(edge => ({ ...edge, pipelineId: id })),
+    } : source });
+  });
   await signIn(page, '/network');
   await picker(page).selectOption(alpha);
   const map = page.getByRole('region', { name: 'Geographic pipeline map' });
@@ -2392,4 +2404,47 @@ test('selects only discovered pipeline schematics and keeps endpoint evidence se
   await expect(page.getByRole('list', { name: 'Network connections' })).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Connected facilities' })).toBeVisible();
   expect(reads).toEqual([null, '91', '92']);
+});
+
+test('restores a later-page schematic selection and facility focus after keyboard inspection', async ({ page }) => {
+  const first = mapPipeline('91', 'First pipeline');
+  const second = mapPipeline('92', 'Second pipeline');
+  const cursors: (string | null)[] = [];
+  const projections: (string | null)[] = [];
+  await page.route('**' + api + '/network/pipelines?*', route => {
+    const cursor = new URL(route.request().url()).searchParams.get('afterId');
+    cursors.push(cursor);
+    return route.fulfill({ json: {
+      ...context(alpha), items: cursor ? [second] : [first], nextAfterId: cursor ? null : first.pipelineId,
+    } });
+  });
+  await page.route('**' + api + '/network/schematic?*', route => {
+    const id = new URL(route.request().url()).searchParams.get('pipelineId');
+    projections.push(id);
+    const source = graph(alpha);
+    if (!id) return route.fulfill({ json: source });
+    expect(id).toBe(second.pipelineId);
+    return route.fulfill({ json: { ...source, pipeline: second,
+      connections: source.connections.map(edge => ({ ...edge, pipelineId: id })),
+    } });
+  });
+  await page.route('**' + api + '/network/assets/*?*', route => {
+    expect(decodeURIComponent(new URL(route.request().url()).pathname)).toBe(api + '/network/assets/' + facility.assetId);
+    return route.fulfill({ json: { ...context(alpha), asset: facility } });
+  });
+
+  await signIn(page, '/network?view=schematic');
+  await picker(page).selectOption(alpha);
+  const diagram = page.getByRole('region', { name: 'Network schematic' });
+  const selection = page.getByRole('combobox', { name: 'Schematic selection' });
+  await expect(diagram).toBeVisible();
+  await page.getByRole('button', { name: 'Load more pipelines' }).click();
+  await selection.selectOption(second.pipelineId);
+  await diagram.getByRole('link', { name: /Alpha station node/ }).press('Enter');
+  await expect(page.getByRole('heading', { name: facility.label, exact: true })).toBeVisible();
+  await page.getByRole('link', { name: 'Back to Network' }).press('Enter');
+  await expect(selection).toHaveValue(second.pipelineId);
+  await expect(page.getByRole('link', { name: facility.label, exact: true })).toBeFocused();
+  expect(cursors).toEqual([null, '91', null, '91']);
+  expect(projections).toEqual([null, '92', '92']);
 });

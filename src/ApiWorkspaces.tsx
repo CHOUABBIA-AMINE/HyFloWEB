@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type MouseEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 
 import { IdentityApiError } from './identityApi';
@@ -458,42 +458,47 @@ function ConnectedSchematic({ rediscover }: { rediscover: () => void }) {
   const navigate = useNavigate();
   const rawHistory = networkHistory(useLocation().state);
   const history = rawHistory?.scopeId === scopeId ? rawHistory : undefined;
+  const [accessLost, setAccessLost] = useState(false);
+  const returnLink = useRef<HTMLAnchorElement>(null);
   const path = (afterId?: string) => scopedPath('/network/pipelines', scopeId, afterId ? { afterId } : {});
-  const page = useScopedRead(readWorkspace, scopeId, path(), decodePipelinePage, appendPipelinePage);
-  const requested = history?.pipelineId;
+  const page = useScopedRead(readWorkspace, scopeId, accessLost ? undefined : path(), decodePipelinePage, appendPipelinePage);
+  const candidate = history?.pipelineId;
+  const requested = candidate && candidate.length <= 19 && BigInt(candidate) <= 9223372036854775807n
+    ? candidate : undefined;
   const selected = page.value?.items.some(item => item.pipelineId === requested) ? requested : undefined;
-  const [denied, setDenied] = useState(false);
+  const cursor = page.value?.nextAfterId;
+  const restoring = !!requested && !selected && (!page.value || !!cursor);
   const decode = useCallback((value: unknown, scope: string) => decodeSchematic(value, scope, selected), [selected]);
-  const graph = useScopedRead(readWorkspace, scopeId, denied || page.failure === 'workspaceReadDenied' ? undefined :
-    scopedPath('/network/schematic', scopeId, selected ? { pipelineId: selected } : {}), decode);
+  const graph = useScopedRead(readWorkspace, scopeId, accessLost || page.failure === 'workspaceReadDenied' || restoring
+    ? undefined : scopedPath('/network/schematic', scopeId, selected ? { pipelineId: selected } : {}), decode);
+  const denied = accessLost || graph.failure === 'workspaceReadDenied' || page.failure === 'workspaceReadDenied';
   useEffect(() => {
-    if (graph.failure === 'workspaceReadDenied' || page.failure === 'workspaceReadDenied') setDenied(true);
-  }, [graph.failure, page.failure]);
+    if (denied) setAccessLost(true);
+    if (!denied && restoring && cursor && !page.loading && !page.failure) page.more(path(cursor));
+  });
+  const restoredFacility = history?.fromSchematic ? history.facility : undefined;
+  const hasReturnedFacility = !!graph.value?.facilities.some(item => item.assetId === restoredFacility);
+  useEffect(() => {
+    if (!denied && restoredFacility && hasReturnedFacility) returnLink.current?.focus();
+  }, [denied, restoredFacility, hasReturnedFacility, selected]);
+
   function choose(id: string) {
     if (id && !page.value?.items.some(item => item.pipelineId === id)) return;
-    void navigate('/network?view=schematic', { replace: true, state: { scopeId, pipelineId: id || undefined, fromSchematic: true }, preventScrollReset: true });
+    void navigate('/network?view=schematic', { replace: true, state: { scopeId, pipelineId: id || undefined }, preventScrollReset: true });
   }
-  function inspect(event: MouseEvent<HTMLDivElement>) {
-    if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey
-      || !(event.target instanceof Element)) return;
-    const link = event.target.closest('a');
-    if (!link || link.origin !== window.location.origin || !link.pathname.startsWith('/network/assets/')) return;
-    const id = decodeURIComponent(link.pathname.slice('/network/assets/'.length));
-    if (!facilityId.test(id)) return;
-    event.preventDefault();
-    void navigate(link.pathname, { state: { ...(history?.scopeId === scopeId ? history : undefined),
-      scopeId, pipelineId: selected, facility: id, fromSchematic: true } });
+  function facilityState(id: string) {
+    return { scopeId, pipelineId: selected, facility: id, fromSchematic: true };
   }
   const nodes = new Map(graph.value?.nodes.map((node) => [node.nodeId, node]));
   function endpoint(id: string) {
     const node = nodes.get(id);
     if (!node) return null;
     return node.assetId
-      ? <Link to={assetLink(node.assetId)} aria-current={history?.scopeId === scopeId && history?.facility === node.assetId ? 'true' : undefined}><bdi>{node.label}</bdi></Link>
+      ? <Link to={assetLink(node.assetId)} state={facilityState(node.assetId)} aria-current={history?.scopeId === scopeId && history?.facility === node.assetId ? 'true' : undefined}><bdi>{node.label}</bdi></Link>
       : <bdi>{node.label}</bdi>;
   }
   return (
-    <div onClick={inspect}>
+    <div>
       {!denied && <div className="schematic-controls">
         <label>{t('schematicSelection')} <select value={selected ?? ''} disabled={!page.value || page.failure === 'workspaceReadDenied'}
           onChange={event => choose(event.target.value)}>
@@ -503,8 +508,8 @@ function ConnectedSchematic({ rediscover }: { rediscover: () => void }) {
         {page.value?.nextAfterId && <button type="button" className="secondary" disabled={page.loading}
           onClick={() => page.more(path(page.value?.nextAfterId ?? undefined))}>{t('mapLoadPipelines')}</button>}
       </div>}
-      {denied ? <ReadStatus result={{ loading: false, failure: 'workspaceReadDenied', retry: rediscover }} t={t} /> : <>
-      {page.failure && <ReadStatus result={page} t={t} />}
+      {denied ? <ReadStatus result={{ loading: false, failure: 'workspaceReadDenied', retry: () => { choose(''); rediscover(); } }} t={t} /> : <>
+      {(page.failure || (restoring && page.loading)) && <ReadStatus result={page} t={t} />}
       <ReadStatus result={graph} t={t} />
       {graph.value && page.failure !== 'workspaceReadDenied' && <>
         <p className="network-reference">{t('currentTopology')}</p>
@@ -512,7 +517,7 @@ function ConnectedSchematic({ rediscover }: { rediscover: () => void }) {
         {graph.value.connections.length === 0 && graph.value.endpointAttachments.length === 0 && <p role="status">{t('emptyNetwork')}</p>}
         {graph.value.connections.length > 0 && (
           <>
-            <NetworkSchematic nodes={graph.value.nodes} connections={graph.value.connections} assetLink={assetLink} t={t} />
+            <NetworkSchematic nodes={graph.value.nodes} connections={graph.value.connections} assetLink={assetLink} facilityState={facilityState} t={t} />
             <ul className="network-connections" aria-label={t('networkConnections')}>
               {graph.value.connections.map((edge) => (
                 <li key={edge.connectionId} className="panel network-connection">
@@ -528,13 +533,15 @@ function ConnectedSchematic({ rediscover }: { rediscover: () => void }) {
           <h2>{t('schematicDeclarations')}</h2>
           <ul>{graph.value.endpointAttachments.map(row => <li key={row.pipelineId + ':' + row.role}>
             <bdi>{row.pipelineLabel}</bdi> · {t(row.role === 'DEPARTURE' ? 'schematicDeparture' : 'schematicArrival')} ·
-            <Link to={assetLink(row.assetId)}><bdi>{graph.value?.facilities.find(item => item.assetId === row.assetId)?.label}</bdi></Link>
+            <Link to={assetLink(row.assetId)} state={facilityState(row.assetId)}><bdi>{graph.value?.facilities.find(item => item.assetId === row.assetId)?.label}</bdi></Link>
           </li>)}</ul>
         </section>}
         {graph.value.facilities.length > 0 && <section className="panel schematic-evidence">
           <h2>{t('schematicFacilities')}</h2>
           <ul>{graph.value.facilities.map(item => <li key={item.assetId}>
-            <Link to={assetLink(item.assetId)}><bdi>{item.label}</bdi></Link> · <bdi>{item.code}</bdi> · <bdi>{item.facilityTypeCode}</bdi>
+            <Link to={assetLink(item.assetId)} state={facilityState(item.assetId)}
+              ref={item.assetId === restoredFacility ? returnLink : undefined}
+              aria-current={item.assetId === restoredFacility ? 'true' : undefined}><bdi>{item.label}</bdi></Link> · <bdi>{item.code}</bdi> · <bdi>{item.facilityTypeCode}</bdi>
           </li>)}</ul>
         </section>}
       </>}
