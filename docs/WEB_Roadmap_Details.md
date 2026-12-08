@@ -591,3 +591,27 @@ Publication for this bounded amendment: append only to `docs/WEB_Roadmap_Details
 **Acceptance.** Run the production build, all regular Playwright cases and all live Identity and GIS cases against the pinned API and disposable MySQL. In controlled browser tests using ordinary build settings, select Local and Online in both orders and return to Standard. Confirm the active choice and source-specific attribution, cancellations and missing-local recovery. Use intercepted tiles, verify no provider traffic until confirmation, and verify overlays, camera and selection across switches. Test cancellation without provider traffic and reset on scope change. Verify the keyboard and localized presentation through the existing coverage. The live test uses actual scoped API overlays and exercises the selectable Online button and cancellation without external imagery. An owner walkthrough on an approved non-sensitive development view still supplies real online imagery acceptance.
 
 **Registration publication.** Append only to `docs/WEB_Roadmap_Details.md` with commit message `docs(roadmap): register R07.3.7 operator satellite selection`. The registration carries no implementation or shared-roadmap change.
+
+
+### R07.3.7 — Operator map messages and coverage details
+
+**Owner finding and sequence.** On 8 December 2026 the owner requested a cleaner GIS workspace after the system map showed a reference warning, two diagnostic rows, a generic omission warning and an empty-map message together. In the reported case, zero of six routes displayed, three awaited explicit preview and three had unavailable geometry or reference. There were no pending reads, failed reads or point-limit omissions. Scope this correction to operator-facing messages and presentation on HyFloWEB. The registered satellite source correction retains priority. Keep R07.3.7 and R07.3 open for the remaining acceptance evidence.
+
+**Reviewed baseline.** HyFloWEB main `f43abc876670a036207bb7dfb597bd7a049d1bf9`, parent `b9f8a83aff67b87b13a8ffe0d3d4e522f7f73bdd`, tree `eb65731f61c9ca989a876b39f4b08f56a9db32a3`, passed [HyFloWEB Build #68](https://github.com/CHOUABBIA-AMINE/HyFloWEB/actions/runs/48021399501). HyFloAPI main `9fea6eea639e282fea4faffa8ba4606fdc3cceaa` passed [HyFloAPI Build #218](https://github.com/CHOUABBIA-AMINE/HyFloAPI/actions/runs/47821302160). Reuse the registered runtime API pin `74ce20a3c145fdd65cd05870da660643ed25a0a6` and its scoped read contract.
+
+**Operator experience.** Replace stacked messages with a single status area that reflects the actual state and places the next action next to it. For the reported case use “No pipelines are shown. You can preview 3 routes with unverified coordinates.” and the action “Preview approximate routes.” After explicit preview, label the shown routes as approximate and retain “Hide approximate routes.” Explain the WGS 84 assumption and engineering-use limitation in the preview details. Keep a collapsed “Map details” disclosure for counts, known omission reasons and facility coverage where applicable. Hide zero-value reasons. Use a compact coverage summary for partial display and suppress repetitive banners when all routes show. Distinguish pending reads, terminal empty results and partial display. When only facility markers can show, keep the map and describe route availability separately. Keep real service errors and their existing recovery controls visible and avoid disclosing protected existence through wording or counts.
+
+**Implementation envelope.** After the prior satellite stage and this registration have passed their applicable CI gates, owner selection authorizes one WEB implementation commit, `fix(network): simplify GIS coverage messages`. Updates only. Creates and deletes: none.
+
+| Exact path | Purpose |
+|---|---|
+| `src/NetworkSystemMap.tsx` | Present one concise status and a collapsed disclosure based on existing coverage and preview state. |
+| `src/NetworkMap.tsx` | Use the same plain-language preview and reset behavior in the individual pipeline view. |
+| `src/i18n.ts` | Supply EN, FR and AR text, including count variants and the preview limitation. |
+| `src/styles.css` | Keep the disclosure, status and actions readable and keyboard accessible at narrow widths and in RTL. |
+| `tests/workspace.spec.ts` | Cover the reported fixture and existing coverage, preview and scoped navigation regressions. |
+| `tests/identity.live.spec.ts` | Update the operator-facing preview selectors and verify the protected GIS journey on the pinned API. |
+
+**Acceptance.** For a scoped synthetic six-route fixture matching the report, verify one initial status and one preview action, no geographic rendering for unverified routes before consent, and the three remaining omissions visible in details. Verify that preview never adds unsupported or missing geometry, that approximate status stays visible, and that hide and scope reset remove previewed routes. Exercise all-visible, partially visible, pending, unavailable, facility-only, point-limit and failed-read states. Preserve bounded loading, protected access and stale-response behavior. Verify pointer and keyboard access to details and preview in EN, FR and AR including narrow RTL. Run the production build, controlled Playwright suite and live Identity/GIS cases against the pinned API on disposable MySQL, then record exact-SHA CI and owner walkthrough disposition.
+
+**Registration publication.** Append only to `docs/WEB_Roadmap_Details.md` with commit message `docs(roadmap): register R07.3.7 map message cleanup`.
