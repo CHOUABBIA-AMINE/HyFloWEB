@@ -989,3 +989,8 @@ The existing disposable SQL fixture already supplies two eligible 10 km and 7 km
 ### R07.5.5 owner disposition — 2026-12-08
 
 **Status: SKIPPED.** The owner determined that the geographic Map already supplies the required 2D representation. Skip the separate 2D connected-facility extension and remove it from the R07.5.6 dependency chain. R07.5.4 remains complete for development. Existing geographic Map and 1D schematic regression, previously registered GIS gap corrections and operator disposition remain in R07.5.6. R07.3.7 and R07.4.6 still require their respective integrated acceptance. After both documentation checks pass, owner Next selects the R07.5.6 scope review.
+
+
+### Map-first Phase 1 — Owner-approved roadmap revision — 2026-12-08
+
+The owner approved the replacement [Phase 1 Geographic Network Map](WEB_API_ROADMAP.md#1-geographic-network-map). Overview remains the landing page, and Network opens the full-area company map. The seven tasks cover filtering, basemaps, asset discovery, protected tabbed pages, scoped map-data maintenance and integrated acceptance. P1-01 is the next scope review candidate after documentation CI and separate owner selection.
