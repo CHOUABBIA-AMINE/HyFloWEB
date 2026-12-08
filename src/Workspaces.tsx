@@ -350,20 +350,23 @@ export function OperatingScopeStatus() {
 export function ApiScopeRegister() {
   const { operatingScopes, t } = useWorkspace();
   if (!operatingScopes) return null;
-  const { items, loading, error, nextAfterId, reload, loadMore } = operatingScopes;
+  const { items, error, reload, systems, companies } = operatingScopes;
   return (
     <div className="page">
       <header className="page-header"><h1>{t('scopeRegister')}</h1></header>
       <OperatingScopeStatus />
       {items.length > 0 && <section className="panel table-scroll">
         <table>
-          <thead><tr><th scope="col">{t('scope')}</th></tr></thead>
-          <tbody>{items.map((item) => <tr key={item.scopeId}><th scope="row"><bdi>{item.label}</bdi></th></tr>)}</tbody>
+          <thead><tr><th scope="col">{t('scope')}</th><th scope="col">{t('scopeKind')}</th></tr></thead>
+          <tbody>{items.map((item) => <tr key={item.scopeId}><th scope="row"><bdi>{item.label}</bdi></th>
+            <td>{t(item.kind === 'company' ? 'companyScope' : 'systemScope')}</td></tr>)}</tbody>
         </table>
       </section>}
       <div className="scope-actions">
-        {nextAfterId !== null && !error && <button type="button" className="secondary" disabled={loading} onClick={loadMore}>{t('loadMoreScopes')}</button>}
-        {!error && <button type="button" className="secondary" onClick={reload}>{t('reloadScopes')}</button>}
+        {systems.nextAfterId !== null && !systems.error && <button type="button" className="secondary" disabled={systems.loading} onClick={systems.loadMore}>{t('loadMoreScopes')}</button>}
+        {companies.nextAfterId !== null && !companies.error && <button type="button" className="secondary" disabled={companies.loading} onClick={companies.loadMore}>{t('loadMoreCompanies')}</button>}
+        <button type="button" className="secondary" onClick={reload}>{t('reloadScopes')}</button>
+        {error && <p>{t(systems.error && companies.error ? 'scopeKind' : systems.error ? 'systemScope' : 'companyScope')}</p>}
       </div>
     </div>
   );

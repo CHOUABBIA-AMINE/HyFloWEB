@@ -74,14 +74,36 @@ function RevisionReference({ revision }: { revision: PublishedRevision | null })
 
 export function ApiOverview() {
   const { operatingScopes, readWorkspace, language, t } = useWorkspace();
-  const scopeId = operatingScopes?.selectedId;
+  const selected = operatingScopes?.selected;
+  const companyDenied = selected?.kind === 'company' && !selected.overviewInventory;
+  const scopeId = companyDenied ? undefined : selected?.scopeId;
   const inventory = useScopedRead(readWorkspace, scopeId, scopedPath('/overview/inventory', scopeId), decodeInventory);
+  const invalidate = operatingScopes?.invalidateCompany;
+  useEffect(() => {
+    if (selected?.kind === 'company' && inventory.failure === 'workspaceReadDenied') invalidate?.(selected.scopeId);
+  }, [selected, inventory.failure, invalidate]);
   return (
     <WorkspacePage title={t('overview')}>
-      <ReadStatus result={inventory} t={t} />
-      {inventory.value && <InventoryRow counts={inventory.value} asOfDate={inventory.value.asOfDate} language={language} t={t} />}
+      {companyDenied ? <p role="alert">{t('companyOverviewDenied')}</p> : <>
+        <ReadStatus result={inventory} t={t} />
+        {inventory.value && <InventoryRow counts={inventory.value} asOfDate={inventory.value.asOfDate} language={language} t={t} />}
+      </>}
+      {selected?.kind === 'company' && selected.network &&
+        <p>{t('companyNetworkPending')}</p>}
     </WorkspacePage>
   );
+}
+
+export function CompanyNetworkUnavailable() {
+  const { operatingScopes, t } = useWorkspace();
+  const selected = operatingScopes?.selected;
+  return <WorkspacePage title={t('network')}>
+    <p role={selected?.kind === 'company' && selected.network ? 'status' : 'alert'}>
+      {t(selected?.kind === 'company' && selected.network ? 'companyNetworkPending' : 'companyNetworkDenied')}
+    </p>
+    <Link to="/administration">{t('scopeRegister')}</Link>
+    {selected?.kind === 'company' && selected.overviewInventory && <p><Link to="/overview">{t('overview')}</Link></p>}
+  </WorkspacePage>;
 }
 
 export function ApiNetwork() {

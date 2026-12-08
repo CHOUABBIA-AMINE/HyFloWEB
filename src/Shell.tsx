@@ -108,7 +108,12 @@ export function Shell({ language, onLanguage, onScope, onSignOut, demoScope, ope
               <select value={demoScope?.id ?? operatingScopes?.selectedId ?? ''} onChange={(event) => onScope(event.target.value)}>
                 {demoScope ? scopes.map((item) => <option key={item.id} value={item.id}>{item.name}</option>) : <>
                   <option value="" disabled>{t('chooseScope')}</option>
-                  {operatingScopes?.items.map((item) => <option key={item.scopeId} value={item.scopeId}>{item.label}</option>)}
+                  {(['system', 'company'] as const).map(kind => {
+                    const items = operatingScopes?.items.filter(item => item.kind === kind) ?? [];
+                    return items.length > 0 && <optgroup key={kind} label={t(kind === 'company' ? 'companyScope' : 'systemScope')}>
+                      {items.map(item => <option key={item.scopeId} value={item.scopeId}>{item.label}</option>)}
+                    </optgroup>;
+                  })}
                 </>}
               </select>
               <ExpandMore fontSize="small" />
@@ -119,13 +124,13 @@ export function Shell({ language, onLanguage, onScope, onSignOut, demoScope, ope
           <ProfileMenu username={profile?.username} t={t} rtl={language === 'ar'} onSignOut={onSignOut} />
         </div>
       </header>
-      <aside className="sidebar" id="desktop-nav"><Navigation demoMode={demoMode} hasScope={Boolean(operatingScopes?.selectedId)} t={t} expanded={collapsed ? undefined : expanded} onToggle={toggleGroup} /></aside>
+      <aside className="sidebar" id="desktop-nav"><Navigation demoMode={demoMode} hasScope={Boolean(operatingScopes?.selectedId)} companyScope={operatingScopes?.selected?.kind === 'company'} companyOverview={operatingScopes?.selected?.kind === 'company' && operatingScopes.selected.overviewInventory} t={t} expanded={collapsed ? undefined : expanded} onToggle={toggleGroup} /></aside>
       <main id="workspace" tabIndex={-1} className="workspace">
         <Outlet key={demoScope?.id ?? operatingScopes?.selectedId} context={{ demoScope, operatingScopes, readWorkspace, t, language } satisfies WorkspaceContext} />
       </main>
       {navigationOpen && mobile && (
         <Dialog title={t('workspace')} onClose={() => setNavigationOpen(false)} placement="start" t={t}>
-          <div className="mobile-nav"><Navigation demoMode={demoMode} hasScope={Boolean(operatingScopes?.selectedId)} t={t} expanded={expanded} onToggle={toggleGroup} onNavigate={() => setNavigationOpen(false)} /></div>
+          <div className="mobile-nav"><Navigation demoMode={demoMode} hasScope={Boolean(operatingScopes?.selectedId)} companyScope={operatingScopes?.selected?.kind === 'company'} companyOverview={operatingScopes?.selected?.kind === 'company' && operatingScopes.selected.overviewInventory} t={t} expanded={expanded} onToggle={toggleGroup} onNavigate={() => setNavigationOpen(false)} /></div>
         </Dialog>
       )}
 

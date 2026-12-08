@@ -125,8 +125,11 @@ export function useApiSession() {
   const readOperatingScopes = useCallback((afterId: string | null, signal: AbortSignal) =>
     authenticatedRead((access) => identityApi.operatingScopes(access, afterId, signal), signal), [authenticatedRead]);
 
+  const readCompanyOperatingScopes = useCallback((afterId: string | null, signal: AbortSignal) =>
+    authenticatedRead((access) => identityApi.companyOperatingScopes(access, afterId, signal), signal), [authenticatedRead]);
+
   const readWorkspace = useCallback((path: string, signal: AbortSignal) =>
     authenticatedRead((access) => readApiJson(path, access, signal), signal), [authenticatedRead]);
 
-  return { profile, signIn, signOut, notice, closing, readOperatingScopes, readWorkspace };
+  return { profile, signIn, signOut, notice, closing, readOperatingScopes, readCompanyOperatingScopes, readWorkspace };
 }

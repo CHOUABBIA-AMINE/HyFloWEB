@@ -30,6 +30,7 @@ function graph(scopeId: string) {
 }
 
 test.beforeEach(async ({ page }) => {
+  await page.route('**' + api + '/me/company-operating-scopes*', route => route.fulfill({ json: { items: [], nextAfterId: null } }));
   await page.route('**' + api + '/network/assets?*', (route) => {
     const scope = new URL(route.request().url()).searchParams.get('scopeId')!;
     return route.fulfill({ json: { ...context(scope), items: [], nextAfterId: null } });
@@ -1707,4 +1708,98 @@ test('rejects malformed pipeline IDs and discards delayed information on scope c
   }
   await expect(page.getByRole('heading', { name: 'East pipeline' })).toHaveCount(0);
   expect(reads).toEqual([alpha]);
+});
+
+for (const mode of ['ordinary', 'overview', 'network', 'both'] as const) {
+  test('company workspace respects ' + mode + ' capability', async ({ page }) => {
+    const overview = mode === 'overview' || mode === 'both';
+    const network = mode === 'network' || mode === 'both';
+    const company = 'company:10';
+    let companyReads = 0;
+    const forbidden: string[] = [];
+    await page.route('**' + api + '/me/company-operating-scopes*', route => route.fulfill({ json: {
+      items: mode === 'ordinary' ? [] : [{ scopeId: company, label: 'Company ten', network, overviewInventory: overview }], nextAfterId: null,
+    } }));
+    await page.route('**' + api + '/overview/inventory?*', route => {
+      const scope = new URL(route.request().url()).searchParams.get('scopeId')!;
+      if (scope === company) companyReads++;
+      return route.fulfill({ json: scope === company ? { ...counts(company, true), pipelineSystems: 2, pipelines: 2 } : counts(scope, true) });
+    });
+    page.on('request', request => {
+      const url = new URL(request.url());
+      if (url.pathname.startsWith(api + '/network/') && url.searchParams.get('scopeId') === company) forbidden.push(url.pathname);
+    });
+    await signIn(page, '/network/assets/facility:31');
+    if (mode === 'ordinary') {
+      await expect(picker(page).locator('option[value^="company:"]')).toHaveCount(0);
+      return;
+    }
+    await picker(page).selectOption(company);
+    // Scope switch from an asset detail returns to Overview; the old inspector cannot mount.
+    await expect(page).toHaveURL(/\/overview$/);
+    if (overview) await expect(inventoryNumbers(page)).toHaveText(['2', '2', '1', '0', '1']);
+    else await expect(page.getByRole('alert')).toHaveText('Company Overview is unavailable to your account.');
+    await expect(page.getByRole('button', { name: 'Network', exact: true })).toHaveCount(0);
+    // Back navigation preserves the live scope but cannot mount a system Network reader.
+    await page.evaluate(() => { history.pushState(null, '', '/network?view=map'); window.dispatchEvent(new PopStateEvent('popstate')); });
+    await expect(page.getByText(network ? 'Company Network is not yet available. Select a pipeline system to consult its network.' :
+      'Company Network is unavailable to your account.')).toBeVisible();
+    expect(forbidden).toEqual([]);
+    expect(companyReads).toBe(overview ? 1 : 0);
+  });
+}
+
+test('company inventory denial clears selection and requires fresh discovery', async ({ page }) => {
+  const company = 'company:10';
+  let revoked = false;
+  await page.route('**' + api + '/me/company-operating-scopes*', route => route.fulfill({ json: {
+    items: revoked ? [] : [{ scopeId: company, label: 'Company ten', network: false, overviewInventory: true }], nextAfterId: null,
+  } }));
+  await page.route('**' + api + '/overview/inventory?*', route => {
+    const scope = new URL(route.request().url()).searchParams.get('scopeId')!;
+    return scope === company && revoked ? route.fulfill({ status: 403 }) : route.fulfill({ json: counts(scope, true) });
+  });
+  await signIn(page);
+  await picker(page).selectOption(company);
+  await expect(inventoryNumbers(page)).toHaveText(['1', '1', '1', '0', '1']);
+  revoked = true;
+  await picker(page).selectOption(alpha);
+  await picker(page).selectOption(company);
+  await expect(page.getByRole('alert')).toHaveText('Access to operating scopes was denied.');
+  await expect(inventoryNumbers(page)).toHaveCount(0);
+  await expect(picker(page).locator('option[value="company:10"]')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Retry' }).click();
+  await expect(picker(page).locator('option[value="company:10"]')).toHaveCount(0);
+});
+
+test('company Overview distinguishes unavailable, zero and delayed results', async ({ page }) => {
+  const company = 'company:10';
+  let attempt = 0;
+  let release!: () => void;
+  const hold = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**' + api + '/me/company-operating-scopes*', route => route.fulfill({ json: {
+    items: [{ scopeId: company, label: 'Company ten', network: true, overviewInventory: true }], nextAfterId: null,
+  } }));
+  await page.route('**' + api + '/overview/inventory?*', async route => {
+    const scope = new URL(route.request().url()).searchParams.get('scopeId')!;
+    if (scope !== company) return route.fulfill({ json: counts(scope, true) });
+    attempt++;
+    if (attempt === 1) return route.fulfill({ status: 503 });
+    if (attempt === 3) await hold;
+    try { await route.fulfill({ json: { ...counts(company, false), pipelineSystems: 0 } }); } catch { /* aborted */ }
+  });
+  await signIn(page);
+  await picker(page).selectOption(company);
+  await expect(page.getByRole('alert')).toHaveText('Workspace data could not be loaded.');
+  await expect(inventoryNumbers(page)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Retry' }).click();
+  await expect(inventoryNumbers(page)).toHaveText(['0', '0', '0', '0', '0']);
+  await picker(page).selectOption(alpha);
+  await expect(inventoryNumbers(page)).toHaveText(['1', '1', '1', '0', '1']);
+  const started = page.waitForRequest(request => new URL(request.url()).searchParams.get('scopeId') === company);
+  await picker(page).selectOption(company);
+  await started;
+  await picker(page).selectOption(alpha);
+  release();
+  await expect(inventoryNumbers(page)).toHaveText(['1', '1', '1', '0', '1']);
 });

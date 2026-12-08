@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page, type Request, type Response } from '@playwright/test';
+import { access, writeFile } from 'node:fs/promises';
 
 const identityPath = '/hyflo/api/v1';
 const account = 'r02-smoke';
@@ -480,4 +481,59 @@ test('@r07 verifies and measures the live GIS handover', async ({ page, browser 
   expect(mismatchedReads).toEqual([]);
   expect(onlineRequests).toEqual([]);
   console.log('R07.3.7 gated reads: 2 marker inspectors, 1 pipeline list and 1 asset list for empty scope, 4 protected denials.');
+});
+
+test('@company verifies real company capability and Overview', async ({ page }) => {
+  const mode = process.env.HYFLO_R744_MODE;
+  expect(['ordinary', 'overview', 'network', 'both', 'revoke']).toContain(mode);
+  const overview = ['overview', 'both', 'revoke'].includes(mode!);
+  const network = ['network', 'both'].includes(mode!);
+  await page.goto('/overview');
+  const companyResponse = responseFor(page, '/me/company-operating-scopes', 'GET');
+  await signIn(page, smokePassword());
+  const response = await companyResponse;
+  expect(response.status()).toBe(200);
+  const body = await response.json();
+  const picker = page.getByRole('combobox', { name: 'Operating scope' });
+  await expect(picker.locator('option[value^="pipeline-system:"]')).toHaveCount(2);
+  if (mode === 'ordinary') {
+    expect(body).toEqual({ items: [], nextAfterId: null });
+    await expect(picker.locator('option[value^="company:"]')).toHaveCount(0);
+    return;
+  }
+  expect(body.items).toHaveLength(1);
+  const company = body.items[0];
+  expect(company).toMatchObject({ network, overviewInventory: overview });
+  expect(company.scopeId).toMatch(/^company:[1-9][0-9]*$/);
+  const requests: string[] = [];
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (url.searchParams.get('scopeId') === company.scopeId) requests.push(url.pathname);
+  });
+  await picker.selectOption(company.scopeId);
+  const numbers = page.getByRole('region', { name: 'Network inventory' }).locator('strong, dd');
+  if (overview) await expect(numbers).toHaveText(['2', '2', '1', '0', '1']);
+  else await expect(page.getByRole('alert')).toHaveText('Company Overview is unavailable to your account.');
+  await expect(page.getByRole('button', { name: 'Network', exact: true })).toHaveCount(0);
+  if (mode === 'revoke') {
+    const signal = process.env.HYFLO_R744_SIGNAL;
+    if (!signal) throw new Error('Missing isolated revocation signal');
+    await writeFile(signal + '.request', 'revoke', { flag: 'wx' });
+    await expect.poll(async () => { try { await access(signal + '.done'); return true; } catch { return false; } }, { timeout: 5000 }).toBe(true);
+    await picker.selectOption({ label: 'R07 Alpha' });
+    // Wait for Alpha to finish before selecting the stale company option.
+    await expect(numbers).toHaveText(['1', '2', '1', '0', '1']);
+    const rejected = page.waitForResponse(r => new URL(r.url()).pathname === identityPath + '/overview/inventory' &&
+      new URL(r.url()).searchParams.get('scopeId') === company.scopeId);
+    await picker.selectOption(company.scopeId);
+    expect((await rejected).status()).toBe(403);
+    await expect(page.getByRole('alert')).toHaveText('Access to operating scopes was denied.');
+    await expect(numbers).toHaveCount(0);
+    const refreshed = responseFor(page, '/me/company-operating-scopes', 'GET');
+    await page.getByRole('button', { name: 'Retry' }).click();
+    expect(await (await refreshed).json()).toEqual({ items: [], nextAfterId: null });
+    await expect(picker.locator('option[value^="company:"]')).toHaveCount(0);
+  } else {
+    expect(requests).toEqual(overview ? [identityPath + '/overview/inventory'] : []);
+  }
 });

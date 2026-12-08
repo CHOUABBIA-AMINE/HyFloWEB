@@ -47,9 +47,11 @@ export function activeGroup(pathname: string) {
   ))?.id;
 }
 
-export function Navigation({ demoMode, hasScope, t, expanded, onToggle, onNavigate }: {
+export function Navigation({ demoMode, hasScope, companyScope, companyOverview, t, expanded, onToggle, onNavigate }: {
   demoMode: boolean;
   hasScope: boolean;
+  companyScope?: boolean;
+  companyOverview?: boolean;
   t: Translate;
   expanded?: string;
   onToggle: (id: string) => void;
@@ -57,7 +59,8 @@ export function Navigation({ demoMode, hasScope, t, expanded, onToggle, onNaviga
 }) {
   const menuId = useId();
   const visibleEntries = demoMode ? entries : apiEntries.filter((entry) =>
-    hasScope || entry.label === 'overview' || entry.label === 'scopeRegister');
+    companyScope ? entry.label === 'scopeRegister' || (companyOverview && entry.label === 'overview') :
+      hasScope || entry.label === 'overview' || entry.label === 'scopeRegister');
   function destination({ path, label, icon: ItemIcon, end }: Destination) {
     return (
       <NavLink key={path} className="nav-item" to={path} end={end} onClick={onNavigate} aria-label={t(label)} title={t(label)}>

@@ -6,96 +6,87 @@ type ReadScopes = (afterId: string | null, signal: AbortSignal) => Promise<Opera
 type ScopeState = {
   items: OperatingScope[];
   nextAfterId: string | null;
-  selectedId?: string;
   loading: boolean;
   error?: 'scopeDenied' | 'scopeUnavailable';
   retryPage?: string;
 };
-
 const initial: ScopeState = { items: [], nextAfterId: null, loading: true };
 
-export function useOperatingScopes(profile: AccountProfile | undefined, read: ReadScopes) {
+function useScopeSource(profile: AccountProfile | undefined, read: ReadScopes) {
   const [result, setResult] = useState<{ profile: AccountProfile; scopes: ScopeState }>();
-  const request = useRef<AbortController | null>(null);
-  const seenCursors = useRef(new Set<string>());
+  const pending = useRef<AbortController | null>(null);
   const state = result && result.profile === profile ? result.scopes : initial;
-
-  const load = useCallback(async (
-    account: AccountProfile,
-    afterId: string | null = null,
-    selectedId?: string,
-  ) => {
-    request.current?.abort();
+  const load = useCallback(async (account: AccountProfile, afterId: string | null = null) => {
+    pending.current?.abort();
     const controller = new AbortController();
-    request.current = controller;
-    const firstPage = afterId === null;
-    if (firstPage) seenCursors.current.clear();
+    pending.current = controller;
+    const first = afterId === null;
     const update = (change: (previous: ScopeState) => ScopeState) => {
-      setResult((previous) => ({
+      setResult(previous => ({
         profile: account,
         scopes: change(previous?.profile === account ? previous.scopes : initial),
       }));
     };
-    update((previous) => firstPage ? initial : { ...previous, loading: true, error: undefined });
+    update(previous => first ? initial : { ...previous, loading: true, error: undefined });
     try {
       const page = await read(afterId, controller.signal);
-      if (controller.signal.aborted) return;
-      if (page.nextAfterId !== null && seenCursors.current.has(page.nextAfterId)) {
-        throw new Error('Repeated operating scope cursor');
-      }
-
-      if (page.nextAfterId !== null) seenCursors.current.add(page.nextAfterId);
-      update((previous) => {
-        const items = firstPage ? [] : [...previous.items];
-        const seen = new Set(items.map((item) => item.scopeId));
-        for (const item of page.items) {
-          if (seen.has(item.scopeId)) continue;
-          seen.add(item.scopeId);
-          items.push(item);
-        }
-        const preferred = firstPage ? selectedId : previous.selectedId;
-        return {
-          items,
-          nextAfterId: page.nextAfterId,
-          loading: false,
-          selectedId: preferred && seen.has(preferred) ? preferred :
-            (items.length === 1 && page.nextAfterId === null ? items[0].scopeId : undefined),
-        };
-      });
+      if (controller.signal.aborted || pending.current !== controller) return;
+      update(previous => ({
+        items: first ? page.items : [...previous.items, ...page.items],
+        nextAfterId: page.nextAfterId, loading: false,
+      }));
     } catch (error) {
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted || pending.current !== controller) return;
       const denied = error instanceof IdentityApiError && [401, 403].includes(error.status);
-      update((previous) => ({
-        ...(denied ? initial : previous),
-        loading: false,
+      update(previous => ({
+        ...(denied || first ? initial : previous), loading: false,
         error: denied ? 'scopeDenied' : 'scopeUnavailable',
         retryPage: denied ? undefined : afterId ?? undefined,
       }));
     }
   }, [read]);
-
   useEffect(() => {
     if (profile) void load(profile);
     else setResult(undefined);
-    return () => request.current?.abort();
+    return () => pending.current?.abort();
   }, [profile, load]);
-
-  function select(id: string) {
-    if (!profile) return;
-    setResult((previous) => {
-      if (previous?.profile !== profile || !previous.scopes.items.some((item) => item.scopeId === id)) return previous;
-      return { profile, scopes: { ...previous.scopes, selectedId: id } };
-    });
-  }
-
+  const invalidate = useCallback((account: AccountProfile) => {
+    pending.current?.abort();
+    setResult({ profile: account, scopes: { ...initial, loading: false, error: 'scopeDenied' } });
+  }, []);
   return {
     ...state,
-    selected: state.items.find((item) => item.scopeId === state.selectedId),
-    select,
-    reload: () => { if (profile) void load(profile, null, state.selectedId); },
-    retry: () => { if (profile) void load(profile, state.retryPage ?? null, state.selectedId); },
-    loadMore: () => {
-      if (profile && state.nextAfterId !== null && !state.loading) void load(profile, state.nextAfterId);
+    reload: () => { if (profile) void load(profile); },
+    retry: () => { if (profile) void load(profile, state.retryPage ?? null); },
+    loadMore: () => { if (profile && state.nextAfterId !== null && !state.loading && !state.error) void load(profile, state.nextAfterId); },
+    invalidate,
+  };
+}
+
+export function useOperatingScopes(profile: AccountProfile | undefined, read: ReadScopes, readCompanies: ReadScopes) {
+  const systems = useScopeSource(profile, read);
+  const companies = useScopeSource(profile, readCompanies);
+  const [preference, setPreference] = useState<{ profile: AccountProfile; id: string }>();
+  const items = [...systems.items, ...companies.items];
+  const loading = systems.loading || companies.loading;
+  const error = systems.error ?? companies.error;
+  const preferred = preference?.profile === profile ? preference?.id : undefined;
+  const selected = items.find(item => item.scopeId === preferred) ??
+    (preferred === undefined && !loading && !error && systems.nextAfterId === null && companies.nextAfterId === null && items.length === 1 ? items[0] : undefined);
+  const invalidateCompany = useCallback((scopeId: string) => {
+    if (!profile || !scopeId.startsWith('company:')) return;
+    companies.invalidate(profile);
+    setPreference({ profile, id: '' });
+  }, [profile, companies.invalidate]);
+  return {
+    items, loading, error, selected, selectedId: selected?.scopeId, systems, companies, invalidateCompany,
+    select: (id: string) => {
+      if (profile && items.some(item => item.scopeId === id)) setPreference({ profile, id });
     },
+    reload: () => {
+      if (profile && selected) setPreference({ profile, id: selected.scopeId });
+      systems.reload(); companies.reload();
+    },
+    retry: () => { if (systems.error) systems.retry(); if (companies.error) companies.retry(); },
   };
 }

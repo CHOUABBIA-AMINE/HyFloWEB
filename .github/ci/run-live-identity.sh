@@ -44,7 +44,7 @@ cleanup() {
     wait "$api_pid" 2>/dev/null || true
   fi
   if [[ -n $mysql_id ]]; then docker rm -fv "$mysql_id" >/dev/null 2>&1 || true; fi
-  rm -f -- "$scratch_dir/api.log"
+  rm -f -- "$scratch_dir/api.log" "$scratch_dir/revocation.request" "$scratch_dir/revocation.done"
   rmdir -- "$scratch_dir"
 }
 trap cleanup EXIT
@@ -126,10 +126,65 @@ const response = await fetch('http://127.0.0.1:18080/hyflo/api/v1/setup/initiali
 });
 if (response.status !== 204) throw new Error('Synthetic setup failed with HTTP ' + response.status);
 NODE
-npx --no-install playwright test --config playwright.live.config.ts --grep-invert '@r07'
+npx --no-install playwright test --config playwright.live.config.ts --grep-invert '@r07|@company'
 
 echo 'Loading synthetic R07 inventory and topology in disposable MySQL.'
 MYSQL_PWD="$db_password" docker exec -i --env MYSQL_PWD "$mysql_id" \
   mysql --protocol=tcp --host=127.0.0.1 --user=hyflo_r02 --database=hyflo_r02 \
   < .github/ci/r07-live-network-fixture.sql
 npx --no-install playwright test --config playwright.live.config.ts --grep '@r07'
+
+# Reuse the explicitly configured ordinary R07 company role only in this disposable database.
+set_company_permissions() {
+  local mode=$1
+  local overview=FALSE network=FALSE
+  case "$mode" in
+    ordinary) ;;
+    overview|revoke) overview=TRUE ;;
+    network) network=TRUE ;;
+    both) overview=TRUE; network=TRUE ;;
+    *) return 1 ;;
+  esac
+  MYSQL_PWD="$db_password" docker exec -i --env MYSQL_PWD "$mysql_id" \
+    mysql --protocol=tcp --host=127.0.0.1 --user=hyflo_r02 --database=hyflo_r02 <<SQL
+START TRANSACTION;
+SET @role = (SELECT r.F_00 FROM T_10_01_15 g
+    JOIN T_10_01_04 r ON r.F_00 = g.F_09
+    JOIN T_10_01_08 u ON u.F_00 = g.F_08
+    WHERE u.F_01 = 'r02-smoke' AND r.F_04 = FALSE AND g.F_03 IS NULL);
+DELETE rp FROM T_10_01_14 rp JOIN T_10_01_09 p ON p.F_00 = rp.F_02
+ WHERE rp.F_01 = @role AND p.F_01 IN ('overview-inventory.global-read', 'network.global-read');
+INSERT INTO T_10_01_14 (F_01, F_02)
+ SELECT @role, F_00 FROM T_10_01_09
+ WHERE (F_01 = 'overview-inventory.global-read' AND $overview)
+    OR (F_01 = 'network.global-read' AND $network);
+COMMIT;
+SQL
+}
+for mode in ordinary overview network both; do
+  set_company_permissions "$mode"
+  echo "Checking real R07.4.4 company capability: $mode"
+  HYFLO_R744_MODE="$mode" npx --no-install playwright test --config playwright.live.config.ts --grep '@company'
+done
+set_company_permissions revoke
+# A bounded test-only handshake revokes the grant while the browser session remains alive.
+(
+  for (( attempt=0; attempt<600; attempt++ )); do
+    if [[ -f "$scratch_dir/revocation.request" ]]; then
+      set_company_permissions ordinary
+      touch "$scratch_dir/revocation.done"
+      exit 0
+    fi
+    sleep 0.1
+  done
+  exit 1
+) &
+revocation_pid=$!
+if HYFLO_R744_MODE=revoke HYFLO_R744_SIGNAL="$scratch_dir/revocation" \
+    npx --no-install playwright test --config playwright.live.config.ts --grep '@company'; then
+  wait "$revocation_pid"
+else
+  kill "$revocation_pid" 2>/dev/null || true
+  wait "$revocation_pid" 2>/dev/null || true
+  exit 1
+fi

@@ -6,6 +6,7 @@ const emptyScopes = { items: [], nextAfterId: null };
 
 test.beforeEach(async ({ page }) => {
   await page.route(scopePath, (route) => route.fulfill({ json: emptyScopes }));
+  await page.route('**/hyflo/api/v1/me/company-operating-scopes*', route => route.fulfill({ json: emptyScopes }));
 });
 
 function tokens(id: number, accessMs = 600_000) {
@@ -217,4 +218,54 @@ test('uses one session refresh for scope authentication and reports a denied ret
   expect(refreshes).toBe(1);
   expect(reads).toBe(2);
   await expect(picker(page)).toHaveCount(0);
+});
+
+test('paginates companies independently and preserves a system with the same numeric ID', async ({ page }) => {
+  await mockScopeSession(page);
+  await page.route(scopePath, route => route.fulfill({ json: { items: [scopeItem('10', 'System ten')], nextAfterId: null } }));
+  await page.route('**/me/company-operating-scopes*', route => {
+    const cursor = new URL(route.request().url()).searchParams.get('afterId');
+    const item = { scopeId: 'company:' + (cursor ? '11' : '10'), label: cursor ? 'Second company' : 'Company ten', network: true, overviewInventory: false };
+    return route.fulfill({ json: { items: [item], nextAfterId: cursor ? null : '10' } });
+  });
+  await page.goto('/administration');
+  await signIn(page);
+  await expect(picker(page).locator('option[value="pipeline-system:10"]')).toHaveCount(1);
+  await expect(picker(page).locator('option[value="company:10"]')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Load more companies' }).click();
+  await expect(page.getByRole('rowheader', { name: 'Second company' })).toBeVisible();
+  await picker(page).selectOption('company:11');
+  await expect(picker(page)).toHaveValue('company:11');
+});
+
+for (const [label, bad] of [
+  ['bad flag', { scopeId: 'company:10', label: 'Invalid', network: 'true', overviewInventory: false }],
+  ['wrong prefix', { scopeId: 'pipeline-system:10', label: 'Invalid', network: true, overviewInventory: false }],
+  ['no capability', { scopeId: 'company:10', label: 'Invalid', network: false, overviewInventory: false }],
+] as const) {
+  test('rejects company discovery with ' + label + ' without removing verified systems', async ({ page }) => {
+    await mockScopeSession(page);
+    await page.route(scopePath, route => route.fulfill({ json: { items: [scopeItem('10', 'Authorized system')], nextAfterId: null } }));
+    await page.route('**/me/company-operating-scopes*', route => route.fulfill({ json: { items: [bad], nextAfterId: null } }));
+    await page.goto('/administration');
+    await signIn(page);
+    await expect(page.getByRole('alert')).toHaveText('Operating scopes could not be loaded.');
+    await expect(picker(page).locator('option[value="pipeline-system:10"]')).toHaveCount(1);
+    await expect(picker(page).locator('option[value^="company:"]')).toHaveCount(0);
+    await expect(picker(page)).toHaveValue('');
+  });
+}
+
+test('rejects a repeated company cursor and keeps the verified system', async ({ page }) => {
+  await mockScopeSession(page);
+  await page.route(scopePath, route => route.fulfill({ json: { items: [scopeItem('10', 'System ten')], nextAfterId: null } }));
+  await page.route('**/me/company-operating-scopes*', route => route.fulfill({ json: {
+    items: [{ scopeId: 'company:10', label: 'Company ten', network: true, overviewInventory: false }], nextAfterId: '10',
+  } }));
+  await page.goto('/administration');
+  await signIn(page);
+  await page.getByRole('button', { name: 'Load more companies' }).click();
+  await expect(page.getByRole('alert')).toHaveText('Operating scopes could not be loaded.');
+  await expect(picker(page).locator('option[value="pipeline-system:10"]')).toHaveCount(1);
+  await expect(picker(page).locator('option[value="company:10"]')).toHaveCount(1);
 });

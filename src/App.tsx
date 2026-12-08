@@ -4,7 +4,7 @@ import { matchPath, Navigate, Route, Routes, useLocation, useNavigate } from 're
 import { demoOperator, scopes } from './demo';
 import { languages, translator, type Language, type Translate } from './i18n';
 import { LoginPage } from './LoginPage';
-import { ApiAssetDetail, ApiAssetRegister, ApiNetwork, ApiOverview, ApiPipelineInformation } from './ApiWorkspaces';
+import { ApiAssetDetail, ApiAssetRegister, ApiNetwork, ApiOverview, ApiPipelineInformation, CompanyNetworkUnavailable } from './ApiWorkspaces';
 import { Shell } from './Shell';
 import { useApiSession } from './useApiSession';
 import { useOperatingScopes } from './useOperatingScopes';
@@ -55,7 +55,7 @@ class RuntimeBoundary extends Component<{ children: ReactNode; t: Translate }, {
 export function App() {
   const [demoEntered, setDemoEntered] = useState(() => demoMode && readPreference(sessionKey) === 'entered');
   const api = useApiSession();
-  const operatingScopes = useOperatingScopes(demoMode ? undefined : api.profile, api.readOperatingScopes);
+  const operatingScopes = useOperatingScopes(demoMode ? undefined : api.profile, api.readOperatingScopes, api.readCompanyOperatingScopes);
   const entered = demoMode ? demoEntered : Boolean(api.profile);
   const [language, setLanguage] = useState<Language>(
     () => languages.find((option) => option === readPreference(localeKey)) ?? 'en',
@@ -106,10 +106,15 @@ export function App() {
     void navigate('/login', { replace: true });
   };
 
+  const guardNetwork = (child: ReactNode) => operatingScopes.selected?.kind === 'company'
+    ? <CompanyNetworkUnavailable /> : child;
+
   const changeScope = (id: string) => {
     if (!demoMode) {
-      if (id === operatingScopes.selectedId) return;
-      if (operatingScopes.selectedId && matchPath('/network/pipelines/:pipelineId', window.location.pathname)) {
+      if (id === operatingScopes.selectedId || !operatingScopes.items.some(item => item.scopeId === id)) return;
+      if (id.startsWith('company:') && (location.pathname.startsWith('/network') || location.pathname === '/engineering')) {
+        void navigate('/overview', { replace: true });
+      } else if (operatingScopes.selectedId && matchPath('/network/pipelines/:pipelineId', window.location.pathname)) {
         void navigate('/network?view=map', { replace: true });
       } else if (matchPath('/network/assets/:id', window.location.pathname)) {
         void navigate('/network', { replace: true });
@@ -139,11 +144,11 @@ export function App() {
           <Route path="overview" element={demoMode ? <Overview /> : <ApiOverview />} />
           <Route path="administration" element={demoMode ? <ScopeRegister /> : <ApiScopeRegister />} />
           <Route path="profile" element={<Profile account={api.profile} />} />
-          <Route path="network" element={demoMode ? <Network /> : <ApiNetwork />} />
-          {!demoMode && <Route path="network/pipelines/:pipelineId" element={<ApiPipelineInformation />} />}
-          <Route path="network/assets" element={demoMode ? <Network assetsOnly /> : <ApiAssetRegister />} />
-          <Route path="network/assets/:id" element={demoMode ? <AssetRecord /> : <ApiAssetDetail />} />
-          <Route path="engineering" element={demoMode ? <Engineering /> : <ApiAssetRegister engineering />} />
+          <Route path="network" element={demoMode ? <Network /> : guardNetwork(<ApiNetwork />)} />
+          {!demoMode && <Route path="network/pipelines/:pipelineId" element={guardNetwork(<ApiPipelineInformation />)} />}
+          <Route path="network/assets" element={demoMode ? <Network assetsOnly /> : guardNetwork(<ApiAssetRegister />)} />
+          <Route path="network/assets/:id" element={demoMode ? <AssetRecord /> : guardNetwork(<ApiAssetDetail />)} />
+          <Route path="engineering" element={demoMode ? <Engineering /> : guardNetwork(<ApiAssetRegister engineering />)} />
           {demoMode && <>
             <Route path="operations" element={<Operations />} />
             <Route path="work" element={<Work />} />

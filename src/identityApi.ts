@@ -4,10 +4,8 @@ export interface AccountProfile {
   email: string | null;
 }
 
-export interface OperatingScope {
-  scopeId: string;
-  label: string;
-}
+export type OperatingScope = { kind: 'system'; scopeId: string; label: string } |
+  { kind: 'company'; scopeId: string; label: string; network: boolean; overviewInventory: boolean };
 
 export interface OperatingScopePage {
   items: OperatingScope[];
@@ -62,25 +60,42 @@ async function issue(path: '/auth/login' | '/auth/refresh', body: object): Promi
 }
 
 const positiveId = /^[1-9][0-9]{0,18}$/;
-const operatingScopeId = /^pipeline-system:[1-9][0-9]{0,18}$/;
+function id(value: unknown): value is string {
+  return typeof value === 'string' && positiveId.test(value) && BigInt(value) <= 9223372036854775807n;
+}
 
-async function operatingScopes(access: string, afterId: string | null, signal: AbortSignal): Promise<OperatingScopePage> {
+async function scopePage(kind: 'system' | 'company', access: string, afterId: string | null, signal: AbortSignal): Promise<OperatingScopePage> {
   const query = afterId === null ? '' : '?' + new URLSearchParams({ afterId });
-  const value = await (await request('/me/operating-scopes' + query, { access, signal })).json();
-  const validItem = (item: unknown): item is OperatingScope =>
-    typeof item === 'object' && item !== null && 'scopeId' in item && 'label' in item &&
-    typeof item.scopeId === 'string' && operatingScopeId.test(item.scopeId) &&
-    typeof item.label === 'string' && Boolean(item.label.trim());
-  if (!Array.isArray(value?.items) || value.items.length > 100 || !value.items.every(validItem) ||
-      (value.nextAfterId !== null && (typeof value.nextAfterId !== 'string' ||
-        !positiveId.test(value.nextAfterId) || value.items.length === 0))) {
-    throw new Error('Invalid operating scope response');
+  const endpoint = kind === 'company' ? '/me/company-operating-scopes' : '/me/operating-scopes';
+  const value = await (await request(endpoint + query, { access, signal })).json();
+  const invalid = () => { throw new Error('Invalid operating scope response'); };
+  if (!Array.isArray(value?.items) || value.items.length > 100) invalid();
+  const prefix = kind === 'company' ? 'company:' : 'pipeline-system:';
+  let previous = afterId === null ? 0n : BigInt(afterId);
+  const items: OperatingScope[] = [];
+  for (const item of value.items) {
+    if (!item || typeof item.scopeId !== 'string' || !item.scopeId.startsWith(prefix) ||
+        typeof item.label !== 'string' || !item.label.trim()) invalid();
+    const suffix = item.scopeId.slice(prefix.length);
+    if (!id(suffix) || BigInt(suffix) <= previous) invalid();
+    previous = BigInt(suffix);
+    if (kind === 'company') {
+      if (typeof item.network !== 'boolean' || typeof item.overviewInventory !== 'boolean' ||
+          !(item.network || item.overviewInventory)) invalid();
+      items.push({ kind, scopeId: item.scopeId, label: item.label, network: item.network, overviewInventory: item.overviewInventory });
+    } else {
+      items.push({ kind, scopeId: item.scopeId, label: item.label });
+    }
   }
-  return { items: value.items.map(({ scopeId, label }: OperatingScope) => ({ scopeId, label })), nextAfterId: value.nextAfterId };
+  const nextAfterId = value.nextAfterId;
+  if (nextAfterId !== null && (!id(nextAfterId) || items.length === 0 ||
+      BigInt(nextAfterId) !== previous)) invalid();
+  return { items, nextAfterId };
 }
 
 export const identityApi = {
-  operatingScopes,
+  operatingScopes: (access: string, afterId: string | null, signal: AbortSignal) => scopePage('system', access, afterId, signal),
+  companyOperatingScopes: (access: string, afterId: string | null, signal: AbortSignal) => scopePage('company', access, afterId, signal),
   login: (username: string, password: string) => issue('/auth/login', { username, password }),
   refresh: (refreshToken: string) => issue('/auth/refresh', { refreshToken }),
   logout: async (access: string) => { await request('/auth/logout', { access, logout: true }); },
