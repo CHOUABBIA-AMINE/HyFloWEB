@@ -770,3 +770,29 @@ Controlled browser workload: at least 102 pipelines across three pages, 22 repre
 | Live Network-only / combined / revoke | 22 systems, 52 pipelines, 53 facilities. 51 routes rendered with one omitted and 51 facility markers. Each run made 2 pipeline page reads, 2 facility page reads and 52 geometry reads. | Peak concurrency 4 per run, 39,231 encoded and decoded geometry body bytes and 54,831 transferred bytes. Usable at 914 / 937 / 992 ms and settled at 1,907 / 1,944 / 2,006 ms. |
 
 **Remaining gates.** Results apply to the tested synthetic development workload. The owner reschedules R07.3.7 and R07.4.6 under **R07.5.6**, following implementation and individual acceptance of R07.5.1–R07.5.5. Keep both original verification items and their parents open until their evidence and owner dispositions are recorded. The real imagery walkthrough and multi-company, multi-user verification remain required. R07.5.1 regional GIS camera boundaries are the next candidate after synchronization and documentation CI, subject to separate owner selection.
+
+
+
+### R07.5.2 — Map-first Network topology layout — 2026-12-08
+
+**Owner request and sequence.** The owner supplied a Network topology preview at 1539 × 905 and requested more space for the map. The map canvas occupies roughly 690 × 315 px in that image, with wide unused side margins, stacked controls above it and a full route-segment panel below. The exact viewport, browser scaling and application revision of the screenshot were not supplied. Register this layout requirement under R07.5.2 and retain the R07.5.1 regional camera prerequisite. Implementation follows its own selection after the prerequisite is accepted.
+
+**Reviewed baseline.** WEB `dfa56767f799a319ce5246df5eef36b93bf31ffb`, parent `281f62d6e05615971442b6bdd71606aa29268ae7`, tree `78f6e3d74171dd9a84fd405c142143dacdfd4e25`, passed [Build #89](https://github.com/CHOUABBIA-AMINE/HyFloWEB/actions/runs/48068247502). API `78e0adcb79e00e45fb3b6f8b8bdf97f61bdb4d0f` passed [Build #236](https://github.com/CHOUABBIA-AMINE/HyFloAPI/actions/runs/48068241192). The current WEB live workflow checks API `a89da1b174b5e3b97c4ce9c0a857433c948e51e4`. Refresh the pins after R07.5.1. Current WEB source uses the generic centered workspace page, a stacked basemap, layers and legend ahead of the canvas, and a separate selected-route segment panel after it. The map canvas uses a viewport-height clamp.
+
+**Layout requirement.** Make the map fill the Network workspace beside the existing navigation and use the remaining viewport height as its primary content. Keep a short header with view navigation and a compact route-selection row. Keep zoom and fit directly reachable at the map edge. Group basemap choices, layer controls and legend under one clearly labeled map-settings disclosure. Keep attribution and scale readable. Move coordinate reference, revision and segment rows into on-demand route details, while retaining the direct Pipeline information link. Keep approximation, denied/failed reads and recovery controls visible or immediately reachable as appropriate. On narrow screens use an inline or bottom disclosure with no horizontal page scroll and keep the default map unobstructed. Opening and closing controls must preserve valid route selection, camera, layers and imagery. Continue explicit Online imagery confirmation and current scope/session resets. The layout change uses the existing protected payloads and does not require an API change.
+
+**Candidate layout implementation scope.** Incorporate the following updates in the final R07.5.2 envelope after R07.5.1. No creates or deletes are required for this layout slice. Confirm exact scope and message in the selected R07.5.2 envelope.
+
+| Path | Change |
+|---|---|
+| `src/ApiWorkspaces.tsx` | Apply a map-specific wide layout and compact view/route navigation. Collapse selected-route metadata and segment rows on the map. |
+| `src/NetworkSystemMap.tsx` | Keep coverage and approximation feedback compact around the map; preserve current fallback and omission details. |
+| `src/NetworkGisMap.tsx` | Consolidate settings, keep zoom/fit and scale reachable, and preserve imagery confirmation, recovery, camera and state. |
+| `src/styles.css` | Allocate width and viewport height to the map, with responsive wrapping, readable controls and RTL support. Scope changes to the Network map. |
+| `src/i18n.ts` | Translate the map-settings and route-details controls in EN, FR and AR. |
+| `tests/workspace.spec.ts` | Verify default canvas dimensions, keyboard disclosures, state retention and protected scope switching. |
+| `tests/identity.live.spec.ts` | Follow the updated layout through the live system/company GIS and inspector journeys. |
+
+**Layout acceptance.** At 1539 × 905 and 1366 × 768 with settings/details closed, use at least 90% of the available Network workspace width and give the visible map at least 55% of viewport height without scrolling. Verify Map-first opening in system and authorized company scopes, and preserve clear fit/pipeline interactions, system filtering, selected-route provenance and segment gaps. At 390 × 844 and in RTL, keep the map usable without horizontal overflow or clipped controls and keep the settings and details keyboard accessible. Verify settings and route details are closed by default yet reveal their original information when opened. Cover resize and camera fit, imagery consent and attribution, unsupported/missing geometry, and stale or denied scope handling. Run the full controlled and live suites on exact WEB/API pins. This requirement complements the existing consolidated Map / Schematic / Elevation acceptance.
+
+**Publication.** Append only to `docs/WEB_Roadmap_Details.md` with `docs(roadmap): record map-first network layout requirements`.
