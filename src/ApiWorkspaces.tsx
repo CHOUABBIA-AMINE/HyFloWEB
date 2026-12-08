@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router';
 
 import { IdentityApiError } from './identityApi';
 import type { Translate } from './i18n';
-import { NetworkElevationProfile } from './NetworkElevationProfile';
+import { NetworkElevationProfile, SystemElevationProfiles } from './NetworkElevationProfile';
 import { geographicRouteLines, routeReference } from './NetworkMap';
 import { NetworkSystemMap } from './NetworkSystemMap';
 import { useScopedSystemGeometry } from './useScopedSystemGeometry';
@@ -34,6 +34,7 @@ function networkHistory(state: unknown) {
     systemFilter: 'systemFilter' in state && typeof state.systemFilter === 'string'
       && /^pipeline-system:[1-9][0-9]{0,18}$/.test(state.systemFilter) ? state.systemFilter : undefined,
     facility: 'facility' in state && typeof state.facility === 'string' && facilityId.test(state.facility) ? state.facility : undefined,
+    profileMode: 'profileMode' in state && (state.profileMode === 'system' || state.profileMode === 'pipeline') ? state.profileMode : undefined,
     fromSchematic: 'fromSchematic' in state && state.fromSchematic === true,
   };
 }
@@ -166,6 +167,11 @@ export function ApiNetwork() {
 }
 
 function ApiNetworkRoute({ view }: { view: 'map' | 'elevation' }) {
+  const [discovery, setDiscovery] = useState(0);
+  return <NetworkRoute key={discovery} view={view} rediscover={() => setDiscovery(value => value + 1)} />;
+}
+
+function NetworkRoute({ view, rediscover }: { view: 'map' | 'elevation'; rediscover: () => void }) {
   const { operatingScopes, language, t } = useWorkspace();
   const readWorkspace = useNetworkRead();
   const scopeId = operatingScopes?.selectedId;
@@ -178,7 +184,7 @@ function ApiNetworkRoute({ view }: { view: 'map' | 'elevation' }) {
   const requestedFilter = company ? history?.systemFilter : undefined;
   const selectPipeline = useCallback((id: string) => {
     void navigate('/network?view=' + view, {
-      replace: true, state: { scopeId, pipelineId: id, systemFilter: requestedFilter, facility: requestedFacility }, preventScrollReset: true,
+      replace: true, state: { scopeId, pipelineId: id, systemFilter: requestedFilter, facility: requestedFacility, profileMode: view === 'elevation' ? 'pipeline' : undefined }, preventScrollReset: true,
     });
   }, [navigate, scopeId, view, requestedFilter, requestedFacility]);
   const [pipelineSearch, setPipelineSearch] = useState('');
@@ -206,66 +212,78 @@ function ApiNetworkRoute({ view }: { view: 'map' | 'elevation' }) {
   const mapAssets = useMemo(() => allAssets.filter(item => !systemFilter || item.systemScopeIds.includes(systemFilter)), [allAssets, systemFilter]);
   const membership = useMemo(() => Object.fromEntries(allItems.flatMap(item => item.systemScopeId ? [[item.pipelineId, item.systemScopeId]] : [])), [allItems]);
   const cursor = page.value?.nextAfterId;
-  const [mapStarted, setMapStarted] = useState(view === 'map');
+  const [profilePage, setProfilePage] = useState(0);
+  const [listDenied, setListDenied] = useState(false);
+  const systemElevation = view === 'elevation' && !company;
+  const solePipeline = !company && items.length === 1 && cursor === null ? items[0].pipelineId : undefined;
+  const selected = pipelineId && items.some(item => item.pipelineId === pipelineId) ? pipelineId : solePipeline;
+  const lookingForSelection = !!pipelineId && !selected && !!cursor && history?.profileMode !== 'system';
+  const systemProfiles = systemElevation && (history?.profileMode === 'system' ||
+    (history?.profileMode !== 'pipeline' && !selected && !lookingForSelection));
   useEffect(() => {
-    if (view === 'map') setMapStarted(true);
-    const lookingForSelection = !!pipelineId && !items.some(item => item.pipelineId === pipelineId);
+    if (systemElevation && page.failure === 'workspaceReadDenied') setListDenied(true);
     if ((view === 'map' || lookingForSelection) && cursor && !page.loading && !page.failure) page.more(path(cursor));
   });
-  // Start the initial geometry queue after the list settles; retain successful
-  // geometries while recovering a failed continuation or switching to Elevation.
-  const [queueIds, setQueueIds] = useState<string[]>();
-  useEffect(() => {
-    if (!page.value) {
-      setQueueIds(undefined);
-    } else if (mapStarted && !page.loading && (!cursor || page.failure)) {
-      const ids = allItems.map(item => item.pipelineId);
-      setQueueIds(previous => JSON.stringify(previous) === JSON.stringify(ids) ? previous : ids);
-    }
-  }, [mapStarted, page.value, page.loading, cursor, page.failure, allItems]);
-  const activeIds = page.value ? queueIds : undefined;
-  const system = useScopedSystemGeometry(readWorkspace, scopeId, activeIds, company ? membership : undefined);
+  const profilePageIndex = Math.min(profilePage, Math.max(0, Math.ceil(allItems.length / 50) - 1));
+  const profileItems = useMemo(() => allItems.slice(profilePageIndex * 50, (profilePageIndex + 1) * 50),
+    [allItems, profilePageIndex]);
+  const elevationSelection = view === 'elevation' ? selected : undefined;
+  const activeIds = useMemo(() => {
+    if (!page.value || listDenied || page.failure === 'workspaceReadDenied') return undefined;
+    if (view === 'map') return !page.loading && (!cursor || page.failure)
+      ? allItems.map(item => item.pipelineId) : undefined;
+    if (systemProfiles) return profileItems.map(item => item.pipelineId);
+    return elevationSelection ? [elevationSelection] : undefined;
+  }, [page.value, page.loading, page.failure, listDenied, view, cursor, allItems, systemProfiles, profileItems, elevationSelection]);
+  const system = useScopedSystemGeometry(readWorkspace, scopeId, activeIds, company ? membership : undefined, systemElevation);
   const systemRoutes = useMemo(() => (activeIds ?? []).flatMap(id => {
     const route = system.routes?.get(id)?.route;
     return route && (!company || !systemFilter || route.pipeline.systemScopeId === systemFilter) &&
       (!company || route.pipeline.systemScopeId === membership[id]) ? [route] : [];
   }), [activeIds, system.routes, company, systemFilter, membership]);
-  const solePipeline = !company && items.length === 1 && cursor === null ? items[0].pipelineId : undefined;
-  const selected = pipelineId && items.some(item => item.pipelineId === pipelineId) ? pipelineId : solePipeline;
   const facility = mapAssets.some(asset => asset.assetId === requestedFacility) ? requestedFacility : undefined;
   function inspectFacility(href: string, id: string) {
     void navigate(href, { state: { scopeId, pipelineId: selected, systemFilter, facility: id } });
   }
   const systemResult = selected ? system.routes?.get(selected) : undefined;
-  const included = !!selected && !!activeIds?.includes(selected);
-  const useBatch = view === 'map' || included;
   const query = view === 'map' ? pipelineSearch.trim().toLocaleLowerCase(language) : '';
   const matches = items.filter(item => [item.code, item.label].some(text =>
     text.toLocaleLowerCase(language).includes(query)));
   const selectedOutsideSearch = matches.some(item => item.pipelineId === selected)
     ? undefined : items.find(item => item.pipelineId === selected);
-  const expectedSystem = selected ? membership[selected] : undefined;
-  const decode = useCallback((value: unknown, expectedScope: string) => {
-    const result = decodeRouteGeometry(value, expectedScope, selected ?? '');
-    if (expectedScope.startsWith('company:') && result.pipeline.systemScopeId !== expectedSystem) throw new Error('Changed pipeline membership');
-    return result;
-  }, [selected, expectedSystem]);
-  const individual = useScopedRead(readWorkspace, scopeId, selected && !useBatch
-    ? scopedPath('/network/pipelines/' + encodeURIComponent(selected) + '/geometry', scopeId)
-    : undefined, decode);
-  const route = useBatch ? {
+  const route = {
     value: systemResult?.route, failure: systemResult?.failure,
     loading: !!selected && !systemResult && (system.loading || page.loading || !activeIds),
     retry: system.retry,
-  } : individual;
+  };
   const failures = items.map(item => item.pipelineId).filter(id => system.routes?.get(id)?.failure);
   const pending = Math.max(0, items.length - systemRoutes.length - failures.length);
   const partial = !!(page.failure || cursor || failures.length || pending);
+
+  const blocked = listDenied || system.denied || (systemElevation && page.failure === 'workspaceReadDenied');
+  if (blocked) return <ReadStatus result={{
+    loading: false, failure: 'workspaceReadDenied', retry: () => {
+      void navigate('/network?view=' + view, { replace: true, state: undefined });
+      rediscover();
+    },
+  }} t={t} />;
 
   return (
     <>
       <ReadStatus result={page} t={t} />
       {page.value && !items.length && !page.loading && !page.failure && <p role="status">{t('mapNoPipelines')}</p>}
+      {systemElevation && items.length > 0 && <div className="scope-actions" role="group" aria-label={t('networkElevation')}>
+        <button type="button" className="secondary" aria-pressed={systemProfiles} onClick={() => {
+          void navigate('/network?view=elevation', {
+            replace: true, state: { ...history, scopeId, pipelineId: selected, profileMode: 'system' },
+          });
+        }}>{t('systemProfiles')}</button>
+        <button type="button" className="secondary" aria-pressed={!systemProfiles} onClick={() => {
+          void navigate('/network?view=elevation', {
+            replace: true, state: { ...history, scopeId, pipelineId: selected, profileMode: 'pipeline' },
+          });
+        }}>{t('individualProfile')}</button>
+      </div>}
       {(items.length > 0 || (company && view === 'map' && contexts.length > 0)) && (
         <div className="scope-actions map-picker">
           {company && view === 'map' && contexts.length > 0 && <label>{t('companySystemFilter')}
@@ -302,7 +320,7 @@ function ApiNetworkRoute({ view }: { view: 'map' | 'elevation' }) {
               {t('pipelineInformation')}
             </Link>
           )}
-          {view === 'elevation' && cursor && !page.failure && (
+          {view === 'elevation' && !systemProfiles && cursor && !page.failure && (
             <button type="button" className="secondary" disabled={page.loading} onClick={() => {
               const cursor = page.value?.nextAfterId;
               if (cursor) page.more(path(cursor));
@@ -333,8 +351,22 @@ function ApiNetworkRoute({ view }: { view: 'map' | 'elevation' }) {
           facilityIncomplete={!!assetCursor || !!assetPage.failure || assetPage.loading}
           selected={selected} selectedFacility={facility} onInspectFacility={inspectFacility} onSelect={solePipeline ? undefined : selectPipeline} t={t} />
       </>}
-      <ReadStatus result={route} t={t} />
-      {route.value && (view === 'map' ? (
+      {systemProfiles && profileItems.length > 0 && <>
+        <SystemElevationProfiles key={profilePageIndex} items={profileItems} geometry={system}
+          discovered={allItems.length} listIncomplete={!!cursor || !!page.failure}
+          onSelect={selectPipeline} language={language} t={t} />
+        <div className="scope-actions">
+          {profilePageIndex > 0 && <button type="button" className="secondary"
+            onClick={() => setProfilePage(profilePageIndex - 1)}>{t('profilesPreviousPage')}</button>}
+          {(cursor || allItems.length > (profilePageIndex + 1) * 50) && !page.failure &&
+            <button type="button" className="secondary" disabled={page.loading || system.loading} onClick={() => {
+              if (allItems.length <= (profilePageIndex + 1) * 50 && cursor) page.more(path(cursor));
+              setProfilePage(profilePageIndex + 1);
+            }}>{t('profilesNextPage')}</button>}
+        </div>
+      </>}
+      {!systemProfiles && <ReadStatus result={route} t={t} />}
+      {!systemProfiles && route.value && (view === 'map' ? (
         <details className="network-route-details" key={selected}>
           <summary>{t('gisRouteDetails')}</summary>
           {company ? <ContextReferences contexts={route.value.systemContexts ?? []} /> : <RevisionReference revision={route.value.latestPublishedRevision} />}

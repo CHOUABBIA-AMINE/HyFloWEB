@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import type { Language, Translate } from './i18n';
+import type { useScopedSystemGeometry } from './useScopedSystemGeometry';
 import type { RouteGeometry } from './workspaceApi';
 
 type Segment = RouteGeometry['segments'][number];
@@ -66,8 +67,8 @@ function drawProfile(context: CanvasRenderingContext2D, runs: Sample[][], chaina
   }
 }
 
-export function NetworkElevationProfile({ route, language, t }: {
-  route: RouteGeometry; language: Language; t: Translate;
+export function NetworkElevationProfile({ route, language, t, system = false }: {
+  route: RouteGeometry; language: Language; t: Translate; system?: boolean;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const segments = useMemo(() => route.segments.map(profileSegment), [route.segments]);
@@ -92,6 +93,17 @@ export function NetworkElevationProfile({ route, language, t }: {
   return (
     <section className="panel elevation-profile" aria-label={t('elevationProfile')}>
       <h2><bdi>{route.pipeline.label}</bdi></h2>
+      {system && <p className="network-reference">
+        <bdi>{route.pipeline.code}</bdi> · {t('currentTopology')}
+        {route.asOfDate && <> · {t('profileReadDate')} <time dateTime={route.asOfDate}>{route.asOfDate}</time></>}
+        <br />
+        {route.latestPublishedRevision
+          ? <>{t('systemPublication')} <bdi>{number.format(route.latestPublishedRevision.revisionNumber)}</bdi>
+            {' · '}<time dateTime={route.latestPublishedRevision.publishedAt}>{new Intl.DateTimeFormat(language, {
+              dateStyle: 'medium', timeZone: 'UTC',
+            }).format(new Date(route.latestPublishedRevision.publishedAt))}</time></>
+          : t('noSystemPublication')}
+      </p>}
       <p className="network-reference">
         {t('elevationReference')} <bdi>{route.elevationReference ?? t('elevationUnknownReference')}</bdi>
       </p>
@@ -128,6 +140,78 @@ export function NetworkElevationProfile({ route, language, t }: {
           ))}
         </ul>
       )}
+    </section>
+  );
+}
+
+
+export function SystemElevationProfiles({ items, geometry, discovered, listIncomplete, onSelect, language, t }: {
+  items: RouteGeometry['pipeline'][];
+  geometry: ReturnType<typeof useScopedSystemGeometry>;
+  discovered: number;
+  listIncomplete: boolean;
+  onSelect: (id: string) => void;
+  language: Language;
+  t: Translate;
+}) {
+  const [visibleGroup, setVisibleGroup] = useState(0);
+  const groups: RouteGeometry[][] = [[]];
+  const failures: typeof items = [];
+  let loaded = 0;
+  let pointsInGroup = 0;
+
+  for (const item of items) {
+    const result = geometry.routes?.get(item.pipelineId);
+    if (result?.failure) failures.push(item);
+    if (!result?.route) continue;
+    loaded++;
+    const points = result.route.segments.reduce((total, segment) => total + segment.points.length, 0);
+    if (pointsInGroup + points > 20_000) {
+      groups.push([]);
+      pointsInGroup = 0;
+    }
+    groups[groups.length - 1].push(result.route);
+    pointsInGroup += points;
+  }
+
+  const index = Math.min(visibleGroup, groups.length - 1);
+  const routes = groups[index];
+  const format = new Intl.NumberFormat(language);
+  return (
+    <section aria-label={t('systemProfiles')} className="system-profiles">
+      <p>{t('profileIndependentAxes')}</p>
+      <p>
+        {t(listIncomplete ? 'gisDiscovered' : 'profilePipelines')}{' '}
+        <bdi>{format.format(discovered)}</bdi>
+      </p>
+      <div className="profile-counts" aria-label={t('profilePageCoverage')}>
+        <span>{t('profileLoaded')} <bdi>{format.format(loaded)}</bdi></span>
+        <span>{t('profileFailed')} <bdi>{format.format(failures.length)}</bdi></span>
+        <span>{t('profileUnread')} <bdi>{format.format(items.length - loaded - failures.length)}</bdi></span>
+        <span>{t('profileOutsideChartGroup')} <bdi>{format.format(loaded - routes.length)}</bdi></span>
+      </div>
+      {geometry.loading && <p role="status">{t('workspaceReadLoading')}</p>}
+      {failures.length > 0 && <div className="scope-actions">
+        <p role="alert">{t('workspaceReadUnavailable')}</p>
+        <ul>{failures.map(item => <li key={item.pipelineId}><bdi>{item.label}</bdi></li>)}</ul>
+        <button type="button" className="secondary" onClick={geometry.retry} disabled={geometry.loading}>
+          {t('retryScopes')}
+        </button>
+      </div>}
+      {groups.length > 1 && <div className="scope-actions">
+        <button type="button" className="secondary" disabled={index === 0 || geometry.loading}
+          onClick={() => setVisibleGroup(index - 1)}>{t('profilePreviousCharts')}</button>
+        <button type="button" className="secondary" disabled={index + 1 === groups.length || geometry.loading}
+          onClick={() => setVisibleGroup(index + 1)}>{t('profileNextCharts')}</button>
+      </div>}
+      <div className="profile-grid">
+        {routes.map(route => <div className="profile-card" key={route.pipeline.pipelineId}>
+          <NetworkElevationProfile route={route} language={language} t={t} system />
+          <button type="button" className="secondary" onClick={() => onSelect(route.pipeline.pipelineId)}>
+            {t('individualProfile')} · <bdi>{route.pipeline.label}</bdi>
+          </button>
+        </div>)}
+      </div>
     </section>
   );
 }

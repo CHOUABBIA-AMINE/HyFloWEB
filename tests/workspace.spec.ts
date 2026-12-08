@@ -542,7 +542,7 @@ test('shares one pipeline with Map and plots recorded elevation without bridging
   await page.getByRole('link', { name: 'Elevation', exact: true }).click();
   await expect(elevationPlot(page)).toBeVisible();
   await expect(choosePipeline(page)).toHaveValue(eastPipeline.pipelineId);
-  expect([pipelineReads, geometryReads]).toEqual([1, 3]);
+  expect([pipelineReads, geometryReads]).toEqual([1, 2]);
 });
 
 test('clears elevation on pipeline and scope changes and distinguishes insufficient data', async ({ page }) => {
@@ -593,6 +593,11 @@ test('clears elevation on pipeline and scope changes and distinguishes insuffici
   await expect(page.getByText('West isolated sample')).toHaveCount(0);
 
   await choosePipeline(page).selectOption(westPipeline.pipelineId);
+  await expect(elevationPlot(page)).toBeVisible();
+  expect(westReads).toBe(1);
+  await picker(page).selectOption(beta);
+  await expect(elevationPlot(page)).toHaveCount(0);
+  await picker(page).selectOption(alpha);
   await requested;
   await picker(page).selectOption(beta);
   release();
@@ -600,6 +605,118 @@ test('clears elevation on pipeline and scope changes and distinguishes insuffici
   await expect(page.getByRole('status').filter({ hasText: /^No pipelines for this operating scope\.$/ })).toBeVisible();
   await expect(elevationPlot(page)).toHaveCount(0);
   await expect(page.getByText('West isolated sample')).toHaveCount(0);
+});
+
+test('loads system elevation in bounded pages and opens independent pipeline charts', async ({ page }) => {
+  const pipelines = Array.from({ length: 51 }, (_, index) => mapPipeline(String(100 + index), 'System line ' + (index + 1)));
+  const geometryReads: string[] = [];
+  const listReads: Array<string | null> = [];
+  const unexpected: string[] = [];
+  let active = 0;
+  let peak = 0;
+  let decodedBytes = 0;
+  let firstUsableMs: number | undefined;
+  const networkPath = api + '/network/';
+  page.on('request', request => {
+    const path = new URL(request.url()).pathname;
+    if (/\/(assets|graph)(?:\/|$)/.test(path) && path.startsWith(networkPath)) unexpected.push(path);
+    if (/natural-earth|basemap|satellite/.test(path)) unexpected.push(path);
+  });
+  await page.route('**' + networkPath + 'pipelines?*', route => {
+    const after = new URL(route.request().url()).searchParams.get('afterId');
+    listReads.push(after);
+    return route.fulfill({ json: { ...context(alpha), items: after ? pipelines.slice(50) : pipelines.slice(0, 50),
+      nextAfterId: after ? null : '149' } });
+  });
+  await page.route('**' + networkPath + 'pipelines/*/geometry?*', async route => {
+    const id = new URL(route.request().url()).pathname.split('/').at(-2)!;
+    const pipeline = pipelines.find(item => item.pipelineId === id)!;
+    geometryReads.push(id);
+    peak = Math.max(peak, ++active);
+    const dense = Number(id) <= 102;
+    const segment = elevationSegment('1', 'Recorded segment', dense ? [[0, -2], [7, 0]] : []);
+    if (dense) segment.points = Array.from({ length: 7_500 }, (_, index) => ({
+      sequence: index + 1, latitudeDeg: 34, longitudeDeg: 2, chainageKm: index / 1000, elevationM: index / 750 - 10,
+    }));
+    const body = JSON.stringify({ ...routeGeometry(alpha, pipeline, [segment]),
+      elevationReference: dense ? 'Fixture datum ' + id : null });
+    decodedBytes += Buffer.byteLength(body);
+    try {
+      await route.fulfill({ body, contentType: 'application/json' });
+    } finally {
+      active--;
+    }
+  });
+
+  await signIn(page, '/network?view=elevation');
+  const start = Date.now();
+  await picker(page).selectOption(alpha);
+  const profiles = page.getByRole('region', { name: 'System profiles', exact: true });
+  await expect(profiles.getByRole('img').first()).toBeVisible();
+  firstUsableMs = Date.now() - start;
+  const next = page.getByRole('button', { name: 'Next pipelines' });
+  await expect(next).toBeEnabled();
+  const settledMs = Date.now() - start;
+  await expect(profiles.getByText('Discovered routes (list incomplete)')).toBeVisible();
+  await expect(profiles.getByText('Loaded 50', { exact: true })).toBeVisible();
+  await expect(profiles.getByRole('img')).toHaveCount(2);
+  await expect(profiles.getByText('Fixture datum 100')).toBeVisible();
+  await expect(profiles.getByText('Fixture datum 101')).toBeVisible();
+  await expect(profiles.getByText('Fixture datum 102')).toHaveCount(0);
+  const nextCharts = profiles.getByRole('button', { name: 'Next charts' });
+  await nextCharts.focus();
+  await nextCharts.press('Enter');
+  await expect(profiles.getByText('Fixture datum 102')).toBeVisible();
+  await expect(profiles.getByRole('img')).toHaveCount(1);
+  expect(listReads).toEqual([null]);
+  await next.click();
+  await expect(profiles.getByRole('heading', { name: 'System line 51' })).toBeVisible();
+  await expect(profiles.getByText('Eligible pipelines 51')).toBeVisible();
+  await profiles.getByRole('button', { name: 'Pipeline profile · System line 51' }).click();
+  await expect(profiles).toHaveCount(0);
+  await expect(choosePipeline(page)).toHaveValue('150');
+  expect(listReads).toEqual([null, '149']);
+  expect(new Set(geometryReads).size).toBe(51);
+  expect(geometryReads).toHaveLength(51);
+  expect(peak).toBeLessThanOrEqual(4);
+  expect(unexpected).toEqual([]);
+  console.log('R07.5.3 controlled system profiles ' + JSON.stringify({
+    firstUsableMs, settledMs, decodedBytes, lists: listReads.length, geometry: geometryReads.length, peak,
+  }));
+});
+
+test('isolates failed system profile reads and requires new discovery after denial', async ({ page }) => {
+  let lists = 0;
+  let west = 0;
+  let east = 0;
+  await page.route('**' + api + '/network/pipelines?*', route => {
+    lists++;
+    return route.fulfill({ json: { ...context(alpha), items: [westPipeline, eastPipeline], nextAfterId: null } });
+  });
+  await page.route('**' + api + '/network/pipelines/*/geometry?*', route => {
+    const id = new URL(route.request().url()).pathname.split('/').at(-2);
+    if (id === westPipeline.pipelineId) {
+      west++;
+      return route.fulfill({ json: routeGeometry(alpha, westPipeline, [
+        elevationSegment('21', 'West extent', [[0, -5], [7, 0]]),
+      ]) });
+    }
+    east++;
+    if (east === 2) return route.fulfill({ status: 403, json: {} });
+    return route.fulfill({ json: routeGeometry(east === 1 ? beta : alpha, westPipeline, []) });
+  });
+  await signIn(page, '/network?view=elevation');
+  await picker(page).selectOption(alpha);
+  const profiles = page.getByRole('region', { name: 'System profiles', exact: true });
+  await expect(profiles.getByRole('heading', { name: 'West pipeline' })).toBeVisible();
+  await expect(profiles.getByRole('heading', { name: 'East pipeline' })).toHaveCount(0);
+  await profiles.getByRole('button', { name: 'Retry' }).click();
+  await expect(profiles).toHaveCount(0);
+  expect([lists, west, east]).toEqual([1, 1, 2]);
+  await page.getByRole('button', { name: 'Retry' }).click();
+  await expect(profiles.getByRole('heading', { name: 'West pipeline' })).toBeVisible();
+  await expect(profiles.getByRole('alert')).toBeVisible();
+  expect([lists, west, east]).toEqual([2, 2, 3]);
 });
 
 test('renders referenced GIS with local layers, geographic fit and independent basemap retry', async ({ page }) => {

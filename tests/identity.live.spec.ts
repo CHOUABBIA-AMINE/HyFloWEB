@@ -245,6 +245,57 @@ test('@r07 verifies and measures the live GIS handover', async ({ page, browser 
   await expect(schematic.getByText('Not to scale')).toBeVisible();
   const trials = [];
   const views = page.getByRole('navigation', { name: 'Network views' });
+  const profileRequests: string[] = [];
+  const countProfileRequest = (request: import('@playwright/test').Request) => {
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith(identityPath + '/network/') || /natural-earth|basemap|satellite/.test(path)) profileRequests.push(path);
+  };
+  page.on('request', countProfileRequest);
+  const profileStart = await page.evaluate(() => performance.now());
+  const branchProfileResponse = page.waitForResponse(async response =>
+    response.ok() && /\/network\/pipelines\/[1-9][0-9]*\/geometry$/.test(new URL(response.url()).pathname)
+    && (await response.json()).pipeline.code === 'R07_BRANCH');
+  await views.getByRole('link', { name: 'Elevation', exact: true }).click();
+  const systemProfiles = page.getByRole('region', { name: 'System profiles', exact: true });
+  await expect(systemProfiles.getByRole('img').first()).toBeVisible();
+  const firstUsableMs = await page.evaluate(start => Math.round(performance.now() - start), profileStart);
+  await expect(systemProfiles.getByRole('img')).toHaveCount(2);
+  await expect(systemProfiles.getByText('Unread 0', { exact: true })).toBeVisible();
+  await expect(systemProfiles.getByRole('heading', { name: 'R07 pipeline', exact: true })).toBeVisible();
+  await expect(systemProfiles.getByRole('heading', { name: 'R07 branch pipeline', exact: true })).toBeVisible();
+  await expect(systemProfiles.getByText('Unspecified elevation reference', { exact: true })).toHaveCount(2);
+  await expect(systemProfiles.getByText('R07 branch segment2/2 usable samples', { exact: true })).toBeVisible();
+  await expect(systemProfiles.getByText('R07 unsurveyed segment0/0 usable samples · No usable samples')).toBeVisible();
+  const branchProfile = await (await branchProfileResponse).json();
+  expect(branchProfile.elevationReference).toBeNull();
+  expect(branchProfile.segments[0].points.map(({ chainageKm }: { chainageKm: number }) => chainageKm)).toEqual([0, 7]);
+  const profileWorkload = await page.evaluate(({ start, prefix }) => {
+    const entries = (performance.getEntriesByType('resource') as PerformanceResourceTiming[])
+      .filter(entry => entry.startTime >= start && new URL(entry.name).pathname.startsWith(prefix));
+    return {
+      settledMs: Math.round(performance.now() - start),
+      responses: entries.length,
+      encodedBytes: entries.reduce((bytes, entry) => bytes + entry.encodedBodySize, 0),
+      decodedBytes: entries.reduce((bytes, entry) => bytes + entry.decodedBodySize, 0),
+    };
+  }, { start: profileStart, prefix: identityPath + '/network/pipelines' });
+  expect(profileRequests.filter(path => path === identityPath + '/network/pipelines')).toHaveLength(1);
+  expect(profileRequests.filter(path => path.endsWith('/geometry'))).toHaveLength(2);
+  expect(profileRequests).toHaveLength(3);
+  expect(profileWorkload.responses).toBe(3);
+  expect(profileWorkload.decodedBytes).toBeGreaterThan(0);
+  await systemProfiles.getByRole('button', { name: 'Pipeline profile · R07 branch pipeline', exact: true }).click();
+  await expect(systemProfiles).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Longitudinal elevation profile' }).getByRole('heading', {
+    name: 'R07 branch pipeline', exact: true,
+  })).toBeVisible();
+  expect(profileRequests).toHaveLength(3);
+  page.off('request', countProfileRequest);
+  console.log('R07.5.3 live system profiles ' + JSON.stringify({
+    chromium: browser.version(), profileRequests: profileRequests.length, firstUsableMs, ...profileWorkload,
+  }));
+  await views.getByRole('link', { name: 'Network schematic' }).click();
+  await expect(schematic).toBeVisible();
   for (let trial = 0; trial < 4; trial++) {
     trials.push(await measureUsableMap(page));
     await views.getByRole('link', { name: 'Network schematic' }).click();
@@ -265,6 +316,10 @@ test('@r07 verifies and measures the live GIS handover', async ({ page, browser 
   await expect(page.getByRole('status')).toHaveText('No connections for this operating scope.');
   await expect(schematic).toHaveCount(0);
   await expect(page.getByText('R07 station', { exact: false })).toHaveCount(0);
+  await views.getByRole('link', { name: 'Elevation', exact: true }).click();
+  await expect(page.getByText('No pipelines for this operating scope.', { exact: true })).toBeVisible();
+  await expect(systemProfiles).toHaveCount(0);
+
 
   const betaInventory = responseFor(page, '/overview/inventory', 'GET');
   await page.getByRole('link', { name: 'Overview' }).click();

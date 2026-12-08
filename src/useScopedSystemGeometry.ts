@@ -8,19 +8,22 @@ type Failure = 'workspaceReadDenied' | 'workspaceReadUnavailable';
 type Result = { route: RouteGeometry; failure?: never } | { route?: never; failure: Failure };
 type Batch = { scope: string; read: Read; routes: Map<string, Result>; loading: boolean };
 
-export function useScopedSystemGeometry(read: Read | undefined, scopeId: string | undefined, ids: string[] | undefined, membership?: Record<string, string>) {
+export function useScopedSystemGeometry(read: Read | undefined, scopeId: string | undefined, ids: string[] | undefined, membership?: Record<string, string>, protectBatch = false) {
   const key = ids && scopeId ? JSON.stringify([...new Set(ids)].map(id => [id, membership?.[id] ?? null])) : undefined;
   const [attempt, setAttempt] = useState(0);
   const [batch, setBatch] = useState<Batch>();
   const cache = useRef<Batch | undefined>(undefined);
+  const [deniedRead, setDeniedRead] = useState<Read>();
+  const denied = !!read && deniedRead === read;
   const current = key && batch?.scope === scopeId && batch?.read === read ? batch : undefined;
 
   useEffect(() => {
-    if (!key || !read || !scopeId) {
+    if (denied || !read || !scopeId) {
       cache.current = undefined;
       setBatch(undefined);
       return;
     }
+    if (!key) return;
     const scope = scopeId;
     const fetchGeometry = read;
     const entries: [string, string | null][] = JSON.parse(key);
@@ -35,11 +38,14 @@ export function useScopedSystemGeometry(read: Read | undefined, scopeId: string 
         if (existing?.route && (existing.route.pipeline.systemScopeId ?? null) === expected.get(id)) routes.set(id, existing);
       }
     }
+    const saved = prior?.scope === scope && prior.read === read
+      ? new Map(prior.routes) : new Map<string, Result>();
     const pending = pipelines.filter(id => !routes.has(id));
     const update = (loading: boolean) => {
       if (request.signal.aborted) return;
       const next = { scope, read: fetchGeometry, routes: new Map(routes), loading };
-      cache.current = next;
+      for (const [id, result] of routes) if (result.route) saved.set(id, result);
+      cache.current = { ...next, routes: saved };
       setBatch(next);
     };
     update(pending.length > 0);
@@ -57,8 +63,12 @@ export function useScopedSystemGeometry(read: Read | undefined, scopeId: string 
         } catch (error) {
           if (request.signal.aborted || (error instanceof DOMException && error.name === 'AbortError')) return;
           const denied = error instanceof IdentityApiError && [401, 403].includes(error.status);
-          if (denied && scope.startsWith('company:')) {
-            request.abort(); cache.current = undefined; setBatch(undefined); return;
+          if (denied && (protectBatch || scope.startsWith('company:'))) {
+            request.abort();
+            cache.current = undefined;
+            setBatch(undefined);
+            if (protectBatch) setDeniedRead(() => fetchGeometry);
+            return;
           }
           routes.set(id, { failure: denied ? 'workspaceReadDenied' : 'workspaceReadUnavailable' });
         }
@@ -67,10 +77,11 @@ export function useScopedSystemGeometry(read: Read | undefined, scopeId: string 
     }
     void Promise.all(Array.from({ length: Math.min(4, pending.length) }, worker)).then(() => update(false));
     return () => request.abort();
-  }, [key, scopeId, read, attempt]);
+  }, [key, scopeId, read, attempt, protectBatch, denied]);
 
   return {
-    routes: current?.routes,
+    routes: denied ? undefined : current?.routes,
+    denied,
     loading: !!key && (current?.loading ?? true),
     retry: () => setAttempt(value => value + 1),
   };

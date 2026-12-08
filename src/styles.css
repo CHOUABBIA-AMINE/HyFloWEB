@@ -439,3 +439,9 @@ tbody th { font-weight: 600; }
   .network-map-page .gis-map { height: clamp(285px, 48dvh, 530px); }
   .network-map-page .gis-controls button, .network-map-page .gis-settings button { min-block-size: 2.25rem; }
 }
+
+.system-profiles { min-inline-size: 0; }
+.profile-counts { display: flex; flex-wrap: wrap; gap: .35rem 1rem; margin-block: .5rem; }
+.profile-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 23rem), 1fr)); gap: 1rem; }
+.profile-card { min-inline-size: 0; overflow-wrap: anywhere; }
+.profile-card > button { margin-block-end: .5rem; max-inline-size: 100%; }
