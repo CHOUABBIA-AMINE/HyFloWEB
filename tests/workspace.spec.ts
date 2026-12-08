@@ -403,12 +403,42 @@ test('rejects map responses from a superseded pipeline and operating scope', asy
   await formerScope;
   await choosePipeline(page).selectOption(westPipeline.pipelineId);
   await expect(routeMap(page)).toHaveCount(0);
-  await picker(page).selectOption(beta);
-  releases[1]();
-  await completions[1];
-  await expect(page.getByRole('status')).toHaveText('No pipelines for this operating scope.');
-  await expect(choosePipeline(page)).toHaveCount(0);
-  await expect(routeMap(page)).toHaveCount(0);
+  // Hold the independent facility response to deterministically exercise the
+  // simultaneous empty-pipeline and facility-loading status messages.
+  let releaseFacilities!: () => void;
+  const facilityDelay = new Promise<void>(resolve => { releaseFacilities = resolve; });
+  let finishFacilities!: () => void;
+  const facilitiesSettled = new Promise<void>(resolve => { finishFacilities = resolve; });
+  await page.route('**' + api + '/network/assets?*', async route => {
+    const scope = new URL(route.request().url()).searchParams.get('scopeId')!;
+    if (scope !== beta) return route.fallback();
+    await facilityDelay;
+    try {
+      await route.fulfill({ json: { ...context(beta), items: [], nextAfterId: null } });
+    } catch {
+      // The request can be aborted when the test or scope ends.
+    } finally {
+      finishFacilities();
+    }
+  });
+  const emptyStatus = page.getByRole('status').filter({ hasText: /^No pipelines for this operating scope\.$/ });
+  const facilityLoading = page.getByRole('status').filter({ hasText: /^Loading map facilities…$/ });
+  try {
+    await picker(page).selectOption(beta);
+    releases[1]();
+    await completions[1];
+    await expect(emptyStatus).toBeVisible();
+    await expect(facilityLoading).toBeVisible();
+    await expect(choosePipeline(page)).toHaveCount(0);
+    await expect(routeMap(page)).toHaveCount(0);
+    await expect(page.getByText('Stale reach')).toHaveCount(0);
+  } finally {
+    releaseFacilities();
+  }
+  await facilitiesSettled;
+  await expect(facilityLoading).toHaveCount(0);
+  await expect(emptyStatus).toBeVisible();
+  await expect(page.locator('.gis-facility, .gis-route-label, .gis-endpoint')).toHaveCount(0);
   await expect(page.getByText('Stale reach')).toHaveCount(0);
 });
 
@@ -563,7 +593,7 @@ test('clears elevation on pipeline and scope changes and distinguishes insuffici
   await picker(page).selectOption(beta);
   release();
   await settled;
-  await expect(page.getByRole('status')).toHaveText('No pipelines for this operating scope.');
+  await expect(page.getByRole('status').filter({ hasText: /^No pipelines for this operating scope\.$/ })).toBeVisible();
   await expect(elevationPlot(page)).toHaveCount(0);
   await expect(page.getByText('West isolated sample')).toHaveCount(0);
 });
