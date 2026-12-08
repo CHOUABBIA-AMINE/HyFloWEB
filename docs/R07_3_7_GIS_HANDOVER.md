@@ -73,3 +73,28 @@ After exact-SHA WEB CI and operator feedback, record final R07.3.7 acceptance an
 | Selecting a pipeline should lead to information, telemetry or related views. | A map click changes selection in the existing Map and Elevation workspace. There is no pipeline-specific navigation route. Provide a scoped pipeline information destination, with telemetry and related views enabled when their authorized contracts are available. The recorded R08/R09 observation work remains planned. |
 
 The proposed corrections define the outcomes to verify in the corrective envelope. Use a representative pipeline system and a second authorized scope to exercise all five findings before requesting final owner acceptance.
+
+
+
+## Post-correction verification — 8 December 2026
+
+**Development CI passed. Owner acceptance remains open.** [HyFloWEB Build #73](https://github.com/CHOUABBIA-AMINE/HyFloWEB/actions/runs/48029511245) passed on WEB `cfb9896ee29c6920ba2988ef2d003220b5531c3f`, parent `6ecc10a3989f6f8cbe27cb2b7503c8951a7e7b3c`, tree `eb470b541e11f90e410584a2f094b83399f3bea8`. The live job used HyFloAPI `74ce20a3c145fdd65cd05870da660643ed25a0a6` ([API Build #214](https://github.com/CHOUABBIA-AMINE/HyFloAPI/actions/runs/47793991596)) and fresh disposable MySQL 8.4.
+
+| Check | Observed result |
+|---|---|
+| Production build and controlled browser suite | Passed, 44 Playwright cases. The six-route fixture displayed the three drawable unknown-reference routes automatically and accounted for the three omissions in Map details. The larger synthetic case displayed 102 routes after one recovery on 3 list requests and 103 geometry attempts, with peak geometry concurrency 4, 61,491 successful geometry response body bytes and 1,682 ms to usable map. [Verification job](https://github.com/CHOUABBIA-AMINE/HyFloWEB/actions/runs/48029511245/job/147350731295) |
+| Live Identity and GIS | Four Identity cases and one GIS journey passed with scoped API data. The GIS log records two facility inspector reads, one pipeline and one asset list for the empty scope, and four protected denials. The live route profile, pipeline information, and scope switching ran as part of the same journey. [Live job](https://github.com/CHOUABBIA-AMINE/HyFloWEB/actions/runs/48029511245/job/147350731282) |
+| Basemap switching | Controlled tests exercised intercepted tiles, local unavailability and recovery, and explicit Online confirmation. The live case checked local unavailability and cancellation of the Online prompt with zero provider traffic. The real imagery checks below remain required. |
+
+Chromium 149.0.7827.55 measured the synthetic Alpha map at **1,041 ms on first visit** and **475, 442 and 444 ms on warm visits** (444 ms median). Each trial used one pipeline list, two geometry reads, one asset list and two basemap reads. Both geometry bodies totaled 1,849 encoded bytes per trial, with zero inspector reads during measurement. The current timing begins at Map activation with automatic approximate routes. The historical trials above included a preview click, so the observations use different interaction sequences.
+
+### Remaining owner walkthrough
+
+Use a development WEB build of the verified source and a synthetic or approved non-sensitive scope. Record the WEB revision, scope, date and pass or fail per check.
+
+1. Open Map with Standard selected. Verify that drawable routes with unspecified reference appear automatically, carry the approximate label, and show the display assumption in Map details. Verify that the omitted-route count matches the visible coverage and that selecting a route opens its pipeline information and elevation.
+2. Select **Satellite (Local)** on a host with provisioned imagery. Confirm that real imagery renders with attribution and that the selected pipeline, facilities and camera stay available. If Local is unavailable, record the displayed message and whether the same-origin manifest and a covered tile were served successfully.
+3. Select **Satellite (Online)** and confirm the provider request after reviewing the notice. Confirm that real imagery and attribution appear, then return to Standard. If Online is unavailable, record the displayed message and the first failed provider request status or browser error.
+4. Switch to a different authorized scope. Confirm that the previous route, markers and imagery choice clear. Record the owner disposition for the GIS corrections.
+
+Keep R07.3.7 and R07.3 open until the walkthrough is recorded. R07.4.1 follows the R07.3 delivery gate.
