@@ -639,3 +639,10 @@ Publication for this bounded amendment: append only to `docs/WEB_Roadmap_Details
 **Related GIS addendum.** The regional camera boundary, the consolidated Map/Schematic/Elevation layout, connected-facility parity at pipeline and system levels, and system elevation profiles are separate proposed extensions. The existing system geographic map and schematic, facility markers, and per-pipeline profile are their reuse baseline. This entry selects the approximate-route display correction only.
 
 **Registration publication.** Append only to `docs/WEB_Roadmap_Details.md` with commit message `docs(roadmap): register default approximate GIS display`.
+
+
+### R07.5 — Network representation extensions admission — 2026-12-08
+
+**Status: PLANNED / NOT SELECTED.** Owner requested five extensions after R07.4.6: R07.5.1 regional camera bounds, R07.5.2 consolidated Map/Schematic/Elevation, R07.5.3 pipeline-system elevation, R07.5.4 1D and R07.5.5 2D connected-facility representations at pipeline and system levels. The [shared roadmap](WEB_API_ROADMAP.md#r075--network-representation-extensions-owner-requested-2026-12-08) records scope, dependencies and acceptance. R08 follows R07.5; its technical prerequisites are unchanged. Preserve open R07.3.7 and the registered R07.4.1 sequencing exception. No implementation, schema change or release is selected.
+
+**Registration baseline.** API main `c8c8325d8676c88952496e866ed318c738d7c0c6`, [Build #219](https://github.com/CHOUABBIA-AMINE/HyFloAPI/actions/runs/48031520840) success; WEB main `8f59e976950b1d7d1b987d83a5237fecf0d4004d`, [Build #74](https://github.com/CHOUABBIA-AMINE/HyFloWEB/actions/runs/48030599058) success. Both documentation checks. Registration message: `docs(roadmap): register R07.5 network representation extensions`. Update only shared roadmap in both repositories and append this admission to API `docs/ROADMAP.md` and WEB `docs/WEB_Roadmap_Details.md`. Register exact implementation envelopes separately at selection; no assumed API changes for R07.5.3–R07.5.5.
