@@ -601,7 +601,9 @@ test('@giscompany real company GIS, multi-page membership and revocation', async
   await filter.selectOption({ label: 'R07 Beta' });
   await expect(map.getByRole('link', { name: 'Station: R07 station' })).toHaveCount(1);
   const pipeline = page.getByRole('combobox', { name: 'Pipeline', exact: true });
-  await pipeline.selectOption({ label: 'R0745 pipeline 1' });
+  const [selectedPipelineId] = await pipeline.selectOption({ label: 'R0745 pipeline 1' });
+  expect(selectedPipelineId).toMatch(/^[1-9][0-9]*$/);
+  await expect(pipeline).toHaveValue(selectedPipelineId);
   if (mode === 'revoke') {
     const signal = process.env.HYFLO_R745_SIGNAL;
     if (!signal) throw new Error('Missing isolated GIS revocation signal');
@@ -622,7 +624,8 @@ test('@giscompany real company GIS, multi-page membership and revocation', async
   await expect(page.getByRole('heading', { name: 'R0745 pipeline 1' })).toBeVisible();
   await expect(page.getByText('No published system revision', { exact: false })).toBeVisible();
   await page.getByRole('link', { name: 'Elevation', exact: true }).click();
-  await expect(pipeline).toHaveValue(await pipeline.locator('option', { hasText: 'R0745 pipeline 1' }).getAttribute('value') ?? '');
+  await expect(pipeline).toHaveValue(selectedPipelineId);
+  await expect(page.getByRole('region', { name: 'Longitudinal elevation profile', exact: true }).getByRole('heading', { name: 'R0745 pipeline 1', exact: true })).toBeVisible();
   // The same real company selector may not reveal a nonexistent facility.
   const denied = page.waitForResponse(response => decodeURIComponent(new URL(response.url()).pathname).endsWith('/assets/facility:9223372036854775807'));
   await page.evaluate(() => { history.pushState(null, '', '/network/assets/facility:9223372036854775807'); window.dispatchEvent(new PopStateEvent('popstate')); });
