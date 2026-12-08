@@ -91,4 +91,9 @@ SET @branch_segment = LAST_INSERT_ID();
 INSERT INTO T_30_01_09 (F_01, F_02, F_03, F_04, F_05, F_06) VALUES
     (1, 34.06, 2.015, 170, 0, @branch_segment),
     (2, 34.09, 2.075, 185, 7, @branch_segment);
+INSERT INTO T_30_01_10 (F_01, F_02, F_03) VALUES ('R07_UNLOCATED_NODE', 'R07 unlocated node', @unlocated);
+SET @branch_node = LAST_INSERT_ID();
+INSERT INTO T_30_01_11 (F_01, F_02, F_03, F_04, F_05, F_06, F_07) VALUES
+    ('R07_MAIN_EDGE', @alpha, @origin, @destination, @route_west, @link_type, @direction),
+    ('R07_BRANCH_EDGE', @alpha, @origin, @branch_node, @branch_segment, @link_type, @direction);
 COMMIT;

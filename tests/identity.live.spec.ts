@@ -237,12 +237,23 @@ test('@r07 verifies and measures the live GIS handover', async ({ page, browser 
   await expect(numbers).toHaveText(['1', '2', '1', '0', '1']);
 
   await page.getByRole('button', { name: 'Network', exact: true }).click();
-  const alphaGraph = responseFor(page, '/network/graph', 'GET');
+  const alphaGraph = responseFor(page, '/network/schematic', 'GET');
   await page.getByRole('link', { name: 'Network topology' }).click();
   await page.getByRole('link', { name: 'Network schematic' }).click();
   expect((await alphaGraph).status()).toBe(200);
   const schematic = page.getByRole('region', { name: 'Network schematic' });
   await expect(schematic.getByText('Not to scale')).toBeVisible();
+  const schematicSelector = page.getByRole('combobox', { name: 'Schematic selection' });
+  await expect(schematicSelector.getByRole('option')).toHaveCount(3);
+  await schematicSelector.selectOption({ label: 'R07 pipeline' });
+  await expect(page.getByRole('list', { name: 'Network connections' })).toContainText('R07_MAIN_EDGE');
+  await expect(page.getByRole('list', { name: 'Network connections' })).not.toContainText('R07_BRANCH_EDGE');
+  await schematicSelector.selectOption({ label: 'R07 branch pipeline' });
+  await expect(page.getByRole('list', { name: 'Network connections' })).toContainText('R07_BRANCH_EDGE');
+  await expect(schematic.getByRole('link', { name: /R07 unlocated node/ })).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Network connections' })).not.toContainText('R07_MAIN_EDGE');
+  await schematicSelector.selectOption('');
+  await expect(page.getByRole('list', { name: 'Network connections' })).toContainText('R07_EDGE');
   const trials = [];
   const views = page.getByRole('navigation', { name: 'Network views' });
   const profileRequests: string[] = [];
@@ -306,7 +317,7 @@ test('@r07 verifies and measures the live GIS handover', async ({ page, browser 
   await expect(page.getByRole('heading', { name: 'R07 station' })).toBeVisible();
   await expect(page.getByText('Latest published system revision', { exact: false })).toContainText('2');
 
-  const betaGraph = responseFor(page, '/network/graph', 'GET');
+  const betaGraph = responseFor(page, '/network/schematic', 'GET');
   await picker.selectOption({ label: 'R07 Beta' });
   await page.getByRole('link', { name: 'Network schematic' }).click();
   const empty = await betaGraph;

@@ -126,20 +126,14 @@ export function NetworkSchematic({ nodes, connections, assetLink, t }: {
         <h2 id={id}>{t('networkSchematic')}</h2>
         <p>{t('schematicScale')}</p>
       </header>
-      {components.map(({ points, positions, connectors, otherConnections, lanes }, index) => {
+      {components.map(({ points, positions, connectors, otherConnections, lanes }) => {
         const width = nodeX(Math.max(...points.map(({ rank }) => rank))) + nodeWidth + padding;
         const height = nodeY(lanes - 1) + nodeHeight + padding;
-        const arrow = id + '-arrow-' + index;
         return (
           <div className="schematic-component" key={points[0].node.nodeId}>
             <div className="schematic-scroll" role="group" aria-label={t('schematicDiagram')} tabIndex={0}>
               <div className="schematic-track" dir="ltr" style={{ width, height }}>
                 <svg className="schematic-connectors" width={width} height={height} aria-hidden="true">
-                  <defs>
-                    <marker id={arrow} viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto">
-                      <path d="M0 0 L8 4 L0 8 Z" />
-                    </marker>
-                  </defs>
                   {connectors.map((edge) => {
                     const from = positions.get(edge.from)!;
                     const to = positions.get(edge.to)!;
@@ -152,7 +146,7 @@ export function NetworkSchematic({ nodes, connections, assetLink, t }: {
                     return (
                       <g key={edge.connectionId}>
                         <path d={`M${x1} ${y1} C${middle} ${y1} ${middle} ${y2} ${x2} ${y2}`}
-                          markerEnd={`url(#${arrow})`} />
+                          />
                         <text x={middle} y={(y1 + y2) / 2 - 8}>{label}</text>
                       </g>
                     );

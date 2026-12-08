@@ -81,6 +81,53 @@ export function decodeGraph(value: unknown, scopeId: string) {
   return { latestPublishedRevision: revision(item.latestPublishedRevision), nodes, connections };
 }
 
+export function decodeSchematic(value: unknown, scopeId: string, pipelineId?: string) {
+  longId(scopeId, 'pipeline-system:');
+  const { item } = scoped(value, scopeId);
+  const graph = decodeGraph(value, scopeId);
+  const selected = item.pipeline === null ? null : pipeline(item.pipeline);
+  if ((selected?.pipelineId ?? undefined) !== pipelineId) invalid();
+  if (selected) longId(selected.pipelineId);
+  for (const node of graph.nodes) {
+    longId(node.nodeId);
+    if (node.assetId) longId(node.assetId, 'facility:');
+  }
+  const connections = array(item.connections, 500).map((value, index) => {
+    const row = object(value);
+    const edge = graph.connections[index];
+    longId(edge.connectionId);
+    const attributed = row.pipelineId === null ? null : longId(row.pipelineId);
+    if (pipelineId && attributed !== pipelineId) invalid();
+    return { ...edge, pipelineId: attributed };
+  });
+  const facilities = array(item.facilities, 2000).map(value => {
+    const row = object(value);
+    return { assetId: longId(row.assetId, 'facility:'), code: text(row.code),
+      label: text(row.label), facilityTypeCode: text(row.facilityTypeCode) };
+  });
+  const ids = new Set(facilities.map(row => row.assetId));
+  if (ids.size !== facilities.length) invalid();
+  const referenced = new Set<string>();
+  const reference = (id: string) => { if (!ids.has(id)) invalid(); referenced.add(id); };
+  for (const node of graph.nodes) if (node.assetId) reference(node.assetId);
+  const roles = new Set<string>();
+  const endpointAttachments = array(item.endpointAttachments, 1000).map(value => {
+    const row = object(value);
+    const id = longId(row.pipelineId);
+    if (pipelineId && id !== pipelineId) invalid();
+    const role = row.role;
+    if (role !== 'DEPARTURE' && role !== 'ARRIVAL') invalid();
+    const key = id + ':' + role;
+    if (roles.has(key)) invalid();
+    roles.add(key);
+    const assetId = longId(row.assetId, 'facility:');
+    reference(assetId);
+    return { pipelineId: id, pipelineCode: text(row.pipelineCode), pipelineLabel: text(row.pipelineLabel), assetId, role };
+  });
+  if (referenced.size !== ids.size) invalid();
+  return { ...graph, pipeline: selected, connections, facilities, endpointAttachments };
+}
+
 function assetLocation(value: unknown) {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
   const { latitudeDeg, longitudeDeg } = value as RecordValue;

@@ -10,7 +10,7 @@ import { useScopedSystemGeometry } from './useScopedSystemGeometry';
 import { NetworkSchematic } from './NetworkSchematic';
 import { useScopedRead } from './useScopedRead';
 import {
-  appendAssetPage, decodeAssetDetail, decodeAssetPage, decodeGraph, decodeInventory,
+  appendAssetPage, decodeAssetDetail, decodeAssetPage, decodeSchematic, decodeInventory,
   appendPipelinePage, decodePipelinePage, decodeRouteGeometry,
   facilityId, scopedPath, type PublishedRevision, type RouteGeometry,
 } from './workspaceApi';
@@ -161,7 +161,7 @@ export function ApiNetwork() {
         <Link className="secondary" to="/network/assets">{t('table')}</Link>
       </nav>
       {company && routeView === 'elevation' && !context?.pipelineId ? <p>{t('companyChoosePipeline')} <Link to="/network?view=map">{t('networkMap')}</Link></p> :
-        routeView ? <ApiNetworkRoute key={operatingScopes?.selectedId} view={routeView} /> : <ApiNetworkSchematic />}
+        routeView ? <ApiNetworkRoute key={operatingScopes?.selectedId} view={routeView} /> : <ApiNetworkSchematic key={operatingScopes?.selectedId} />}
     </WorkspacePage>
   );
 }
@@ -448,10 +448,31 @@ function GeographicRouteDetails({ route, language, t }: {
 }
 
 function ApiNetworkSchematic() {
+  const [generation, setGeneration] = useState(0);
+  return <ConnectedSchematic key={generation} rediscover={() => setGeneration(value => value + 1)} />;
+}
+
+function ConnectedSchematic({ rediscover }: { rediscover: () => void }) {
   const { operatingScopes, readWorkspace, t } = useWorkspace();
   const scopeId = operatingScopes?.selectedId;
   const navigate = useNavigate();
-  const history = networkHistory(useLocation().state);
+  const rawHistory = networkHistory(useLocation().state);
+  const history = rawHistory?.scopeId === scopeId ? rawHistory : undefined;
+  const path = (afterId?: string) => scopedPath('/network/pipelines', scopeId, afterId ? { afterId } : {});
+  const page = useScopedRead(readWorkspace, scopeId, path(), decodePipelinePage, appendPipelinePage);
+  const requested = history?.pipelineId;
+  const selected = page.value?.items.some(item => item.pipelineId === requested) ? requested : undefined;
+  const [denied, setDenied] = useState(false);
+  const decode = useCallback((value: unknown, scope: string) => decodeSchematic(value, scope, selected), [selected]);
+  const graph = useScopedRead(readWorkspace, scopeId, denied || page.failure === 'workspaceReadDenied' ? undefined :
+    scopedPath('/network/schematic', scopeId, selected ? { pipelineId: selected } : {}), decode);
+  useEffect(() => {
+    if (graph.failure === 'workspaceReadDenied' || page.failure === 'workspaceReadDenied') setDenied(true);
+  }, [graph.failure, page.failure]);
+  function choose(id: string) {
+    if (id && !page.value?.items.some(item => item.pipelineId === id)) return;
+    void navigate('/network?view=schematic', { replace: true, state: { scopeId, pipelineId: id || undefined, fromSchematic: true }, preventScrollReset: true });
+  }
   function inspect(event: MouseEvent<HTMLDivElement>) {
     if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey
       || !(event.target instanceof Element)) return;
@@ -461,9 +482,8 @@ function ApiNetworkSchematic() {
     if (!facilityId.test(id)) return;
     event.preventDefault();
     void navigate(link.pathname, { state: { ...(history?.scopeId === scopeId ? history : undefined),
-      scopeId, facility: id, fromSchematic: true } });
+      scopeId, pipelineId: selected, facility: id, fromSchematic: true } });
   }
-  const graph = useScopedRead(readWorkspace, scopeId, scopedPath('/network/graph', scopeId), decodeGraph);
   const nodes = new Map(graph.value?.nodes.map((node) => [node.nodeId, node]));
   function endpoint(id: string) {
     const node = nodes.get(id);
@@ -474,11 +494,23 @@ function ApiNetworkSchematic() {
   }
   return (
     <div onClick={inspect}>
+      {!denied && <div className="schematic-controls">
+        <label>{t('schematicSelection')} <select value={selected ?? ''} disabled={!page.value || page.failure === 'workspaceReadDenied'}
+          onChange={event => choose(event.target.value)}>
+          <option value="">{t('systemScope')}</option>
+          {page.value?.items.map(item => <option key={item.pipelineId} value={item.pipelineId}>{item.label}</option>)}
+        </select></label>
+        {page.value?.nextAfterId && <button type="button" className="secondary" disabled={page.loading}
+          onClick={() => page.more(path(page.value?.nextAfterId ?? undefined))}>{t('mapLoadPipelines')}</button>}
+      </div>}
+      {denied ? <ReadStatus result={{ loading: false, failure: 'workspaceReadDenied', retry: rediscover }} t={t} /> : <>
+      {page.failure && <ReadStatus result={page} t={t} />}
       <ReadStatus result={graph} t={t} />
-      {graph.value && <>
+      {graph.value && page.failure !== 'workspaceReadDenied' && <>
         <p className="network-reference">{t('currentTopology')}</p>
         <RevisionReference revision={graph.value.latestPublishedRevision} />
-        {graph.value.connections.length === 0 ? <p role="status">{t('emptyNetwork')}</p> : (
+        {graph.value.connections.length === 0 && graph.value.endpointAttachments.length === 0 && <p role="status">{t('emptyNetwork')}</p>}
+        {graph.value.connections.length > 0 && (
           <>
             <NetworkSchematic nodes={graph.value.nodes} connections={graph.value.connections} assetLink={assetLink} t={t} />
             <ul className="network-connections" aria-label={t('networkConnections')}>
@@ -492,6 +524,20 @@ function ApiNetworkSchematic() {
             </ul>
           </>
         )}
+        {graph.value.endpointAttachments.length > 0 && <section className="panel schematic-evidence">
+          <h2>{t('schematicDeclarations')}</h2>
+          <ul>{graph.value.endpointAttachments.map(row => <li key={row.pipelineId + ':' + row.role}>
+            <bdi>{row.pipelineLabel}</bdi> · {t(row.role === 'DEPARTURE' ? 'schematicDeparture' : 'schematicArrival')} ·
+            <Link to={assetLink(row.assetId)}><bdi>{graph.value?.facilities.find(item => item.assetId === row.assetId)?.label}</bdi></Link>
+          </li>)}</ul>
+        </section>}
+        {graph.value.facilities.length > 0 && <section className="panel schematic-evidence">
+          <h2>{t('schematicFacilities')}</h2>
+          <ul>{graph.value.facilities.map(item => <li key={item.assetId}>
+            <Link to={assetLink(item.assetId)}><bdi>{item.label}</bdi></Link> · <bdi>{item.code}</bdi> · <bdi>{item.facilityTypeCode}</bdi>
+          </li>)}</ul>
+        </section>}
+      </>}
       </>}
     </div>
   );

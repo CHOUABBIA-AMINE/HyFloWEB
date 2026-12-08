@@ -18,19 +18,24 @@ const counts = (scopeId: string, populated: boolean) => ({
 
 function graph(scopeId: string) {
   return {
-    ...context(scopeId), source: 'CURRENT_RECORDS',
+    ...context(scopeId), source: 'CURRENT_RECORDS', pipeline: null,
+    endpointAttachments: [], facilities: scopeId === alpha ? [facility] : [],
     nodes: scopeId === alpha ? [
       { nodeId: '21', code: 'N21', label: 'Alpha station node', assetId: facility.assetId },
       { nodeId: '22', code: 'N22', label: 'Alpha endpoint', assetId: null },
     ] : [],
     connections: scopeId === alpha ? [{
       connectionId: '12', code: 'LINK', fromNodeId: '21', toNodeId: '22',
-      connectionTypeCode: 'PIPE', flowDirectionCode: 'FORWARD',
+      connectionTypeCode: 'PIPE', flowDirectionCode: 'FORWARD', pipelineId: null,
     }] : [],
   };
 }
 
 test.beforeEach(async ({ page }) => {
+  await page.route('**' + api + '/network/pipelines?*', route => {
+    const scope = new URL(route.request().url()).searchParams.get('scopeId')!;
+    return route.fulfill({ json: { ...context(scope), items: [], nextAfterId: null } });
+  });
   await page.route('**' + api + '/me/company-operating-scopes*', route => route.fulfill({ json: { items: [], nextAfterId: null } }));
   await page.route('**' + api + '/network/assets?*', (route) => {
     const scope = new URL(route.request().url()).searchParams.get('scopeId')!;
@@ -69,7 +74,7 @@ test('shows scoped inventory, follows a graph facility and clears it on a scope 
     expect([alpha, beta]).toContain(scope);
     return route.fulfill({ json: counts(scope!, scope === alpha) });
   });
-  await page.route('**' + api + '/network/graph?*', (route) => {
+  await page.route('**' + api + '/network/schematic?*', (route) => {
     const scope = new URL(route.request().url()).searchParams.get('scopeId');
     expect([alpha, beta]).toContain(scope);
     return route.fulfill({ json: graph(scope!) });
@@ -203,13 +208,14 @@ test('lays out a branch, a return and parallel connections in stable schematic o
   const source = graph(alpha);
   const branch = { nodeId: '23', code: 'N23', label: 'Branch endpoint', assetId: null };
   const branchEdge = {
+    pipelineId: null,
     connectionId: '13', code: 'BRANCH', fromNodeId: '21', toNodeId: '23',
     connectionTypeCode: 'PIPE', flowDirectionCode: 'FORWARD',
   };
   const loop = { ...branchEdge, connectionId: '14', code: 'RETURN', fromNodeId: '23', toNodeId: '21',
     flowDirectionCode: 'RETURN_FLOW' };
   const parallel = { ...source.connections[0], connectionId: '15', code: 'PARALLEL' };
-  await page.route('**' + api + '/network/graph?*', (route) => route.fulfill({ json: {
+  await page.route('**' + api + '/network/schematic?*', (route) => route.fulfill({ json: {
     ...source, nodes: [branch, ...[...source.nodes].reverse()],
     connections: [parallel, loop, branchEdge, ...source.connections],
   } }));
@@ -239,7 +245,7 @@ test('ignores a delayed graph after switching to an empty system', async ({ page
   let betaReads = 0;
   const delayed = new Promise<void>((resolve) => { release = resolve; });
   const finished = new Promise<void>((resolve) => { settle = resolve; });
-  await page.route('**' + api + '/network/graph?*', async (route) => {
+  await page.route('**' + api + '/network/schematic?*', async (route) => {
     const scope = new URL(route.request().url()).searchParams.get('scopeId');
     if (scope === alpha) {
       await delayed;
@@ -257,7 +263,7 @@ test('ignores a delayed graph after switching to an empty system', async ({ page
     else await route.fulfill({ json: graph(beta) });
   });
   await signIn(page, '/network?view=schematic');
-  const started = page.waitForRequest((request) => request.url().includes('/network/graph'));
+  const started = page.waitForRequest((request) => request.url().includes('/network/schematic'));
   await picker(page).selectOption(alpha);
   await started;
   await expect(page.getByRole('status')).toHaveText('Loading workspace data…');
@@ -298,7 +304,7 @@ const routeMap = (page: Page) => page.getByRole('img', { name: 'Pipeline route m
 
 test('loads the geographic map on demand and draws separate fitted route segments', async ({ page }) => {
   const cursors: (string | null)[] = [];
-  await page.route('**' + api + '/network/graph?*', (route) => route.fulfill({ json: graph(alpha) }));
+  await page.route('**' + api + '/network/schematic?*', (route) => route.fulfill({ json: graph(alpha) }));
   await page.route('**' + api + '/network/pipelines?*', (route) => {
     const url = new URL(route.request().url());
     expect(url.searchParams.get('scopeId')).toBe(alpha);
@@ -327,7 +333,8 @@ test('loads the geographic map on demand and draws separate fitted route segment
   await signIn(page, '/network?view=schematic');
   await picker(page).selectOption(alpha);
   await expect(page.getByRole('region', { name: 'Network schematic' })).toBeVisible();
-  expect(cursors).toEqual([]);
+  await expect.poll(() => cursors).toEqual([null]);
+  cursors.length = 0;
 
   await page.getByRole('link', { name: 'Map', exact: true }).click();
   await expect(page).toHaveURL(/\/network\?view=map$/);
@@ -1395,7 +1402,7 @@ test('defaults to a wide map with accessible collapsed settings and route detail
   await page.route('**' + api + '/network/pipelines/*/geometry?*', route => route.fulfill({ json:
     routeGeometry(alpha, westPipeline, [mapSegment('1', 'Visible reach', [2, 3])]),
   }));
-  await page.route('**' + api + '/network/graph?*', route => route.fulfill({ json: graph(alpha) }));
+  await page.route('**' + api + '/network/schematic?*', route => route.fulfill({ json: graph(alpha) }));
   await signIn(page, '/network');
   await picker(page).selectOption(alpha);
   const map = page.getByRole('region', { name: 'Geographic pipeline map' });
@@ -2200,7 +2207,7 @@ test('company GIS traverses 102 routes and 53 facilities, filters membership and
     } finally { active--; }
   });
   const graphs: string[] = [];
-  page.on('request', request => { if (new URL(request.url()).pathname === api + '/network/graph') graphs.push(request.url()); });
+  page.on('request', request => { if (new URL(request.url()).pathname === api + '/network/schematic') graphs.push(request.url()); });
   await signIn(page);
   await picker(page).selectOption(companyScope);
   const started = Date.now();
@@ -2356,4 +2363,33 @@ test('discards a late company geometry when switching to an authorized system', 
   await expect(page.getByText('No pipelines for this operating scope.')).toBeVisible();
   await expect(page.getByText('Late company route', { exact: true })).toHaveCount(0);
   await expect(page.locator('.gis-route-label')).toHaveCount(0);
+});
+
+test('selects only discovered pipeline schematics and keeps endpoint evidence separate', async ({ page }) => {
+  const first = mapPipeline('91', 'West pipeline');
+  const second = mapPipeline('92', 'East pipeline');
+  const reads: (string | null)[] = [];
+  await page.route('**' + api + '/network/pipelines?*', route => route.fulfill({ json: {
+    ...context(alpha), items: [first, second], nextAfterId: null,
+  } }));
+  await page.route('**' + api + '/network/schematic?*', route => {
+    const id = new URL(route.request().url()).searchParams.get('pipelineId');
+    reads.push(id);
+    const source = graph(alpha);
+    if (id === '92') return route.fulfill({ json: { ...source, pipeline: second, nodes: [], connections: [],
+      endpointAttachments: [{ pipelineId: '92', pipelineCode: second.code, pipelineLabel: second.label, assetId: facility.assetId, role: 'ARRIVAL' }] } });
+    return route.fulfill({ json: { ...source, pipeline: id ? first : null,
+      connections: source.connections.map(edge => ({ ...edge, pipelineId: '91' })) } });
+  });
+  await signIn(page, '/network?view=schematic');
+  await picker(page).selectOption(alpha);
+  const selection = page.getByRole('combobox', { name: 'Schematic selection' });
+  await expect(selection.getByRole('option')).toHaveCount(3);
+  await selection.selectOption('91');
+  await expect(page.getByRole('list', { name: 'Network connections' })).toContainText('LINK');
+  await selection.selectOption('92');
+  await expect(page.getByRole('heading', { name: 'Recorded endpoint declarations' })).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Network connections' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Connected facilities' })).toBeVisible();
+  expect(reads).toEqual([null, '91', '92']);
 });

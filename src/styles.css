@@ -445,3 +445,11 @@ tbody th { font-weight: 600; }
 .profile-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 23rem), 1fr)); gap: 1rem; }
 .profile-card { min-inline-size: 0; overflow-wrap: anywhere; }
 .profile-card > button { margin-block-end: .5rem; max-inline-size: 100%; }
+
+.schematic-controls { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; margin-block: .75rem; }
+.schematic-controls label { display: grid; gap: .3rem; min-width: 0; max-width: 100%; }
+.schematic-controls select { max-width: 100%; }
+.schematic-evidence { padding: 1rem; margin-block: .75rem; overflow-wrap: anywhere; }
+.schematic-evidence ul { padding-inline-start: 1.25rem; }
+.schematic-evidence li { margin-block: .35rem; }
+.schematic-evidence a:focus-visible, .schematic-controls :focus-visible { outline: 2px solid var(--accent-dark); outline-offset: 2px; }
