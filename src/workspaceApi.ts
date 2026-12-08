@@ -89,11 +89,57 @@ function assetLocation(value: unknown) {
   return { latitudeDeg, longitudeDeg };
 }
 
-function asset(value: unknown) {
+function longId(value: unknown, prefix = '') {
+  const id = text(value);
+  if (!id.startsWith(prefix) || !decimalId.test(id.slice(prefix.length)) ||
+      BigInt(id.slice(prefix.length)) > 9223372036854775807n) invalid();
+  return id;
+}
+const companyScope = (scope: string) => scope.startsWith('company:');
+type SystemContext = { scopeId: string; label: string; latestPublishedRevision: ReturnType<typeof revision> };
+function contexts(item: RecordValue, scope: string, represented: string[]): SystemContext[] {
+  if (!companyScope(scope)) return [];
+  longId(scope, 'company:');
+  if (item.latestPublishedRevision !== null || !Array.isArray(item.systemContexts)) invalid();
+  const needed = new Set(represented);
+  const rows = item.systemContexts.map(value => {
+    const row = object(value);
+    const scopeId = longId(row.scopeId, 'pipeline-system:');
+    if (!needed.delete(scopeId)) invalid();
+    const latestPublishedRevision = revision(row.latestPublishedRevision);
+    if (latestPublishedRevision) longId(latestPublishedRevision.revisionId);
+    return { scopeId, label: text(row.label), latestPublishedRevision };
+  });
+  if (needed.size) invalid();
+  return rows;
+}
+function membership(row: RecordValue, company: boolean): string[] {
+  if (!company) return [];
+  if (!Array.isArray(row.systemScopeIds) || !row.systemScopeIds.length) invalid();
+  const ids = row.systemScopeIds.map(value => longId(value, 'pipeline-system:'));
+  if (new Set(ids).size !== ids.length) invalid();
+  return ids;
+}
+function ordered(ids: string[], next: string | null, prefix = '', previous: string | null = null) {
+  let last = previous === null ? 0n : BigInt(longId(previous));
+  for (const id of ids) {
+    const numeric = BigInt(longId(id, prefix).slice(prefix.length));
+    if (numeric <= last) invalid();
+    last = numeric;
+  }
+  if (next !== null && (!ids.length || BigInt(longId(next)) !== last)) invalid();
+}
+function mergeContexts(previous: SystemContext[], next: SystemContext[]) {
+  const result = new Map(previous.map(row => [row.scopeId, row]));
+  for (const row of next) result.set(row.scopeId, row);
+  return [...result.values()];
+}
+
+function asset(value: unknown, company = false) {
   const row = object(value);
   return {
     assetId: text(row.assetId, facilityId), code: text(row.code), label: text(row.label),
-    facilityTypeCode: text(row.facilityTypeCode), location: assetLocation(row.location),
+    facilityTypeCode: text(row.facilityTypeCode), location: assetLocation(row.location), systemScopeIds: membership(row, company),
   };
 }
 
@@ -101,18 +147,29 @@ export type NetworkAsset = ReturnType<typeof asset>;
 
 export function decodeAssetPage(value: unknown, scopeId: string) {
   const { item } = scoped(value, scopeId);
-  const items = array(item.items, 50).map(asset);
+  const company = companyScope(scopeId);
+  const items = array(item.items, 50).map(value => asset(value, company));
   const nextAfterId = item.nextAfterId === null ? null : text(item.nextAfterId, decimalId);
   if (nextAfterId !== null && items.at(-1)?.assetId !== 'facility:' + nextAfterId) invalid();
-  return { latestPublishedRevision: revision(item.latestPublishedRevision), items, nextAfterId };
+  if (company) ordered(items.map(row => row.assetId), nextAfterId, 'facility:');
+  return { latestPublishedRevision: revision(item.latestPublishedRevision), items, nextAfterId, company,
+    systemContexts: contexts(item, scopeId, items.flatMap(row => row.systemScopeIds)) };
 }
 
 export function decodeAssetDetail(value: unknown, scopeId: string) {
   const { item } = scoped(value, scopeId);
-  return { latestPublishedRevision: revision(item.latestPublishedRevision), asset: asset(item.asset) };
+  const selected = asset(item.asset, companyScope(scopeId));
+  if (companyScope(scopeId)) longId(selected.assetId, 'facility:');
+  return { latestPublishedRevision: revision(item.latestPublishedRevision), asset: selected,
+    systemContexts: contexts(item, scopeId, selected.systemScopeIds) };
 }
 
 export function appendAssetPage(previous: ReturnType<typeof decodeAssetPage>, page: ReturnType<typeof decodeAssetPage>) {
+  if (previous.company) {
+    if (!page.company || previous.nextAfterId === null) invalid();
+    ordered(page.items.map(row => row.assetId), page.nextAfterId, 'facility:', previous.nextAfterId);
+    return { ...page, items: [...previous.items, ...page.items], systemContexts: mergeContexts(previous.systemContexts, page.systemContexts) };
+  }
   if (page.nextAfterId !== null && previous.nextAfterId !== null &&
       BigInt(page.nextAfterId) <= BigInt(previous.nextAfterId)) invalid();
 
@@ -125,23 +182,31 @@ export function appendAssetPage(previous: ReturnType<typeof decodeAssetPage>, pa
   return { ...page, items: [...previous.items, ...additions] };
 }
 
-function pipeline(value: unknown) {
+function pipeline(value: unknown, company = false) {
   const row = object(value);
-  return { pipelineId: text(row.pipelineId, decimalId), code: text(row.code), label: text(row.label) };
+  return { pipelineId: company ? longId(row.pipelineId) : text(row.pipelineId, decimalId), code: text(row.code), label: text(row.label),
+    systemScopeId: company ? longId(row.systemScopeId, 'pipeline-system:') : undefined };
 }
 
 export function decodePipelinePage(value: unknown, scopeId: string) {
   const { item } = scoped(value, scopeId);
-  const items = array(item.items, 50).map(pipeline);
+  const company = companyScope(scopeId);
+  const items = array(item.items, 50).map(value => pipeline(value, company));
   const nextAfterId = item.nextAfterId === null ? null : text(item.nextAfterId, decimalId);
   if (nextAfterId !== null && items.at(-1)?.pipelineId !== nextAfterId) invalid();
-  return { items, nextAfterId };
+  if (company) ordered(items.map(row => row.pipelineId), nextAfterId);
+  return { items, nextAfterId, company, systemContexts: contexts(item, scopeId, items.flatMap(row => row.systemScopeId ? [row.systemScopeId] : [])) };
 }
 
 export function appendPipelinePage(
   previous: ReturnType<typeof decodePipelinePage>,
   next: ReturnType<typeof decodePipelinePage>,
 ) {
+  if (previous.company) {
+    if (!next.company || previous.nextAfterId === null) invalid();
+    ordered(next.items.map(row => row.pipelineId), next.nextAfterId, '', previous.nextAfterId);
+    return { ...next, items: [...previous.items, ...next.items], systemContexts: mergeContexts(previous.systemContexts, next.systemContexts) };
+  }
   if (next.nextAfterId !== null && previous.nextAfterId !== null &&
       BigInt(next.nextAfterId) <= BigInt(previous.nextAfterId)) invalid();
 
@@ -160,15 +225,15 @@ function finite(value: unknown, min = -Infinity, max = Infinity): number {
 }
 
 export function decodeRouteGeometry(value: unknown, scopeId: string, pipelineId: string) {
-  const { item } = scoped(value, scopeId);
-  const selected = pipeline(item.pipeline);
+  const { item, asOfDate } = scoped(value, scopeId);
+  const selected = pipeline(item.pipeline, companyScope(scopeId));
   if (item.source !== 'CURRENT_RECORDS' || selected.pipelineId !== pipelineId) invalid();
 
   const segmentIds = new Set<string>();
   let remainingPoints = 10_000;
   const segments = array(item.segments, 500).map((value) => {
     const segment = object(value);
-    const segmentId = text(segment.segmentId, decimalId);
+    const segmentId = companyScope(scopeId) ? longId(segment.segmentId) : text(segment.segmentId, decimalId);
     if (segmentIds.has(segmentId)) invalid();
     segmentIds.add(segmentId);
     const startChainageKm = finite(segment.startChainageKm, 0);
@@ -190,13 +255,18 @@ export function decodeRouteGeometry(value: unknown, scopeId: string, pipelineId:
     return { segmentId, code: text(segment.code), label: text(segment.label), startChainageKm, endChainageKm, points };
   });
   return {
-    pipeline: selected, latestPublishedRevision: revision(item.latestPublishedRevision), segments,
+    pipeline: selected, latestPublishedRevision: revision(item.latestPublishedRevision), segments, asOfDate,
+    systemContexts: contexts(item, scopeId, selected.systemScopeId ? [selected.systemScopeId] : []),
     horizontalReference: item.horizontalReference === null ? null : text(item.horizontalReference),
     elevationReference: item.elevationReference === null ? null : text(item.elevationReference),
   };
 }
 
-export type RouteGeometry = ReturnType<typeof decodeRouteGeometry>;
+export type RouteGeometry = Omit<ReturnType<typeof decodeRouteGeometry>, 'systemContexts' | 'pipeline' | 'asOfDate'> & {
+  asOfDate?: string;
+  systemContexts?: SystemContext[];
+  pipeline: Omit<ReturnType<typeof pipeline>, 'systemScopeId'> & { systemScopeId?: string };
+};
 
 export type PublishedRevision = NonNullable<ReturnType<typeof revision>>;
 

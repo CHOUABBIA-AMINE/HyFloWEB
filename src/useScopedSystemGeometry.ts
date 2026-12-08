@@ -8,8 +8,8 @@ type Failure = 'workspaceReadDenied' | 'workspaceReadUnavailable';
 type Result = { route: RouteGeometry; failure?: never } | { route?: never; failure: Failure };
 type Batch = { scope: string; read: Read; routes: Map<string, Result>; loading: boolean };
 
-export function useScopedSystemGeometry(read: Read | undefined, scopeId: string | undefined, ids: string[] | undefined) {
-  const key = ids && scopeId ? JSON.stringify([...new Set(ids)]) : undefined;
+export function useScopedSystemGeometry(read: Read | undefined, scopeId: string | undefined, ids: string[] | undefined, membership?: Record<string, string>) {
+  const key = ids && scopeId ? JSON.stringify([...new Set(ids)].map(id => [id, membership?.[id] ?? null])) : undefined;
   const [attempt, setAttempt] = useState(0);
   const [batch, setBatch] = useState<Batch>();
   const cache = useRef<Batch | undefined>(undefined);
@@ -23,14 +23,16 @@ export function useScopedSystemGeometry(read: Read | undefined, scopeId: string 
     }
     const scope = scopeId;
     const fetchGeometry = read;
-    const pipelines: string[] = JSON.parse(key);
+    const entries: [string, string | null][] = JSON.parse(key);
+    const pipelines = entries.map(([id]) => id);
+    const expected = new Map(entries);
     const request = new AbortController();
     const prior = cache.current;
     const routes = new Map<string, Result>();
     if (prior?.scope === scopeId && prior.read === read) {
       for (const id of pipelines) {
         const existing = prior.routes.get(id);
-        if (existing?.route) routes.set(id, existing);
+        if (existing?.route && (existing.route.pipeline.systemScopeId ?? null) === expected.get(id)) routes.set(id, existing);
       }
     }
     const pending = pipelines.filter(id => !routes.has(id));
@@ -49,10 +51,15 @@ export function useScopedSystemGeometry(read: Read | undefined, scopeId: string 
         try {
           const raw = await fetchGeometry(path, request.signal);
           if (request.signal.aborted) return;
-          routes.set(id, { route: decodeRouteGeometry(raw, scope, id) });
+          const route = decodeRouteGeometry(raw, scope, id);
+          if (scope.startsWith('company:') && route.pipeline.systemScopeId !== expected.get(id)) throw new Error('Changed pipeline membership');
+          routes.set(id, { route });
         } catch (error) {
           if (request.signal.aborted || (error instanceof DOMException && error.name === 'AbortError')) return;
           const denied = error instanceof IdentityApiError && [401, 403].includes(error.status);
+          if (denied && scope.startsWith('company:')) {
+            request.abort(); cache.current = undefined; setBatch(undefined); return;
+          }
           routes.set(id, { failure: denied ? 'workspaceReadDenied' : 'workspaceReadUnavailable' });
         }
         update(true);

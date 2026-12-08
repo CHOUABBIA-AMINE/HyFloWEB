@@ -8,7 +8,8 @@ import type { NetworkAsset, RouteGeometry } from './workspaceApi';
 const renderPointLimit = 20_000;
 
 export function NetworkSystemMap({ routes, assets, assetLink, selected, onSelect, eligible, failed, pending,
-  listIncomplete, facilityIncomplete, t }: {
+  listIncomplete, facilityIncomplete, company = false, t }: {
+  company?: boolean;
   routes: RouteGeometry[];
   assets: NetworkAsset[];
   assetLink: (id: string) => string;
@@ -78,7 +79,7 @@ export function NetworkSystemMap({ routes, assets, assetLink, selected, onSelect
   const eligibleFacilities = assets.filter(asset => ['STATION', 'TERMINAL'].includes(asset.facilityTypeCode)).length;
   if (!eligible && !eligibleFacilities && !hasMap) return null;
   return (
-    <section className="panel system-map" aria-label={t('gisSystemMap')}>
+    <section className="panel system-map" aria-label={t(company ? 'companyRouteMap' : 'gisSystemMap')}>
       {status && <div className="gis-reference gis-map-status">
         <p role="status">{status}</p>
       </div>}
@@ -96,7 +97,7 @@ export function NetworkSystemMap({ routes, assets, assetLink, selected, onSelect
           {facilityIncomplete ? ' · ' + t('gisFacilityPartial') : ''}</p>}
         {approximate && <p>{t('gisApproximateReference')}</p>}
       </details>
-      {hasMap && <NetworkGisMap route={lines} facilities={markers} selected={selected} onSelect={onSelect} t={t} />}
+      {hasMap && <NetworkGisMap company={company} route={lines} facilities={markers} selected={selected} onSelect={onSelect} t={t} />}
     </section>
   );
 }

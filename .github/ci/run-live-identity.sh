@@ -44,7 +44,7 @@ cleanup() {
     wait "$api_pid" 2>/dev/null || true
   fi
   if [[ -n $mysql_id ]]; then docker rm -fv "$mysql_id" >/dev/null 2>&1 || true; fi
-  rm -f -- "$scratch_dir/api.log" "$scratch_dir/revocation.request" "$scratch_dir/revocation.done"
+  rm -f -- "$scratch_dir/api.log" "$scratch_dir/revocation.request" "$scratch_dir/revocation.done" "$scratch_dir/gis-revocation.request" "$scratch_dir/gis-revocation.done"
   rmdir -- "$scratch_dir"
 }
 trap cleanup EXIT
@@ -126,7 +126,7 @@ const response = await fetch('http://127.0.0.1:18080/hyflo/api/v1/setup/initiali
 });
 if (response.status !== 204) throw new Error('Synthetic setup failed with HTTP ' + response.status);
 NODE
-npx --no-install playwright test --config playwright.live.config.ts --grep-invert '@r07|@company'
+npx --no-install playwright test --config playwright.live.config.ts --grep-invert '@r07|@company|@giscompany'
 
 echo 'Loading synthetic R07 inventory and topology in disposable MySQL.'
 MYSQL_PWD="$db_password" docker exec -i --env MYSQL_PWD "$mysql_id" \
@@ -182,6 +182,36 @@ set_company_permissions revoke
 revocation_pid=$!
 if HYFLO_R744_MODE=revoke HYFLO_R744_SIGNAL="$scratch_dir/revocation" \
     npx --no-install playwright test --config playwright.live.config.ts --grep '@company'; then
+  wait "$revocation_pid"
+else
+  kill "$revocation_pid" 2>/dev/null || true
+  wait "$revocation_pid" 2>/dev/null || true
+  exit 1
+fi
+
+echo 'Loading representative synthetic company GIS workload in disposable MySQL.'
+MYSQL_PWD="$db_password" docker exec -i --env MYSQL_PWD "$mysql_id" \
+  mysql --protocol=tcp --host=127.0.0.1 --user=hyflo_r02 --database=hyflo_r02 \
+  < .github/ci/r0745-live-company-gis-fixture.sql
+for mode in network both; do
+  set_company_permissions "$mode"
+  HYFLO_R745_MODE="$mode" npx --no-install playwright test --config playwright.live.config.ts --grep '@giscompany'
+done
+set_company_permissions network
+(
+  for (( attempt=0; attempt<600; attempt++ )); do
+    if [[ -f "$scratch_dir/gis-revocation.request" ]]; then
+      set_company_permissions ordinary
+      touch "$scratch_dir/gis-revocation.done"
+      exit 0
+    fi
+    sleep 0.1
+  done
+  exit 1
+) &
+revocation_pid=$!
+if HYFLO_R745_MODE=revoke HYFLO_R745_SIGNAL="$scratch_dir/gis-revocation" \
+    npx --no-install playwright test --config playwright.live.config.ts --grep '@giscompany'; then
   wait "$revocation_pid"
 else
   kill "$revocation_pid" 2>/dev/null || true

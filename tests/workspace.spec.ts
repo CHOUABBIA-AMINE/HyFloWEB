@@ -1739,12 +1739,15 @@ for (const mode of ['ordinary', 'overview', 'network', 'both'] as const) {
     await expect(page).toHaveURL(/\/overview$/);
     if (overview) await expect(inventoryNumbers(page)).toHaveText(['2', '2', '1', '0', '1']);
     else await expect(page.getByRole('alert')).toHaveText('Company Overview is unavailable to your account.');
-    await expect(page.getByRole('button', { name: 'Network', exact: true })).toHaveCount(0);
-    // Back navigation preserves the live scope but cannot mount a system Network reader.
+    await expect(page.getByRole('button', { name: 'Network', exact: true })).toHaveCount(network ? 1 : 0);
+    // Direct navigation must respect the independently verified Network capability.
+    await page.route('**' + api + '/network/pipelines?*', route => route.fulfill({ json: { ...context(company), items: [], nextAfterId: null, systemContexts: [] } }));
+    await page.route('**' + api + '/network/assets?*', route => route.fulfill({ json: { ...context(company), items: [], nextAfterId: null, systemContexts: [] } }));
     await page.evaluate(() => { history.pushState(null, '', '/network?view=map'); window.dispatchEvent(new PopStateEvent('popstate')); });
-    await expect(page.getByText(network ? 'Company Network is not yet available. Select a pipeline system to consult its network.' :
+    await expect(page.getByText(network ? 'No pipelines for this operating scope.' :
       'Company Network is unavailable to your account.')).toBeVisible();
-    expect(forbidden).toEqual([]);
+    if (network) await expect.poll(() => [...forbidden].sort()).toEqual([api + '/network/assets', api + '/network/pipelines']);
+    else expect(forbidden).toEqual([]);
     expect(companyReads).toBe(overview ? 1 : 0);
   });
 }
@@ -1802,4 +1805,216 @@ test('company Overview distinguishes unavailable, zero and delayed results', asy
   await picker(page).selectOption(alpha);
   release();
   await expect(inventoryNumbers(page)).toHaveText(['1', '1', '1', '0', '1']);
+});
+
+const companyScope = 'company:10';
+const represented = Array.from({ length: 22 }, (_, i) => ({
+  scopeId: 'pipeline-system:' + (i + 10), label: 'Represented ' + (i + 1), latestPublishedRevision: i === 0 ? revision : null,
+}));
+const companyContext = (ids: string[]) => ({
+  ...context(companyScope), systemContexts: represented.filter(row => ids.includes(row.scopeId)),
+});
+async function companySession(page: Page) {
+  await page.route('**' + api + '/me/company-operating-scopes*', route => route.fulfill({ json: {
+    items: [{ scopeId: companyScope, label: 'Synthetic company', network: true, overviewInventory: false }], nextAfterId: null,
+  } }));
+}
+function companyPage<T extends { pipelineId?: string; assetId?: string; systemScopeId?: string; systemScopeIds?: string[] }>(rows: T[], after: string | null) {
+  const offset = Number(after ?? 0);
+  const items = rows.slice(offset, offset + 50);
+  const ids = items.flatMap(row => row.systemScopeIds ?? (row.systemScopeId ? [row.systemScopeId] : []));
+  const last = items.at(-1);
+  return { ...companyContext(ids), items, nextAfterId: offset + 50 < rows.length ? last?.pipelineId ?? last?.assetId?.split(':')[1] : null };
+}
+test('company GIS traverses 102 routes and 53 facilities, filters membership and recovers one geometry', async ({ page }) => {
+  await companySession(page);
+  const pipelines = Array.from({ length: 102 }, (_, i) => ({ ...mapPipeline(String(i + 1), 'Company route ' + (i + 1)), systemScopeId: represented[i % 22].scopeId }));
+  const assets = Array.from({ length: 53 }, (_, i) => ({
+    ...facility, assetId: 'facility:' + (i + 1), code: 'C' + (i + 1), label: 'Company facility ' + (i + 1),
+    facilityTypeCode: i === 1 ? 'TERMINAL' : 'STATION', location: i === 52 ? null : { latitudeDeg: 34 + i / 1000, longitudeDeg: 2 + i / 1000 },
+    systemScopeIds: i === 0 ? [represented[0].scopeId, represented[1].scopeId] : [represented[i % 22].scopeId],
+  }));
+  const listCursors: (string | null)[] = [], assetCursors: (string | null)[] = [], reads: string[] = [];
+  let active = 0, peak = 0, bytes = 0;
+  await page.route('**' + api + '/network/pipelines?*', route => {
+    const url = new URL(route.request().url());
+    expect(url.searchParams.get('scopeId')).toBe(companyScope);
+    const after = url.searchParams.get('afterId'); listCursors.push(after);
+    return route.fulfill({ json: companyPage(pipelines, after) });
+  });
+  await page.route('**' + api + '/network/assets?*', route => {
+    const after = new URL(route.request().url()).searchParams.get('afterId'); assetCursors.push(after);
+    return route.fulfill({ json: companyPage(assets, after) });
+  });
+  await page.route('**' + api + '/network/assets/*?*', route => {
+    const id = decodeURIComponent(new URL(route.request().url()).pathname.split('/').at(-1)!);
+    const asset = assets.find(row => row.assetId === id)!;
+    return route.fulfill({ json: { ...companyContext(asset.systemScopeIds), asset } });
+  });
+  await page.route('**' + api + '/network/pipelines/*/geometry?*', async route => {
+    const id = new URL(route.request().url()).pathname.split('/').at(-2)!;
+    const item = pipelines[Number(id) - 1];
+    reads.push(id); active++; peak = Math.max(peak, active);
+    try {
+      if (id === '102' && reads.filter(value => value === id).length === 1) return await route.fulfill({ status: 503 });
+      const geometry = { ...routeGeometry(companyScope, item, id === '100' ? [] :
+        [mapSegment(id, 'Company reach ' + id, [2 + Number(id) / 1000, 2.1 + Number(id) / 1000])]),
+        ...companyContext([item.systemScopeId]), horizontalReference: id === '101' ? 'EPSG:2154' : id === '1' ? null : 'EPSG:4326' };
+      const body = JSON.stringify(geometry); bytes += Buffer.byteLength(body);
+      await route.fulfill({ contentType: 'application/json', body });
+    } finally { active--; }
+  });
+  const graphs: string[] = [];
+  page.on('request', request => { if (new URL(request.url()).pathname === api + '/network/graph') graphs.push(request.url()); });
+  await signIn(page);
+  await picker(page).selectOption(companyScope);
+  const started = Date.now();
+  await page.getByRole('link', { name: 'Open company map' }).click();
+  const map = page.getByRole('region', { name: 'Geographic pipeline map' });
+  await expect(map.locator('.gis-route-label').first()).toBeVisible();
+  const usableMs = Date.now() - started;
+  await expect.poll(() => reads.length).toBe(102);
+  await expect(page.getByText('Showing 99 of 102 routes.')).toBeVisible();
+  await expect(map.locator('.gis-facility')).toHaveCount(52);
+  await page.getByText('Map details', { exact: true }).click();
+  await expect(page.getByText('Read failed or denied: 1', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Retry', exact: true }).click();
+  await expect(page.getByText('Displayed: 100', { exact: true })).toBeVisible();
+  await expect(map.locator('.gis-route-label')).toHaveCount(100);
+  const finalMs = Date.now() - started;
+  expect(listCursors).toEqual([null, '50', '100']);
+  expect(assetCursors).toEqual([null, '50']);
+  expect(reads).toHaveLength(103);
+  expect(new Set(reads).size).toBe(102);
+  expect(peak).toBeLessThanOrEqual(4);
+  expect(graphs).toEqual([]);
+  console.log('R07.4.5 controlled company workload', { pipelines: 102, systems: 22, facilities: 53, displayed: 100, unavailable: 2, listRequests: listCursors.length, assetRequests: assetCursors.length, geometryRequests: reads.length, peak, decodedGeometryBodyBytes: bytes, usableMs, finalMs });
+  const filter = page.getByRole('combobox', { name: 'Represented pipeline systems' });
+  await expect(filter.locator('option')).toHaveCount(23);
+  await choosePipeline(page).selectOption('1');
+  await filter.selectOption(represented[1].scopeId);
+  await expect(choosePipeline(page)).toHaveValue('');
+  await expect(map.getByRole('link', { name: 'Station: Company facility 1' })).toHaveCount(1);
+  await expect(choosePipeline(page).locator('option[value="1"]')).toHaveCount(0);
+  await choosePipeline(page).selectOption('2');
+  await page.getByRole('link', { name: 'Pipeline information', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Company route 2' })).toBeVisible();
+  await expect(page.getByText('Represented 2', { exact: true }).last()).toBeVisible();
+  await page.getByRole('link', { name: 'Elevation', exact: true }).click();
+  await expect(page.getByRole('combobox', { name: 'Pipeline', exact: true })).toHaveValue('2');
+  await page.getByRole('link', { name: 'Map', exact: true }).last().click();
+  await expect(map.getByRole('link', { name: 'Station: Company facility 1' })).toHaveCount(1);
+  await map.getByRole('link', { name: 'Station: Company facility 1' }).press('Enter');
+  await expect(page.getByRole('heading', { name: 'Company facility 1' })).toBeVisible();
+  await expect(page.getByText('Represented 1', { exact: true }).last()).toBeVisible();
+  await expect(page.getByText('Represented 2', { exact: true }).last()).toBeVisible();
+});
+
+for (const denyAt of ['list', 'continuation', 'geometry', 'detail'] as const) {
+  test('company Network denial clears authority at ' + denyAt, async ({ page }) => {
+    await companySession(page);
+    const item = { ...mapPipeline('1', 'Protected route'), systemScopeId: represented[0].scopeId };
+    let denial = false;
+    await page.route('**' + api + '/network/pipelines?*', route => {
+      const after = new URL(route.request().url()).searchParams.get('afterId');
+      if (denyAt === 'list' || (denyAt === 'continuation' && after)) { denial = true; return route.fulfill({ status: 403 }); }
+      return route.fulfill({ json: { ...companyContext([item.systemScopeId]), items: [item], nextAfterId: denyAt === 'continuation' ? '1' : null } });
+    });
+    await page.route('**' + api + '/network/assets?*', route => route.fulfill({ json: { ...companyContext([]), items: [], nextAfterId: null } }));
+    await page.route('**' + api + '/network/pipelines/*/geometry?*', route => {
+      if (denyAt === 'geometry') { denial = true; return route.fulfill({ status: 403 }); }
+      return route.fulfill({ json: { ...routeGeometry(companyScope, item, [mapSegment('1', 'Protected reach', [2, 3])]), ...companyContext([item.systemScopeId]) } });
+    });
+    await page.route('**' + api + '/network/assets/*?*', route => { denial = true; return route.fulfill({ status: 403 }); });
+    await signIn(page);
+    await picker(page).selectOption(companyScope);
+    if (denyAt === 'detail') {
+      await page.evaluate(() => { history.pushState(null, '', '/network/assets/facility:999'); window.dispatchEvent(new PopStateEvent('popstate')); });
+    } else await page.getByRole('link', { name: 'Open company map' }).click();
+    await expect(page.getByRole('alert')).toHaveText('Access to operating scopes was denied.');
+    expect(denial).toBe(true);
+    await expect(page.locator('.gis-facility, .gis-route-label')).toHaveCount(0);
+    await expect(picker(page).locator('option[value="company:10"]')).toHaveCount(0);
+    await expect(picker(page)).toHaveValue('');
+  });
+}
+
+test('rejects company geometry with mismatched system membership and retains verified routes', async ({ page }) => {
+  await companySession(page);
+  const items = [
+    { ...mapPipeline('1', 'Verified route'), systemScopeId: represented[0].scopeId },
+    { ...mapPipeline('2', 'Mismatched route'), systemScopeId: represented[1].scopeId },
+  ];
+  await page.route('**' + api + '/network/pipelines?*', route => route.fulfill({ json: {
+    ...companyContext(items.map(row => row.systemScopeId)), items, nextAfterId: null,
+  } }));
+  await page.route('**' + api + '/network/assets?*', route => route.fulfill({ json: { ...companyContext([]), items: [], nextAfterId: null } }));
+  await page.route('**' + api + '/network/pipelines/*/geometry?*', route => {
+    const id = new URL(route.request().url()).pathname.split('/').at(-2)!;
+    const item = { ...items[Number(id) - 1], systemScopeId: represented[0].scopeId };
+    return route.fulfill({ json: { ...routeGeometry(companyScope, item, [mapSegment(id, 'Reach ' + id, [2, 3])]), ...companyContext([item.systemScopeId]) } });
+  });
+  await signIn(page);
+  await picker(page).selectOption(companyScope);
+  await page.getByRole('link', { name: 'Open company map' }).click();
+  await expect(page.getByText('Showing 1 of 2 routes.')).toBeVisible();
+  await page.getByText('Map details', { exact: true }).click();
+  await expect(page.getByText('Read failed or denied: 1', { exact: true })).toBeVisible();
+  await expect(page.locator('.gis-route-label')).toHaveCount(1);
+});
+
+for (const defect of ['repeat final page', 'missing context', 'wrong scope', 'duplicate IDs'] as const) {
+  test('rejects malformed company pipeline page: ' + defect, async ({ page }) => {
+    await companySession(page);
+    const item = { ...mapPipeline('1', 'Current route'), systemScopeId: represented[0].scopeId };
+    await page.route('**' + api + '/network/pipelines?*', route => {
+      const after = new URL(route.request().url()).searchParams.get('afterId');
+      const payload = { ...companyContext([item.systemScopeId]), items: [item], nextAfterId: null as string | null };
+      if (defect === 'repeat final page' && !after) payload.nextAfterId = '1';
+      if (defect === 'missing context') payload.systemContexts = [];
+      if (defect === 'wrong scope') payload.scopeId = 'company:20';
+      if (defect === 'duplicate IDs') payload.items = [item, item];
+      return route.fulfill({ json: payload });
+    });
+    await page.route('**' + api + '/network/assets?*', route => route.fulfill({ json: { ...companyContext([]), items: [], nextAfterId: null } }));
+    await page.route('**' + api + '/network/pipelines/*/geometry?*', route => route.fulfill({ json: { ...routeGeometry(companyScope, item, []), ...companyContext([item.systemScopeId]) } }));
+    await signIn(page);
+    await picker(page).selectOption(companyScope);
+    await page.getByRole('link', { name: 'Open company map' }).click();
+    await expect(page.getByRole('alert')).toHaveText('Workspace data could not be loaded.');
+    await expect(page.locator('.gis-route-label')).toHaveCount(0);
+  });
+}
+
+test('discards a late company geometry when switching to an authorized system', async ({ page }) => {
+  await companySession(page);
+  const item = { ...mapPipeline('1', 'Late company route'), systemScopeId: represented[0].scopeId };
+  let release!: () => void;
+  const delayed = new Promise<void>(resolve => { release = resolve; });
+  let settled!: () => void;
+  const finished = new Promise<void>(resolve => { settled = resolve; });
+  await page.route('**' + api + '/network/pipelines?*', route => {
+    const scope = new URL(route.request().url()).searchParams.get('scopeId')!;
+    return route.fulfill({ json: scope === companyScope ? { ...companyContext([item.systemScopeId]), items: [item], nextAfterId: null } : { ...context(scope), items: [], nextAfterId: null } });
+  });
+  await page.route('**' + api + '/network/assets?*', route => {
+    const scope = new URL(route.request().url()).searchParams.get('scopeId')!;
+    return route.fulfill({ json: scope === companyScope ? { ...companyContext([]), items: [], nextAfterId: null } : { ...context(scope), items: [], nextAfterId: null } });
+  });
+  await page.route('**' + api + '/network/pipelines/*/geometry?*', async route => {
+    await delayed;
+    try { await route.fulfill({ json: { ...routeGeometry(companyScope, item, [mapSegment('1', 'Late reach', [2, 3])]), ...companyContext([item.systemScopeId]) } }); }
+    catch { /* aborted */ } finally { settled(); }
+  });
+  await signIn(page);
+  await picker(page).selectOption(companyScope);
+  const started = page.waitForRequest(request => new URL(request.url()).pathname.endsWith('/geometry'));
+  await page.getByRole('link', { name: 'Open company map' }).click();
+  await started;
+  await picker(page).selectOption(beta);
+  release();
+  await finished;
+  await expect(page.getByText('No pipelines for this operating scope.')).toBeVisible();
+  await expect(page.getByText('Late company route', { exact: true })).toHaveCount(0);
+  await expect(page.locator('.gis-route-label')).toHaveCount(0);
 });

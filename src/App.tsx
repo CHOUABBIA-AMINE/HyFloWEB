@@ -106,15 +106,16 @@ export function App() {
     void navigate('/login', { replace: true });
   };
 
-  const guardNetwork = (child: ReactNode) => operatingScopes.selected?.kind === 'company'
-    ? <CompanyNetworkUnavailable /> : child;
+  const guardNetwork = (child: ReactNode, engineering = false) => operatingScopes.selected?.kind === 'company' &&
+    (!operatingScopes.selected.network || engineering) ? <CompanyNetworkUnavailable /> : child;
 
   const changeScope = (id: string) => {
     if (!demoMode) {
       if (id === operatingScopes.selectedId || !operatingScopes.items.some(item => item.scopeId === id)) return;
       if (id.startsWith('company:') && (location.pathname.startsWith('/network') || location.pathname === '/engineering')) {
         void navigate('/overview', { replace: true });
-      } else if (operatingScopes.selectedId && matchPath('/network/pipelines/:pipelineId', window.location.pathname)) {
+      } else if (operatingScopes.selectedId && (matchPath('/network/pipelines/:pipelineId', window.location.pathname) ||
+        (operatingScopes.selectedId.startsWith('company:') && location.pathname === '/network'))) {
         void navigate('/network?view=map', { replace: true });
       } else if (matchPath('/network/assets/:id', window.location.pathname)) {
         void navigate('/network', { replace: true });
@@ -148,7 +149,7 @@ export function App() {
           {!demoMode && <Route path="network/pipelines/:pipelineId" element={guardNetwork(<ApiPipelineInformation />)} />}
           <Route path="network/assets" element={demoMode ? <Network assetsOnly /> : guardNetwork(<ApiAssetRegister />)} />
           <Route path="network/assets/:id" element={demoMode ? <AssetRecord /> : guardNetwork(<ApiAssetDetail />)} />
-          <Route path="engineering" element={demoMode ? <Engineering /> : guardNetwork(<ApiAssetRegister engineering />)} />
+          <Route path="engineering" element={demoMode ? <Engineering /> : guardNetwork(<ApiAssetRegister engineering />, true)} />
           {demoMode && <>
             <Route path="operations" element={<Operations />} />
             <Route path="work" element={<Work />} />

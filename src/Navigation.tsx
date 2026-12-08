@@ -47,11 +47,12 @@ export function activeGroup(pathname: string) {
   ))?.id;
 }
 
-export function Navigation({ demoMode, hasScope, companyScope, companyOverview, t, expanded, onToggle, onNavigate }: {
+export function Navigation({ demoMode, hasScope, companyScope, companyOverview, companyNetwork, t, expanded, onToggle, onNavigate }: {
   demoMode: boolean;
   hasScope: boolean;
   companyScope?: boolean;
   companyOverview?: boolean;
+  companyNetwork?: boolean;
   t: Translate;
   expanded?: string;
   onToggle: (id: string) => void;
@@ -59,7 +60,7 @@ export function Navigation({ demoMode, hasScope, companyScope, companyOverview, 
 }) {
   const menuId = useId();
   const visibleEntries = demoMode ? entries : apiEntries.filter((entry) =>
-    companyScope ? entry.label === 'scopeRegister' || (companyOverview && entry.label === 'overview') :
+    companyScope ? entry.label === 'scopeRegister' || (companyOverview && entry.label === 'overview') || (companyNetwork && entry.label === 'network') :
       hasScope || entry.label === 'overview' || entry.label === 'scopeRegister');
   function destination({ path, label, icon: ItemIcon, end }: Destination) {
     return (
@@ -83,7 +84,7 @@ export function Navigation({ demoMode, hasScope, companyScope, companyOverview, 
               aria-label={t(label)} title={t(label)} onClick={() => onToggle(id)}>
               <GroupIcon className="nav-icon" aria-hidden /><span>{t(label)}</span><ExpandMore className="nav-chevron" aria-hidden />
             </button>
-            <div className="nav-children" id={controls} hidden={!open}>{children.map(destination)}</div>
+            <div className="nav-children" id={controls} hidden={!open}>{children.map(item => destination(companyScope && item.path === '/network' ? { ...item, path: '/network', label: 'networkMap' } : item))}</div>
           </div>
         );
       })}

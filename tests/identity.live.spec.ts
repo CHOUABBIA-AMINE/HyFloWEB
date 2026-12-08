@@ -514,7 +514,7 @@ test('@company verifies real company capability and Overview', async ({ page }) 
   const numbers = page.getByRole('region', { name: 'Network inventory' }).locator('strong, dd');
   if (overview) await expect(numbers).toHaveText(['2', '2', '1', '0', '1']);
   else await expect(page.getByRole('alert')).toHaveText('Company Overview is unavailable to your account.');
-  await expect(page.getByRole('button', { name: 'Network', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Network', exact: true })).toHaveCount(network ? 1 : 0);
   if (mode === 'revoke') {
     const signal = process.env.HYFLO_R744_SIGNAL;
     if (!signal) throw new Error('Missing isolated revocation signal');
@@ -536,4 +536,88 @@ test('@company verifies real company capability and Overview', async ({ page }) 
   } else {
     expect(requests).toEqual(overview ? [identityPath + '/overview/inventory'] : []);
   }
+});
+
+test('@giscompany real company GIS, multi-page membership and revocation', async ({ page }) => {
+  const mode = process.env.HYFLO_R745_MODE;
+  expect(['network', 'both', 'revoke']).toContain(mode);
+  await page.goto('/overview');
+  const discovery = responseFor(page, '/me/company-operating-scopes', 'GET');
+  await signIn(page, smokePassword());
+  const response = await discovery;
+  expect(response.status()).toBe(200);
+  const { items } = await response.json();
+  expect(items).toHaveLength(1);
+  const company = items[0];
+  expect(company).toMatchObject({ network: true, overviewInventory: mode === 'both' });
+  const picker = page.getByRole('combobox', { name: 'Operating scope' });
+  await picker.selectOption(company.scopeId);
+  const seen: Record<string, number> = {};
+  let active = 0, peak = 0, geometryBytes = 0;
+  const tracked = new Set<Request>();
+  const geometryResponses: Promise<void>[] = [];
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (url.searchParams.get('scopeId') !== company.scopeId || !url.pathname.startsWith(identityPath + '/network/')) return;
+    const key = url.pathname.endsWith('/geometry') ? 'geometry' : url.pathname.slice(identityPath.length);
+    seen[key] = (seen[key] ?? 0) + 1;
+    if (key === 'geometry') { tracked.add(request); active++; peak = Math.max(peak, active); }
+  });
+  const settled = (request: Request) => { if (tracked.delete(request)) active--; };
+  page.on('requestfinished', settled); page.on('requestfailed', settled);
+  page.on('response', response => {
+    const url = new URL(response.url());
+    if (url.searchParams.get('scopeId') === company.scopeId && url.pathname.endsWith('/geometry') && response.ok()) {
+      geometryResponses.push(response.body().then(body => { geometryBytes += body.length; }));
+    }
+  });
+  const started = Date.now();
+  await page.getByRole('link', { name: 'Open company map' }).click();
+  const map = page.getByRole('region', { name: 'Geographic pipeline map' });
+  await expect(map.locator('.gis-route-label').first()).toBeVisible();
+  const usableMs = Date.now() - started;
+  await expect(page.getByText('Showing 51 of 52 routes.')).toBeVisible({ timeout: 20000 });
+  await expect(map.locator('.gis-route-label')).toHaveCount(51);
+  await expect(map.locator('.gis-facility')).toHaveCount(51);
+  await expect.poll(() => active).toBe(0);
+  await Promise.all(geometryResponses);
+  expect(seen).toEqual({ '/network/pipelines': 2, '/network/assets': 2, geometry: 52 });
+  expect(peak).toBeLessThanOrEqual(4);
+  const timing = await page.evaluate(scope => performance.getEntriesByType('resource')
+    .filter((entry): entry is PerformanceResourceTiming => entry instanceof PerformanceResourceTiming &&
+      entry.name.includes('/geometry?') && new URL(entry.name).searchParams.get('scopeId') === scope)
+    .reduce((acc, entry) => ({ encoded: acc.encoded + entry.encodedBodySize, decoded: acc.decoded + entry.decodedBodySize, transfer: acc.transfer + entry.transferSize }), { encoded: 0, decoded: 0, transfer: 0 }), company.scopeId);
+  console.log('R07.4.5 live company workload', { mode, pipelines: 52, systems: 22, facilities: 53, displayed: 51, omitted: 1, seen, peak, decodedGeometryBodyBytes: geometryBytes, resourceTiming: timing, usableMs, finalMs: Date.now() - started });
+  const filter = page.getByRole('combobox', { name: 'Represented pipeline systems' });
+  await expect(filter.locator('option')).toHaveCount(23);
+  await filter.selectOption({ label: 'R07 Beta' });
+  await expect(map.getByRole('link', { name: 'Station: R07 station' })).toHaveCount(1);
+  const pipeline = page.getByRole('combobox', { name: 'Pipeline', exact: true });
+  await pipeline.selectOption({ label: 'R0745 pipeline 1' });
+  if (mode === 'revoke') {
+    const signal = process.env.HYFLO_R745_SIGNAL;
+    if (!signal) throw new Error('Missing isolated GIS revocation signal');
+    await writeFile(signal + '.request', 'revoke', { flag: 'wx' });
+    await expect.poll(async () => { try { await access(signal + '.done'); return true; } catch { return false; } }, { timeout: 5000 }).toBe(true);
+    const denied = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/geometry') &&
+      new URL(response.url()).searchParams.get('scopeId') === company.scopeId && response.status() === 403);
+    await page.getByRole('link', { name: 'Pipeline information', exact: true }).click();
+    expect((await denied).status()).toBe(403);
+    await expect(page.getByRole('alert')).toHaveText('Access to operating scopes was denied.');
+    await expect(map).toHaveCount(0);
+    const refreshed = responseFor(page, '/me/company-operating-scopes', 'GET');
+    await page.getByRole('button', { name: 'Retry' }).click();
+    expect(await (await refreshed).json()).toEqual({ items: [], nextAfterId: null });
+    return;
+  }
+  await page.getByRole('link', { name: 'Pipeline information', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'R0745 pipeline 1' })).toBeVisible();
+  await expect(page.getByText('No published system revision', { exact: false })).toBeVisible();
+  await page.getByRole('link', { name: 'Elevation', exact: true }).click();
+  await expect(pipeline).toHaveValue(await pipeline.locator('option', { hasText: 'R0745 pipeline 1' }).getAttribute('value') ?? '');
+  // The same real company selector may not reveal a nonexistent facility.
+  const denied = page.waitForResponse(response => decodeURIComponent(new URL(response.url()).pathname).endsWith('/assets/facility:9223372036854775807'));
+  await page.evaluate(() => { history.pushState(null, '', '/network/assets/facility:9223372036854775807'); window.dispatchEvent(new PopStateEvent('popstate')); });
+  expect((await denied).status()).toBe(403);
+  await expect(page.getByRole('alert')).toHaveText('Access to operating scopes was denied.');
 });

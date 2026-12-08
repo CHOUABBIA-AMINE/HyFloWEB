@@ -174,8 +174,8 @@ async function readLayer<T>(name: string, signal: AbortSignal): Promise<T> {
   return data;
 }
 
-export function NetworkGisMap({ route, facilities = noFacilities, selected, onSelect, t }: {
-  route: RouteLines; facilities?: FacilityMarker[]; selected?: string; onSelect?: (id: string) => void; t: Translate;
+export function NetworkGisMap({ route, facilities = noFacilities, selected, onSelect, company = false, t }: {
+  company?: boolean; route: RouteLines; facilities?: FacilityMarker[]; selected?: string; onSelect?: (id: string) => void; t: Translate;
 }) {
   const navigate = useNavigate();
   // Keep a session refresh from rebuilding the map when the locale is unchanged.
@@ -564,7 +564,7 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, onSe
         <button type="button" disabled={!ready || rendererError} onClick={() => mapRef.current?.zoomIn({ duration: 0 })}>{t('gisZoomIn')}</button>
         <button type="button" disabled={!ready || rendererError} onClick={() => mapRef.current?.zoomOut({ duration: 0 })}>{t('gisZoomOut')}</button>
         <button type="button" disabled={mapUnavailable || (!showPipelines && !showFacilities)}
-          onClick={() => fitPositions.current?.(visiblePositions(route, facilities, visibility))}>{t('gisFitSystem')}</button>
+          onClick={() => fitPositions.current?.(visiblePositions(route, facilities, visibility))}>{t(company ? 'companyFitRoutes' : 'gisFitSystem')}</button>
         <button type="button" disabled={mapUnavailable || !showPipelines || !selectedFeatures.length}
           onClick={() => fitPositions.current?.(selectedFeatures.flatMap(({ geometry }) => geometry.coordinates))}>
           {t('gisFit')}
