@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 
 import type { Translate } from './i18n';
 import { NetworkGisMap, type FacilityMarker, type RouteLines } from './NetworkGisMap';
@@ -21,7 +21,6 @@ export function NetworkSystemMap({ routes, assets, assetLink, selected, onSelect
   facilityIncomplete: boolean;
   t: Translate;
 }) {
-  const [preview, setPreview] = useState(false);
   const markers = useMemo(() => {
     const result: FacilityMarker[] = [];
     for (const asset of assets) {
@@ -36,18 +35,13 @@ export function NetworkSystemMap({ routes, assets, assetLink, selected, onSelect
     }
     return result;
   }, [assets, assetLink]);
-  const { lines, hasUnknown, displayed, unavailable, unreferenced, budget } = useMemo(() => {
+  const { lines, displayed, unavailable, budget } = useMemo(() => {
     const features: RouteLines['features'] = [];
-    let pointCount = 0, displayed = 0, unavailable = 0, unreferenced = 0, budget = 0;
-    let hasUnknown = false;
+    let pointCount = 0, displayed = 0, unavailable = 0, budget = 0;
     for (const route of routes) {
       const reference = routeReference(route);
       const lines = reference === 'unsupported' ? null : geographicRouteLines(route);
       if (!lines) { unavailable++; continue; }
-      if (reference === 'unknown') {
-        hasUnknown = true;
-        if (!preview) { unreferenced++; continue; }
-      }
       const size = lines.features.reduce((sum, feature) => sum + feature.geometry.coordinates.length, 0);
       if (pointCount + size > renderPointLimit) { budget++; continue; }
       pointCount += size;
@@ -58,8 +52,8 @@ export function NetworkSystemMap({ routes, assets, assetLink, selected, onSelect
       })));
     }
     const lines: RouteLines = { type: 'FeatureCollection', features };
-    return { lines, hasUnknown, displayed, unavailable, unreferenced, budget };
-  }, [routes, preview]);
+    return { lines, displayed, unavailable, budget };
+  }, [routes]);
 
   const hasMap = lines.features.length > 0 || markers.length > 0;
   const omitted = Math.max(0, eligible - displayed);
@@ -72,8 +66,6 @@ export function NetworkSystemMap({ routes, assets, assetLink, selected, onSelect
     coverage,
     pending > 0 ? t('gisLoadingRoutes') : '',
     eligible > 0 && displayed === 0 && pending === 0 ? t('gisNoRoutesShown') : '',
-    unreferenced > 0 ? t(unreferenced === 1 ? 'gisCanPreviewOne' : 'gisCanPreviewRoutes')
-      .replace('{count}', String(unreferenced)) : '',
     approximate ? t('gisApproximateVisible') : '',
     eligible === 0 && !hasMap ? t('gisNoFacilityLocations') : '',
   ].filter(Boolean).join(' ');
@@ -81,18 +73,14 @@ export function NetworkSystemMap({ routes, assets, assetLink, selected, onSelect
     [t('gisPending'), pending],
     [t('gisFailed'), failed],
     [t('gisUnavailableRoutes'), unavailable],
-    [t('gisUnreferenced'), unreferenced],
     [t('gisBudget'), budget],
   ] as const;
   const eligibleFacilities = assets.filter(asset => ['STATION', 'TERMINAL'].includes(asset.facilityTypeCode)).length;
   if (!eligible && !eligibleFacilities && !hasMap) return null;
   return (
     <section className="panel system-map" aria-label={t('gisSystemMap')}>
-      {(status || hasUnknown) && <div className="gis-reference gis-map-status">
+      {status && <div className="gis-reference gis-map-status">
         <p role="status">{status}</p>
-        {hasUnknown && <button type="button" onClick={() => setPreview(!preview)}>
-          {t(preview ? 'gisReset' : 'gisPreview')}
-        </button>}
       </div>}
       <details className="gis-map-details">
         <summary>{t('gisMapDetails')}</summary>
@@ -106,7 +94,7 @@ export function NetworkSystemMap({ routes, assets, assetLink, selected, onSelect
         </ul>}
         {eligibleFacilities > 0 && <p>{t('gisFacilities')}: {markers.length}/{eligibleFacilities}
           {facilityIncomplete ? ' · ' + t('gisFacilityPartial') : ''}</p>}
-        {hasUnknown && <p>{t('gisPreviewWarning')}</p>}
+        {approximate && <p>{t('gisApproximateReference')}</p>}
       </details>
       {hasMap && <NetworkGisMap route={lines} facilities={markers} selected={selected} onSelect={onSelect} t={t} />}
     </section>

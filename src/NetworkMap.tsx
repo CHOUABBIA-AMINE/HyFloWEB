@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 
 import type { Language, Translate } from './i18n';
 import { NetworkGisMap, type RouteLines } from './NetworkGisMap';
@@ -75,7 +75,6 @@ export function NetworkMap({ route, language, t, localOnly = false }: {
   route: RouteGeometry; language: Language; t: Translate; localOnly?: boolean;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const [preview, setPreview] = useState(false);
   const { segments } = route;
   const drawable = segments.filter(canDraw);
   const hasRoute = drawable.length > 0;
@@ -83,7 +82,7 @@ export function NetworkMap({ route, language, t, localOnly = false }: {
 
   const lines = useMemo(() => geographicRouteLines(route), [route]);
   const reference = routeReference(route);
-  const gis = !localOnly && (reference === 'supported' || (reference === 'unknown' && preview)) ? lines : null;
+  const gis = !localOnly && reference !== 'unsupported' ? lines : null;
 
   useEffect(() => {
     const context = canvas.current?.getContext('2d');
@@ -99,15 +98,14 @@ export function NetworkMap({ route, language, t, localOnly = false }: {
       <h2><bdi>{route.pipeline.label}</bdi></h2>
       <p className="network-reference">{t('mapDatum')} <bdi>{route.horizontalReference ?? t('mapUnknownDatum')}</bdi></p>
       {hasRoute && (!lines || reference === 'unsupported') && <p role="status">{t('gisUnsupported')}</p>}
-      {!localOnly && hasRoute && reference === 'unknown' && lines && (
+      {gis && reference === 'unknown' && (
         <>
           <div className="gis-reference gis-map-status">
-            <p role="status">{t(preview ? 'gisApproximateVisible' : 'gisCanPreviewOne')}</p>
-            <button type="button" onClick={() => setPreview(!preview)}>{t(preview ? 'gisReset' : 'gisPreview')}</button>
+            <p role="status">{t('gisApproximateVisible')}</p>
           </div>
           <details className="gis-map-details">
             <summary>{t('gisMapDetails')}</summary>
-            <p>{t('gisPreviewWarning')}</p>
+            <p>{t('gisApproximateReference')}</p>
           </details>
         </>
       )}
