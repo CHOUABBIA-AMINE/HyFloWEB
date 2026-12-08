@@ -370,9 +370,17 @@ test('@r07 verifies and measures the live GIS handover', async ({ page, browser 
   page.on('request', request => {
     if (new URL(request.url()).hostname === 'gibs.earthdata.nasa.gov') onlineRequests.push(request.url());
   });
-  await expect(online).toBeDisabled();
-  await expect(page.getByText('VITE_HYFLO_ONLINE_SATELLITE=true', { exact: false })).toBeVisible();
+  await expect(online).toBeEnabled();
   const standard = page.getByRole('button', { name: 'Standard', exact: true });
+  await online.click();
+  const confirmOnline = page.getByRole('button', { name: 'Load online imagery' });
+  await expect(confirmOnline).toBeVisible();
+  await expect(standard).toHaveAttribute('aria-pressed', 'true');
+  expect(onlineRequests).toEqual([]);
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(confirmOnline).toHaveCount(0);
+  await expect(standard).toHaveAttribute('aria-pressed', 'true');
+  expect(onlineRequests).toEqual([]);
   const satellite = page.getByRole('button', { name: 'Satellite (Local)', exact: true });
   await expect(standard).toHaveAttribute('aria-pressed', 'true');
   await satellite.click();

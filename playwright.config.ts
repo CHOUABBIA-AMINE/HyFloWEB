@@ -18,7 +18,6 @@ export default defineConfig({
     {
       command: 'vite build --mode api --outDir dist-api && vite preview --mode api --outDir dist-api --host 127.0.0.1 --port 4174 --strictPort',
       url: 'http://127.0.0.1:4174',
-      env: { VITE_HYFLO_ONLINE_SATELLITE: 'true' },
     },
   ],
 });

@@ -110,7 +110,6 @@ const messages = {
   gisStandard: ['Standard', 'Standard', 'قياسية'],
   gisSatelliteLocal: ['Satellite (Local)', 'Satellite (local)', 'صور الأقمار الصناعية (محلية)'],
   gisSatelliteOnline: ['Satellite (Online)', 'Satellite (en ligne)', 'صور الأقمار الصناعية (عبر الإنترنت)'],
-  gisOnlineDisabled: ['To enable online imagery for development, set VITE_HYFLO_ONLINE_SATELLITE=true and restart or rebuild the frontend.', 'Pour activer l’imagerie en ligne en développement, définissez VITE_HYFLO_ONLINE_SATELLITE=true et redémarrez ou reconstruisez le frontend.', 'لتفعيل الصور عبر الإنترنت في التطوير، اضبط VITE_HYFLO_ONLINE_SATELLITE=true ثم أعد تشغيل الواجهة أو بناءها.'],
   gisOnlineNotice: ['NASA GIBS receives the tile indices and network metadata, which can reveal the area you view. Use only synthetic or approved non-sensitive areas.', 'NASA GIBS reçoit les indices de tuiles et les métadonnées réseau, qui peuvent révéler la zone consultée. Utilisez uniquement des zones synthétiques ou non sensibles approuvées.', 'تتلقى NASA GIBS فهارس البلاطات وبيانات الشبكة، مما قد يكشف المنطقة المعروضة. استخدم مناطق اصطناعية أو غير حساسة ومعتمدة فقط.'],
   gisOnlineActivate: ['Load online imagery', 'Charger l’imagerie en ligne', 'تحميل الصور عبر الإنترنت'],
   gisOnlineCancel: ['Cancel', 'Annuler', 'إلغاء'],

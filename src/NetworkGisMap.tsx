@@ -31,7 +31,6 @@ const basePath = import.meta.env.BASE_URL + 'maps/natural-earth/';
 const satellitePath = import.meta.env.BASE_URL + 'maps/satellite/';
 const satelliteLayer = 'satellite-raster';
 const satelliteProtocols = { local: 'hyflosatellite', online: 'hyfloonlinesatellite' };
-const onlineEnabled = import.meta.env.VITE_HYFLO_ONLINE_SATELLITE === 'true';
 const onlineBase = 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/BlueMarble_ShadedRelief_Bathymetry/default/GoogleMapsCompatible_Level8/';
 const onlineCoverage: Pick<SatelliteManifest, 'minZoom' | 'maxZoom' | 'bounds'> = {
   minZoom: 0, maxZoom: 8, bounds: [-180, -85.05112878, 180, 85.05112878],
@@ -112,7 +111,6 @@ let satelliteProtocolRegistered = false;
 function registerSatelliteProtocol(addProtocol: typeof import('maplibre-gl').addProtocol) {
   if (satelliteProtocolRegistered) return;
   for (const mode of ['local', 'online'] as const) {
-    if (mode === 'online' && !onlineEnabled) continue;
     addProtocol(satelliteProtocols[mode], async (request, controller) => {
       const match = /^[a-z]+:\/\/tiles\/([1-9]\d*)\/(0|[1-9]\d*)\/(0|[1-9]\d*)\/(0|[1-9]\d*)\.jpg$/.exec(request.url);
       if (!match) throw new Error('Invalid satellite tile path');
@@ -282,7 +280,6 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, onSe
           if (instance.getLayer('pipeline-casing')) instance.setLayoutProperty('pipeline-casing', 'visibility', 'none');
         };
         switchBasemap.current = (mode) => {
-          if (mode === 'online' && !onlineEnabled) return;
           stopImagery();
           restoreStandard();
           setConfirmOnline(false);
@@ -531,10 +528,8 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, onSe
           disabled={imageryMode === 'local' && (basemap === 'loading' || basemap === 'unavailable')}
           onClick={() => { if (!satelliteActive || imageryMode !== 'local') switchBasemap.current?.('local'); }}>{t('gisSatelliteLocal')}</button>
         <button type="button" aria-pressed={satelliteActive && imageryMode === 'online'}
-          disabled={!onlineEnabled}
           onClick={() => { if (!satelliteActive || imageryMode !== 'online') setConfirmOnline(true); }}>{t('gisSatelliteOnline')}</button>
       </fieldset>
-      {!onlineEnabled && <p className="gis-imagery-status">{t('gisOnlineDisabled')}</p>}
       {confirmOnline && (
         <div className="gis-imagery-notice">
           <p role="status">{t('gisOnlineNotice')}</p>

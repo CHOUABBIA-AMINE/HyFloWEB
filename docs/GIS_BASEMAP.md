@@ -66,7 +66,7 @@ CI uses generated uniform synthetic JPEG tiles intercepted within browser tests.
 
 ## Online Satellite for development (R07.3.7)
 
-Set `VITE_HYFLO_ONLINE_SATELLITE=true` in the development environment, for example in a local `.env.local` file. Restart Vite or rebuild the frontend because the value is embedded at build time. The default build disables Satellite (Online). Standard starts selected and remains available. An unavailable Local source leaves the choice of Online to the operator. There is no automatic external fallback.
+Standard starts selected. In the development map, signed-in users can choose **Satellite (Local)** or **Satellite (Online)** directly from the Basemap controls. Local uses the tiles provisioned by the site. If Local is unavailable, use its retry action, return to Standard, or explicitly choose Online. The app contacts the online provider only after operator confirmation.
 
 Select **Satellite (Online)** and confirm **Load online imagery** after reviewing the notice. Use synthetic or approved non-sensitive development views. NASA GIBS receives the public tile indices and client network metadata, which can reveal the area viewed. The application uses an exact HTTPS endpoint with no credentials, referrer, redirects, query strings, operational geometries, identifiers or scope data. Switching or changing scope cancels inactive imagery work. Scope and session changes reset to Standard. Internal hosting remains the industrial target.
 

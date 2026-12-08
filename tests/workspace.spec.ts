@@ -1499,6 +1499,8 @@ test('opts in to decoded online WMTS tiles, preserves map state and cancels stal
   const online = page.getByRole('button', { name: 'Satellite (Online)', exact: true });
   const labels = page.getByRole('checkbox', { name: 'Map labels' });
   await expect(standard).toHaveAttribute('aria-pressed', 'true');
+  await expect(local).toBeEnabled();
+  await expect(online).toBeEnabled();
   await labels.uncheck();
   const camera = async () => map.locator('.gis-endpoint').evaluateAll(markers =>
     markers.map(marker => (marker as HTMLElement).style.transform));
@@ -1532,6 +1534,10 @@ test('opts in to decoded online WMTS tiles, preserves map state and cancels stal
   await page.getByRole('button', { name: 'Fit to system' }).click();
   await expect.poll(camera).toEqual(before);
   expect(onlinePaths.length).toBe(count);
+  await standard.click();
+  await expect(standard).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(camera).toEqual(before);
+  await expect(labels).not.toBeChecked();
 
   let receiveTile!: () => void;
   const tileStarted = new Promise<void>(resolve => { receiveTile = resolve; });
