@@ -1894,7 +1894,7 @@ test('company GIS traverses 102 routes and 53 facilities, filters membership and
   await choosePipeline(page).selectOption('1');
   await filter.selectOption(represented[1].scopeId);
   await expect(choosePipeline(page)).toHaveValue('');
-  await expect(map.getByRole('link', { name: 'Station: Company facility 1' })).toHaveCount(1);
+  await expect(map.getByRole('link', { name: 'Station: Company facility 1', exact: true })).toHaveCount(1);
   await expect(choosePipeline(page).locator('option[value="1"]')).toHaveCount(0);
   await choosePipeline(page).selectOption('2');
   await page.getByRole('link', { name: 'Pipeline information', exact: true }).click();
@@ -1903,8 +1903,8 @@ test('company GIS traverses 102 routes and 53 facilities, filters membership and
   await page.getByRole('link', { name: 'Elevation', exact: true }).click();
   await expect(page.getByRole('combobox', { name: 'Pipeline', exact: true })).toHaveValue('2');
   await page.getByRole('link', { name: 'Map', exact: true }).last().click();
-  await expect(map.getByRole('link', { name: 'Station: Company facility 1' })).toHaveCount(1);
-  await map.getByRole('link', { name: 'Station: Company facility 1' }).press('Enter');
+  await expect(map.getByRole('link', { name: 'Station: Company facility 1', exact: true })).toHaveCount(1);
+  await map.getByRole('link', { name: 'Station: Company facility 1', exact: true }).press('Enter');
   await expect(page.getByRole('heading', { name: 'Company facility 1' })).toBeVisible();
   await expect(page.getByText('Represented 1', { exact: true }).last()).toBeVisible();
   await expect(page.getByText('Represented 2', { exact: true }).last()).toBeVisible();

@@ -277,9 +277,16 @@ test('@r07 verifies and measures the live GIS handover', async ({ page, browser 
   await page.getByRole('button', { name: 'Network', exact: true }).click();
   await page.getByRole('link', { name: 'Network topology' }).click();
   const emptyPipelines = responseFor(page, '/network/pipelines', 'GET');
+  const emptyFacilities = responseFor(page, '/network/assets', 'GET');
   await page.getByRole('link', { name: 'Map', exact: true }).click();
-  expect(await (await emptyPipelines).json()).toMatchObject({ items: [], nextAfterId: null });
-  await expect(page.getByRole('status')).toHaveText('No pipelines for this operating scope.');
+  const emptyPipelineResponse = await emptyPipelines;
+  expect(emptyPipelineResponse.status()).toBe(200);
+  expect(await emptyPipelineResponse.json()).toMatchObject({ items: [], nextAfterId: null });
+  const emptyFacilityResponse = await emptyFacilities;
+  expect(emptyFacilityResponse.status()).toBe(200);
+  expect(await emptyFacilityResponse.json()).toMatchObject({ items: [], nextAfterId: null });
+  await expect(page.getByRole('status').filter({ hasText: /^No pipelines for this operating scope\.$/ })).toBeVisible();
+  await expect(page.getByText('Loading map facilities…', { exact: true })).toHaveCount(0);
 
   const assetPage = responseFor(page, '/network/assets', 'GET');
   const pipelinePage = responseFor(page, '/network/pipelines', 'GET');
@@ -470,7 +477,8 @@ test('@r07 verifies and measures the live GIS handover', async ({ page, browser 
   expect(emptyAssets.status()).toBe(200);
   expect(await emptyAssets.json()).toMatchObject({ items: [], nextAfterId: null });
   await verifyProtectedScopeDenials(page, result, pipeline.pipelineId, station.assetId);
-  await expect(page.getByRole('status')).toHaveText('No pipelines for this operating scope.');
+  await expect(page.getByRole('status').filter({ hasText: /^No pipelines for this operating scope\.$/ })).toBeVisible();
+  await expect(page.getByText('Loading map facilities…', { exact: true })).toHaveCount(0);
   await expect(page.getByRole('combobox', { name: 'Pipeline', exact: true })).toHaveCount(0);
   await expect(map).toHaveCount(0);
   await expect(profile).toHaveCount(0);
