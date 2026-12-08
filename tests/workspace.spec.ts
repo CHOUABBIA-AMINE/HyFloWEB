@@ -1320,6 +1320,7 @@ test('defaults to a wide map with accessible collapsed settings and route detail
 
   await page.setViewportSize({ width: 390, height: 844 });
   for (const { locale, settingsLabel, detailsLabel } of [
+    { locale: 'en', settingsLabel: 'Map settings', detailsLabel: 'Route details' },
     { locale: 'fr', settingsLabel: 'Réglages de la carte', detailsLabel: 'Détails du tracé' },
     { locale: 'ar', settingsLabel: 'إعدادات الخريطة', detailsLabel: 'تفاصيل المسار' },
   ]) {
