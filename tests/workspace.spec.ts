@@ -1474,8 +1474,20 @@ async function syntheticJpeg(page: Page) {
 }
 
 async function expectSyntheticRaster(page: Page, map: ReturnType<Page['locator']>) {
+  const rasterCanvas = map.locator('.maplibregl-canvas');
+  // Map-first settings are below the canvas. Interacting with them can scroll the
+  // map behind the sticky application header; an element screenshot includes
+  // overlapping page content. Capture the full, unobstructed map instead.
+  await rasterCanvas.evaluate(element => element.scrollIntoView({ block: 'center', inline: 'nearest' }));
+  await expect.poll(() => rasterCanvas.evaluate(element => {
+    const rect = element.getBoundingClientRect();
+    const header = document.querySelector('.topbar')?.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0 &&
+      rect.top >= Math.max(0, header?.bottom ?? 0) && rect.bottom <= window.innerHeight &&
+      rect.left >= 0 && rect.right <= window.innerWidth;
+  }), { message: 'Raster capture must not be clipped or covered by the sticky header' }).toBe(true);
   await expect.poll(async () => {
-    const png = await map.locator('.maplibregl-canvas').screenshot();
+    const png = await rasterCanvas.screenshot();
     return await page.evaluate(async base64 => {
       const image = await createImageBitmap(await (await fetch('data:image/png;base64,' + base64)).blob());
       const canvas = document.createElement('canvas');
