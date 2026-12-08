@@ -8,13 +8,15 @@ import type { NetworkAsset, RouteGeometry } from './workspaceApi';
 
 const renderPointLimit = 20_000;
 
-export function NetworkSystemMap({ routes, assets, assetLink, selected, onSelect, eligible, failed, pending,
+export function NetworkSystemMap({ routes, assets, assetLink, selected, selectedFacility, onInspectFacility, onSelect, eligible, failed, pending,
   listIncomplete, facilityIncomplete, company = false, t }: {
   company?: boolean;
   routes: RouteGeometry[];
   assets: NetworkAsset[];
   assetLink: (id: string) => string;
   selected?: string;
+  selectedFacility?: string;
+  onInspectFacility?: (href: string, id: string) => void;
   onSelect?: (id: string) => void;
   eligible: number;
   failed: number;
@@ -107,7 +109,7 @@ export function NetworkSystemMap({ routes, assets, assetLink, selected, onSelect
           {facilityIncomplete ? ' · ' + t('gisFacilityPartial') : ''}</p>}
         {approximate && <p>{t('gisApproximateReference')}</p>}
       </details>
-      {hasMap && <NetworkGisMap company={company} route={lines} facilities={regionalMarkers} selected={selected} onSelect={onSelect} t={t} />}
+      {hasMap && <NetworkGisMap company={company} route={lines} facilities={regionalMarkers} selected={selected} selectedFacility={selectedFacility} onInspectFacility={onInspectFacility} onSelect={onSelect} t={t} />}
     </section>
   );
 }

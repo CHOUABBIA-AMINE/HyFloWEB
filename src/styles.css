@@ -401,3 +401,41 @@ tbody th { font-weight: 600; }
 .gis-imagery-notice p { flex-basis: 100%; margin: 0; }
 .gis-basemap button[aria-pressed="true"] { outline: 2px solid currentColor; outline-offset: 2px; font-weight: 700; }
 .gis-imagery-status { overflow-wrap: anywhere; font-size: .875rem; }
+
+.network-map-page { padding: .75rem clamp(.65rem, 1.4vw, 1.25rem) 1rem; }
+.network-map-page .page-header { gap: .15rem; margin-block: 0 .45rem; }
+.network-map-page h1 { font-size: clamp(1.35rem, 2vw, 1.85rem); }
+.network-map-page .network-views { gap: .35rem; margin-block-end: .45rem; }
+.network-map-page .network-views a,
+.network-map-page .map-picker > a { min-block-size: 2rem; padding: .25rem .65rem; }
+.network-map-page .map-picker { gap: .45rem .7rem; margin-block: .4rem; }
+.network-map-page .map-picker label { flex: 0 1 15rem; gap: .1rem; font-size: .82rem; }
+.network-map-page .map-picker :is(input, select) { min-block-size: 2rem; width: 100%; }
+.network-map-page .system-map { padding: .4rem .5rem .55rem; margin-block: .45rem; }
+.network-map-page :is(.gis-map-status, .gis-map-details, .gis-controls) { margin-block: .25rem; }
+.network-map-page .gis-map-status { font-size: .84rem; }
+.network-map-page .gis-controls { gap: .3rem; }
+.network-map-page .gis-controls button,
+.network-map-page .gis-settings button {
+  min-block-size: 1.9rem;
+  border: 1px solid var(--border);
+  border-radius: .35rem;
+  padding: .12rem .6rem;
+  background: var(--panel);
+  font-size: .84rem;
+}
+.network-map-page .gis-controls button:enabled:hover,
+.network-map-page .gis-settings button:enabled:hover { background: #e5f1ec; }
+.network-map-page .gis-map { height: clamp(300px, 58dvh, 860px); }
+.network-map-page .gis-map + .network-reference { margin-block: .25rem; }
+.gis-settings, .network-route-details { font-size: .875rem; overflow-wrap: anywhere; }
+.gis-settings summary, .network-route-details summary { cursor: pointer; width: fit-content; color: var(--accent-dark); }
+.network-route-details { padding: .35rem .55rem; }
+.network-route-details .network-map { margin-block: .35rem; }
+.gis-facility[aria-current] { outline: 2px solid var(--accent-dark); outline-offset: 2px; }
+
+@media (max-width: 550px) {
+  .network-map-page .map-picker label { flex: 1 1 8rem; }
+  .network-map-page .gis-map { height: clamp(285px, 48dvh, 530px); }
+  .network-map-page .gis-controls button, .network-map-page .gis-settings button { min-block-size: 2.25rem; }
+}

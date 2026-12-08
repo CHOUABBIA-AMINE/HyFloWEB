@@ -153,6 +153,8 @@ const messages = {
   gisRetry: ['Retry map', 'Réessayer la carte', 'إعادة محاولة عرض الخريطة'],
   gisRendererError: ['Geographic rendering unavailable.', 'Affichage géographique indisponible.', 'العرض الجغرافي غير متاح.'],
   gisBasemapError: ['Basemap unavailable. The route is still available.', 'Fond de carte indisponible. Le tracé reste disponible.', 'خريطة الأساس غير متاحة. المسار لا يزال متاحًا.'],
+  gisMapSettings: ['Map settings', 'Réglages de la carte', 'إعدادات الخريطة'],
+  gisRouteDetails: ['Route details', 'Détails du tracé', 'تفاصيل المسار'],
   gisMapDetails: ['Map details', 'Détails de la carte', 'تفاصيل الخريطة'],
   gisNoRoutesShown: ['No pipelines are shown.', 'Aucune conduite affichée.', 'لا تظهر أي خطوط أنابيب.'],
   gisNoFacilityLocations: ['No facility locations are available for the map.', 'Aucune position d’installation disponible pour la carte.', 'لا تتوفر مواقع للمنشآت لعرضها على الخريطة.'],

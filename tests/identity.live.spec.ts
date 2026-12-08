@@ -148,7 +148,6 @@ async function measureUsableMap(page: Page) {
       expect(map.getByRole('link', { name: 'Terminal: R07 outlet' })).toBeVisible(),
       expect(map.locator('.gis-facility')).toHaveCount(2),
       expect(map.getByRole('group', { name: 'Map scale' })).toBeVisible(),
-      expect(page.getByRole('list', { name: 'Map legend' })).toBeVisible(),
       expect(page.getByRole('button', { name: 'Fit to system' })).toBeEnabled(),
     ]);
     const workload = await page.evaluate(async ({ started, routePrefix }) => {
@@ -240,6 +239,7 @@ test('@r07 verifies and measures the live GIS handover', async ({ page, browser 
   await page.getByRole('button', { name: 'Network', exact: true }).click();
   const alphaGraph = responseFor(page, '/network/graph', 'GET');
   await page.getByRole('link', { name: 'Network topology' }).click();
+  await page.getByRole('link', { name: 'Network schematic' }).click();
   expect((await alphaGraph).status()).toBe(200);
   const schematic = page.getByRole('region', { name: 'Network schematic' });
   await expect(schematic.getByText('Not to scale')).toBeVisible();
@@ -257,10 +257,11 @@ test('@r07 verifies and measures the live GIS handover', async ({ page, browser 
 
   const betaGraph = responseFor(page, '/network/graph', 'GET');
   await picker.selectOption({ label: 'R07 Beta' });
+  await page.getByRole('link', { name: 'Network schematic' }).click();
   const empty = await betaGraph;
   expect(empty.status()).toBe(200);
   expect(await empty.json()).toMatchObject({ nodes: [], connections: [], latestPublishedRevision: null });
-  await expect(page).toHaveURL(/\/network$/);
+  await expect(page).toHaveURL(/\/network\?view=schematic$/);
   await expect(page.getByRole('status')).toHaveText('No connections for this operating scope.');
   await expect(schematic).toHaveCount(0);
   await expect(page.getByText('R07 station', { exact: false })).toHaveCount(0);
@@ -275,10 +276,9 @@ test('@r07 verifies and measures the live GIS handover', async ({ page, browser 
   await expect(numbers).toHaveText(['1', '0', '0', '0', '0']);
 
   await page.getByRole('button', { name: 'Network', exact: true }).click();
-  await page.getByRole('link', { name: 'Network topology' }).click();
   const emptyPipelines = responseFor(page, '/network/pipelines', 'GET');
   const emptyFacilities = responseFor(page, '/network/assets', 'GET');
-  await page.getByRole('link', { name: 'Map', exact: true }).click();
+  await page.getByRole('link', { name: 'Network topology' }).click();
   const emptyPipelineResponse = await emptyPipelines;
   expect(emptyPipelineResponse.status()).toBe(200);
   expect(await emptyPipelineResponse.json()).toMatchObject({ items: [], nextAfterId: null });
@@ -364,12 +364,15 @@ test('@r07 verifies and measures the live GIS handover', async ({ page, browser 
   await pipelineSelector.selectOption(pipeline.pipelineId);
   const map = page.getByRole('img', { name: 'Pipeline route map' });
   await expect(map).toHaveCount(0);
+  await page.getByText('Route details', { exact: true }).click();
   await expect(page.getByRole('list', { name: 'Route segments' })).toContainText('Insufficient coordinates');
+  await page.getByText('Route details', { exact: true }).click();
 
   await expect(page.getByRole('button', { name: /Preview approximate routes|Hide approximate routes/ })).toHaveCount(0);
   await expect(page.getByText('Approximate routes are shown.', { exact: false })).toBeVisible();
   await expect(gis.locator('.gis-endpoint')).toHaveCount(4);
   // Live API data, but the optional imagery directory is not provisioned in CI.
+  await page.getByText('Map settings', { exact: true }).click();
   const online = page.getByRole('button', { name: 'Satellite (Online)', exact: true });
   const onlineRequests: string[] = [];
   page.on('request', request => {

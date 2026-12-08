@@ -176,10 +176,20 @@ async function readLayer<T>(name: string, signal: AbortSignal): Promise<T> {
   return data;
 }
 
-export function NetworkGisMap({ route, facilities = noFacilities, selected, onSelect, company = false, t }: {
-  company?: boolean; route: RouteLines; facilities?: FacilityMarker[]; selected?: string; onSelect?: (id: string) => void; t: Translate;
+export function NetworkGisMap({ route, facilities = noFacilities, selected, selectedFacility, onSelect, onInspectFacility, company = false, t }: {
+  company?: boolean;
+  route: RouteLines;
+  facilities?: FacilityMarker[];
+  selected?: string;
+  selectedFacility?: string;
+  onSelect?: (id: string) => void;
+  onInspectFacility?: (href: string, id: string) => void;
+  t: Translate;
 }) {
   const navigate = useNavigate();
+  const interactions = useRef({ onSelect, onInspectFacility });
+  interactions.current = { onSelect, onInspectFacility };
+  const selectable = !!onSelect;
   // Keep a session refresh from rebuilding the map when the locale is unchanged.
   const metresLabel = t('gisMetres');
   const kilometresLabel = t('gisKilometres');
@@ -394,10 +404,10 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, onSe
         instance.on('webglcontextlost', failRenderer);
         instance.on('moveend', showPlaces);
         instance.on('moveend', updateCoverage);
-        if (onSelect) {
+        if (selectable) {
           instance.on('click', 'pipeline', (event) => {
             const id = event.features?.[0]?.properties.pipelineId;
-            if (typeof id === 'string') onSelect(id);
+            if (typeof id === 'string') interactions.current.onSelect?.(id);
           });
           instance.on('mouseenter', 'pipeline', () => { instance.getCanvas().style.cursor = 'pointer'; });
           instance.on('mouseleave', 'pipeline', () => { instance.getCanvas().style.cursor = ''; });
@@ -456,7 +466,11 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, onSe
               element.addEventListener('click', (event) => {
                 if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
                 event.preventDefault();
-                void navigate(facility.href);
+                if (interactions.current.onInspectFacility) {
+                  interactions.current.onInspectFacility(facility.href, facility.id);
+                } else {
+                  void navigate(facility.href);
+                }
               });
               networkMarkers.push(new Marker({ element, anchor: 'left', offset: [-10, 0] })
                 .setLngLat(facility.coordinates).addTo(instance));
@@ -486,7 +500,7 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, onSe
       fitPositions.current = null;
       updateNetwork.current = null;
     };
-  }, [attempt, onSelect, navigate, metresLabel, kilometresLabel, scaleLabel, stationLabel, terminalLabel]);
+  }, [attempt, selectable, navigate, metresLabel, kilometresLabel, scaleLabel, stationLabel, terminalLabel]);
 
   useEffect(() => { if (ready) updateNetwork.current?.(route, facilities); }, [route, facilities, ready]);
 
@@ -517,6 +531,13 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, onSe
     ]);
   }, [ready, selected, route, facilities]);
 
+  useEffect(() => {
+    for (const marker of host.current?.querySelectorAll<HTMLElement>('.gis-facility') ?? []) {
+      if (selectedFacility && marker.dataset.assetId === selectedFacility) marker.setAttribute('aria-current', 'true');
+      else marker.removeAttribute('aria-current');
+    }
+  }, [ready, route, facilities, selectedFacility]);
+
   const showPipelines = visibility.pipelines && route.features.length > 0;
   const showStations = visibility.stations && facilities.some(({ kind }) => kind === 'station');
   const showTerminals = visibility.terminals && facilities.some(({ kind }) => kind === 'terminal');
@@ -536,45 +557,6 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, onSe
 
   return (
     <>
-      <fieldset className="gis-basemap" disabled={mapUnavailable}>
-        <legend>{t('gisBasemap')}</legend>
-        <button type="button" aria-pressed={!satelliteActive} onClick={() => switchBasemap.current?.('standard')}>{t('gisStandard')}</button>
-        <button type="button" aria-pressed={satelliteActive && imageryMode === 'local'}
-          disabled={imageryMode === 'local' && (basemap === 'loading' || basemap === 'unavailable')}
-          onClick={() => { if (!satelliteActive || imageryMode !== 'local') switchBasemap.current?.('local'); }}>{t('gisSatelliteLocal')}</button>
-        <button type="button" aria-pressed={satelliteActive && imageryMode === 'online'}
-          onClick={() => { if (!satelliteActive || imageryMode !== 'online') setConfirmOnline(true); }}>{t('gisSatelliteOnline')}</button>
-      </fieldset>
-      {confirmOnline && (
-        <div className="gis-imagery-notice">
-          <p role="status">{t('gisOnlineNotice')}</p>
-          <button type="button" disabled={mapUnavailable} onClick={() => switchBasemap.current?.('online')}>{t('gisOnlineActivate')}</button>
-          <button type="button" onClick={() => setConfirmOnline(false)}>{t('gisOnlineCancel')}</button>
-        </div>
-      )}
-      <fieldset className="gis-layers" disabled={mapUnavailable}>
-        <legend>{t('gisLayers')}</legend>
-        {layers.filter(({ available }) => available).map(({ key, label }) => (
-          <label key={key}>
-            <input type="checkbox" checked={visibility[key]} onChange={(event) => {
-              const checked = event.target.checked;
-              setVisibility((current) => ({ ...current, [key]: checked }));
-            }} />
-            {t(label)}
-          </label>
-        ))}
-      </fieldset>
-      {(showPipelines || showFacilities) && (
-        <ul className="gis-legend" aria-label={t('gisLegend')}>
-          {showPipelines && <li><span className="gis-legend-line" aria-hidden="true" />{t('gisPipeline')}</li>}
-          {showStations && (
-            <li><span className="gis-facility-symbol" aria-hidden="true" />{t('stations')}</li>
-          )}
-          {showTerminals && (
-            <li><span className="gis-facility-symbol gis-facility-terminal" aria-hidden="true" />{t('terminals')}</li>
-          )}
-        </ul>
-      )}
       <div className="gis-controls">
         <button type="button" disabled={!ready || rendererError} onClick={() => mapRef.current?.zoomIn({ duration: 0 })}>{t('gisZoomIn')}</button>
         <button type="button" disabled={!ready || rendererError} onClick={() => mapRef.current?.zoomOut({ duration: 0 })}>{t('gisZoomOut')}</button>
@@ -589,6 +571,48 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, onSe
       {selected && !selectedFit.length && <small>{t('gisSelectedFitUnavailable')}</small>}
       <div ref={host} className="gis-map" data-hidden-layers={hiddenLayers} dir="ltr" role="region" aria-label={t(route.features.length ? 'gisView' : 'gisFacilityView')} hidden={rendererError} />
       <p className="network-reference">{t('gisAttribution')}{satelliteActive && <> · {satelliteAttribution}{imageryMode === 'online' && ' · NASA GIBS'} · {t('gisSatelliteHistorical')}</>}</p>
+      <details className="gis-settings">
+        <summary>{t('gisMapSettings')}</summary>
+        <fieldset className="gis-basemap" disabled={mapUnavailable}>
+          <legend>{t('gisBasemap')}</legend>
+          <button type="button" aria-pressed={!satelliteActive} onClick={() => switchBasemap.current?.('standard')}>{t('gisStandard')}</button>
+          <button type="button" aria-pressed={satelliteActive && imageryMode === 'local'}
+            disabled={imageryMode === 'local' && (basemap === 'loading' || basemap === 'unavailable')}
+            onClick={() => { if (!satelliteActive || imageryMode !== 'local') switchBasemap.current?.('local'); }}>{t('gisSatelliteLocal')}</button>
+          <button type="button" aria-pressed={satelliteActive && imageryMode === 'online'}
+            onClick={() => { if (!satelliteActive || imageryMode !== 'online') setConfirmOnline(true); }}>{t('gisSatelliteOnline')}</button>
+        </fieldset>
+        <fieldset className="gis-layers" disabled={mapUnavailable}>
+          <legend>{t('gisLayers')}</legend>
+          {layers.filter(({ available }) => available).map(({ key, label }) => (
+            <label key={key}>
+              <input type="checkbox" checked={visibility[key]} onChange={(event) => {
+                const checked = event.target.checked;
+                setVisibility((current) => ({ ...current, [key]: checked }));
+              }} />
+              {t(label)}
+            </label>
+          ))}
+        </fieldset>
+        {(showPipelines || showFacilities) && (
+          <ul className="gis-legend" aria-label={t('gisLegend')}>
+            {showPipelines && <li><span className="gis-legend-line" aria-hidden="true" />{t('gisPipeline')}</li>}
+            {showStations && (
+              <li><span className="gis-facility-symbol" aria-hidden="true" />{t('stations')}</li>
+            )}
+            {showTerminals && (
+              <li><span className="gis-facility-symbol gis-facility-terminal" aria-hidden="true" />{t('terminals')}</li>
+            )}
+          </ul>
+        )}
+      </details>
+      {confirmOnline && (
+        <div className="gis-imagery-notice">
+          <p role="status">{t('gisOnlineNotice')}</p>
+          <button type="button" disabled={mapUnavailable} onClick={() => switchBasemap.current?.('online')}>{t('gisOnlineActivate')}</button>
+          <button type="button" onClick={() => setConfirmOnline(false)}>{t('gisOnlineCancel')}</button>
+        </div>
+      )}
       {basemap === 'loading' && <p className="gis-imagery-status">{t(imageryMode === 'online' ? 'gisOnlineLoading' : 'gisSatelliteLoading')}</p>}
       {basemap === 'unavailable' && <p className="gis-imagery-status" role="alert">{t(imageryMode === 'online' ? 'gisOnlineUnavailable' : 'gisSatelliteUnavailable')}{' '}
         <button type="button" disabled={mapUnavailable} onClick={() => switchBasemap.current?.(imageryMode)}>{t('gisSatelliteRetry')}</button></p>}

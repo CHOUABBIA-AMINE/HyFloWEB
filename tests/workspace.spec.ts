@@ -87,6 +87,7 @@ test('shows scoped inventory, follows a graph facility and clears it on a scope 
   await expect(inventoryNumbers(page)).toHaveText(['1', '1', '1', '0', '1']);
   await page.getByRole('button', { name: 'Network', exact: true }).click();
   await page.getByRole('link', { name: 'Network topology' }).click();
+  await page.getByRole('link', { name: 'Network schematic' }).click();
   await expect(page.getByRole('list', { name: 'Network connections' })).toContainText('FORWARD');
   const schematic = page.getByRole('region', { name: 'Network schematic' });
   await expect(schematic.getByText('Not to scale')).toBeVisible();
@@ -98,7 +99,6 @@ test('shows scoped inventory, follows a graph facility and clears it on a scope 
 
   await picker(page).selectOption(beta);
   await expect(page).toHaveURL(/\/network$/);
-  await expect(page.getByRole('status')).toHaveText('No connections for this operating scope.');
   await expect(schematic).toHaveCount(0);
   await expect(page.getByText('Alpha station', { exact: false })).toHaveCount(0);
   expect(detailScopes).toEqual([alpha]);
@@ -214,7 +214,7 @@ test('lays out a branch, a return and parallel connections in stable schematic o
     connections: [parallel, loop, branchEdge, ...source.connections],
   } }));
 
-  await signIn(page, '/network');
+  await signIn(page, '/network?view=schematic');
   await picker(page).selectOption(alpha);
   const schematic = page.getByRole('region', { name: 'Network schematic' });
   const cards = schematic.locator('.schematic-nodes > li');
@@ -256,7 +256,7 @@ test('ignores a delayed graph after switching to an empty system', async ({ page
     if (betaReads === 1) await route.fulfill({ status: 503 });
     else await route.fulfill({ json: graph(beta) });
   });
-  await signIn(page, '/network');
+  await signIn(page, '/network?view=schematic');
   const started = page.waitForRequest((request) => request.url().includes('/network/graph'));
   await picker(page).selectOption(alpha);
   await started;
@@ -324,7 +324,7 @@ test('loads the geographic map on demand and draws separate fitted route segment
     ]) });
   });
 
-  await signIn(page, '/network');
+  await signIn(page, '/network?view=schematic');
   await picker(page).selectOption(alpha);
   await expect(page.getByRole('region', { name: 'Network schematic' })).toBeVisible();
   expect(cursors).toEqual([]);
@@ -340,6 +340,7 @@ test('loads the geographic map on demand and draws separate fitted route segment
   await expect(page.getByText('Approximate routes are shown.', { exact: false })).toBeVisible();
   await expect(page.locator('.gis-endpoint')).toHaveCount(4);
   await expect(routeMap(page)).toHaveCount(0);
+  await page.getByText('Route details', { exact: true }).click();
   await expect(page.getByText('Unspecified datum', { exact: true })).toBeVisible();
   const segments = page.getByRole('list', { name: 'Route segments' }).getByRole('listitem');
   await expect(segments).toHaveText([
@@ -387,6 +388,7 @@ test('rejects map responses from a superseded pipeline and operating scope', asy
   await expect.poll(() => held).toBe(1);
   await choosePipeline(page).selectOption(westPipeline.pipelineId);
   await choosePipeline(page).selectOption(eastPipeline.pipelineId);
+  await page.getByText('Route details', { exact: true }).click();
   await expect(page.getByText('Current reach')).toBeVisible();
   await expect(routeMap(page)).toHaveCount(0);
   releases[0]();
@@ -465,6 +467,7 @@ test('shows recoverable map read failures and distinguishes insufficient geometr
   await expect.poll(() => attempts).toBe(3);
   await expect(page.getByRole('alert')).toHaveText('Workspace data could not be loaded.');
   await page.getByRole('button', { name: 'Retry' }).click();
+  await page.getByText('Route details', { exact: true }).click();
   await expect(page.getByRole('region', { name: 'Pipeline route map' }).getByRole('status')).toHaveText('No drawable route for this pipeline.');
   await expect(routeMap(page)).toHaveCount(0);
 });
@@ -710,6 +713,7 @@ test('reports geographic rendering failure without a local plot and rejects a kn
   await expect(page.getByRole('alert')).toContainText('Geographic rendering unavailable');
   await expect(routeMap(page)).toHaveCount(0);
   await choosePipeline(page).selectOption(eastPipeline.pipelineId);
+  await page.getByText('Route details', { exact: true }).click();
   await expect(page.getByRole('region', { name: 'Pipeline route map' }).getByRole('status')).toContainText('This reference or route extent cannot be displayed');
   await expect(page.getByText('Approximate routes are shown.', { exact: false })).toBeVisible();
   await expect(routeMap(page)).toHaveCount(0);
@@ -879,6 +883,7 @@ test('plots scoped facility markers and route labels and opens the existing insp
   await expect(terminal).toBeVisible();
   await expect(map.locator('.gis-facility')).toHaveCount(2);
   await expect(map.locator('.gis-route-label')).toHaveText(westPipeline.label);
+  await page.getByText('Map settings', { exact: true }).click();
   await expect(page.getByRole('list', { name: 'Map legend' })).toContainText('Stations');
   await expect(map.locator('.gis-endpoint')).toHaveCount(2);
   const center = async (locator: ReturnType<Page['locator']>) => {
@@ -1048,6 +1053,7 @@ test('toggles live map layers without moving the map and fits visible targets wi
   const station = map.getByRole('link', { name: 'Station: Scope station' });
   const endpoints = map.locator('.gis-endpoint');
   const scale = map.getByRole('group', { name: 'Map scale' });
+  await page.getByText('Map settings', { exact: true }).click();
   const layer = page.getByRole('group', { name: 'Map layers' });
   const fitSystem = page.getByRole('button', { name: 'Fit to system' });
   const fitSelected = page.getByRole('button', { name: 'Fit to selected route' });
@@ -1090,6 +1096,7 @@ test('toggles live map layers without moving the map and fits visible targets wi
   await expect(fitSelected).toBeDisabled();
   await fitSystem.click();
   await expect(facilityOnly.getByRole('group', { name: 'Map scale' })).toBeVisible();
+  await page.getByText('Map settings', { exact: true }).click();
 
   await page.getByRole('combobox', { name: 'Language' }).selectOption('fr');
   await expect(page.getByRole('group', { name: 'Couches de la carte' })).toBeVisible();
@@ -1177,6 +1184,7 @@ test('places both facility kinds from later pages and toggles them independently
   await expect(station).toBeVisible();
   await expect(terminal).toBeVisible();
   expect(cursors).toEqual([null, '30']);
+  await page.getByText('Map settings', { exact: true }).click();
   await page.getByRole('checkbox', { name: 'Stations', exact: true }).uncheck();
   await expect(station).toHaveCount(0);
   await expect(terminal).toBeVisible();
@@ -1252,9 +1260,81 @@ test('automatically displays only drawable routes with unverified coordinates', 
 
   await page.getByRole('combobox', { name: 'اللغة' }).selectOption('en');
   await choosePipeline(page).selectOption('4');
+  await page.getByText('Route details', { exact: true }).click();
   await expect(page.getByText('This reference or route extent cannot be displayed on the geographic map.')).toBeVisible();
   await choosePipeline(page).selectOption('6');
+  await page.getByText('Route details', { exact: true }).click();
   await expect(page.getByText('No drawable route for this pipeline.')).toBeVisible();
+});
+
+test('defaults to a wide map with accessible collapsed settings and route details', async ({ page }) => {
+  await page.setViewportSize({ width: 1539, height: 905 });
+  await page.route('**' + api + '/network/pipelines?*', route => route.fulfill({ json: {
+    ...context(alpha), items: [westPipeline], nextAfterId: null,
+  } }));
+  await page.route('**' + api + '/network/assets?*', route => route.fulfill({ json: {
+    ...context(alpha), items: [], nextAfterId: null,
+  } }));
+  await page.route('**' + api + '/network/pipelines/*/geometry?*', route => route.fulfill({ json:
+    routeGeometry(alpha, westPipeline, [mapSegment('1', 'Visible reach', [2, 3])]),
+  }));
+  await page.route('**' + api + '/network/graph?*', route => route.fulfill({ json: graph(alpha) }));
+  await signIn(page, '/network');
+  await picker(page).selectOption(alpha);
+  const map = page.getByRole('region', { name: 'Geographic pipeline map' });
+  await expect(map.locator('.gis-endpoint')).toHaveCount(2);
+  const settings = page.getByText('Map settings', { exact: true });
+  const routeDetails = page.getByText('Route details', { exact: true });
+  await expect(page.getByRole('group', { name: 'Basemap' })).toHaveCount(0);
+  await expect(page.getByRole('list', { name: 'Route segments' })).toHaveCount(0);
+  for (const viewport of [{ width: 1539, height: 905 }, { width: 1366, height: 768 }]) {
+    await page.setViewportSize(viewport);
+    await expect.poll(() => map.evaluate((element, height) => {
+      const mapBox = element.getBoundingClientRect();
+      const workspace = element.closest('.workspace')!.getBoundingClientRect();
+      const visible = Math.min(height, mapBox.bottom) - Math.max(0, mapBox.top);
+      return mapBox.width / workspace.width >= .9 && visible / height >= .55;
+    }, viewport.height)).toBe(true);
+  }
+
+  const camera = () => map.locator('.gis-endpoint').evaluateAll(markers =>
+    markers.map(marker => (marker as HTMLElement).style.transform));
+  const before = await camera();
+  await settings.press('Enter');
+  await page.getByRole('checkbox', { name: 'Map labels' }).uncheck();
+  await settings.press('Enter');
+  await expect.poll(camera).toEqual(before);
+  await settings.press('Enter');
+  await expect(page.getByRole('checkbox', { name: 'Map labels' })).not.toBeChecked();
+  await settings.press('Enter');
+  await routeDetails.press('Enter');
+  await expect(page.getByRole('list', { name: 'Route segments' })).toContainText('Visible reach');
+  await routeDetails.press('Enter');
+
+  await page.getByRole('navigation', { name: 'Network views' }).getByRole('link', { name: 'Network schematic' }).click();
+  await expect(page.getByRole('region', { name: 'Network schematic' })).toBeVisible();
+  await page.getByRole('link', { name: 'Elevation', exact: true }).click();
+  await expect(choosePipeline(page)).toHaveValue(westPipeline.pipelineId);
+  await page.getByRole('link', { name: 'Map', exact: true }).click();
+  await expect(map.locator('.gis-endpoint')).toHaveCount(2);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const { locale, settingsLabel, detailsLabel } of [
+    { locale: 'fr', settingsLabel: 'Réglages de la carte', detailsLabel: 'Détails du tracé' },
+    { locale: 'ar', settingsLabel: 'إعدادات الخريطة', detailsLabel: 'تفاصيل المسار' },
+  ]) {
+    await page.locator('select').filter({ has: page.locator('option[value="' + locale + '"]') }).selectOption(locale);
+    const localizedSettings = page.getByText(settingsLabel, { exact: true });
+    const localizedDetails = page.getByText(detailsLabel, { exact: true });
+    await localizedSettings.press('Enter');
+    await expect(localizedSettings.locator('..')).toHaveAttribute('open', '');
+    await localizedDetails.press('Enter');
+    await expect(localizedDetails.locator('..')).toHaveAttribute('open', '');
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+    await localizedSettings.press('Enter');
+    await localizedDetails.press('Enter');
+  }
+  await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
 });
 
 test('validates camera overrides and intersects crossing segments', () => {
@@ -1376,6 +1456,7 @@ async function satelliteWorkspace(page: Page) {
   const map = page.getByRole('region', { name: 'Geographic pipeline map' });
   await expect(map.locator('.gis-endpoint')).toHaveCount(2);
   await expect(map.locator('.gis-facility')).toHaveCount(2);
+  await page.getByText('Map settings', { exact: true }).click();
   return map;
 }
 
@@ -1483,6 +1564,7 @@ test('switches a decoded local raster backdrop without changing authorized overl
   await satellite.click();
   await expect(satellite).toHaveAttribute('aria-pressed', 'true');
   await picker(page).selectOption(beta);
+  await page.getByText('Map settings', { exact: true }).click();
   await expect(standard).toHaveAttribute('aria-pressed', 'true');
   await expect(map.locator('.gis-endpoint[data-pipeline-id="' + westPipeline.pipelineId + '"]')).toHaveCount(0);
   await expect(map.locator('.gis-endpoint[data-pipeline-id="' + eastPipeline.pipelineId + '"]')).toHaveCount(2);
@@ -1605,6 +1687,7 @@ test('discards a pending local imagery manifest when the operating scope changes
   await expect(map.locator('.gis-endpoint[data-pipeline-id="' + eastPipeline.pipelineId + '"]')).toHaveCount(2);
   release();
   await completed;
+  await page.getByText('Map settings', { exact: true }).click();
   await expect(page.getByRole('button', { name: 'Standard', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByText('NASA Earth Observatory · MODIS Blue Marble', { exact: false })).toHaveCount(0);
   expect(tiles).toBe(0);
@@ -1705,6 +1788,7 @@ test('opts in to decoded online WMTS tiles, preserves map state and cancels stal
   await picker(page).selectOption(beta);
   await cancelled;
   finishTile();
+  await page.getByText('Map settings', { exact: true }).click();
   await expect(standard).toHaveAttribute('aria-pressed', 'true');
   await expect(map.locator('.gis-facility')).toHaveCount(0);
   await expect(choosePipeline(page)).toHaveValue(eastPipeline.pipelineId);
@@ -2029,6 +2113,10 @@ test('company GIS traverses 102 routes and 53 facilities, filters membership and
   await expect(page.getByRole('heading', { name: 'Company facility 1' })).toBeVisible();
   await expect(page.getByText('Represented 1', { exact: true }).last()).toBeVisible();
   await expect(page.getByText('Represented 2', { exact: true }).last()).toBeVisible();
+  await page.getByRole('link', { name: 'Back to company map' }).click();
+  await expect(filter).toHaveValue(represented[1].scopeId);
+  await expect(choosePipeline(page)).toHaveValue('2');
+  await expect(map.getByRole('link', { name: 'Station: Company facility 1', exact: true })).toHaveAttribute('aria-current', 'true');
 });
 
 for (const denyAt of ['list', 'continuation', 'geometry', 'detail'] as const) {
