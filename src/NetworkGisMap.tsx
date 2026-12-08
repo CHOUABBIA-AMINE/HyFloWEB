@@ -6,6 +6,8 @@ import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import 'maplibre-gl/dist/maplibre-gl.css';
 
 import type { Translate } from './i18n';
+import { inMapRegion, mapRegionInvalid, regionalBounds, regionalCenter, regionalLinePositions,
+  regionalMaxZoom, regionalMinimumZoom } from './regionalMapCamera';
 
 export type RouteLines = FeatureCollection<LineString, { pipelineId: string; approximate: boolean; label?: string }>;
 export type FacilityMarker = {
@@ -21,8 +23,8 @@ type Visibility = typeof defaultVisibility;
 
 function visiblePositions(route: RouteLines, facilities: FacilityMarker[], visibility: Visibility): Position[] {
   return [
-    ...(visibility.pipelines ? route.features.flatMap(({ geometry }) => geometry.coordinates) : []),
-    ...facilities.filter(({ kind }) => kind === 'station' ? visibility.stations : visibility.terminals).map(({ coordinates }) => coordinates),
+    ...(visibility.pipelines ? route.features.flatMap(({ geometry }) => regionalLinePositions(geometry.coordinates)) : []),
+    ...facilities.filter(({ kind, coordinates }) => inMapRegion(coordinates) && (kind === 'station' ? visibility.stations : visibility.terminals)).map(({ coordinates }) => coordinates),
   ];
 }
 type Places = FeatureCollection<Point, { NAME: string; SCALERANK: number }>;
@@ -234,7 +236,9 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, onSe
         setWorkerUrl(new URL(workerUrl, location.href).href);
         registerSatelliteProtocol(addProtocol);
         const instance = new LibreMap({
-          container, center: [0, 0], zoom: 1, maxZoom: 18,
+          container, center: regionalCenter, maxBounds: regionalBounds, renderWorldCopies: false,
+          zoom: regionalMinimumZoom(container.clientWidth, container.clientHeight),
+          minZoom: regionalMinimumZoom(container.clientWidth, container.clientHeight), maxZoom: regionalMaxZoom,
           dragRotate: false, pitchWithRotate: false, touchPitch: false, attributionControl: false,
           locale: { 'ScaleControl.Meters': metresLabel, 'ScaleControl.Kilometers': kilometresLabel },
           style: { version: 8, sources: { route: { type: 'geojson', data: data.current.route } }, layers: [
@@ -251,13 +255,21 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, onSe
         map = instance;
         mapRef.current = instance;
         instance.touchZoomRotate.disableRotation();
-        fitPositions.current = (positions) => {
-          if (!positions.length) return;
-          // A fit can be requested before ResizeObserver delivers the new container size.
+        instance.keyboard.disableRotation();
+        const resizeCamera = () => {
+          instance.setMinZoom(regionalMinimumZoom(container.clientWidth, container.clientHeight));
           instance.resize();
+        };
+        fitPositions.current = (positions) => {
+          // A fit can be requested before ResizeObserver delivers the new container size.
+          resizeCamera();
+          if (!positions.length) {
+            instance.jumpTo({ center: regionalCenter, zoom: instance.getMinZoom() });
+            return;
+          }
           const bounds = new LngLatBounds();
           for (const [lon, lat] of positions) bounds.extend([lon, lat]);
-          instance.fitBounds(bounds, { padding: 44, maxZoom: 14, duration: 0 });
+          instance.fitBounds(bounds, { padding: 44, maxZoom: Math.max(14, instance.getMinZoom()), duration: 0 });
         };
         let places: Places | undefined;
         let coverage: Pick<SatelliteManifest, 'minZoom' | 'maxZoom' | 'bounds'> | undefined;
@@ -408,7 +420,7 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, onSe
               ]);
             }
             for (const [id, ends] of routeEnds) {
-              for (const [lon, lat] of ends) {
+              for (const [lon, lat] of ends.filter(inMapRegion)) {
                 const element = document.createElement('span');
                 element.className = 'gis-endpoint';
                 element.dataset.pipelineId = id;
@@ -418,7 +430,9 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, onSe
             }
             for (const { geometry, properties } of route.features) {
               if (!properties.label) continue;
-              const [lon, lat] = geometry.coordinates[Math.floor((geometry.coordinates.length - 1) / 2)];
+              const inside = geometry.coordinates.filter(inMapRegion);
+              if (!inside.length) continue;
+              const [lon, lat] = inside[Math.floor((inside.length - 1) / 2)];
               const element = document.createElement('bdi');
               element.className = 'gis-route-label';
               element.dataset.pipelineId = properties.pipelineId;
@@ -426,7 +440,7 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, onSe
               networkMarkers.push(new Marker({ element, anchor: 'bottom', offset: [0, -9] })
                 .setLngLat([lon, lat]).addTo(instance));
             }
-            for (const facility of facilities) {
+            for (const facility of facilities.filter(({ coordinates }) => inMapRegion(coordinates))) {
               const element = document.createElement('a');
               element.className = 'gis-facility';
               element.dataset.assetId = facility.id;
@@ -452,7 +466,7 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, onSe
           setReady(true);
           void loadBasemap();
         });
-        observer = new ResizeObserver(() => instance.resize());
+        observer = new ResizeObserver(resizeCamera);
         observer.observe(container);
       } catch {
         if (!lifetime.signal.aborted) setRendererError(true);
@@ -510,6 +524,7 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, onSe
   const selectedId = selected ?? (onSelect ? undefined : route.features[0]?.properties.pipelineId);
   const selectedFeatures = route.features.filter(({ properties }) => properties.pipelineId === selectedId);
   const mapUnavailable = !ready || rendererError;
+  const selectedFit = selectedFeatures.flatMap(({ geometry }) => regionalLinePositions(geometry.coordinates));
   const satelliteActive = basemap === 'satellite' || basemap === 'partial';
   const layers = [
     { key: 'pipelines', label: 'gisPipelines', available: route.features.length > 0 },
@@ -565,11 +580,13 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, onSe
         <button type="button" disabled={!ready || rendererError} onClick={() => mapRef.current?.zoomOut({ duration: 0 })}>{t('gisZoomOut')}</button>
         <button type="button" disabled={mapUnavailable || (!showPipelines && !showFacilities)}
           onClick={() => fitPositions.current?.(visiblePositions(route, facilities, visibility))}>{t(company ? 'companyFitRoutes' : 'gisFitSystem')}</button>
-        <button type="button" disabled={mapUnavailable || !showPipelines || !selectedFeatures.length}
-          onClick={() => fitPositions.current?.(selectedFeatures.flatMap(({ geometry }) => geometry.coordinates))}>
+        <button type="button" disabled={mapUnavailable || !showPipelines || !selectedFit.length}
+          onClick={() => fitPositions.current?.(selectedFit)}>
           {t('gisFit')}
         </button>
       </div>
+      {mapRegionInvalid && <small>{t('gisRegionFallback')}</small>}
+      {selected && !selectedFit.length && <small>{t('gisSelectedFitUnavailable')}</small>}
       <div ref={host} className="gis-map" data-hidden-layers={hiddenLayers} dir="ltr" role="region" aria-label={t(route.features.length ? 'gisView' : 'gisFacilityView')} hidden={rendererError} />
       <p className="network-reference">{t('gisAttribution')}{satelliteActive && <> · {satelliteAttribution}{imageryMode === 'online' && ' · NASA GIBS'} · {t('gisSatelliteHistorical')}</>}</p>
       {basemap === 'loading' && <p className="gis-imagery-status">{t(imageryMode === 'online' ? 'gisOnlineLoading' : 'gisSatelliteLoading')}</p>}

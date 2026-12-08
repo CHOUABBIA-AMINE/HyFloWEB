@@ -3,6 +3,7 @@ import { useMemo } from 'react';
 import type { Translate } from './i18n';
 import { NetworkGisMap, type FacilityMarker, type RouteLines } from './NetworkGisMap';
 import { geographicRouteLines, routeReference } from './NetworkMap';
+import { inMapRegion, regionalLinePositions } from './regionalMapCamera';
 import type { NetworkAsset, RouteGeometry } from './workspaceApi';
 
 const renderPointLimit = 20_000;
@@ -36,27 +37,31 @@ export function NetworkSystemMap({ routes, assets, assetLink, selected, onSelect
     }
     return result;
   }, [assets, assetLink]);
-  const { lines, displayed, unavailable, budget } = useMemo(() => {
+  const { lines, displayed, unavailable, budget, outside, partialRegion } = useMemo(() => {
     const features: RouteLines['features'] = [];
-    let pointCount = 0, displayed = 0, unavailable = 0, budget = 0;
+    let pointCount = 0, displayed = 0, unavailable = 0, budget = 0, outside = 0, partialRegion = 0;
     for (const route of routes) {
       const reference = routeReference(route);
       const lines = reference === 'unsupported' ? null : geographicRouteLines(route);
       if (!lines) { unavailable++; continue; }
+      const firstInRegion = lines.features.findIndex(({ geometry }) => regionalLinePositions(geometry.coordinates).length > 0);
+      if (firstInRegion < 0) { outside++; continue; }
       const size = lines.features.reduce((sum, feature) => sum + feature.geometry.coordinates.length, 0);
       if (pointCount + size > renderPointLimit) { budget++; continue; }
       pointCount += size;
       displayed++;
+      if (!lines.features.every(({ geometry }) => geometry.coordinates.every(inMapRegion))) partialRegion++;
       features.push(...lines.features.map((feature, index) => ({
         ...feature, id: route.pipeline.pipelineId + ':' + feature.id,
-        properties: { ...feature.properties, ...(index === 0 ? { label: route.pipeline.label } : {}) },
+        properties: { ...feature.properties, ...(index === firstInRegion ? { label: route.pipeline.label } : {}) },
       })));
     }
     const lines: RouteLines = { type: 'FeatureCollection', features };
-    return { lines, displayed, unavailable, budget };
+    return { lines, displayed, unavailable, budget, outside, partialRegion };
   }, [routes]);
 
-  const hasMap = lines.features.length > 0 || markers.length > 0;
+  const regionalMarkers = useMemo(() => markers.filter(({ coordinates }) => inMapRegion(coordinates)), [markers]);
+  const hasMap = lines.features.length > 0 || markers.length > 0 || outside > 0;
   const omitted = Math.max(0, eligible - displayed);
   const approximate = lines.features.some(feature => feature.properties.approximate);
   const coverage = displayed > 0 && (omitted > 0 || listIncomplete)
@@ -75,6 +80,9 @@ export function NetworkSystemMap({ routes, assets, assetLink, selected, onSelect
     [t('gisFailed'), failed],
     [t('gisUnavailableRoutes'), unavailable],
     [t('gisBudget'), budget],
+    [t('gisOutsideCameraRegion'), outside],
+    [t('gisPartlyInsideCameraRegion'), partialRegion],
+    [t('gisFacilitiesOutsideCameraRegion'), markers.length - regionalMarkers.length],
   ] as const;
   const eligibleFacilities = assets.filter(asset => ['STATION', 'TERMINAL'].includes(asset.facilityTypeCode)).length;
   if (!eligible && !eligibleFacilities && !hasMap) return null;
@@ -89,15 +97,17 @@ export function NetworkSystemMap({ routes, assets, assetLink, selected, onSelect
           <li>{t(listIncomplete ? 'gisDiscovered' : 'gisEligible')}: {eligible}</li>
           <li>{t('gisDisplayed')}: {displayed}</li>
           {omitted > 0 && <li>{t('gisOmitted')}: {omitted}</li>}
+        </ul>}
+        {reasons.some(([, count]) => count > 0) && <ul>
           {reasons.filter(([, count]) => count > 0).map(([label, count]) => (
             <li key={label}>{label}: {count}</li>
           ))}
         </ul>}
-        {eligibleFacilities > 0 && <p>{t('gisFacilities')}: {markers.length}/{eligibleFacilities}
+        {eligibleFacilities > 0 && <p>{t('gisFacilities')}: {regionalMarkers.length}/{eligibleFacilities}
           {facilityIncomplete ? ' · ' + t('gisFacilityPartial') : ''}</p>}
         {approximate && <p>{t('gisApproximateReference')}</p>}
       </details>
-      {hasMap && <NetworkGisMap company={company} route={lines} facilities={markers} selected={selected} onSelect={onSelect} t={t} />}
+      {hasMap && <NetworkGisMap company={company} route={lines} facilities={regionalMarkers} selected={selected} onSelect={onSelect} t={t} />}
     </section>
   );
 }

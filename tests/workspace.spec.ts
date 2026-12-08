@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
+import { parseMapRegion, regionalLinePositions } from '../src/regionalMapCamera';
 import type { RouteGeometry } from '../src/workspaceApi';
 
 const api = '/hyflo/api/v1';
@@ -1254,6 +1255,96 @@ test('automatically displays only drawable routes with unverified coordinates', 
   await expect(page.getByText('This reference or route extent cannot be displayed on the geographic map.')).toBeVisible();
   await choosePipeline(page).selectOption('6');
   await expect(page.getByText('No drawable route for this pipeline.')).toBeVisible();
+});
+
+test('validates camera overrides and intersects crossing segments', () => {
+  expect(parseMapRegion('[-12,18,28,46]')).toEqual({ region: [-12, 18, 28, 46], invalid: false });
+  for (const invalid of ['bad', '[30,20,20,40]', '[-10,-90,20,40]', '[2,34,2.000001,34.000001]']) {
+    expect(parseMapRegion(invalid)).toEqual({ region: [-20, 14, 36, 49], invalid: true });
+  }
+  expect(regionalLinePositions([[-25, 34], [42, 34]]).map(point => point[0])).toEqual([-20, 36]);
+  expect(regionalLinePositions([[40, 34], [42, 34]])).toEqual([]);
+});
+
+test('contains the camera and retains authorised out-of-region routes in the selector', async ({ page }) => {
+  const pipelines = ['1', '2', '3'].map(id => mapPipeline(id, 'Regional route ' + id));
+  const longitudes = [[2, 5], [-25, 42], [40, 42]];
+  await page.setViewportSize({ width: 1539, height: 905 });
+  await page.route('**' + api + '/network/pipelines?*', route => route.fulfill({ json: {
+    ...context(alpha), items: pipelines, nextAfterId: null,
+  } }));
+  await page.route('**' + api + '/network/pipelines/*/geometry?*', route => {
+    const index = Number(new URL(route.request().url()).pathname.split('/').at(-2)) - 1;
+    return route.fulfill({ json: routeGeometry(alpha, pipelines[index], [mapSegment('1', 'Regional reach', longitudes[index])]) });
+  });
+  await signIn(page, '/network?view=map');
+  await picker(page).selectOption(alpha);
+  const map = page.getByRole('region', { name: 'Geographic pipeline map' });
+  await expect(page.getByText('Showing 2 of 3 routes.', { exact: false })).toBeVisible();
+  await page.getByText('Map details', { exact: true }).click();
+  await expect(page.getByText('Routes outside the map region: 1')).toBeVisible();
+  await expect(page.getByText('Routes partly within the map region: 1')).toBeVisible();
+  await page.getByText('Map details', { exact: true }).click();
+  const selectedFit = page.getByRole('button', { name: 'Fit to selected route' });
+  await choosePipeline(page).selectOption('3');
+  await expect(selectedFit).toBeDisabled();
+  await choosePipeline(page).selectOption('2');
+  await selectedFit.click();
+
+  const extent = () => map.evaluate(element => {
+    const frame = element.getBoundingClientRect();
+    const [start, end] = [...element.querySelectorAll('.gis-endpoint[data-pipeline-id="1"]')].map(marker => marker.getBoundingClientRect());
+    const pixelsPerDegree = (end.left - start.left) / 3;
+    const anchorX = start.left + start.width / 2;
+    const anchorY = start.top + start.height / 2;
+    const equatorY = anchorY + pixelsPerDegree * 180 / Math.PI * Math.asinh(Math.tan(34 * Math.PI / 180));
+    const lat = (y: number) => Math.atan(Math.sinh((equatorY - y) / pixelsPerDegree * Math.PI / 180)) * 180 / Math.PI;
+    return { west: 2 + (frame.left - anchorX) / pixelsPerDegree, east: 2 + (frame.right - anchorX) / pixelsPerDegree,
+      south: lat(frame.bottom), north: lat(frame.top), pixelsPerDegree };
+  });
+  const contained = async () => {
+    const { west, east, south, north } = await extent();
+    // Endpoint markers round to device pixels, so allow a small projection-measurement tolerance.
+    return west >= -20.6 && east <= 36.6 && south >= 13.4 && north <= 49.6;
+  };
+  await expect.poll(contained).toBe(true);
+  const initial = (await extent()).pixelsPerDegree;
+  await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
+  await expect.poll(async () => (await extent()).pixelsPerDegree).toBeGreaterThan(initial);
+  for (let i = 0; i < 4; i++) await page.getByRole('button', { name: 'Zoom out', exact: true }).click();
+  await expect.poll(contained).toBe(true);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await map.scrollIntoViewIfNeeded();
+  await expect.poll(contained).toBe(true);
+  const frame = (await map.boundingBox())!;
+  for (const [dx, dy] of [[-1, -1], [1, 1], [-1, 1], [1, -1]]) {
+    await page.mouse.move(frame.x + frame.width * .5, frame.y + frame.height * .5);
+    await page.mouse.down();
+    await page.mouse.move(frame.x + frame.width * (.5 + dx * .45), frame.y + frame.height * (.5 + dy * .45), { steps: 6 });
+    await page.mouse.up();
+    await expect.poll(contained).toBe(true);
+  }
+  const canvas = map.locator('.maplibregl-canvas');
+  await canvas.focus();
+  await canvas.press('-');
+  await canvas.press('ArrowRight');
+  await expect.poll(contained).toBe(true);
+  await page.mouse.move(frame.x + frame.width / 2, frame.y + frame.height / 2);
+  await page.mouse.wheel(0, 900);
+  await expect.poll(contained).toBe(true);
+
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 2 });
+  const touchPoints = (offset: number) => [-offset, offset].map((dx, id) => ({
+    x: frame.x + frame.width / 2 + dx, y: frame.y + frame.height / 2, id,
+  }));
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: touchPoints(70) });
+  for (const offset of [55, 40, 25, 12]) {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: touchPoints(offset) });
+  }
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await cdp.detach();
+  await expect.poll(contained).toBe(true);
 });
 
 const localSatelliteManifest = {

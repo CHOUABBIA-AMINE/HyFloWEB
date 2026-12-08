@@ -602,6 +602,9 @@ test('@giscompany real company GIS, multi-page membership and revocation', async
   await expect(map.getByRole('link', { name: 'Station: R07 station' })).toHaveCount(1);
   const pipeline = page.getByRole('combobox', { name: 'Pipeline', exact: true });
   const [selectedPipelineId] = await pipeline.selectOption({ label: 'R0745 pipeline 1' });
+  await page.getByRole('button', { name: 'Fit to selected route' }).click();
+  await page.getByRole('button', { name: 'Zoom out', exact: true }).click();
+  await expect(map.locator('.gis-route-label').first()).toBeVisible();
   expect(selectedPipelineId).toMatch(/^[1-9][0-9]*$/);
   await expect(pipeline).toHaveValue(selectedPipelineId);
   if (mode === 'revoke') {
