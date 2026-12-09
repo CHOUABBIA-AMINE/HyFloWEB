@@ -1,13 +1,14 @@
 import ExpandMore from '@mui/icons-material/ExpandMore';
 import NotificationsNone from '@mui/icons-material/NotificationsNone';
 import { useEffect, useState } from 'react';
-import { NavLink, Outlet, useLocation } from 'react-router';
+import { matchPath, NavLink, Outlet, useLocation } from 'react-router';
 
 import type { AccountProfile } from './identityApi';
 import { scopes, type DemoScope } from './demo';
 import { Dialog } from './Dialog';
 import { languages, type Language, type Translate } from './i18n';
 
+import { companyMapPath } from './ApiCompanyMap';
 import { activeGroup, Navigation } from './Navigation';
 import { ProfileMenu } from './ProfileMenu';
 import type { useOperatingScopes } from './useOperatingScopes';
@@ -126,7 +127,7 @@ export function Shell({ language, onLanguage, onScope, onSignOut, demoScope, ope
       </header>
       <aside className="sidebar" id="desktop-nav"><Navigation demoMode={demoMode} hasScope={Boolean(operatingScopes?.selectedId)} companyScope={operatingScopes?.selected?.kind === 'company'} companyNetwork={operatingScopes?.selected?.kind === 'company' && operatingScopes.selected.network} companyOverview={operatingScopes?.selected?.kind === 'company' && operatingScopes.selected.overviewInventory} t={t} expanded={collapsed ? undefined : expanded} onToggle={toggleGroup} /></aside>
       <main id="workspace" tabIndex={-1} className="workspace">
-        <Outlet key={demoScope?.id ?? operatingScopes?.selectedId} context={{ demoScope, operatingScopes, readWorkspace, t, language } satisfies WorkspaceContext} />
+        <Outlet key={matchPath(companyMapPath, location.pathname) ? companyMapPath : demoScope?.id ?? operatingScopes?.selectedId} context={{ demoScope, operatingScopes, readWorkspace, t, language } satisfies WorkspaceContext} />
       </main>
       {navigationOpen && mobile && (
         <Dialog title={t('workspace')} onClose={() => setNavigationOpen(false)} placement="start" t={t}>

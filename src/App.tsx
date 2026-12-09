@@ -1,6 +1,7 @@
 import { Component, useEffect, useState, type ReactNode } from 'react';
 import { matchPath, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router';
 
+import { ApiCompanyMap, companyMapPath } from './ApiCompanyMap';
 import { demoOperator, scopes } from './demo';
 import { languages, translator, type Language, type Translate } from './i18n';
 import { LoginPage } from './LoginPage';
@@ -74,9 +75,10 @@ export function App() {
     storePreference(localeKey, language);
   }, [language]);
 
+  const landingPath = demoMode ? '/overview' : companyMapPath;
   const returnTo = (location.state as { returnTo?: unknown } | null)?.returnTo;
   const entryDestination = typeof returnTo === 'string' && returnTo.startsWith('/') &&
-    !returnTo.startsWith('//') && !returnTo.includes('\\') ? returnTo : '/overview';
+    !returnTo.startsWith('//') && !returnTo.includes('\\') ? returnTo : landingPath;
 
   async function enter(username: string, password: string) {
     if (!demoMode) {
@@ -112,6 +114,10 @@ export function App() {
   const changeScope = (id: string) => {
     if (!demoMode) {
       if (id === operatingScopes.selectedId || !operatingScopes.items.some(item => item.scopeId === id)) return;
+      if (matchPath(companyMapPath, location.pathname)) {
+        operatingScopes.select(id);
+        return;
+      }
       if (id.startsWith('company:') && (location.pathname.startsWith('/network') || location.pathname === '/engineering')) {
         void navigate('/overview', { replace: true });
       } else if (operatingScopes.selectedId && (matchPath('/network/pipelines/:pipelineId', window.location.pathname) ||
@@ -141,7 +147,8 @@ export function App() {
         <Route element={entered ? (
           <Shell language={language} onLanguage={setLanguage} onScope={changeScope} onSignOut={signOut} demoScope={demoMode ? scope : undefined} operatingScopes={demoMode ? undefined : operatingScopes} profile={api.profile} readWorkspace={demoMode ? undefined : api.readWorkspace} t={t} />
         ) : <Navigate to="/login" replace state={{ returnTo: location.pathname + location.search + location.hash }} />}>
-          <Route index element={<Navigate to="/overview" replace />} />
+          <Route index element={<Navigate to={landingPath} replace />} />
+          {!demoMode && api.profile && <Route path={companyMapPath} element={<ApiCompanyMap profile={api.profile} />} />}
           <Route path="overview" element={demoMode ? <Overview /> : <ApiOverview />} />
           <Route path="administration" element={demoMode ? <ScopeRegister /> : <ApiScopeRegister />} />
           <Route path="profile" element={<Profile account={api.profile} />} />

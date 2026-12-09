@@ -2448,3 +2448,142 @@ test('restores a later-page schematic selection and facility focus after keyboar
   expect(cursors).toEqual([null, '91', null, '91']);
   expect(projections).toEqual([null, '92', '92']);
 });
+
+const sharedMapApi = api + '/network/map';
+const sharedMapRegion = (page: Page) => page.getByRole('region', { name: 'Geographic company network' });
+const sharedPipeline = (pipelineId: string) => ({ pipelineId, label: 'Shared pipeline ' + pipelineId });
+const sharedGeometry = (pipelineId: string) => ({
+  pipelineId, horizontalReference: null,
+  segments: [
+    { points: [{ latitudeDeg: 33.8, longitudeDeg: 1.9 }, { latitudeDeg: 34, longitudeDeg: 2 }] },
+    { points: [] },
+    { points: [{ latitudeDeg: 34.1, longitudeDeg: 2.1 }, { latitudeDeg: 34.2, longitudeDeg: 2.2 }] },
+  ],
+});
+
+test('opens the company map at the workspace root and loads both lists without an operating scope', async ({ page }) => {
+  const pipelineCursors: (string | null)[] = [];
+  const facilityCursors: (string | null)[] = [];
+  const firstId = '9007199254740993';
+  let inFlight = 0;
+  let peak = 0;
+  let complete = 0;
+  let startGeometry: () => void = () => {};
+  const geometryGate = new Promise<void>(resolve => { startGeometry = resolve; });
+  await page.route('**' + sharedMapApi + '/pipelines*', async route => {
+    const url = new URL(route.request().url());
+    expect(url.searchParams.has('scopeId')).toBe(false);
+    const afterId = url.searchParams.get('afterId');
+    pipelineCursors.push(afterId);
+    await route.fulfill({ json: afterId ? {
+      items: ['9007199254740994', '9007199254740995', '9007199254740996', '9007199254740997'].map(sharedPipeline),
+      nextAfterId: null,
+    } : { items: [sharedPipeline(firstId)], nextAfterId: firstId } });
+  });
+  await page.route('**' + sharedMapApi + '/facilities*', async route => {
+    const url = new URL(route.request().url());
+    expect(url.searchParams.has('scopeId')).toBe(false);
+    const afterId = url.searchParams.get('afterId');
+    facilityCursors.push(afterId);
+    await route.fulfill({ json: afterId ? {
+      items: [{ assetId: 'facility:32', label: 'Unlocated facility', location: null }], nextAfterId: null,
+    } : { items: [{ assetId: 'facility:31', label: 'Shared facility', location: { latitudeDeg: 34, longitudeDeg: 2 } }], nextAfterId: '31' } });
+  });
+  await page.route('**' + sharedMapApi + '/pipelines/*/geometry', async route => {
+    const url = new URL(route.request().url());
+    expect(url.search).toBe('');
+    peak = Math.max(peak, ++inFlight);
+    await geometryGate;
+    const pipelineId = url.pathname.split('/').at(-2)!;
+    await route.fulfill({ json: pipelineId === firstId ? sharedGeometry(pipelineId) : { ...sharedGeometry(pipelineId), segments: [] } });
+    inFlight--;
+    complete++;
+  });
+  await page.setViewportSize({ width: 390, height: 740 });
+  try {
+    await signIn(page, '/');
+    await expect(page).toHaveURL(/\/network\/map$/);
+    await expect(page.getByRole('status')).toContainText('Loading the company network');
+    await expect.poll(() => peak).toBe(4);
+  } finally {
+    startGeometry();
+  }
+  const map = sharedMapRegion(page);
+  await expect(map.getByRole('img', { name: 'Facility: Shared facility' })).toBeVisible();
+  await expect(map.locator('.gis-route-label')).toHaveText('Shared pipeline ' + firstId);
+  await expect(map.locator('.gis-endpoint')).toHaveCount(2);
+  await expect(map.getByRole('link')).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Company map', exact: true }).getByRole('combobox')).toHaveCount(0);
+  await expect(page.getByRole('status')).toContainText('Some assets have no displayable location or route.');
+  expect(pipelineCursors).toEqual([null, firstId]);
+  expect(facilityCursors).toEqual([null, '31']);
+  expect(complete).toBe(5);
+  expect(peak).toBe(4);
+  const box = await map.boundingBox();
+  expect(box?.width).toBe(390);
+  expect(box?.height).toBeGreaterThan(600);
+  await page.getByRole('button', { name: 'Fit network' }).click();
+  await picker(page).selectOption(alpha);
+  await expect(page).toHaveURL(/\/network\/map$/);
+  await expect(map.getByRole('img', { name: 'Facility: Shared facility' })).toBeVisible();
+  expect(pipelineCursors).toHaveLength(2);
+  expect(facilityCursors).toHaveLength(2);
+  await page.getByRole('button', { name: 'Toggle navigation' }).click();
+  await page.getByRole('link', { name: 'Overview', exact: true }).filter({ visible: true }).click();
+  await expect(page).toHaveURL(/\/overview$/);
+});
+
+test('renders an empty company map after direct sign-in and preserves explicit destinations', async ({ page }) => {
+  await page.route('**' + sharedMapApi + '/**', route => route.fulfill({ json: { items: [], nextAfterId: null } }));
+  await signIn(page, '/login');
+  await expect(page).toHaveURL(/\/network\/map$/);
+  await expect(page.getByRole('status')).toContainText('No routes or facilities to show in this region.');
+  await expect(sharedMapRegion(page)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Fit network' })).toBeDisabled();
+  await signIn(page, '/overview');
+  await expect(page).toHaveURL(/\/overview$/);
+});
+
+test('reports a partial map read and clears the whole batch on denial during a retry', async ({ page }) => {
+  let mode: 'partial' | 'denied' = 'partial';
+  let release: () => void = () => {};
+  const siblingGate = new Promise<void>(resolve => { release = resolve; });
+  let siblingStarted: () => void = () => {};
+  const siblingRequest = new Promise<void>(resolve => { siblingStarted = resolve; });
+  await page.route('**' + sharedMapApi + '/facilities', route => route.fulfill({ json: {
+    items: [{ assetId: 'facility:31', label: 'Shared facility', location: { latitudeDeg: 34, longitudeDeg: 2 } }], nextAfterId: null,
+  } }));
+  await page.route('**' + sharedMapApi + '/pipelines', route => route.fulfill({ json: {
+    items: [sharedPipeline('1'), sharedPipeline('2')], nextAfterId: null,
+  } }));
+  await page.route('**' + sharedMapApi + '/pipelines/1/geometry', async route => {
+    if (mode === 'denied') {
+      siblingStarted();
+      await siblingGate;
+    }
+    await route.fulfill({ json: sharedGeometry('1') }).catch(error => {
+      if (mode !== 'denied') throw error;
+    });
+  });
+  await page.route('**' + sharedMapApi + '/pipelines/2/geometry', async route => {
+    if (mode === 'denied') await siblingRequest;
+    await route.fulfill({ status: mode === 'partial' ? 503 : 403 });
+  });
+  try {
+    await signIn(page, '/login');
+    const map = sharedMapRegion(page);
+    await expect(map.getByRole('img', { name: 'Facility: Shared facility' })).toBeVisible();
+    await expect(map.locator('.gis-route-label')).toHaveText('Shared pipeline 1');
+    await expect(page.getByRole('status')).toContainText('Some map data could not be loaded.');
+    mode = 'denied';
+    const aborted = page.waitForEvent('requestfailed', request =>
+      new URL(request.url()).pathname === sharedMapApi + '/pipelines/1/geometry');
+    await page.getByRole('status').getByRole('button', { name: 'Retry map', exact: true }).click();
+    await expect(page.getByRole('status')).toContainText('Company map data is unavailable.');
+    await aborted;
+    release();
+    await expect(map.locator('.gis-route-label, .gis-facility')).toHaveCount(0);
+  } finally {
+    release();
+  }
+});

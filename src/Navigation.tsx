@@ -3,13 +3,15 @@ import Assignment from '@mui/icons-material/Assignment';
 import Engineering from '@mui/icons-material/Engineering';
 import ExpandMore from '@mui/icons-material/ExpandMore';
 import FactCheck from '@mui/icons-material/FactCheck';
+import MapIcon from '@mui/icons-material/Map';
 import Insights from '@mui/icons-material/Insights';
 import Notifications from '@mui/icons-material/Notifications';
 import People from '@mui/icons-material/People';
 import Speed from '@mui/icons-material/Speed';
 import { useId, type ComponentType } from 'react';
-import { matchPath, NavLink } from 'react-router';
+import { matchPath, NavLink, useLocation } from 'react-router';
 
+import { companyMapPath } from './ApiCompanyMap';
 import type { Message, Translate } from './i18n';
 
 type Icon = ComponentType<{ className?: string; 'aria-hidden'?: boolean }>;
@@ -32,6 +34,7 @@ const entries: readonly (Destination | Group)[] = [
 ];
 
 const apiEntries: readonly (Destination | Group)[] = [
+  { path: companyMapPath, label: 'sharedMapTitle', icon: MapIcon, end: true },
   { path: '/overview', label: 'overview', icon: Speed },
   { id: 'network', label: 'network', icon: AccountTree, children: [
     { path: '/network', label: 'topology', icon: AccountTree, end: true },
@@ -59,9 +62,11 @@ export function Navigation({ demoMode, hasScope, companyScope, companyOverview, 
   onNavigate?: () => void;
 }) {
   const menuId = useId();
+  const onLanding = !!matchPath(companyMapPath, useLocation().pathname);
   const visibleEntries = demoMode ? entries : apiEntries.filter((entry) =>
-    companyScope ? entry.label === 'scopeRegister' || (companyOverview && entry.label === 'overview') || (companyNetwork && entry.label === 'network') :
-      hasScope || entry.label === 'overview' || entry.label === 'scopeRegister');
+    entry.label === 'sharedMapTitle' || entry.label === 'scopeRegister' ||
+    (companyScope ? ((companyOverview || onLanding) && entry.label === 'overview') ||
+      (companyNetwork && entry.label === 'network') : hasScope || entry.label === 'overview'));
   function destination({ path, label, icon: ItemIcon, end }: Destination) {
     return (
       <NavLink key={path} className="nav-item" to={path} end={end} onClick={onNavigate} aria-label={t(label)} title={t(label)}>

@@ -453,3 +453,68 @@ tbody th { font-weight: 600; }
 .schematic-evidence ul { padding-inline-start: 1.25rem; }
 .schematic-evidence li { margin-block: .35rem; }
 .schematic-evidence a:focus-visible, .schematic-controls :focus-visible { outline: 2px solid var(--accent-dark); outline-offset: 2px; }
+
+.company-map-landing {
+  block-size: max(19rem, calc(100dvh - var(--header-height)));
+  min-inline-size: 0;
+}
+.company-map-frame {
+  block-size: 100%;
+  position: relative;
+  isolation: isolate;
+  background: #dceef6;
+}
+.company-map-frame .gis-map {
+  block-size: 100%;
+  border-radius: 0;
+}
+.company-map-frame .gis-facility[data-facility-kind="facility"] { cursor: default; }
+.company-map-frame .gis-facility[data-facility-kind="facility"] .gis-facility-symbol {
+  background: #405267;
+  border-radius: .2rem;
+}
+.company-map-frame .gis-controls {
+  position: absolute;
+  z-index: 1;
+  inset-block-start: .75rem;
+  inset-inline-end: .75rem;
+  margin: 0;
+  max-inline-size: calc(100% - 1.5rem);
+  justify-content: end;
+}
+.company-map-frame .gis-controls button,
+.company-map-status button {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: .35rem;
+  min-block-size: 2.5rem;
+  padding-inline: .65rem;
+}
+.company-map-notices {
+  position: absolute;
+  z-index: 1;
+  inset-block-start: 3.75rem;
+  inset-inline-start: .75rem;
+  max-inline-size: min(32rem, calc(100% - 1.5rem));
+  pointer-events: none;
+}
+.company-map-notices > * {
+  margin: 0 0 .35rem;
+  padding: .45rem .65rem;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: .35rem;
+  font-size: .83rem;
+  box-shadow: 0 1px 4px #1a3e3220;
+}
+.company-map-notices button { pointer-events: auto; margin-inline-start: .35rem; }
+.company-map-attribution {
+  position: absolute;
+  inset-inline-end: .75rem;
+  inset-block-end: .35rem;
+  padding-inline: .35rem;
+  background: var(--panel);
+  border-radius: .2rem;
+  font-size: .72rem;
+  pointer-events: none;
+}

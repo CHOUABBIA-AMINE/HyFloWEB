@@ -320,3 +320,58 @@ export type PublishedRevision = NonNullable<ReturnType<typeof revision>>;
 export function scopedPath(path: string, scopeId: string | undefined, fields: Record<string, string> = {}) {
   return scopeId ? path + '?' + new URLSearchParams({ scopeId, ...fields }) : undefined;
 }
+
+function mapLocation(value: unknown) {
+  const point = object(value);
+  return {
+    latitudeDeg: finite(point.latitudeDeg, -90, 90),
+    longitudeDeg: finite(point.longitudeDeg, -180, 180),
+  };
+}
+
+function decodeMapPage<T>(
+  value: unknown, afterId: string | null, decode: (value: RecordValue) => { id: string; item: T },
+) {
+  const page = object(value);
+  let lastId = afterId;
+  const items = array(page.items, 50).map(value => {
+    const { id, item } = decode(object(value));
+    if (lastId !== null && BigInt(id) <= BigInt(lastId)) invalid();
+    lastId = id;
+    return item;
+  });
+  const nextAfterId = page.nextAfterId === null ? null : longId(page.nextAfterId);
+  if (nextAfterId !== null && (!items.length || nextAfterId !== lastId)) invalid();
+  return { items, nextAfterId };
+}
+
+export function decodeMapPipelines(value: unknown, afterId: string | null) {
+  return decodeMapPage(value, afterId, row => {
+    const pipelineId = longId(row.pipelineId);
+    return { id: pipelineId, item: { pipelineId, label: text(row.label) } };
+  });
+}
+
+export function decodeMapFacilities(value: unknown, afterId: string | null) {
+  return decodeMapPage(value, afterId, row => {
+    const assetId = longId(row.assetId, 'facility:');
+    return {
+      id: assetId.slice('facility:'.length),
+      item: { assetId, label: text(row.label), location: row.location === null ? null : mapLocation(row.location) },
+    };
+  });
+}
+
+export function decodeMapGeometry(value: unknown, pipelineId: string) {
+  const row = object(value);
+  if (row.pipelineId !== pipelineId) invalid();
+  let remaining = 10_000;
+  return {
+    horizontalReference: row.horizontalReference === null ? null : text(row.horizontalReference),
+    segments: array(row.segments, 500).map((value, index) => {
+      const samples = array(object(value).points, remaining);
+      remaining -= samples.length;
+      return { segmentId: String(index), points: samples.map(mapLocation) };
+    }),
+  };
+}

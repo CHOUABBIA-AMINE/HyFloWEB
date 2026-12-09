@@ -711,3 +711,56 @@ test('@giscompany real company GIS, multi-page membership and revocation', async
   expect((await denied).status()).toBe(403);
   await expect(page.getByRole('alert')).toHaveText('Access to operating scopes was denied.');
 });
+
+test('@p101 opens the published company map for an ordinary member', async ({ page }) => {
+  await page.goto('/login');
+  const login = responseFor(page, '/auth/login');
+  const pipelines = responseFor(page, '/network/map/pipelines', 'GET');
+  const facilities = responseFor(page, '/network/map/facilities', 'GET');
+  const geometry = page.waitForResponse(response => new RegExp(
+    '^' + identityPath + '/network/map/pipelines/[1-9][0-9]*/geometry$',
+  ).test(new URL(response.url()).pathname));
+  const companyScopes = responseFor(page, '/me/company-operating-scopes', 'GET');
+  await signIn(page, smokePassword());
+  const tokens = await issuedTokens(await login);
+  const [pipelineResponse, facilityResponse, routeResponse, companyResponse] =
+    await Promise.all([pipelines, facilities, geometry, companyScopes]);
+  await expect(page).toHaveURL(/\/network\/map$/);
+  expect(await companyResponse.json()).toEqual({ items: [], nextAfterId: null });
+  for (const response of [pipelineResponse, facilityResponse, routeResponse]) {
+    expect(response.status()).toBe(200);
+    expect(new URL(response.url()).search).toBe('');
+    expect(response.headers()['cache-control']).toContain('no-store');
+  }
+  const pipelinePage = await pipelineResponse.json();
+  const facilityPage = await facilityResponse.json();
+  const [pipeline] = pipelinePage.items;
+  const [facility] = facilityPage.items;
+  expect(pipelinePage).toEqual({ items: [{ pipelineId: pipeline.pipelineId, label: 'R07 pipeline' }], nextAfterId: null });
+  expect(facilityPage).toEqual({ items: [{
+    assetId: facility.assetId, label: 'R07 station', location: { latitudeDeg: 34.015, longitudeDeg: 2.025 },
+  }], nextAfterId: null });
+  const route = await routeResponse.json();
+  expect(route.pipelineId).toBe(pipeline.pipelineId);
+  expect(route.segments.map((segment: { points: unknown[] }) => segment.points.length)).toEqual([2, 0, 2]);
+
+  const protectedPath = '/network/pipelines/' + pipeline.pipelineId + '/geometry';
+  const denied = await page.request.get(identityPath + protectedPath, {
+    headers: { Authorization: 'Bearer ' + tokens.accessToken },
+  });
+  expect(denied.status()).toBe(403);
+
+  const map = page.getByRole('region', { name: 'Geographic company network' });
+  await expect(map.locator('.gis-route-label')).toHaveText('R07 pipeline');
+  await expect(map.getByRole('img', { name: 'Facility: R07 station' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Overview', exact: true })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Operating scope' })).toHaveValue('');
+
+  await page.evaluate(path => {
+    history.pushState(null, '', path);
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  }, '/network/pipelines/' + pipeline.pipelineId);
+  await expect(page).toHaveURL(new RegExp('/network/pipelines/' + pipeline.pipelineId + '$'));
+  await expect(page.getByText('R07_PIPE', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Company map', exact: true })).toBeVisible();
+});

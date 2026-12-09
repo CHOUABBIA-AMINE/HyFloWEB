@@ -5,13 +5,18 @@ import { NetworkGisMap, type RouteLines } from './NetworkGisMap';
 import type { RouteGeometry } from './workspaceApi';
 
 type Segment = RouteGeometry['segments'][number];
-type Location = Segment['points'][number];
+type Location = Pick<Segment['points'][number], 'latitudeDeg' | 'longitudeDeg'>;
+type GeographicSegment = { segmentId: string; points: Location[] };
+type GeographicRoute = Pick<RouteGeometry, 'horizontalReference'> & {
+  pipeline: Pick<RouteGeometry['pipeline'], 'pipelineId'>;
+  segments: GeographicSegment[];
+};
 
 const width = 720;
 const height = 380;
 const margin = 28;
 
-function canDraw({ points }: Segment) {
+function canDraw({ points }: GeographicSegment) {
   const first = points[0];
   return first !== undefined && points.some((point) =>
     point.latitudeDeg !== first.latitudeDeg || (point.longitudeDeg - first.longitudeDeg) % 360 !== 0);
@@ -50,13 +55,13 @@ function drawRoute(context: CanvasRenderingContext2D, segments: Segment[]) {
   }
 }
 
-export function routeReference(route: RouteGeometry) {
+export function routeReference(route: Pick<GeographicRoute, 'horizontalReference'>) {
   const reference = route.horizontalReference?.trim().toUpperCase();
   if (reference === 'EPSG:4326' || reference === 'WGS 84') return 'supported';
   return route.horizontalReference === null ? 'unknown' : 'unsupported';
 }
 
-export function geographicRouteLines(route: RouteGeometry): RouteLines | null {
+export function geographicRouteLines(route: GeographicRoute): RouteLines | null {
   const drawable = route.segments.filter(canDraw);
   if (!drawable.length) return null;
   const features = drawable.map(({ segmentId, points }) => ({
