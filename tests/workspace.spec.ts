@@ -2808,6 +2808,110 @@ test('filters the authorized company map by recorded products and namespaced typ
   expect(fixture.requests).toEqual(initialRequests);
 });
 
+test('renders classified line colors, widths and geometry gaps and fits only visible routes', async ({ page }) => {
+  // Use long horizontal routes so the browser can distinguish a solid line, an
+  // actual missing segment, and repeated approximate-reference dashes.
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.route('**' + sharedMapApi + '/pipelines', route => route.fulfill({ json: {
+    items: [
+      { ...sharedPipeline('1'), pipelineTypeCode: 'GAS_TRANSMISSION', productCode: 'GN' },
+      { ...sharedPipeline('2'), pipelineTypeCode: 'LIQUID_TRANSMISSION', productCode: 'PB' },
+    ], nextAfterId: null,
+  } }));
+  await page.route('**' + sharedMapApi + '/facilities', route => route.fulfill({ json: { items: [], nextAfterId: null } }));
+  const segment = (latitudeDeg: number, from: number, to: number) => ({ points: [
+    { latitudeDeg, longitudeDeg: from }, { latitudeDeg, longitudeDeg: to },
+  ] });
+  await page.route('**' + sharedMapApi + '/pipelines/*/geometry', route => {
+    const id = new URL(route.request().url()).pathname.split('/').at(-2)!;
+    return route.fulfill({ json: { ...sharedGeometry(id),
+      horizontalReference: id === '1' ? 'EPSG:4326' : null,
+      segments: id === '1' ? [segment(33.5, 1.5, 2.1), { points: [] }, segment(33.5, 2.9, 3.5)]
+        : [segment(34.5, 1.5, 3.5)],
+    } });
+  });
+  await signIn(page, '/login');
+  const map = sharedMapRegion(page);
+  const canvas = map.locator('.maplibregl-canvas');
+  const fit = page.getByRole('button', { name: 'Fit network', exact: true });
+  await expect(map.locator('.gis-route-label')).toHaveCount(2);
+  await expect(map.locator('.gis-endpoint')).toHaveCount(4);
+  await fit.click();
+  const band = async (id: string) => {
+    const frame = await canvas.boundingBox();
+    const ends = map.locator('.gis-endpoint[data-pipeline-id="' + id + '"]');
+    const start = await ends.first().boundingBox();
+    const end = await ends.last().boundingBox();
+    if (!frame || !start || !end) throw new Error('Missing rendered route endpoints');
+    return { left: start.x + start.width / 2 - frame.x,
+      right: end.x + end.width / 2 - frame.x,
+      y: start.y + start.height / 2 - frame.y, height: frame.height };
+  };
+  const red = await band('1');
+  const green = await band('2');
+  expect(red.right - red.left).toBeGreaterThan(200);
+  expect(red.y - green.y).toBeGreaterThan(100);
+  // Capture actual WebGL output, not the label's data attributes. Hide only
+  // unrelated DOM overlays during the capture so they cannot affect pixel reads.
+  const sample = async () => {
+    const png = await canvas.screenshot({ scale: 'css', style:
+      '.company-map-frame .gis-controls, .company-map-notices, .gis-place, .gis-route-label, .gis-endpoint, .maplibregl-control-container, .company-map-attribution { visibility: hidden !important; }' });
+    return page.evaluate(async ({ base64, red, green }) => {
+      const image = await createImageBitmap(await (await fetch('data:image/png;base64,' + base64)).blob());
+      const buffer = document.createElement('canvas');
+      buffer.width = image.width; buffer.height = image.height;
+      const ctx = buffer.getContext('2d')!;
+      ctx.drawImage(image, 0, 0); image.close();
+      const pixels = ctx.getImageData(0, 0, buffer.width, buffer.height).data;
+      function measure(line: typeof red, from: number, to: number, rgb: number[]) {
+        const x0 = Math.ceil(line.left + (line.right - line.left) * from);
+        const x1 = Math.floor(line.left + (line.right - line.left) * to);
+        let covered = 0, thickness = 0;
+        for (let x = x0; x < x1; x++) {
+          let matches = 0;
+          for (let y = Math.round(line.y) - 6; y <= Math.round(line.y) + 6; y++) {
+            if (x < 0 || y < 0 || x >= buffer.width || y >= buffer.height) continue;
+            const i = (y * buffer.width + x) * 4;
+            if (rgb.every((value, channel) => Math.abs(pixels[i + channel] - value) < 24)) matches++;
+          }
+          if (matches) { covered++; thickness += matches; }
+        }
+        return { coverage: covered / Math.max(1, x1 - x0),
+          thickness: thickness / Math.max(1, covered) };
+      }
+      return { left: measure(red, .08, .22, [255, 0, 0]),
+        gap: measure(red, .4, .6, [255, 0, 0]),
+        right: measure(red, .78, .92, [255, 0, 0]),
+        dashed: measure(green, .12, .88, [0, 128, 0]) };
+    }, { base64: png.toString('base64'), red, green });
+  };
+  await expect.poll(async () => {
+    const rendered = await sample();
+    return {
+      solidLeft: rendered.left.coverage > .9,
+      solidRight: rendered.right.coverage > .9,
+      gap: rendered.gap.coverage < .02,
+      dashed: rendered.dashed.coverage > .3 && rendered.dashed.coverage < .92,
+      widerLiquidLine: rendered.dashed.thickness > rendered.left.thickness + .5,
+    };
+  }, { timeout: 15_000 }).toEqual({ solidLeft: true, solidRight: true, gap: true, dashed: true, widerLiquidLine: true });
+  const trigger = page.getByRole('button', { name: 'Map layers', exact: true });
+  await trigger.click();
+  await page.getByRole('checkbox', { name: 'Crude oil (PB)', exact: true }).uncheck();
+  await trigger.press('Escape');
+  await expect(map.locator('[data-pipeline-id="2"]')).toHaveCount(0);
+  const beforeFit = await band('1');
+  expect(beforeFit.left).toBeCloseTo(red.left, 0);
+  expect(beforeFit.right).toBeCloseTo(red.right, 0);
+  expect(beforeFit.y).toBeCloseTo(red.y, 0);
+  await expect.poll(async () => (await sample()).dashed.coverage).toBeLessThan(.02);
+  await fit.click();
+  await expect.poll(async () => {
+    const visible = await band('1');
+    return Math.abs(visible.y - visible.height / 2);
+  }).toBeLessThan(15);
+});
+
 test('retains same-context filter choices on retry and rejects malformed classifications', async ({ page }) => {
   const fixture = await classifiedMapFixture(page);
   fixture.setPartial(true);
