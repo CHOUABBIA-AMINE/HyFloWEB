@@ -103,7 +103,7 @@ export function useCompanyMap(read: Read | undefined, profile: AccountProfile) {
             .map((line, index) => ({
               ...line,
               id: pipeline.pipelineId + ':' + line.id,
-              properties: { ...line.properties, code: pipeline.code, productCode: pipeline.productCode, pipelineTypeCode: pipeline.pipelineTypeCode,
+              properties: { ...line.properties, code: pipeline.code, productCode: pipeline.productCode, pipelineTypeCode: pipeline.pipelineTypeCode, operationalStatusCode: pipeline.operationalStatusCode, routeLabel: pipeline.label,
                 ...(index === 0 ? { label: pipeline.label } : {}) },
             })) ?? [];
         }));

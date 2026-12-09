@@ -356,11 +356,18 @@ function mapProductCodes(value: unknown): string[] {
   return codes;
 }
 
+function mapOperationalStatus(value: unknown): string | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== 'string' || !/^[A-Z][A-Z0-9_.-]{0,63}$/.test(value)) invalid();
+  return value;
+}
+
 export function decodeMapPipelines(value: unknown, afterId: string | null) {
   return decodeMapPage(value, afterId, row => {
     const pipelineId = longId(row.pipelineId);
     return { id: pipelineId, item: { pipelineId, code: text(row.code), label: text(row.label),
-      pipelineTypeCode: nullableMapCode(row.pipelineTypeCode), productCode: nullableMapCode(row.productCode) } };
+      pipelineTypeCode: nullableMapCode(row.pipelineTypeCode), productCode: nullableMapCode(row.productCode),
+      operationalStatusCode: mapOperationalStatus(row.operationalStatusCode) } };
   });
 }
 

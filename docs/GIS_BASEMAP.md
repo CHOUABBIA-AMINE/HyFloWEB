@@ -5,7 +5,7 @@ The Network map uses MapLibre GL JS 6.21.0 (BSD-3-Clause) and public-domain Natu
 | Asset | Version | Source archive SHA-256 | Delivered GeoJSON SHA-256 |
 |---|---|---|---|
 | [Admin 0 Countries](https://www.naturalearthdata.com/downloads/50m-cultural-vectors/50m-admin-0-countries-2/) | 5.1.1 | `5fed433373581fa648920435f937d95f2d3c0200e067409c6478dcdf1b853139` | `0f7232b7df85614a74044d19638a03518acde00ce7fb36039501b3c4e2bbcef5` |
-| [Populated Places](https://www.naturalearthdata.com/downloads/50m-cultural-vectors/50m-populated-places/) | 5.1.2 | `9022c3be867be79c44bd6fc6ff4dcc210e85ffee13b033bf4d1d87d83c9ee6b4` | `6f423befb3f43023bacbd4e75e220b8df81e0ed4df1247abbdcc94204cd0aa50` |
+| [Populated Places](https://www.naturalearthdata.com/downloads/50m-cultural-vectors/50m-populated-places/) | 5.1.2 | `9022c3be867be79c44bd6fc6ff4dcc210e85ffee13b033bf4d1d87d83c9ee6b4` | `a77cff384c84450810eb7474b23996774971a1d5d90925bd3b35ecb415a5e364` |
 
 [Terms of use](https://www.naturalearthdata.com/about/terms-of-use/) · [MapLibre release](https://github.com/maplibre/maplibre-gl-js/releases/tag/v6.21.0)
 
@@ -21,7 +21,7 @@ curl -fL https://naturalearth.s3.amazonaws.com/50m_cultural/ne_50m_populated_pla
 unzip countries.zip
 unzip places.zip
 ogr2ogr -f GeoJSON -lco RFC7946=YES -lco COORDINATE_PRECISION=3 -makevalid -simplify 0.06 -select ADM0_A3 countries.geojson ne_50m_admin_0_countries.shp
-ogr2ogr -f GeoJSON -lco RFC7946=YES -lco COORDINATE_PRECISION=4 -select NAME,SCALERANK places.geojson ne_50m_populated_places.shp
+ogr2ogr -f GeoJSON -lco RFC7946=YES -lco COORDINATE_PRECISION=4 -select NAME,SCALERANK,ADM0CAP places.geojson ne_50m_populated_places.shp
 python3 - <<'PY'
 import json
 from pathlib import Path
@@ -91,3 +91,7 @@ Switching preserves the viewport, facility and pipeline overlays, and Layers sel
 The default display region is `[-20, 14, 36, 49]` in west, south, east, north order, in WGS 84 degrees. To override the bounds, set the WEB build setting `VITE_HYFLO_MAP_REGION` to a JSON array of four finite numbers. Specify increasing axes, no antimeridian wrapping, and coordinates within the Web Mercator projection limits. The region must be wide and tall enough to fit a 4096-pixel viewport at zoom 18. A missing value uses the default. An invalid setting uses the default and reports a configuration diagnostic in the map.
 
 The camera uses the region for dragging, zooming and fitting all supported views. The nominal zoom range is 2–18. The minimum zoom increases with viewport size as needed to contain the visible rectangle. Scoped fit actions use only the route intersections and facility positions inside the region. Fit with no in-region data returns to a regional overview. Map details distinguishes outside and boundary-crossing routes from unsupported geometry and render limits. Original route records, details and authorization are unaffected. Satellite coverage, attribution and Online consent continue to follow the selected imagery source.
+
+## Company map cartographic presentation (P1-04A)
+
+The populated places file retains all 1,251 previously delivered geometries and adds 200 national capital flags (`ADM0CAP=1`). The registered GDAL 3.10.3 trial output hash matches the delivered bytes. For this implementation the flags were copied from the [Natural Earth v5.1.2 GeoJSON](https://github.com/nvkelso/natural-earth-vector/blob/f1890d9f152c896d250a77557a5751a93d494776/geojson/ne_50m_populated_places.geojson) after checking every ordered name, scale rank and coordinate against the previous delivered asset; the resulting SHA-256 matches the registered conversion exactly. The archive was not independently downloaded or converted again in this environment. Capitals are prioritized with star symbols; other places use dots and scale ranks up to 3 below zoom 5, 5 below zoom 7, and 10 thereafter. A maximum of 18 collision-checked place labels is shown. Generalized country outlines sit above either satellite raster and below operational route layers; the land fill remains beneath imagery. These public layers carry no operational data or legal boundary authority.

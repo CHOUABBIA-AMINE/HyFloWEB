@@ -4,16 +4,18 @@ import Search from '@mui/icons-material/Search';
 import type { Translate } from './i18n';
 import type { MapCandidate } from './useCompanyMapSelection';
 
-export function CompanyMapAssetSearch({ candidates, overlap, dismiss, onOpen, onCenter, ready, t }: {
+export function CompanyMapAssetSearch({ candidates, overlap, dismiss, onOpen, onCenter, ready, expanded, onToggle, onClose, t }: {
   candidates: readonly MapCandidate[];
   overlap: readonly string[];
   dismiss: () => void;
   onOpen: (key: string) => void;
   onCenter: (key: string) => void;
   ready: boolean;
+  expanded: boolean;
+  onToggle: () => void;
+  onClose: () => void;
   t: Translate;
 }) {
-  const [expanded, setExpanded] = useState(false);
   const [query, setQuery] = useState('');
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
@@ -32,8 +34,8 @@ export function CompanyMapAssetSearch({ candidates, overlap, dismiss, onOpen, on
   }, [overlap, choosing]);
   useEffect(() => { if (expanded && !choosing) input.current?.focus(); }, [expanded, choosing]);
   function close() {
-    if (choosing) { setExpanded(false); dismiss(); }
-    else { setExpanded(false); trigger.current?.focus(); }
+    if (choosing) { onClose(); dismiss(); }
+    else { onClose(); trigger.current?.focus(); }
   }
   const identity = (item: MapCandidate) => <span className="company-search-identity">
     <bdi>{item.label}</bdi><small>{t(item.kind === 'pipeline' ? 'gisPipeline' : 'sharedMapFacility')} · <bdi>{item.code}</bdi> · <bdi>{item.id}</bdi></small>
@@ -42,7 +44,7 @@ export function CompanyMapAssetSearch({ candidates, overlap, dismiss, onOpen, on
     if (event.key === 'Escape' && (choosing || expanded)) { event.stopPropagation(); close(); }
   }}>
     <button type="button" ref={trigger} aria-label={t('mapAssetSearch')} aria-expanded={expanded || choosing}
-      aria-controls={id} onClick={() => { if (choosing) dismiss(); setExpanded(value => !value); }}>
+      aria-controls={id} onClick={onToggle}>
       <Search fontSize="small" />
     </button>
     <div id={id} hidden={!expanded && !choosing} className="company-search-panel" role="region"

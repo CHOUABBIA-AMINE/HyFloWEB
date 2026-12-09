@@ -771,8 +771,8 @@ test('@p101-records draws the company network from recorded pipeline connections
     assertSharedMapResponse(response);
   }
   expect(await pipelineResponse.json()).toEqual({ items: [
-    { pipelineId: mainId, code: 'R07_PIPE', label: 'R07 pipeline', pipelineTypeCode: 'GAS_TRANSMISSION', productCode: 'GN' },
-    { pipelineId: branchId, code: 'R07_BRANCH', label: 'R07 branch pipeline', pipelineTypeCode: 'LIQUID_TRANSMISSION', productCode: 'GN' },
+    { pipelineId: mainId, code: 'R07_PIPE', label: 'R07 pipeline', pipelineTypeCode: 'GAS_TRANSMISSION', productCode: 'GN', operationalStatusCode: 'IN_SERVICE' },
+    { pipelineId: branchId, code: 'R07_BRANCH', label: 'R07 branch pipeline', pipelineTypeCode: 'LIQUID_TRANSMISSION', productCode: 'GN', operationalStatusCode: 'MAINTENANCE' },
   ], nextAfterId: null });
   const facilityPage = await facilityResponse.json();
   expect(facilityPage).toEqual({ items: [
@@ -813,7 +813,17 @@ test('@p101-records draws the company network from recorded pipeline connections
   ]);
 
   const map = page.getByRole('region', { name: 'Geographic company network' });
-  await expect(map.locator('.gis-route-label')).toHaveText(['R07 pipeline', 'R07 branch pipeline']);
+  const mainTarget = map.locator('.gis-route-label[data-pipeline-id="' + mainId + '"]');
+  const branchTarget = map.locator('.gis-route-label[data-pipeline-id="' + branchId + '"]');
+  await expect(mainTarget).toHaveAccessibleName(/R07 pipeline.*IN_SERVICE/);
+  await expect(branchTarget).toHaveAccessibleName(/R07 branch pipeline.*MAINTENANCE/);
+  await expect(mainTarget).toHaveAttribute('data-status-pattern', 'solid');
+  await expect(branchTarget).toHaveAttribute('data-status-pattern', 'short');
+  await expect(map.locator('.company-map-hover-label')).toHaveCount(0);
+  await branchTarget.focus();
+  await expect(map.locator('.company-map-hover-label')).toContainText('MAINTENANCE');
+  await branchTarget.blur();
+  await expect(map.locator('.company-map-hover-label')).toHaveCount(0);
   const station = map.getByRole('button', { name: /Facility: R07 station.*Compression station.*Condensate.*Crude oil/ });
   const outlet = map.getByRole('button', { name: /Facility: R07 outlet.*Terminal.*LPG/ });
   await expect(station).toBeVisible();
@@ -839,7 +849,8 @@ test('@p101-records draws the company network from recorded pipeline connections
   await expect(panel.getByRole('checkbox', { name: 'Unclassified', exact: true })).toBeChecked();
   await expect(panel.getByText('Natural gas (GN)', { exact: true }).locator('..').locator('.company-layer-swatch')).toHaveCSS('background-color', 'rgb(255, 0, 0)');
   await panel.getByRole('checkbox', { name: /Pipeline: Gas transmission/ }).uncheck();
-  await expect(map.locator('.gis-route-label')).toHaveText(['R07 branch pipeline']);
+  await expect(map.locator('.gis-route-label')).toHaveCount(1);
+  await expect(branchTarget).toHaveAccessibleName(/R07 branch pipeline.*MAINTENANCE/);
   await panel.getByRole('checkbox', { name: 'Natural gas (GN)', exact: true }).uncheck();
   await expect(map.locator('.gis-route-label')).toHaveCount(0);
   await panel.getByRole('checkbox', { name: 'Crude oil (PB)', exact: true }).uncheck();

@@ -213,7 +213,10 @@ set_company_permissions ordinary
 MYSQL_PWD="$db_password" docker exec -i --env MYSQL_PWD "$mysql_id" \
   mysql --protocol=tcp --host=127.0.0.1 --user=hyflo_r02 --database=hyflo_r02 <<'SQL'
 START TRANSACTION;
--- Restore only the temporary P1-02 fixture changes before other regression suites.
+-- Restore temporary P1-02 and P1-04A fixture changes before other regression suites.
+UPDATE T_30_01_07 SET F_23 = (SELECT F_00 FROM T_30_01_03 WHERE F_01 = 'R07_OPERATING')
+    WHERE F_01 IN ('R07_PIPE', 'R07_BRANCH');
+DELETE FROM T_30_01_03 WHERE F_01 IN ('IN_SERVICE', 'MAINTENANCE');
 DELETE fp FROM T_30_02_12 fp JOIN T_10_03_09 p ON p.F_00 = fp.F_01
     JOIN T_30_02_04 f ON f.F_00 = fp.F_02
     WHERE (f.F_01 = 'R07_STATION' AND p.F_01 IN ('PB', 'COND'))

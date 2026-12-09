@@ -87,3 +87,28 @@ export function facilityProductBorder(codes: readonly string[]): string {
   return 'conic-gradient(' + colors.map((color, index) =>
     color + ' ' + (100 * index / colors.length) + '% ' + (100 * (index + 1) / colors.length) + '%').join(', ') + ')';
 }
+
+// The recorded status is a presentation input, not live telemetry or authorization.
+export type MapToolbarPanel = 'layers' | 'basemap' | 'search';
+export const statusPatterns = [
+  { key: 'solid', dash: undefined, codes: ['IN_SERVICE'] },
+  { key: 'long', dash: [6, 2], codes: ['REDUCED'] },
+  { key: 'short', dash: [2, 2], codes: ['MAINTENANCE', 'TESTING'] },
+  { key: 'dot', dash: [0.25, 1.75], codes: ['STOPPED', 'SHUTDOWN', 'OUT_OF_SERVICE'] },
+  { key: 'dashdot', dash: [4, 2, 0.25, 2], codes: ['EMERGENCY'] },
+  { key: 'fallback', dash: [1, 3], codes: [] },
+] as const;
+const statusNames = new Map<string, Message>([
+  ['IN_SERVICE', 'mapStatusInService'], ['REDUCED', 'mapStatusReduced'],
+  ['MAINTENANCE', 'mapStatusMaintenance'], ['TESTING', 'mapStatusTesting'],
+  ['STOPPED', 'mapStatusStopped'], ['SHUTDOWN', 'mapStatusShutdown'],
+  ['OUT_OF_SERVICE', 'mapStatusOutOfService'], ['EMERGENCY', 'mapStatusEmergency'],
+]);
+export function statusPattern(code: string | null | undefined) {
+  return statusPatterns.find(pattern => pattern.codes.some(value => value === code))?.key ?? 'fallback';
+}
+export function statusLabel(code: string | null | undefined, t: Translate) {
+  if (!code) return t('mapStatusUnknown');
+  const label = statusNames.get(code);
+  return label ? t(label) + ' (' + code + ')' : code;
+}

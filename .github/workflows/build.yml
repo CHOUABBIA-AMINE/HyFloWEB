@@ -64,7 +64,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      HYFLO_LIVE_API_SHA: 092677b54cc8df3fdbbb84ef44e801c6f56ff7a4
+      HYFLO_LIVE_API_SHA: e13cc9ae4ca3b45288d4eeb8d52901e49d953a81
     steps:
       - uses: actions/checkout@v4
         with:

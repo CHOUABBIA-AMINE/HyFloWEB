@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react';
+import { useId, useRef } from 'react';
 import MapOutlined from '@mui/icons-material/MapOutlined';
 
 import type { Translate } from './i18n';
@@ -11,28 +11,30 @@ const choices = [
 
 type Mode = typeof choices[number]['mode'];
 
-export function CompanyMapBasemap({ active, pending, disabled, onChoose, t }: {
+export function CompanyMapBasemap({ active, pending, disabled, onChoose, open, onToggle, onClose, t }: {
   active: Mode;
   pending?: Mode;
   disabled: boolean;
   onChoose: (mode: Mode) => void;
+  open: boolean;
+  onToggle: () => void;
+  onClose: () => void;
   t: Translate;
 }) {
   const panelId = useId();
   const noticeId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
-  const [open, setOpen] = useState(false);
 
   return (
     <div className="company-map-basemap" onKeyDown={event => {
       if (event.key !== 'Escape' || !open) return;
       event.preventDefault();
       event.stopPropagation();
-      setOpen(false);
+      onClose();
       trigger.current?.focus();
     }}>
-      <button ref={trigger} type="button" aria-label={t('gisBasemap')} title={t('gisBasemap')}
-        aria-expanded={open} aria-controls={panelId} disabled={disabled} onClick={() => setOpen(value => !value)}>
+      <button ref={trigger} type="button" aria-label={t('gisBasemap')}
+        aria-expanded={open} aria-controls={panelId} disabled={disabled} onClick={onToggle}>
         <MapOutlined fontSize="small" aria-hidden="true" />
       </button>
       <fieldset id={panelId} className="company-basemap-panel" hidden={!open} disabled={disabled}>

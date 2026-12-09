@@ -4,7 +4,7 @@ import { useOutletContext } from 'react-router';
 import { CompanyMapAssetSearch } from './CompanyMapAssetSearch';
 import { useCompanyMapSelection, type MapCandidate } from './useCompanyMapSelection';
 import { CompanyMapLayers } from './CompanyMapLayers';
-import { facilityVisible, layerChoices, pipelineVisible, pipelineWidth, productColor } from './companyMapLayerRules';
+import { facilityVisible, layerChoices, pipelineVisible, pipelineWidth, productColor, statusPattern, type MapToolbarPanel } from './companyMapLayerRules';
 import type { AccountProfile } from './identityApi';
 import { NetworkGisMap, type RouteLines } from './NetworkGisMap';
 import type { WorkspaceContext } from './Shell';
@@ -21,6 +21,8 @@ export function ApiCompanyMap({ profile }: { profile: AccountProfile }) {
   useEffect(() => {
     if (data?.denied) setFilters(undefined);
   }, [data?.denied]);
+  const [panel, setPanel] = useState<MapToolbarPanel | null>(null);
+  useEffect(() => { setPanel(null); }, [language, profile, data]);
   const choices = useMemo(() => layerChoices(data?.pipelines ?? [], data?.assets ?? []), [data]);
   const route = useMemo<RouteLines>(() => ({
     type: 'FeatureCollection',
@@ -29,6 +31,7 @@ export function ApiCompanyMap({ profile }: { profile: AccountProfile }) {
       .map(feature => ({ ...feature, properties: { ...feature.properties,
         routeColor: productColor(feature.properties.productCode ?? null),
         routeWidth: pipelineWidth(feature.properties.pipelineTypeCode ?? null),
+        statusPattern: statusPattern(feature.properties.operationalStatusCode),
       } })),
   }), [data, excluded]);
   const facilities = useMemo(() => (data?.facilities ?? []).filter(facility =>
@@ -50,23 +53,30 @@ export function ApiCompanyMap({ profile }: { profile: AccountProfile }) {
   const [hit, setHit] = useState<{ data: typeof data; excluded: ReadonlySet<string>; keys: string[] }>();
   const origin = useRef<HTMLElement | null>(null);
   const overlap = useMemo(() => hit?.data === data && hit?.excluded === excluded ? hit.keys : [], [hit, data, excluded]);
-  function dismiss() {
+  function dismiss(restoreFocus = true) {
     setHit(undefined);
-    if (origin.current?.isConnected) origin.current.focus();
+    if (restoreFocus && origin.current?.isConnected) origin.current.focus();
     origin.current = null;
   }
   function selectHits(keys: string[], source: HTMLElement) {
+    setPanel(null);
+    dismiss(false);
     const visible = candidates.filter(item => keys.includes(item.key) && item.mapped && !item.filtered);
     if (!visible.length) return;
     admission.cancel();
     if (visible.length === 1) {
-      dismiss();
       void admission.open(visible[0].key);
     } else {
       origin.current = source;
       setHit({ data, excluded, keys: visible.map(item => item.key) });
     }
   }
+  function togglePanel(next: MapToolbarPanel) {
+    const wasChoosing = overlap.length > 0;
+    dismiss(false);
+    setPanel(current => wasChoosing && next === 'search' ? null : current === next ? null : next);
+  }
+  function closePanel() { setPanel(null); dismiss(false); }
   function toggle(key: string, selected: boolean) {
     setFilters(current => {
       const next = new Set(current?.profile === profile ? current.excluded : emptyExclusions);
@@ -93,11 +103,13 @@ export function ApiCompanyMap({ profile }: { profile: AccountProfile }) {
       <h1 className="sr-only">{t('sharedMapTitle')}</h1>
       <NetworkGisMap route={route} facilities={facilities} landing t={t}
         landingBasemapAvailable={!!data && !data.unavailable}
-        onLandingHit={selectHits}
+        onLandingHit={selectHits} landingPanel={panel} onLandingPanelToggle={togglePanel} onLandingDismiss={closePanel}
         landingSearch={(center, ready) => data && !data.unavailable && <CompanyMapAssetSearch key={`asset-search:${language}`}
           candidates={candidates} overlap={overlap} dismiss={dismiss} onOpen={key => void admission.open(key)}
+          expanded={panel === 'search'} onToggle={() => togglePanel('search')} onClose={() => setPanel(null)}
           onCenter={center} ready={ready} t={t} />}
-        landingControls={data && !data.unavailable && <CompanyMapLayers key={`layers:${language}`} choices={choices} excluded={excluded}
+        landingControls={data && !data.unavailable && <CompanyMapLayers key={`layers:${language}`} choices={choices} excluded={excluded} open={panel === 'layers'}
+          onTogglePanel={() => togglePanel('layers')} onClose={() => setPanel(null)}
           onToggle={toggle} onReset={() => setFilters({ profile, excluded: emptyExclusions })} t={t} />}>
         {admission.status && data && !data.unavailable && <div className="company-map-status"
           role={admission.status === 'mapAdmissionPending' ? 'status' : 'alert'}>{t(admission.status)}</div>}
