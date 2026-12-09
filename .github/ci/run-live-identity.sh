@@ -2,6 +2,8 @@
 set -euo pipefail
 
 readonly api_sha=${2:?Pass the expected HyFloAPI commit}
+# Match the pinned API's default fixed authentication window; never raise its limits.
+readonly auth_window_seconds=60
 if [[ ! $api_sha =~ ^[a-f0-9]{40}$ ]]; then
   echo 'Expected an exact HyFloAPI commit SHA.' >&2
   exit 1
@@ -90,6 +92,8 @@ HYFLO_DB_URL="jdbc:mysql://$mysql_address/hyflo_r02?allowPublicKeyRetrieval=true
 HYFLO_DB_USERNAME=hyflo_r02 HYFLO_DB_PASSWORD="$db_password" HYFLO_JWT_KEY="$jwt_key" \
 HYFLO_SETUP_SECRET="$setup_secret" HYFLO_SETUP_OPERATOR=r02-ci \
 HYFLO_ACCESS_SECONDS=10 HYFLO_SESSION_SECONDS=30 \
+HYFLO_LOGIN_WINDOW_SECONDS="$auth_window_seconds" HYFLO_LOGIN_GLOBAL_LIMIT=120 \
+HYFLO_LOGIN_IP_LIMIT=20 HYFLO_LOGIN_USERNAME_LIMIT=10 \
 java -jar "${jars[0]}" --spring.profiles.active=dev --server.address=127.0.0.1 --server.port=18080 \
   --spring.jpa.show-sql=false >"$scratch_dir/api.log" 2>&1 &
 api_pid=$!
@@ -126,7 +130,19 @@ const response = await fetch('http://127.0.0.1:18080/hyflo/api/v1/setup/initiali
 });
 if (response.status !== 204) throw new Error('Synthetic setup failed with HTTP ' + response.status);
 NODE
+# Separate bursts of synthetic sign-ins/refreshes by the same fixed wall-clock
+# window used by LoginAttemptLimiter. Do not sleep inside an active session or
+# revocation handshake, retry denied logins, or change authentication limits.
+fresh_auth_window() {
+  local now delay
+  now=$(date +%s)
+  delay=$((auth_window_seconds - now % auth_window_seconds + 1))
+  printf 'Start a fresh authentication budget for %s (boundary in %ss).\n' "$1" "$delay"
+  sleep "$delay"
+}
+
 npx --no-install playwright test --config playwright.live.config.ts --grep-invert '@r07|@company|@giscompany|@p101'
+fresh_auth_window 'shared map and system GIS'
 npx --no-install playwright test --config playwright.live.config.ts --grep '@p101-empty'
 
 echo 'Loading synthetic R07 inventory and topology in disposable MySQL.'
@@ -190,6 +206,7 @@ DELETE FROM T_30_01_13 WHERE F_01 = @system_only;
 DELETE FROM T_30_02_04 WHERE F_00 = @system_only;
 COMMIT;
 SQL
+fresh_auth_window 'company capability and revocation'
 for mode in ordinary overview network both; do
   set_company_permissions "$mode"
   echo "Checking real R07.4.4 company capability: $mode"
@@ -222,6 +239,7 @@ echo 'Loading representative synthetic company GIS workload in disposable MySQL.
 MYSQL_PWD="$db_password" docker exec -i --env MYSQL_PWD "$mysql_id" \
   mysql --protocol=tcp --host=127.0.0.1 --user=hyflo_r02 --database=hyflo_r02 \
   < .github/ci/r0745-live-company-gis-fixture.sql
+fresh_auth_window 'company GIS workload and revocation'
 for mode in network both; do
   set_company_permissions "$mode"
   HYFLO_R745_MODE="$mode" npx --no-install playwright test --config playwright.live.config.ts --grep '@giscompany'

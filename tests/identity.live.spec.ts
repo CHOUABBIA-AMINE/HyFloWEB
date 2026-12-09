@@ -626,8 +626,13 @@ test('@giscompany real company GIS, multi-page membership and revocation', async
   const mode = process.env.HYFLO_R745_MODE;
   expect(['network', 'both', 'revoke']).toContain(mode);
   await page.goto('/overview');
+  const login = responseFor(page, '/auth/login');
   const discovery = responseFor(page, '/me/company-operating-scopes', 'GET');
   await signIn(page, smokePassword());
+  const loginResponse = await login;
+  expect(loginResponse.status(),
+    'Company GIS login must succeed before scope discovery (Retry-After: ' +
+      (loginResponse.headers()['retry-after'] ?? 'none') + ')').toBe(200);
   const response = await discovery;
   expect(response.status()).toBe(200);
   const { items } = await response.json();
