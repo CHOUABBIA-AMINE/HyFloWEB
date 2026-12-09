@@ -345,10 +345,22 @@ function decodeMapPage<T>(
   return { items, nextAfterId };
 }
 
+function nullableMapCode(value: unknown): string | null {
+  return value === null ? null : text(value);
+}
+
+function mapProductCodes(value: unknown): string[] {
+  if (!Array.isArray(value)) invalid();
+  const codes = value.map(code => text(code));
+  if (new Set(codes).size !== codes.length || codes.some((code, index) => index > 0 && code < codes[index - 1])) invalid();
+  return codes;
+}
+
 export function decodeMapPipelines(value: unknown, afterId: string | null) {
   return decodeMapPage(value, afterId, row => {
     const pipelineId = longId(row.pipelineId);
-    return { id: pipelineId, item: { pipelineId, label: text(row.label) } };
+    return { id: pipelineId, item: { pipelineId, label: text(row.label),
+      pipelineTypeCode: nullableMapCode(row.pipelineTypeCode), productCode: nullableMapCode(row.productCode) } };
   });
 }
 
@@ -357,7 +369,8 @@ export function decodeMapFacilities(value: unknown, afterId: string | null) {
     const assetId = longId(row.assetId, 'facility:');
     return {
       id: assetId.slice('facility:'.length),
-      item: { assetId, label: text(row.label), location: row.location === null ? null : mapLocation(row.location) },
+      item: { assetId, label: text(row.label), location: row.location === null ? null : mapLocation(row.location),
+        facilityTypeCode: nullableMapCode(row.facilityTypeCode), productCodes: mapProductCodes(row.productCodes) },
     };
   });
 }

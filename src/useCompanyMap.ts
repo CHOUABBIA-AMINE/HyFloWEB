@@ -11,6 +11,9 @@ type Page<T> = { items: T[]; nextAfterId: string | null };
 type MapData = {
   features: RouteLines['features'];
   facilities: FacilityMarker[];
+  pipelines: ReturnType<typeof decodeMapPipelines>['items'];
+  assets: ReturnType<typeof decodeMapFacilities>['items'];
+  denied?: boolean;
   partial: boolean;
   limited: boolean;
   missing: boolean;
@@ -53,7 +56,7 @@ export function useCompanyMap(read: Read | undefined, profile: AccountProfile) {
     const { signal } = controller;
     const finish = (data: MapData) => setResult({ profile, attempt, data });
     const unavailable: MapData = {
-      features: [], facilities: [], partial: false, limited: false, missing: false, unavailable: true,
+      features: [], facilities: [], pipelines: [], assets: [], partial: false, limited: false, missing: false, unavailable: true, denied: true,
     };
     const request = async (path: string) => {
       signal.throwIfAborted();
@@ -75,10 +78,10 @@ export function useCompanyMap(read: Read | undefined, profile: AccountProfile) {
       ]);
       if (signal.aborted) return;
       const facilities: FacilityMarker[] = [];
-      for (const { assetId, label, location } of assets.items) {
+      for (const { assetId, label, location, facilityTypeCode, productCodes } of assets.items) {
         if (!location) continue;
         const coordinates: [number, number] = [location.longitudeDeg, location.latitudeDeg];
-        if (inMapRegion(coordinates)) facilities.push({ id: assetId, label, kind: 'facility', coordinates });
+        if (inMapRegion(coordinates)) facilities.push({ id: assetId, label, kind: 'facility', coordinates, classification: { facilityTypeCode, productCodes } });
       }
       const features: RouteLines['features'] = [];
       let pointCount = 0;
@@ -100,7 +103,8 @@ export function useCompanyMap(read: Read | undefined, profile: AccountProfile) {
             .map((line, index) => ({
               ...line,
               id: pipeline.pipelineId + ':' + line.id,
-              properties: { ...line.properties, ...(index === 0 ? { label: pipeline.label } : {}) },
+              properties: { ...line.properties, productCode: pipeline.productCode, pipelineTypeCode: pipeline.pipelineTypeCode,
+                ...(index === 0 ? { label: pipeline.label } : {}) },
             })) ?? [];
         }));
         if (signal.aborted) return;
@@ -123,7 +127,7 @@ export function useCompanyMap(read: Read | undefined, profile: AccountProfile) {
         }
       }
       if (!signal.aborted) finish({
-        features, facilities, partial, limited, missing,
+        features, facilities, pipelines: pipelines.items, assets: assets.items, partial, limited, missing,
         unavailable: pipelines.failed && assets.failed && !features.length && !facilities.length,
       });
     }

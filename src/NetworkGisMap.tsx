@@ -6,14 +6,18 @@ import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import 'maplibre-gl/dist/maplibre-gl.css';
 
 import type { Translate } from './i18n';
+import { facilityProductBorder, facilityProductLabels, facilitySymbol, productLabel, typeLabel,
+  type FacilityClassification } from './companyMapLayers';
 import { inMapRegion, mapRegionInvalid, regionalBounds, regionalCenter, regionalLinePositions,
   regionalMaxZoom, regionalMinimumZoom } from './regionalMapCamera';
 
-export type RouteLines = FeatureCollection<LineString, { pipelineId: string; approximate: boolean; label?: string }>;
+export type RouteLines = FeatureCollection<LineString, { pipelineId: string; approximate: boolean; label?: string;
+  pipelineTypeCode?: string | null; productCode?: string | null; routeColor?: string; routeWidth?: number }>;
 export type FacilityMarker = {
   id: string;
   label: string;
   coordinates: [number, number];
+  classification?: FacilityClassification;
 } & ({ kind: 'station' | 'terminal'; href: string } | { kind: 'facility'; href?: never });
 const noFacilities: FacilityMarker[] = [];
 const defaultVisibility = { pipelines: true, stations: true, terminals: true, labels: true };
@@ -174,10 +178,11 @@ async function readLayer<T>(name: string, signal: AbortSignal): Promise<T> {
   return data;
 }
 
-export function NetworkGisMap({ route, facilities = noFacilities, selected, selectedFacility, onSelect, onInspectFacility, company = false, landing = false, t, children }: {
+export function NetworkGisMap({ route, facilities = noFacilities, selected, selectedFacility, onSelect, onInspectFacility, company = false, landing = false, t, children, landingControls }: {
   company?: boolean;
   landing?: boolean;
   children?: ReactNode;
+  landingControls?: ReactNode;
   route: RouteLines;
   facilities?: FacilityMarker[];
   selected?: string;
@@ -197,6 +202,8 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
   const stationLabel = t('station');
   const terminalLabel = t('terminal');
   const facilityLabel = t('sharedMapFacility');
+  const translateRef = useRef(t);
+  translateRef.current = t;
   const mapRef = useRef<MapLibreMap | null>(null);
   const host = useRef<HTMLDivElement>(null);
   const retryLayers = useRef<(() => void) | null>(null);
@@ -415,6 +422,17 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
         }
         instance.once('load', () => {
           instance.setLayoutProperty('pipeline', 'visibility', visibilityRef.current.pipelines ? 'visible' : 'none');
+          if (landing) {
+            const color: ExpressionSpecification = ['coalesce', ['get', 'routeColor'], '#808080'];
+            const width: ExpressionSpecification = ['number', ['get', 'routeWidth'], 3];
+            instance.setFilter('pipeline', ['==', ['get', 'approximate'], false]);
+            instance.setPaintProperty('pipeline', 'line-color', color);
+            instance.setPaintProperty('pipeline', 'line-width', width);
+            instance.addLayer({ id: 'pipeline-approximate', type: 'line', source: 'route',
+              filter: ['==', ['get', 'approximate'], true],
+              layout: { 'line-cap': 'round', 'line-join': 'round' },
+              paint: { 'line-color': color, 'line-width': width, 'line-dasharray': [2, 2] } });
+          }
           instance.addControl(new ScaleControl({ unit: 'metric' }));
           const scale = container.querySelector('.maplibregl-ctrl-scale');
           scale?.setAttribute('role', 'group');
@@ -449,6 +467,18 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
               element.className = 'gis-route-label';
               element.dataset.pipelineId = properties.pipelineId;
               element.textContent = properties.label;
+              if (landing) {
+                const tr = translateRef.current;
+                const classification = productLabel(properties.productCode ?? null, tr) + ' · ' +
+                  typeLabel('pipeline', properties.pipelineTypeCode ?? null, tr);
+                element.title = properties.label + ' · ' + classification;
+                element.setAttribute('aria-label', element.title);
+                element.dataset.classification = classification;
+                element.dataset.routeColor = properties.routeColor ?? '#808080';
+                element.dataset.routeWidth = String(properties.routeWidth ?? 3);
+                element.dataset.approximate = String(properties.approximate);
+                element.style.borderInlineStart = '3px solid ' + element.dataset.routeColor;
+              }
               networkMarkers.push(new Marker({ element, anchor: 'bottom', offset: [0, -9] })
                 .setLngLat([lon, lat]).addTo(instance));
             }
@@ -468,6 +498,24 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
               const name = document.createElement('bdi');
               name.textContent = facility.label;
               element.append(symbol, name);
+              if (landing && facility.classification) {
+                const tr = translateRef.current;
+                const { facilityTypeCode, productCodes } = facility.classification;
+                const presentation = facilitySymbol(facilityTypeCode);
+                symbol.dataset.symbol = presentation.kind;
+                symbol.classList.add('company-classified-symbol');
+                symbol.style.background = facilityProductBorder(productCodes);
+                const glyph = document.createElement('span');
+                glyph.textContent = presentation.glyph;
+                symbol.append(glyph);
+                const details = document.createElement('bdi');
+                details.className = 'company-facility-classification';
+                details.textContent = typeLabel('facility', facilityTypeCode, tr) + ' · ' +
+                  facilityProductLabels(facility.classification, tr);
+                element.append(details);
+                element.setAttribute('aria-label', kindLabel + ': ' + facility.label + ' · ' + details.textContent);
+                element.title = element.getAttribute('aria-label')!;
+              }
               if (href) element.addEventListener('click', (event) => {
                 if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
                 event.preventDefault();
@@ -524,7 +572,7 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
 
   useEffect(() => {
     const map = mapRef.current;
-    if (!ready || !map?.getLayer('pipeline')) return;
+    if (!ready || !map?.getLayer('pipeline') || landing) return;
     const selection: ExpressionSpecification = ['==', ['get', 'pipelineId'], selected ?? ''];
     for (const marker of host.current?.querySelectorAll<HTMLElement>('[data-pipeline-id]') ?? []) {
       marker.classList.toggle('gis-marker-selected', marker.dataset.pipelineId === selected);
@@ -570,6 +618,7 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
         <button type="button" disabled={!ready || rendererError} onClick={() => mapRef.current?.zoomOut({ duration: 0 })}>{t('gisZoomOut')}</button>
         <button type="button" disabled={mapUnavailable || (!showPipelines && !showFacilities)}
           onClick={() => fitPositions.current?.(visiblePositions(route, facilities, visibility))}>{t(landing ? 'sharedMapFit' : company ? 'companyFitRoutes' : 'gisFitSystem')}</button>
+        {landing && landingControls}
         {!landing && <button type="button" disabled={mapUnavailable || !showPipelines || !selectedFit.length}
           onClick={() => fitPositions.current?.(selectedFit)}>
           {t('gisFit')}

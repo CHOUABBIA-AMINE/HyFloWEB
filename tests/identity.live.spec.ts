@@ -766,14 +766,17 @@ test('@p101-records draws the company network from recorded pipeline connections
     assertSharedMapResponse(response);
   }
   expect(await pipelineResponse.json()).toEqual({ items: [
-    { pipelineId: mainId, label: 'R07 pipeline' },
-    { pipelineId: branchId, label: 'R07 branch pipeline' },
+    { pipelineId: mainId, label: 'R07 pipeline', pipelineTypeCode: 'GAS_TRANSMISSION', productCode: 'GN' },
+    { pipelineId: branchId, label: 'R07 branch pipeline', pipelineTypeCode: 'LIQUID_TRANSMISSION', productCode: 'GN' },
   ], nextAfterId: null });
   const facilityPage = await facilityResponse.json();
   expect(facilityPage).toEqual({ items: [
-    { assetId: 'facility:' + stationId, label: 'R07 station', location: { latitudeDeg: 34.015, longitudeDeg: 2.025 } },
-    { assetId: 'facility:' + outletId, label: 'R07 outlet', location: { latitudeDeg: 34.05, longitudeDeg: 2.077 } },
-    { assetId: 'facility:' + unlocatedId, label: 'R07 terminal without location', location: null },
+    { assetId: 'facility:' + stationId, label: 'R07 station', location: { latitudeDeg: 34.015, longitudeDeg: 2.025 },
+      facilityTypeCode: 'CS', productCodes: ['COND', 'PB'] },
+    { assetId: 'facility:' + outletId, label: 'R07 outlet', location: { latitudeDeg: 34.05, longitudeDeg: 2.077 },
+      facilityTypeCode: 'DT', productCodes: ['GPL'] },
+    { assetId: 'facility:' + unlocatedId, label: 'R07 terminal without location', location: null,
+      facilityTypeCode: 'TERMINAL', productCodes: [] },
   ], nextAfterId: null });
   expect(facilityPage.items.map((facility: { assetId: string }) => facility.assetId)).not.toContain('facility:' + systemOnlyId);
 
@@ -806,8 +809,37 @@ test('@p101-records draws the company network from recorded pipeline connections
 
   const map = page.getByRole('region', { name: 'Geographic company network' });
   await expect(map.locator('.gis-route-label')).toHaveText(['R07 pipeline', 'R07 branch pipeline']);
-  await expect(map.getByRole('img', { name: 'Facility: R07 station', exact: true })).toBeVisible();
-  await expect(map.getByRole('img', { name: 'Facility: R07 outlet', exact: true })).toBeVisible();
+  const station = map.getByRole('img', { name: /Facility: R07 station.*Compression station.*Condensate.*Crude oil/ });
+  const outlet = map.getByRole('img', { name: /Facility: R07 outlet.*Terminal.*LPG/ });
+  await expect(station).toBeVisible();
+  await expect(outlet).toBeVisible();
+  await expect(station.locator('[data-symbol="compressor"]')).toHaveCSS('background-image', /conic-gradient/);
+  await expect(outlet.locator('[data-symbol="terminal"]')).toHaveCSS('background-color', 'rgb(0, 0, 255)');
+  await expect(map.locator('.gis-route-label').first()).toHaveAttribute('data-route-color', '#FF0000');
+  await expect(map.locator('.gis-route-label').last()).toHaveAttribute('data-route-width', '5');
+  const layerReads: string[] = [];
+  page.on('request', request => {
+    if (new URL(request.url()).pathname.includes('/network/map/')) layerReads.push(request.url());
+  });
+  await page.getByRole('button', { name: 'Map layers', exact: true }).click();
+  const panel = page.getByRole('region', { name: 'Map layers', exact: true });
+  await expect(panel.getByRole('checkbox', { name: 'Natural gas (GN)', exact: true })).toBeChecked();
+  await expect(panel.getByRole('checkbox', { name: 'Unclassified', exact: true })).toBeChecked();
+  await expect(panel.getByText('Natural gas (GN)', { exact: true }).locator('..').locator('.company-layer-swatch')).toHaveCSS('background-color', 'rgb(255, 0, 0)');
+  await panel.getByRole('checkbox', { name: /Pipeline: Gas transmission/ }).uncheck();
+  await expect(map.locator('.gis-route-label')).toHaveText(['R07 branch pipeline']);
+  await panel.getByRole('checkbox', { name: 'Natural gas (GN)', exact: true }).uncheck();
+  await expect(map.locator('.gis-route-label')).toHaveCount(0);
+  await panel.getByRole('checkbox', { name: 'Crude oil (PB)', exact: true }).uncheck();
+  await expect(station).toBeVisible();
+  await panel.getByRole('checkbox', { name: /Facility: Compression station/ }).uncheck();
+  await expect(station).toHaveCount(0);
+  await expect(outlet).toBeVisible();
+  await panel.getByRole('button', { name: 'Reset filters' }).click();
+  await expect(map.locator('.gis-route-label')).toHaveCount(2);
+  await expect(station).toBeVisible();
+  expect(layerReads).toEqual([]);
+  await page.getByRole('button', { name: 'Map layers', exact: true }).press('Escape');
   await expect(map.locator('.gis-facility')).toHaveCount(2);
   await expect(page.getByRole('status')).toContainText('Some assets have no displayable location or route.');
   await expect(page.getByRole('link', { name: 'Overview', exact: true })).toBeVisible();

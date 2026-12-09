@@ -2451,7 +2451,7 @@ test('restores a later-page schematic selection and facility focus after keyboar
 
 const sharedMapApi = api + '/network/map';
 const sharedMapRegion = (page: Page) => page.getByRole('region', { name: 'Geographic company network' });
-const sharedPipeline = (pipelineId: string) => ({ pipelineId, label: 'Shared pipeline ' + pipelineId });
+const sharedPipeline = (pipelineId: string) => ({ pipelineId, label: 'Shared pipeline ' + pipelineId, pipelineTypeCode: null, productCode: null });
 const sharedGeometry = (pipelineId: string) => ({
   pipelineId, horizontalReference: null,
   segments: [
@@ -2486,8 +2486,8 @@ test('opens the company map at the workspace root and loads both lists without a
     const afterId = url.searchParams.get('afterId');
     facilityCursors.push(afterId);
     await route.fulfill({ json: afterId ? {
-      items: [{ assetId: 'facility:32', label: 'Unlocated facility', location: null }], nextAfterId: null,
-    } : { items: [{ assetId: 'facility:31', label: 'Shared facility', location: { latitudeDeg: 34, longitudeDeg: 2 } }], nextAfterId: '31' } });
+      items: [{ assetId: 'facility:32', facilityTypeCode: null, productCodes: [], label: 'Unlocated facility', location: null }], nextAfterId: null,
+    } : { items: [{ assetId: 'facility:31', facilityTypeCode: null, productCodes: [], label: 'Shared facility', location: { latitudeDeg: 34, longitudeDeg: 2 } }], nextAfterId: '31' } });
   });
   await page.route('**' + sharedMapApi + '/pipelines/*/geometry', async route => {
     const url = new URL(route.request().url());
@@ -2553,7 +2553,7 @@ test('reports missing geography when the company has records but nothing drawabl
     ...sharedGeometry('1'), segments: [],
   } }));
   await page.route('**' + sharedMapApi + '/facilities', route => route.fulfill({ json: {
-    items: [{ assetId: 'facility:31', label: 'Unlocated facility', location: null }], nextAfterId: null,
+    items: [{ assetId: 'facility:31', facilityTypeCode: null, productCodes: [], label: 'Unlocated facility', location: null }], nextAfterId: null,
   } }));
   await signIn(page, '/login');
   const status = page.getByRole('status');
@@ -2574,7 +2574,7 @@ test('reports limited company map coverage when facility discovery reaches the p
     const id = Number(cursor) + 1;
     return route.fulfill({ json: {
       items: [{
-        assetId: 'facility:' + id,
+        assetId: 'facility:' + id, facilityTypeCode: null, productCodes: [],
         label: 'Shared facility ' + id,
         location: id === 1 ? { latitudeDeg: 34, longitudeDeg: 2 } : null,
       }],
@@ -2585,7 +2585,7 @@ test('reports limited company map coverage when facility discovery reaches the p
   const status = page.getByRole('status');
   await expect(status).toContainText('Map coverage is limited.');
   await expect(status).not.toContainText('No routes or facilities to show in this region.');
-  await expect(sharedMapRegion(page).getByRole('img', { name: 'Facility: Shared facility 1', exact: true })).toBeVisible();
+  await expect(sharedMapRegion(page).getByRole('img', { name: /^Facility: Shared facility 1 ·/ })).toBeVisible();
   expect(cursors).toEqual([null, ...Array.from({ length: 19 }, (_, index) => String(index + 1))]);
 });
 
@@ -2625,7 +2625,7 @@ test('reports a partial map read and clears the whole batch on denial during a r
   let siblingStarted: () => void = () => {};
   const siblingRequest = new Promise<void>(resolve => { siblingStarted = resolve; });
   await page.route('**' + sharedMapApi + '/facilities', route => route.fulfill({ json: {
-    items: [{ assetId: 'facility:31', label: 'Shared facility', location: { latitudeDeg: 34, longitudeDeg: 2 } }], nextAfterId: null,
+    items: [{ assetId: 'facility:31', facilityTypeCode: null, productCodes: [], label: 'Shared facility', location: { latitudeDeg: 34, longitudeDeg: 2 } }], nextAfterId: null,
   } }));
   await page.route('**' + sharedMapApi + '/pipelines', route => route.fulfill({ json: {
     items: [sharedPipeline('1'), sharedPipeline('2')], nextAfterId: null,
@@ -2660,4 +2660,210 @@ test('reports a partial map read and clears the whole batch on denial during a r
   } finally {
     release();
   }
+});
+
+async function classifiedMapFixture(page: Page) {
+  const requests: string[] = [];
+  let malformed = false;
+  let partial = false;
+  let denied = false;
+  await page.route('**' + sharedMapApi + '/pipelines', route => {
+    requests.push('pipelines');
+    return route.fulfill({ json: { items: [
+      { ...sharedPipeline('1'), pipelineTypeCode: 'GAS_TRANSMISSION', productCode: 'GN' },
+      { ...sharedPipeline('2'), pipelineTypeCode: 'LIQUID_TRANSMISSION', productCode: 'PB' },
+      { ...sharedPipeline('3'), pipelineTypeCode: 'CS', productCode: 'COND' },
+      { ...sharedPipeline('4'), pipelineTypeCode: 'OTHER', productCode: 'GPL' },
+      { ...sharedPipeline('5'), pipelineTypeCode: null, productCode: 'NEW_PRODUCT' },
+      sharedPipeline('6'),
+      { ...sharedPipeline('7'), pipelineTypeCode: 'UNDRAWABLE', productCode: 'UNLOCATED_PRODUCT' },
+    ].map(row => malformed ? { ...row, productCode: 42 } : row), nextAfterId: null } });
+  });
+  await page.route('**' + sharedMapApi + '/facilities', route => {
+    requests.push('facilities');
+    return route.fulfill({ json: { items: [
+      { assetId: 'facility:31', label: 'Multi product', facilityTypeCode: 'CS', productCodes: ['COND', 'PB'], location: { latitudeDeg: 34.15, longitudeDeg: 2.12 } },
+      { assetId: 'facility:32', label: 'Blue pump', facilityTypeCode: 'PS', productCodes: ['GPL'], location: { latitudeDeg: 34.22, longitudeDeg: 2.25 } },
+      { assetId: 'facility:33', label: 'Unknown product', facilityTypeCode: 'DT', productCodes: ['NEW_PRODUCT'], location: { latitudeDeg: 34.3, longitudeDeg: 2.4 } },
+      { assetId: 'facility:34', label: 'Unclassified', facilityTypeCode: null, productCodes: [], location: { latitudeDeg: 34.4, longitudeDeg: 2.6 } },
+      { assetId: 'facility:35', label: 'Unlocated', facilityTypeCode: 'MISSING_LOCATION', productCodes: ['UNLOCATED_PRODUCT'], location: null },
+    ], nextAfterId: null } });
+  });
+  await page.route('**' + sharedMapApi + '/pipelines/*/geometry', route => {
+    const id = new URL(route.request().url()).pathname.split('/').at(-2)!;
+    requests.push(id);
+    if (id === '7' && denied) return route.fulfill({ status: 403 });
+    if (id === '7' && partial) return route.fulfill({ status: 503 });
+    const raw = sharedGeometry(id);
+    const x = Number(id) * .04;
+    return route.fulfill({ json: { ...raw, horizontalReference: id === '1' ? 'EPSG:4326' : null,
+      segments: id === '7' ? [] : [{ points: [
+        { latitudeDeg: 34 + x, longitudeDeg: 2 }, { latitudeDeg: 34 + x, longitudeDeg: 2.2 + x },
+      ] }] } });
+  });
+  return { requests, setMalformed: (value: boolean) => { malformed = value; }, setPartial: (value: boolean) => { partial = value; },
+    setDenied: (value: boolean) => { denied = value; } };
+}
+
+test('filters the authorized company map by recorded products and namespaced types without reloading or moving the camera', async ({ page }) => {
+  const fixture = await classifiedMapFixture(page);
+  await signIn(page, '/login');
+  const map = sharedMapRegion(page);
+  await expect(map.locator('.gis-route-label')).toHaveCount(6);
+  await expect(map.locator('.gis-facility')).toHaveCount(4);
+  const trigger = page.getByRole('button', { name: 'Map layers', exact: true });
+  const panel = page.getByRole('region', { name: 'Map layers', exact: true });
+  await trigger.hover();
+  await expect(panel).toBeVisible();
+  await panel.getByRole('checkbox', { name: 'Natural gas (GN)', exact: true }).hover();
+  await expect(panel).toBeVisible();
+  await trigger.click();
+  const checkboxes = panel.getByRole('checkbox');
+  for (const item of await checkboxes.all()) await expect(item).toBeChecked();
+  const product = (name: string) => panel.getByRole('group', { name: 'Products', exact: true }).getByRole('checkbox', { name, exact: true });
+  for (const [id, name, color, rgb] of [
+    ['1', 'Natural gas (GN)', '#FF0000', 'rgb(255, 0, 0)'],
+    ['2', 'Crude oil (PB)', '#008000', 'rgb(0, 128, 0)'],
+    ['3', 'Condensate (COND)', '#FFA500', 'rgb(255, 165, 0)'],
+    ['4', 'LPG (GPL)', '#0000FF', 'rgb(0, 0, 255)'],
+    ['5', 'NEW_PRODUCT', '#808080', 'rgb(128, 128, 128)'],
+    ['6', 'Unclassified', '#808080', 'rgb(128, 128, 128)'],
+  ]) {
+    await expect(map.locator('.gis-route-label[data-pipeline-id="' + id + '"]')).toHaveAttribute('data-route-color', color);
+    await expect(product(name).locator('..').locator('.company-layer-swatch')).toHaveCSS('background-color', rgb);
+  }
+  await expect(map.locator('.gis-route-label[data-pipeline-id="1"]')).toHaveAttribute('data-approximate', 'false');
+  await expect(map.locator('.gis-route-label[data-pipeline-id="2"]')).toHaveAttribute('data-approximate', 'true');
+  await expect(map.locator('.gis-route-label[data-pipeline-id="2"]')).toHaveAttribute('data-route-width', '5');
+  await expect(product('UNLOCATED_PRODUCT')).toBeChecked();
+  await expect(panel.getByRole('checkbox', { name: 'Pipeline: UNDRAWABLE', exact: true })).toBeChecked();
+  const multi = map.getByRole('img', { name: /Multi product.*Compression station.*Condensate.*Crude oil/ });
+  await expect(multi.locator('[data-symbol="compressor"]')).toHaveCSS('background-image', /conic-gradient/);
+  const blue = map.getByRole('img', { name: /Blue pump.*Pumping station/ });
+  await expect(blue.locator('[data-symbol="pump"]')).toHaveCSS('background-color', 'rgb(0, 0, 255)');
+  const anchor = map.locator('.gis-route-label[data-pipeline-id="4"]');
+  const initial = await anchor.boundingBox();
+  expect(initial).not.toBeNull();
+  const initialRequests = [...fixture.requests];
+  await product('Crude oil (PB)').uncheck();
+  await expect(map.locator('[data-pipeline-id="2"]')).toHaveCount(0);
+  await expect(multi).toBeVisible();
+  await panel.getByRole('checkbox', { name: 'Pipeline: CS', exact: true }).uncheck();
+  await expect(map.locator('[data-pipeline-id="3"]')).toHaveCount(0);
+  await expect(multi).toBeVisible();
+  await panel.getByRole('checkbox', { name: /Facility: Compression station/ }).uncheck();
+  await expect(multi).toHaveCount(0);
+  const after = await anchor.boundingBox();
+  expect(after?.x).toBeCloseTo(initial!.x, 0);
+  expect(after?.y).toBeCloseTo(initial!.y, 0);
+  for (const input of await checkboxes.all()) await input.uncheck();
+  await expect(page.getByRole('status')).toContainText('No drawable assets match the selected filters.');
+  await expect(page.getByRole('status')).not.toContainText('No routes or facilities to show in this region.');
+  await expect(map.locator('.gis-route-label, .gis-endpoint, .gis-facility')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Fit network' })).toBeDisabled();
+  await expect(page.getByText(/Active filters:/)).toBeVisible();
+  await panel.getByRole('button', { name: 'Reset filters' }).click();
+  await expect(map.locator('.gis-route-label')).toHaveCount(6);
+  await expect(map.locator('.gis-facility')).toHaveCount(4);
+  expect(fixture.requests).toEqual(initialRequests);
+  await expect(map.getByRole('link')).toHaveCount(0);
+  await panel.getByRole('checkbox').first().focus();
+  await page.keyboard.press('Escape');
+  await expect(panel).toBeHidden();
+  await expect(trigger).toBeFocused();
+  await trigger.press('Enter');
+  await expect(panel).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(panel).toBeHidden();
+  await page.getByRole('button', { name: 'Fit network' }).click();
+  await page.getByRole('combobox', { name: 'Language' }).selectOption('fr');
+  await page.getByRole('button', { name: 'Couches de la carte', exact: true }).click();
+  await expect(page.getByRole('group', { name: 'Produits', exact: true })).toBeVisible();
+  await expect(page.getByRole('checkbox', { name: 'Gaz naturel (GN)', exact: true })).toBeChecked();
+  await page.getByRole('combobox', { name: 'Langue' }).selectOption('ar');
+  await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
+  await page.getByRole('button', { name: 'طبقات الخريطة', exact: true }).click();
+  await expect(page.getByRole('group', { name: 'المنتجات', exact: true })).toBeVisible();
+  await expect(page.getByRole('checkbox', { name: 'الغاز الطبيعي (GN)', exact: true })).toBeChecked();
+});
+
+test('retains same-context filter choices on retry and rejects malformed classifications', async ({ page }) => {
+  const fixture = await classifiedMapFixture(page);
+  fixture.setPartial(true);
+  await signIn(page, '/login');
+  const map = sharedMapRegion(page);
+  await expect(map.locator('.gis-route-label')).toHaveCount(6);
+  await expect(page.getByRole('status')).toContainText('Some map data could not be loaded.');
+  const trigger = page.getByRole('button', { name: 'Map layers', exact: true });
+  const panel = page.getByRole('region', { name: 'Map layers', exact: true });
+  await trigger.click();
+  await panel.getByRole('checkbox', { name: 'Natural gas (GN)', exact: true }).uncheck();
+  await expect(map.locator('[data-pipeline-id="1"]')).toHaveCount(0);
+  await trigger.press('Escape');
+  await page.getByRole('status').getByRole('button', { name: 'Retry map' }).click();
+  await expect(map.locator('.gis-route-label')).toHaveCount(5);
+  await trigger.click();
+  await expect(panel.getByRole('checkbox', { name: 'Natural gas (GN)', exact: true })).not.toBeChecked();
+  await trigger.press('Escape');
+  fixture.setDenied(true);
+  await page.getByRole('status').getByRole('button', { name: 'Retry map' }).click();
+  await expect(page.getByRole('status')).toContainText('Company map data is unavailable.');
+  await expect(map.locator('.gis-route-label, .gis-endpoint, .gis-facility')).toHaveCount(0);
+  await expect(trigger).toHaveCount(0);
+  fixture.setDenied(false);
+  await page.getByRole('status').getByRole('button', { name: 'Retry map' }).click();
+  await expect(map.locator('.gis-route-label')).toHaveCount(6);
+  await trigger.click();
+  await expect(panel.getByRole('checkbox', { name: 'Natural gas (GN)', exact: true })).toBeChecked();
+  await trigger.press('Escape');
+  fixture.setMalformed(true);
+  await page.getByRole('status').getByRole('button', { name: 'Retry map' }).click();
+  await expect(page.getByRole('status')).toContainText('Some map data could not be loaded.');
+  await expect(map.locator('.gis-route-label, .gis-endpoint')).toHaveCount(0);
+  await expect(map.locator('.gis-facility')).toHaveCount(4);
+});
+
+test.describe('touch company map layers', () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 740 } });
+  test('opens and resets filters by touch in a narrow layout', async ({ page }) => {
+    await classifiedMapFixture(page);
+    await signIn(page, '/login');
+    const map = sharedMapRegion(page);
+    await expect(map.locator('.gis-route-label')).toHaveCount(6);
+    const trigger = page.getByRole('button', { name: 'Map layers', exact: true });
+    await trigger.tap();
+    const panel = page.getByRole('region', { name: 'Map layers', exact: true });
+    await expect(panel).toBeVisible();
+    await panel.getByRole('checkbox', { name: 'Natural gas (GN)', exact: true }).tap();
+    await expect(map.locator('[data-pipeline-id="1"]')).toHaveCount(0);
+    await panel.getByRole('button', { name: 'Reset filters' }).tap();
+    await expect(map.locator('.gis-route-label')).toHaveCount(6);
+    await trigger.tap();
+    await expect(panel).toBeHidden();
+  });
+});
+
+test('clears company map filter exclusions on sign out and a new account session', async ({ page }) => {
+  await classifiedMapFixture(page);
+  await page.route('**' + api + '/auth/logout', route => route.fulfill({ status: 204 }));
+  await signIn(page, '/login');
+  const map = sharedMapRegion(page);
+  await expect(map.locator('.gis-route-label')).toHaveCount(6);
+  const trigger = page.getByRole('button', { name: 'Map layers', exact: true });
+  const panel = page.getByRole('region', { name: 'Map layers', exact: true });
+  await trigger.click();
+  await panel.getByRole('checkbox', { name: 'Natural gas (GN)', exact: true }).uncheck();
+  await expect(map.locator('[data-pipeline-id="1"]')).toHaveCount(0);
+  await trigger.press('Escape');
+  await page.getByRole('button', { name: 'Account', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Sign out', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
+  await expect(map).toHaveCount(0);
+  await page.route('**' + api + '/me/profile', route => route.fulfill({ json: { username: 'another-workspace', email: null } }));
+  await page.getByLabel('Username').fill('another-workspace');
+  await page.getByLabel('Password', { exact: true }).fill('fixture-password');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(map.locator('.gis-route-label')).toHaveCount(6);
+  await trigger.click();
+  await expect(panel.getByRole('checkbox', { name: 'Natural gas (GN)', exact: true })).toBeChecked();
 });
