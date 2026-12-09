@@ -80,6 +80,12 @@ The browser limits tile requests to ten seconds and 2 MiB and validates JPEG sig
 
 A generic public level-0 tile at `0/0/0.jpeg` returned HTTP 200, `Content-Type: image/jpeg` and `Access-Control-Allow-Origin: *` when requested with a loopback Origin on 7 December 2026. Its JPEG dimensions were 256×256 and its SHA-256 was `7579ea34c626c2b3ecf4adca28aa5b076882170fa13ecf3387e74f75b763e90a`. This smoke check used public tile indices alone. The direct Chromium check in the execution environment encountered its proxy certificate trust chain (ERR_CERT_AUTHORITY_INVALID). The controlled browser suite intercepts the provider with generated synthetic JPEGs. A representative owner walkthrough with actual Online imagery remains the acceptance gate. Locally provisioned real imagery requires separate verification when used.
 
+## Company map Basemap control (P1-03)
+
+Open **Basemap** beside **Map layers** on the company map. **Standard** is the default. Choose **Satellite (Local)** for the same-origin manifest and XYZ tiles documented above. The panel shows the NASA GIBS disclosure. Selecting **Satellite (Online)** starts the fixed historical imagery request directly. The scoped GIS settings continue to use **Load online imagery**.
+
+Switching preserves the viewport, facility and pipeline overlays, and Layers selections. Standard stays beneath the imagery, so missing or partial coverage leaves a usable view. Use the imagery notice to retry or restore Standard. Leaving the map or losing authorization cancels imagery requests. Live provider reachability and provisioned local coverage are part of P1-07 integrated acceptance.
+
 ## Regional camera boundary (R07.5.1)
 
 The default display region is `[-20, 14, 36, 49]` in west, south, east, north order, in WGS 84 degrees. To override the bounds, set the WEB build setting `VITE_HYFLO_MAP_REGION` to a JSON array of four finite numbers. Specify increasing axes, no antimeridian wrapping, and coordinates within the Web Mercator projection limits. The region must be wide and tall enough to fit a 4096-pixel viewport at zoom 18. A missing value uses the default. An invalid setting uses the default and reports a configuration diagnostic in the map.

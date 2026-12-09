@@ -56,6 +56,7 @@ export function ApiCompanyMap({ profile }: { profile: AccountProfile }) {
     <section className="company-map-landing" aria-label={t('sharedMapTitle')}>
       <h1 className="sr-only">{t('sharedMapTitle')}</h1>
       <NetworkGisMap route={route} facilities={facilities} landing t={t}
+        landingBasemapAvailable={!!data && !data.unavailable}
         landingControls={data && !data.unavailable && <CompanyMapLayers key={language} choices={choices} excluded={excluded}
           onToggle={toggle} onReset={() => setFilters({ profile, excluded: emptyExclusions })} t={t} />}>
         {status && <div className="company-map-status" role="status">

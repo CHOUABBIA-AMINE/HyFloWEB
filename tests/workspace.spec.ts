@@ -2992,3 +2992,186 @@ test('clears company map filter exclusions on sign out and a new account session
   await trigger.click();
   await expect(panel.getByRole('checkbox', { name: 'Natural gas (GN)', exact: true })).toBeChecked();
 });
+
+test('switches the landing basemap after explicit selection while preserving the camera and filters', async ({ page }) => {
+  const fixture = await classifiedMapFixture(page);
+  const requests: string[] = [];
+  let manifest: 'missing' | 'malformed' | 'valid' = 'missing';
+  let onlineFails = false;
+  await page.goto('/login');
+  const jpeg = await syntheticJpeg(page);
+  await page.context().addCookies([{ name: 'probe', value: 'fixture', url: onlineTileBase }]);
+  await page.route('**/maps/satellite/manifest.json', route => {
+    requests.push('manifest');
+    if (manifest === 'missing') return route.fulfill({ status: 404 });
+    return route.fulfill({ json: manifest === 'valid' ? localSatelliteManifest : { ...localSatelliteManifest, maxZoom: 99 } });
+  });
+  await page.route('**/maps/satellite/tiles/**', async route => {
+    const url = new URL(route.request().url());
+    expect(url.origin).toBe('http://127.0.0.1:4174');
+    expect(url.pathname).toMatch(/\/maps\/satellite\/tiles\/\d+\/\d+\/\d+\.jpg$/);
+    requests.push('xyz');
+    await route.fulfill({ contentType: 'image/jpeg', body: jpeg });
+  });
+  await page.route('https://gibs.earthdata.nasa.gov/**', async route => {
+    const url = route.request().url();
+    expect(url.startsWith(onlineTileBase)).toBe(true);
+    expect(url.slice(onlineTileBase.length)).toMatch(/^\d+\/\d+\/\d+\.jpeg$/);
+    const headers = await route.request().allHeaders();
+    for (const name of ['authorization', 'cookie', 'referer']) expect(headers[name]).toBeUndefined();
+    requests.push('wmts');
+    if (onlineFails) await route.fulfill({ status: 503 });
+    else await route.fulfill({ contentType: 'image/jpeg', body: jpeg });
+  });
+  await signIn(page, '/login');
+  const map = sharedMapRegion(page);
+  await expect(map.locator('.gis-route-label')).toHaveCount(6);
+  const layers = page.getByRole('button', { name: 'Map layers', exact: true });
+  const product = page.getByRole('checkbox', { name: 'Natural gas (GN)', exact: true });
+  await layers.click();
+  await product.uncheck();
+  await layers.press('Escape');
+  await expect(map.locator('.gis-route-label')).toHaveCount(5);
+  const camera = () => map.locator('.gis-endpoint').evaluateAll(nodes =>
+    nodes.map(node => (node as HTMLElement).style.transform));
+  const before = await camera();
+  const businessReads = [...fixture.requests];
+  const trigger = page.getByRole('button', { name: 'Basemap', exact: true });
+  const choice = (name: string) => page.getByRole('button', { name, exact: true });
+  const standard = choice('Standard');
+  const local = choice('Satellite (Local)');
+  const online = choice('Satellite (Online)');
+  await trigger.press('Enter');
+  await expect(standard).toHaveAttribute('aria-pressed', 'true');
+  await expect(online).toHaveAccessibleDescription(/NASA GIBS receives the tile indices/);
+  await online.hover();
+  await online.focus();
+  expect(requests).toEqual([]);
+  await online.press('Escape');
+  await expect(trigger).toBeFocused();
+  await expect(online).toBeHidden();
+  await trigger.click();
+
+  await local.click();
+  await expect(page.getByText('Local satellite imagery is unavailable', { exact: false })).toBeVisible();
+  await expect(standard).toHaveAttribute('aria-pressed', 'true');
+  manifest = 'malformed';
+  await choice('Retry satellite imagery').click();
+  await expect.poll(() => requests.filter(kind => kind === 'manifest').length).toBe(2);
+  await expect(page.getByText('Local satellite imagery is unavailable', { exact: false })).toBeVisible();
+  expect(requests).toEqual(['manifest', 'manifest']);
+  manifest = 'valid';
+  await local.click();
+  await expect(local).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(() => requests.includes('xyz')).toBe(true);
+  await expect(page.locator('.company-map-attribution')).toContainText('MODIS Blue Marble');
+
+  await online.press('Enter');
+  await expect(online).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(() => requests.includes('wmts')).toBe(true);
+  await expect(page.locator('.company-map-attribution')).toContainText('NASA GIBS');
+  await expect(choice('Load online imagery')).toHaveCount(0);
+  await picker(page).selectOption(alpha);
+  await expect(online).toHaveAttribute('aria-pressed', 'true');
+
+  await standard.click();
+  onlineFails = true;
+  await online.click();
+  await expect(page.getByText('Online satellite coverage is incomplete', { exact: false })).toBeVisible();
+  await choice('Restore Standard').click();
+  await expect(standard).toHaveAttribute('aria-pressed', 'true');
+  await expect(map.locator('.gis-route-label')).toHaveCount(5);
+  await expect(map.locator('.gis-facility')).toHaveCount(4);
+  expect(await camera()).toEqual(before);
+  expect(fixture.requests).toEqual(businessReads);
+  await trigger.press('Escape');
+  await layers.click();
+  await expect(product).not.toBeChecked();
+});
+
+test('cancels delayed landing imagery on Standard, map denial and sign out', async ({ page }) => {
+  const fixture = await classifiedMapFixture(page);
+  fixture.setPartial(true);
+  await page.route('**' + api + '/auth/logout', route => route.fulfill({ status: 204 }));
+  let release = () => {};
+  let attempts = 0;
+  let tiles = 0;
+  await page.route('**/maps/satellite/manifest.json', async route => {
+    attempts++;
+    await new Promise<void>(resolve => { release = resolve; });
+    await route.fulfill({ json: localSatelliteManifest }).catch(error => {
+      if (!/closed|cancelled|canceled|Invalid InterceptionId/i.test(String(error))) throw error;
+    });
+  });
+  await page.route('**/maps/satellite/tiles/**', route => { tiles++; return route.abort(); });
+  try {
+    await signIn(page, '/login');
+    const trigger = page.getByRole('button', { name: 'Basemap', exact: true });
+    const local = page.getByRole('button', { name: 'Satellite (Local)', exact: true });
+    const standard = page.getByRole('button', { name: 'Standard', exact: true });
+    const cancelled = () => page.waitForEvent('requestfailed', request => new URL(request.url()).pathname.endsWith('/satellite/manifest.json'));
+    await trigger.click();
+    await local.click();
+    await expect.poll(() => attempts).toBe(1);
+    const switched = cancelled();
+    await standard.click();
+    await switched;
+    release();
+    await expect(standard).toHaveAttribute('aria-pressed', 'true');
+
+    await local.click();
+    await expect.poll(() => attempts).toBe(2);
+    fixture.setDenied(true);
+    const denied = cancelled();
+    await trigger.press('Escape');
+    await page.locator('.company-map-status').getByRole('button', { name: 'Retry map' }).click();
+    await denied;
+    release();
+    await expect(page.locator('.company-map-status')).toContainText('Company map data is unavailable.');
+    await expect(trigger).toHaveCount(0);
+
+    fixture.setDenied(false);
+    await page.locator('.company-map-status').getByRole('button', { name: 'Retry map' }).click();
+    await trigger.click();
+    await expect(standard).toHaveAttribute('aria-pressed', 'true');
+    await local.click();
+    await expect.poll(() => attempts).toBe(3);
+    const signedOut = cancelled();
+    await trigger.press('Escape');
+    await page.getByRole('button', { name: 'Account', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Sign out', exact: true }).click();
+    await signedOut;
+    release();
+    await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
+    expect(tiles).toBe(0);
+  } finally {
+    release();
+  }
+});
+
+test.describe('company map touch controls', () => {
+  test.use({ viewport: { width: 390, height: 740 }, hasTouch: true });
+
+  test('uses the localized landing basemap control on a narrow touch screen', async ({ page }) => {
+    await classifiedMapFixture(page);
+    let manifests = 0;
+    await page.route('**/maps/satellite/manifest.json', route => { manifests++; return route.fulfill({ status: 404 }); });
+    await signIn(page, '/login');
+    const english = page.getByRole('button', { name: 'Basemap', exact: true });
+    await english.tap();
+    await expect(page.getByRole('button', { name: 'Standard', exact: true })).toBeVisible();
+    await english.tap();
+    await page.getByRole('combobox', { name: 'Language', exact: true }).selectOption('ar');
+    await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
+    await page.getByRole('button', { name: 'خريطة الأساس', exact: true }).tap();
+    const panel = page.getByRole('group', { name: 'خريطة الأساس', exact: true });
+    await expect(panel.getByRole('button', { name: 'قياسية', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    const bounds = await panel.boundingBox();
+    expect(bounds?.x).toBeGreaterThanOrEqual(0);
+    expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(390);
+    expect(manifests).toBe(0);
+    await panel.getByRole('button', { name: 'صور الأقمار الصناعية (محلية)', exact: true }).tap();
+    await expect(page.getByRole('alert').filter({ hasText: 'تبقى الخريطة القياسية متاحة' })).toBeVisible();
+    expect(manifests).toBe(1);
+  });
+});

@@ -826,6 +826,13 @@ test('@p101-records draws the company network from recorded pipeline connections
   page.on('request', request => {
     if (new URL(request.url()).pathname.includes('/network/map/')) layerReads.push(request.url());
   });
+  const basemap = page.getByRole('button', { name: 'Basemap', exact: true });
+  await basemap.click();
+  await expect(page.getByRole('button', { name: 'Standard', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: 'Satellite (Online)', exact: true }))
+    .toHaveAccessibleDescription(/NASA GIBS receives the tile indices/);
+  await basemap.press('Escape');
+  await expect(basemap).toBeFocused();
   await page.getByRole('button', { name: 'Map layers', exact: true }).click();
   const panel = page.getByRole('region', { name: 'Map layers', exact: true });
   await expect(panel.getByRole('checkbox', { name: 'Natural gas (GN)', exact: true })).toBeChecked();

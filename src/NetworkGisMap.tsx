@@ -5,6 +5,7 @@ import type { ExpressionSpecification, Map as MapLibreMap, Marker as MapMarker }
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import 'maplibre-gl/dist/maplibre-gl.css';
 
+import { CompanyMapBasemap } from './CompanyMapBasemap';
 import type { Translate } from './i18n';
 import { facilityProductBorder, facilityProductLabels, facilitySymbol, productLabel, typeLabel,
   type FacilityClassification } from './companyMapLayerRules';
@@ -178,11 +179,12 @@ async function readLayer<T>(name: string, signal: AbortSignal): Promise<T> {
   return data;
 }
 
-export function NetworkGisMap({ route, facilities = noFacilities, selected, selectedFacility, onSelect, onInspectFacility, company = false, landing = false, t, children, landingControls }: {
+export function NetworkGisMap({ route, facilities = noFacilities, selected, selectedFacility, onSelect, onInspectFacility, company = false, landing = false, landingBasemapAvailable = false, t, children, landingControls }: {
   company?: boolean;
   landing?: boolean;
   children?: ReactNode;
   landingControls?: ReactNode;
+  landingBasemapAvailable?: boolean;
   route: RouteLines;
   facilities?: FacilityMarker[];
   selected?: string;
@@ -252,7 +254,7 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
         const { Map: LibreMap, Marker, LngLatBounds, ScaleControl, setWorkerUrl, addProtocol } = await import('maplibre-gl');
         if (lifetime.signal.aborted) return;
         setWorkerUrl(new URL(workerUrl, location.href).href);
-        if (!landing) registerSatelliteProtocol(addProtocol);
+        registerSatelliteProtocol(addProtocol);
         const instance = new LibreMap({
           container, center: regionalCenter, maxBounds: regionalBounds, renderWorldCopies: false,
           zoom: regionalMinimumZoom(container.clientWidth, container.clientHeight),
@@ -559,6 +561,10 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
     };
   }, [attempt, selectable, navigate, metresLabel, kilometresLabel, scaleLabel, stationLabel, terminalLabel, facilityLabel, landing]);
 
+  useEffect(() => {
+    if (landing && !landingBasemapAvailable) switchBasemap.current?.('standard');
+  }, [landing, landingBasemapAvailable]);
+
   useEffect(() => { if (ready) updateNetwork.current?.(route, facilities); }, [route, facilities, ready]);
 
   useEffect(() => {
@@ -619,6 +625,9 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
         <button type="button" disabled={mapUnavailable || (!showPipelines && !showFacilities)}
           onClick={() => fitPositions.current?.(visiblePositions(route, facilities, visibility))}>{t(landing ? 'sharedMapFit' : company ? 'companyFitRoutes' : 'gisFitSystem')}</button>
         {landing && landingControls}
+        {landing && landingBasemapAvailable && <CompanyMapBasemap t={t} disabled={mapUnavailable}
+          active={satelliteActive ? imageryMode : 'standard'} pending={basemap === 'loading' ? imageryMode : undefined}
+          onChoose={mode => switchBasemap.current?.(mode)} />}
         {!landing && <button type="button" disabled={mapUnavailable || !showPipelines || !selectedFit.length}
           onClick={() => fitPositions.current?.(selectedFit)}>
           {t('gisFit')}
@@ -633,6 +642,23 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
     <p role="alert">{t('gisBasemapError')} <button type="button" onClick={() => retryLayers.current?.()}>{t('gisRetry')}</button></p>
   ) : null;
 
+  const attribution = <>
+    {t('gisAttribution')}{satelliteActive && <> · {satelliteAttribution}{imageryMode === 'online' && ' · NASA GIBS'} · {t('gisSatelliteHistorical')}</>}
+  </>;
+  const imageryStatus = (
+    <>
+      {basemap === 'loading' && <p className="gis-imagery-status">{t(imageryMode === 'online' ? 'gisOnlineLoading' : 'gisSatelliteLoading')}</p>}
+      {basemap === 'unavailable' && <p className="gis-imagery-status" role="alert">{t(imageryMode === 'online' ? 'gisOnlineUnavailable' : 'gisSatelliteUnavailable')}{' '}
+        <button type="button" disabled={mapUnavailable} onClick={() => switchBasemap.current?.(imageryMode)}>{t('gisSatelliteRetry')}</button>
+        {landing && <button type="button" disabled={mapUnavailable}
+          onClick={() => switchBasemap.current?.('standard')}>{t('gisRestoreStandard')}</button>}</p>}
+      {basemap === 'partial' && <p className="gis-imagery-status" role="alert">{t(imageryMode === 'online' ? 'gisOnlinePartial' : 'gisSatellitePartial')}{' '}
+        {imageryMode === 'online' && <button type="button" disabled={mapUnavailable}
+          onClick={() => switchBasemap.current?.('online')}>{t('gisSatelliteRetry')}</button>}{' '}
+        <button type="button" disabled={mapUnavailable} onClick={() => switchBasemap.current?.('standard')}>{t('gisRestoreStandard')}</button></p>}
+    </>
+  );
+
   if (landing) return (
     <div className="company-map-frame">
       {mapHost}
@@ -640,9 +666,10 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
       <div className="company-map-notices">
         {children}
         {mapRegionInvalid && <small>{t('gisRegionFallback')}</small>}
+        {landingBasemapAvailable && imageryStatus}
         {mapError}
       </div>
-      <small className="company-map-attribution">{t('gisAttribution')}</small>
+      <small className="company-map-attribution">{attribution}</small>
     </div>
   );
 
@@ -652,7 +679,7 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
       {mapRegionInvalid && <small>{t('gisRegionFallback')}</small>}
       {selected && !selectedFit.length && <small>{t('gisSelectedFitUnavailable')}</small>}
       {mapHost}
-      <p className="network-reference">{t('gisAttribution')}{satelliteActive && <> · {satelliteAttribution}{imageryMode === 'online' && ' · NASA GIBS'} · {t('gisSatelliteHistorical')}</>}</p>
+      <p className="network-reference">{attribution}</p>
       <details className="gis-settings">
         <summary>{t('gisMapSettings')}</summary>
         <fieldset className="gis-basemap" disabled={mapUnavailable}>
@@ -695,13 +722,7 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
           <button type="button" onClick={() => setConfirmOnline(false)}>{t('gisOnlineCancel')}</button>
         </div>
       )}
-      {basemap === 'loading' && <p className="gis-imagery-status">{t(imageryMode === 'online' ? 'gisOnlineLoading' : 'gisSatelliteLoading')}</p>}
-      {basemap === 'unavailable' && <p className="gis-imagery-status" role="alert">{t(imageryMode === 'online' ? 'gisOnlineUnavailable' : 'gisSatelliteUnavailable')}{' '}
-        <button type="button" disabled={mapUnavailable} onClick={() => switchBasemap.current?.(imageryMode)}>{t('gisSatelliteRetry')}</button></p>}
-      {basemap === 'partial' && <p className="gis-imagery-status" role="alert">{t(imageryMode === 'online' ? 'gisOnlinePartial' : 'gisSatellitePartial')}{' '}
-        {imageryMode === 'online' && <button type="button" disabled={mapUnavailable}
-          onClick={() => switchBasemap.current?.('online')}>{t('gisSatelliteRetry')}</button>}{' '}
-        <button type="button" disabled={mapUnavailable} onClick={() => switchBasemap.current?.('standard')}>{t('gisRestoreStandard')}</button></p>}
+      {imageryStatus}
       {mapError}
     </>
   );

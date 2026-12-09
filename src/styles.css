@@ -547,3 +547,27 @@ tbody th { font-weight: 600; }
 @media (max-width: 480px) {
   .company-layer-panel { inline-size: min(18rem, calc(100vw - 1.5rem)); }
 }
+
+.company-map-basemap { position: relative; }
+.company-map-basemap > button { display: inline-grid; place-items: center; }
+.company-basemap-panel {
+  position: absolute;
+  inset-inline-end: 0;
+  inset-block-start: 100%;
+  display: grid;
+  gap: .35rem;
+  inline-size: min(18rem, calc(100vw - 1.5rem));
+  min-inline-size: 0;
+  box-sizing: border-box;
+  margin: 0;
+  padding: .65rem;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: .4rem;
+  box-shadow: 0 3px 12px #182c3440;
+}
+.company-basemap-panel[hidden] { display: none; }
+.company-basemap-panel p { margin: .25rem 0 0; font-size: .83rem; overflow-wrap: anywhere; }
+.company-map-frame .company-basemap-panel button[aria-pressed="true"] { border-color: var(--accent-dark); font-weight: 700; }
+.company-map-basemap :focus-visible { outline: 2px solid var(--accent-dark); outline-offset: 2px; }
+.company-map-notices .gis-imagery-status button { pointer-events: auto; }
