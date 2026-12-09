@@ -12,7 +12,7 @@ export const companyMapPath = '/network/map';
 const emptyExclusions: ReadonlySet<string> = new Set();
 
 export function ApiCompanyMap({ profile }: { profile: AccountProfile }) {
-  const { readWorkspace, t } = useOutletContext<WorkspaceContext>();
+  const { readWorkspace, t, language } = useOutletContext<WorkspaceContext>();
   const { data, retry } = useCompanyMap(readWorkspace, profile);
   const [filters, setFilters] = useState<{ profile: AccountProfile; excluded: ReadonlySet<string> }>();
   const excluded = filters?.profile === profile && !data?.denied ? filters.excluded : emptyExclusions;
@@ -51,11 +51,12 @@ export function ApiCompanyMap({ profile }: { profile: AccountProfile }) {
       hasFeatures && !hasVisible ? t('mapFilteredEmpty') : '',
       route.features.some(feature => feature.properties.approximate) ? t('gisApproximateVisible') : '',
     ].filter(Boolean).join(' ');
+  // A locale change closes the transient layers panel without resetting its parent-owned filters.
   return (
     <section className="company-map-landing" aria-label={t('sharedMapTitle')}>
       <h1 className="sr-only">{t('sharedMapTitle')}</h1>
       <NetworkGisMap route={route} facilities={facilities} landing t={t}
-        landingControls={data && !data.unavailable && <CompanyMapLayers choices={choices} excluded={excluded}
+        landingControls={data && !data.unavailable && <CompanyMapLayers key={language} choices={choices} excluded={excluded}
           onToggle={toggle} onReset={() => setFilters({ profile, excluded: emptyExclusions })} t={t} />}>
         {status && <div className="company-map-status" role="status">
           {status}

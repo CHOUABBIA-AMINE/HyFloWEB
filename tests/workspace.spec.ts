@@ -2776,15 +2776,36 @@ test('filters the authorized company map by recorded products and namespaced typ
   await page.keyboard.press('Escape');
   await expect(panel).toBeHidden();
   await page.getByRole('button', { name: 'Fit network' }).click();
+  await page.getByRole('combobox', { name: 'Language' }).hover();
   await page.getByRole('combobox', { name: 'Language' }).selectOption('fr');
-  await page.getByRole('button', { name: 'Couches de la carte', exact: true }).click();
+  const frenchTrigger = page.getByRole('button', { name: 'Couches de la carte', exact: true });
+  await expect(frenchTrigger).toHaveAttribute('aria-expanded', 'false');
+  await frenchTrigger.click();
   await expect(page.getByRole('group', { name: 'Produits', exact: true })).toBeVisible();
-  await expect(page.getByRole('checkbox', { name: 'Gaz naturel (GN)', exact: true })).toBeChecked();
+  const frenchGas = page.getByRole('checkbox', { name: 'Gaz naturel (GN)', exact: true });
+  await expect(frenchGas).toBeChecked();
+  const frenchMap = page.getByRole('region', { name: 'Réseau géographique de l’entreprise' });
+  await expect(frenchMap.locator('.gis-route-label')).toHaveCount(6);
+  await frenchGas.uncheck();
+  await expect(frenchMap.locator('.gis-route-label')).toHaveCount(5);
+  await expect(frenchMap.locator('[data-pipeline-id="1"]')).toHaveCount(0);
+  // Leave the panel pinned while changing locale; pointer movement alone must not close it.
+  await page.getByRole('combobox', { name: 'Langue' }).hover();
+  await expect(frenchTrigger).toHaveAttribute('aria-expanded', 'true');
   await page.getByRole('combobox', { name: 'Langue' }).selectOption('ar');
   await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
-  await page.getByRole('button', { name: 'طبقات الخريطة', exact: true }).click();
+  const arabicTrigger = page.getByRole('button', { name: 'طبقات الخريطة', exact: true });
+  await expect(arabicTrigger).toHaveAttribute('aria-expanded', 'false');
+  await arabicTrigger.click();
   await expect(page.getByRole('group', { name: 'المنتجات', exact: true })).toBeVisible();
-  await expect(page.getByRole('checkbox', { name: 'الغاز الطبيعي (GN)', exact: true })).toBeChecked();
+  const arabicGas = page.getByRole('checkbox', { name: 'الغاز الطبيعي (GN)', exact: true });
+  await expect(arabicGas).not.toBeChecked();
+  const arabicMap = page.getByRole('region', { name: 'الشبكة الجغرافية للشركة' });
+  await expect(arabicMap.locator('.gis-route-label')).toHaveCount(5);
+  await expect(arabicMap.locator('[data-pipeline-id="1"]')).toHaveCount(0);
+  await arabicGas.check();
+  await expect(arabicMap.locator('.gis-route-label')).toHaveCount(6);
+  expect(fixture.requests).toEqual(initialRequests);
 });
 
 test('retains same-context filter choices on retry and rejects malformed classifications', async ({ page }) => {
