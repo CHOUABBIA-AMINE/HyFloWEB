@@ -1010,3 +1010,43 @@ The owner approved the replacement [Phase 1 Geographic Network Map](WEB_API_ROAD
 The owner superseded the Overview-first entry recorded in the P1-01 scope review. The [shared roadmap](WEB_API_ROADMAP.md#1-geographic-network-map) now defines the full-area own-company geographic map as the default entry for normal sign-in and the authenticated workspace root. Keep Overview available from navigation. Preserve the existing safe return-to behavior for explicit links and enforce their protected access checks. The company map must be independently reachable by eligible company members without an operating scope or asset preselection. Keep the previously registered layout, initial fit, and session clearing constraints.
 
 P1-04 delivers selection from pipeline lines and facility markers, with in-map search and disambiguation for overlaps, and server authorization before opening protected asset details. P1-07 verifies the journey from sign-in to map selection, asset tabs and return to the map. This decision uses the accepted HyFloAPI executable `dcb8ff634fc85b336bcb338766d83dcde1b5db35` from [Build #249](https://github.com/CHOUABBIA-AMINE/HyFloAPI/actions/runs/48243940979). After both documentation builds pass, the next owner `Next` registers the WEB implementation envelope.
+
+
+### P1-01 — WEB implementation envelope — 2026-12-09
+
+**Selection and pin.** Owner `Next` selects registration of this envelope after [HyFloAPI Build #251](https://github.com/CHOUABBIA-AMINE/HyFloAPI/actions/runs/48250942032) and [HyFloWEB Build #110](https://github.com/CHOUABBIA-AMINE/HyFloWEB/actions/runs/48250980375) passed on the landing decision. Pin the accepted executable HyFloAPI `dcb8ff634fc85b336bcb338766d83dcde1b5db35`, proven by [API Build #249](https://github.com/CHOUABBIA-AMINE/HyFloAPI/actions/runs/48243940979). The shared roadmap stays Planned until WEB development acceptance. Register with `docs(roadmap): register P1-01 WEB company map envelope`. After this documentation check passes, the next owner selection implements the exact scope below with `feat(network): open the company map after sign-in`.
+
+**Entry and authority.** Use `/network/map` as the API-mode landing route and as a discoverable navigation item independent of operating-scope availability or permissions. Route ordinary sign-in and authenticated root entry there. Preserve safe explicit internal destinations, Overview and its inventory authorization, the existing scoped Network views and all protected detail routes. Keep the shell and scoped workspaces available with their established authorization. A global scope change while on the company map must neither redirect nor refetch it. The explicit demo mode keeps its current fixture workspace and entry behavior. Reuse the authenticated request lifecycle, including refresh and sign-out. Clear shared features and abort in-flight work on session replacement, sign-out or page departure. A current-batch 401 or 403 clears that batch and prevents any late response from repainting it. A denied or unconfigured publication stays at a generic map-unavailable view with navigation available.
+
+**Read contract.** Use the following authenticated, no-store GETs under the existing versioned API base. The server derives the company from the current session. Send only the opaque server-supplied decimal pagination cursor on list requests. Keep IDs as strings. Carry the pipeline display label from discovery into the map presentation.
+
+| Path | Projection |
+|---|---|
+| `/network/map/pipelines` | `items` with `pipelineId` and `label`; nullable `nextAfterId`. |
+| `/network/map/pipelines/{pipelineId}/geometry` | Matching `pipelineId`, nullable `horizontalReference`, and ordered `segments` containing `points` with `latitudeDeg` and `longitudeDeg`. |
+| `/network/map/facilities` | `items` with `assetId` in the `facility:<id>` form, `label` and nullable `location`. A location has `latitudeDeg` and `longitudeDeg`. The page includes nullable `nextAfterId`. |
+
+Validate shape, ordered IDs and strictly advancing cursors, and reject mismatched geometry IDs. Load pages at 50 maximum per response and fetch geometry with at most four workers. Bound initial discovery to 20 pages per list and route rendering to the existing 20,000-point budget. Stop additional geometry work once the render budget is filled. Preserve recorded breaks and avoid silently truncating a pipeline's segments. Distinguish pending, empty, unavailable, partial and coverage-limited states. Apply existing regional camera and geometry safety rules. Null route reference uses the existing automatic WGS 84 approximation with a concise qualification. Unknown explicit references are unavailable for geographic rendering. Render located facilities with a neutral symbol because this API projection supplies no type. Facility coordinates and route segments may be missing.
+
+**Presentation.** Reuse the MapLibre renderer and local standard basemap. Fill the main content area on desktop and narrow viewports. Fit once when the initial batch settles, and retain the region when no eligible drawable coordinates exist. Keep zoom, fit, attribution and concise coverage feedback inside the map. This increment provides geographic display without a pipeline, facility or system selector. P1-02 owns product and type filtering, P1-03 owns the basemap switch, and P1-04 owns asset selection, search and authorized click routing. Shared route and facility labels convey no protected-detail permission.
+
+**Exact implementation allowlist.** WEB only. Create two files, update twelve files, delete none.
+
+| Change | File | Purpose |
+|---|---|---|
+| Create | `src/ApiCompanyMap.tsx` | Full-area company map workspace and display states. |
+| Create | `src/useCompanyMap.ts` | Bounded shared projection loading and request lifecycle. |
+| Update | `src/workspaceApi.ts` | Decode and validate the three shared projection contracts. |
+| Update | `src/App.tsx` | Default entry, independent route and safe existing return-to behavior. |
+| Update | `src/Navigation.tsx` | Discoverable company map and retained Overview navigation. |
+| Update | `src/Shell.tsx` | Stable outlet identity for company map across scope changes. |
+| Update | `src/NetworkGisMap.tsx` | Reuse regional renderer with neutral, non-navigating facility markers and in-map landing controls. |
+| Update | `src/NetworkMap.tsx` | Share geographic validation and line mapping with the minimal map DTO. |
+| Update | `src/i18n.ts` | Localize new map labels and actionable states in the existing languages. |
+| Update | `src/styles.css` | Main-area map sizing and accessible in-map controls. |
+| Update | `tests/workspace.spec.ts` | Intercepted browser contract, layout, scope independence and stale/failed read regressions. |
+| Update | `tests/identity.live.spec.ts` | Real API sign-in, default map, publication and protected access evidence. |
+| Update | `.github/ci/run-live-identity.sh` | Configure explicit synthetic publication for existing fixture asset codes and run the map scenario with ordinary permissions after existing R07 fixture import. |
+| Update | `.github/workflows/build.yml` | Pin live CI to the accepted HyFloAPI executable. |
+
+**Acceptance.** Run the full exact-SHA WEB lane, including build, intercepted browser suite and live browser smoke with the pinned API and disposable MySQL 8.4. The intercepted suite covers default sign-in and root entry, existing safe explicit navigation, both list cursors, bounded geometry reads, recorded gaps, narrow layout, fit and empty/error states, no selector, scope changes, and a denial with delayed sibling responses. The live scenario uses the existing synthetic R07 fixture and an ordinary company user without global Network/Overview grants. Set the publication configuration explicitly for `R02_SMOKE` and publish `R07_PIPE` and `R07_STATION`, leaving the existing branch and outlet unpublished. Verify actual wire responses and corresponding rendered lines and marker, absence of withheld fixture features, availability of Overview navigation, and denial of a protected detail direct link without sufficient scope authority. Run existing Identity, scoped Network and company GIS regressions. The API's exact-SHA integration suite supplies the cross-company projection evidence. WEB development acceptance requires live browser evidence on the new WEB SHA. Integrated GIS verification remains under P1-07.
