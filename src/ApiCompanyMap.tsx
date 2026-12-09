@@ -1,6 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useOutletContext } from 'react-router';
 
+import { CompanyMapAssetSearch } from './CompanyMapAssetSearch';
+import { useCompanyMapSelection, type MapCandidate } from './useCompanyMapSelection';
 import { CompanyMapLayers } from './CompanyMapLayers';
 import { facilityVisible, layerChoices, pipelineVisible, pipelineWidth, productColor } from './companyMapLayerRules';
 import type { AccountProfile } from './identityApi';
@@ -12,7 +14,7 @@ export const companyMapPath = '/network/map';
 const emptyExclusions: ReadonlySet<string> = new Set();
 
 export function ApiCompanyMap({ profile }: { profile: AccountProfile }) {
-  const { readWorkspace, t, language } = useOutletContext<WorkspaceContext>();
+  const { readWorkspace, operatingScopes, t, language } = useOutletContext<WorkspaceContext>();
   const { data, retry } = useCompanyMap(readWorkspace, profile);
   const [filters, setFilters] = useState<{ profile: AccountProfile; excluded: ReadonlySet<string> }>();
   const excluded = filters?.profile === profile && !data?.denied ? filters.excluded : emptyExclusions;
@@ -31,6 +33,40 @@ export function ApiCompanyMap({ profile }: { profile: AccountProfile }) {
   }), [data, excluded]);
   const facilities = useMemo(() => (data?.facilities ?? []).filter(facility =>
     facility.classification !== undefined && facilityVisible(facility.classification, excluded)), [data, excluded]);
+  const candidates = useMemo<MapCandidate[]>(() => {
+    if (!data || data.unavailable) return [];
+    const routes = new Set(data.features.map(feature => feature.properties.pipelineId));
+    const markers = new Set(data.facilities.map(facility => facility.id));
+    return [
+      ...data.pipelines.map(row => ({ key: 'pipeline:' + row.pipelineId, kind: 'pipeline' as const,
+        id: row.pipelineId, code: row.code, label: row.label, filtered: !pipelineVisible(row, excluded),
+        mapped: routes.has(row.pipelineId), unlocated: false })),
+      ...data.assets.map(row => ({ key: row.assetId, kind: 'facility' as const,
+        id: row.assetId, code: row.code, label: row.label, filtered: !facilityVisible(row, excluded),
+        mapped: markers.has(row.assetId), unlocated: row.location === null })),
+    ];
+  }, [data, excluded]);
+  const admission = useCompanyMapSelection(profile, data, candidates, readWorkspace, operatingScopes);
+  const [hit, setHit] = useState<{ data: typeof data; excluded: ReadonlySet<string>; keys: string[] }>();
+  const origin = useRef<HTMLElement | null>(null);
+  const overlap = useMemo(() => hit?.data === data && hit?.excluded === excluded ? hit.keys : [], [hit, data, excluded]);
+  function dismiss() {
+    setHit(undefined);
+    if (origin.current?.isConnected) origin.current.focus();
+    origin.current = null;
+  }
+  function selectHits(keys: string[], source: HTMLElement) {
+    const visible = candidates.filter(item => keys.includes(item.key) && item.mapped && !item.filtered);
+    if (!visible.length) return;
+    admission.cancel();
+    if (visible.length === 1) {
+      dismiss();
+      void admission.open(visible[0].key);
+    } else {
+      origin.current = source;
+      setHit({ data, excluded, keys: visible.map(item => item.key) });
+    }
+  }
   function toggle(key: string, selected: boolean) {
     setFilters(current => {
       const next = new Set(current?.profile === profile ? current.excluded : emptyExclusions);
@@ -57,8 +93,14 @@ export function ApiCompanyMap({ profile }: { profile: AccountProfile }) {
       <h1 className="sr-only">{t('sharedMapTitle')}</h1>
       <NetworkGisMap route={route} facilities={facilities} landing t={t}
         landingBasemapAvailable={!!data && !data.unavailable}
+        onLandingHit={selectHits}
+        landingSearch={(center, ready) => data && !data.unavailable && <CompanyMapAssetSearch key={language}
+          candidates={candidates} overlap={overlap} dismiss={dismiss} onOpen={key => void admission.open(key)}
+          onCenter={center} ready={ready} t={t} />}
         landingControls={data && !data.unavailable && <CompanyMapLayers key={language} choices={choices} excluded={excluded}
           onToggle={toggle} onReset={() => setFilters({ profile, excluded: emptyExclusions })} t={t} />}>
+        {admission.status && data && !data.unavailable && <div className="company-map-status"
+          role={admission.status === 'mapAdmissionPending' ? 'status' : 'alert'}>{t(admission.status)}</div>}
         {status && <div className="company-map-status" role="status">
           {status}
           {(data?.unavailable || data?.partial) && <button type="button" onClick={retry}>{t('gisRetry')}</button>}

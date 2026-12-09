@@ -78,10 +78,10 @@ export function useCompanyMap(read: Read | undefined, profile: AccountProfile) {
       ]);
       if (signal.aborted) return;
       const facilities: FacilityMarker[] = [];
-      for (const { assetId, label, location, facilityTypeCode, productCodes } of assets.items) {
+      for (const { assetId, code, label, location, facilityTypeCode, productCodes } of assets.items) {
         if (!location) continue;
         const coordinates: [number, number] = [location.longitudeDeg, location.latitudeDeg];
-        if (inMapRegion(coordinates)) facilities.push({ id: assetId, label, kind: 'facility', coordinates, classification: { facilityTypeCode, productCodes } });
+        if (inMapRegion(coordinates)) facilities.push({ id: assetId, code, label, kind: 'facility', coordinates, classification: { facilityTypeCode, productCodes } });
       }
       const features: RouteLines['features'] = [];
       let pointCount = 0;
@@ -103,7 +103,7 @@ export function useCompanyMap(read: Read | undefined, profile: AccountProfile) {
             .map((line, index) => ({
               ...line,
               id: pipeline.pipelineId + ':' + line.id,
-              properties: { ...line.properties, productCode: pipeline.productCode, pipelineTypeCode: pipeline.pipelineTypeCode,
+              properties: { ...line.properties, code: pipeline.code, productCode: pipeline.productCode, pipelineTypeCode: pipeline.pipelineTypeCode,
                 ...(index === 0 ? { label: pipeline.label } : {}) },
             })) ?? [];
         }));

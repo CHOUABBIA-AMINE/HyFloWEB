@@ -12,11 +12,12 @@ import { facilityProductBorder, facilityProductLabels, facilitySymbol, productLa
 import { inMapRegion, mapRegionInvalid, regionalBounds, regionalCenter, regionalLinePositions,
   regionalMaxZoom, regionalMinimumZoom } from './regionalMapCamera';
 
-export type RouteLines = FeatureCollection<LineString, { pipelineId: string; approximate: boolean; label?: string;
+export type RouteLines = FeatureCollection<LineString, { pipelineId: string; approximate: boolean; label?: string; code?: string;
   pipelineTypeCode?: string | null; productCode?: string | null; routeColor?: string; routeWidth?: number }>;
 export type FacilityMarker = {
   id: string;
   label: string;
+  code?: string;
   coordinates: [number, number];
   classification?: FacilityClassification;
 } & ({ kind: 'station' | 'terminal'; href: string } | { kind: 'facility'; href?: never });
@@ -179,11 +180,13 @@ async function readLayer<T>(name: string, signal: AbortSignal): Promise<T> {
   return data;
 }
 
-export function NetworkGisMap({ route, facilities = noFacilities, selected, selectedFacility, onSelect, onInspectFacility, company = false, landing = false, landingBasemapAvailable = false, t, children, landingControls }: {
+export function NetworkGisMap({ route, facilities = noFacilities, selected, selectedFacility, onSelect, onInspectFacility, company = false, landing = false, landingBasemapAvailable = false, t, children, landingControls, landingSearch, onLandingHit }: {
   company?: boolean;
   landing?: boolean;
   children?: ReactNode;
   landingControls?: ReactNode;
+  landingSearch?: (center: (key: string) => void, ready: boolean) => ReactNode;
+  onLandingHit?: (keys: string[], origin: HTMLElement) => void;
   landingBasemapAvailable?: boolean;
   route: RouteLines;
   facilities?: FacilityMarker[];
@@ -194,8 +197,8 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
   t: Translate;
 }) {
   const navigate = useNavigate();
-  const interactions = useRef({ onSelect, onInspectFacility });
-  interactions.current = { onSelect, onInspectFacility };
+  const interactions = useRef({ onSelect, onInspectFacility, onLandingHit });
+  interactions.current = { onSelect, onInspectFacility, onLandingHit };
   const selectable = !!onSelect;
   // Keep a session refresh from rebuilding the map when the locale is unchanged.
   const metresLabel = t('gisMetres');
@@ -414,7 +417,47 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
         instance.on('webglcontextlost', failRenderer);
         instance.on('moveend', showPlaces);
         instance.on('moveend', updateCoverage);
-        if (selectable) {
+        // Only landing selection combines line layers and DOM marker hit areas.
+        const hit = (x: number, y: number, origin: HTMLElement, forced?: string) => {
+          if (!landing || !interactions.current.onLandingHit) return;
+          const keys = new Set<string>();
+          const current = data.current;
+          const visible = new Set(current.route.features.map(feature => 'pipeline:' + feature.properties.pipelineId));
+          const visibleFacilities = new Set(current.facilities.map(facility => facility.id));
+          if (forced && (visible.has(forced) || visibleFacilities.has(forced))) keys.add(forced);
+          const frame = instance.getCanvas().getBoundingClientRect();
+          const layers = ['pipeline', 'pipeline-approximate'].filter(id => instance.getLayer(id));
+          const point: [number, number] = [x - frame.left, y - frame.top];
+          if (layers.length && point[0] >= 0 && point[0] <= frame.width && point[1] >= 0 && point[1] <= frame.height) {
+            const radius = 6;
+            for (const feature of instance.queryRenderedFeatures(
+              [[point[0] - radius, point[1] - radius], [point[0] + radius, point[1] + radius]], { layers })) {
+              const key = 'pipeline:' + feature.properties.pipelineId;
+              if (visible.has(key)) keys.add(key);
+            }
+          }
+          for (const marker of container.querySelectorAll<HTMLElement>('.gis-facility[data-asset-id]')) {
+            const key = marker.dataset.assetId!;
+            if (!visibleFacilities.has(key) || !marker.getClientRects().length) continue;
+            const box = marker.getBoundingClientRect();
+            if (x >= box.left && x <= box.right && y >= box.top && y <= box.bottom) keys.add(key);
+          }
+          if (keys.size) interactions.current.onLandingHit([...keys], origin);
+        };
+        const activate = (element: HTMLElement, key: string) => {
+          element.addEventListener('click', event => {
+            event.stopPropagation();
+            if (event.detail === 0) interactions.current.onLandingHit?.([key], element);
+            else hit(event.clientX, event.clientY, element, key);
+          });
+        };
+        if (landing) {
+          instance.on('click', event => hit(event.originalEvent.clientX, event.originalEvent.clientY, instance.getCanvas()));
+          instance.on('mousemove', event => {
+            const layers = ['pipeline', 'pipeline-approximate'].filter(id => instance.getLayer(id));
+            instance.getCanvas().style.cursor = layers.length && instance.queryRenderedFeatures(event.point, { layers }).length ? 'pointer' : '';
+          });
+        } else if (selectable) {
           instance.on('click', 'pipeline', (event) => {
             const id = event.features?.[0]?.properties.pipelineId;
             if (typeof id === 'string') interactions.current.onSelect?.(id);
@@ -465,7 +508,8 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
               const inside = landing ? regionalLinePositions(geometry.coordinates) : geometry.coordinates.filter(inMapRegion);
               if (!inside.length) continue;
               const [lon, lat] = inside[Math.floor((inside.length - 1) / 2)];
-              const element = document.createElement('bdi');
+              const element = document.createElement(landing ? 'button' : 'bdi');
+              if (landing) element.setAttribute('type', 'button');
               element.className = 'gis-route-label';
               element.dataset.pipelineId = properties.pipelineId;
               element.textContent = properties.label;
@@ -473,7 +517,8 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
                 const tr = translateRef.current;
                 const classification = productLabel(properties.productCode ?? null, tr) + ' · ' +
                   typeLabel('pipeline', properties.pipelineTypeCode ?? null, tr);
-                element.title = properties.label + ' · ' + classification;
+                element.title = properties.label + ' · ' + classification + (properties.code ? ' · ' + properties.code : '');
+                activate(element, 'pipeline:' + properties.pipelineId);
                 element.setAttribute('aria-label', element.title);
                 element.dataset.classification = classification;
                 element.dataset.routeColor = properties.routeColor ?? '#808080';
@@ -486,12 +531,13 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
             }
             for (const facility of facilities.filter(({ coordinates }) => inMapRegion(coordinates))) {
               const { href } = facility;
-              const element = href ? document.createElement('a') : document.createElement('span');
+              const element = landing ? document.createElement('button') : href ? document.createElement('a') : document.createElement('span');
+              if (landing) element.setAttribute('type', 'button');
               element.className = 'gis-facility';
               element.dataset.assetId = facility.id;
               element.dataset.facilityKind = facility.kind;
               if (href) element.setAttribute('href', href);
-              else element.setAttribute('role', 'img');
+              else if (!landing) element.setAttribute('role', 'img');
               const kindLabel = facility.kind === 'facility' ? facilityLabel : facility.kind === 'station' ? stationLabel : terminalLabel;
               element.setAttribute('aria-label', kindLabel + ': ' + facility.label);
               const symbol = document.createElement('span');
@@ -518,7 +564,11 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
                 element.setAttribute('aria-label', kindLabel + ': ' + facility.label + ' · ' + details.textContent);
                 element.title = element.getAttribute('aria-label')!;
               }
-              if (href) element.addEventListener('click', (event) => {
+              if (landing) {
+                element.title = (element.getAttribute('aria-label') ?? facility.label) + (facility.code ? ' · ' + facility.code : '');
+                element.setAttribute('aria-label', element.title);
+                activate(element, facility.id);
+              } else if (href) element.addEventListener('click', (event) => {
                 if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
                 event.preventDefault();
                 if (interactions.current.onInspectFacility) {
@@ -628,6 +678,13 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
         {landing && landingBasemapAvailable && <CompanyMapBasemap t={t} disabled={mapUnavailable}
           active={satelliteActive ? imageryMode : 'standard'} pending={basemap === 'loading' ? imageryMode : undefined}
           onChoose={mode => switchBasemap.current?.(mode)} />}
+        {landing && landingSearch?.(key => {
+          const positions = key.startsWith('pipeline:') ? route.features
+            .filter(feature => 'pipeline:' + feature.properties.pipelineId === key)
+            .flatMap(feature => regionalLinePositions(feature.geometry.coordinates))
+            : facilities.filter(facility => facility.id === key).map(facility => facility.coordinates);
+          if (!mapUnavailable && positions.length) fitPositions.current?.(positions);
+        }, !mapUnavailable)}
         {!landing && <button type="button" disabled={mapUnavailable || !showPipelines || !selectedFit.length}
           onClick={() => fitPositions.current?.(selectedFit)}>
           {t('gisFit')}

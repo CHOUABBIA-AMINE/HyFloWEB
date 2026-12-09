@@ -771,16 +771,16 @@ test('@p101-records draws the company network from recorded pipeline connections
     assertSharedMapResponse(response);
   }
   expect(await pipelineResponse.json()).toEqual({ items: [
-    { pipelineId: mainId, label: 'R07 pipeline', pipelineTypeCode: 'GAS_TRANSMISSION', productCode: 'GN' },
-    { pipelineId: branchId, label: 'R07 branch pipeline', pipelineTypeCode: 'LIQUID_TRANSMISSION', productCode: 'GN' },
+    { pipelineId: mainId, code: 'R07_PIPE', label: 'R07 pipeline', pipelineTypeCode: 'GAS_TRANSMISSION', productCode: 'GN' },
+    { pipelineId: branchId, code: 'R07_BRANCH', label: 'R07 branch pipeline', pipelineTypeCode: 'LIQUID_TRANSMISSION', productCode: 'GN' },
   ], nextAfterId: null });
   const facilityPage = await facilityResponse.json();
   expect(facilityPage).toEqual({ items: [
-    { assetId: 'facility:' + stationId, label: 'R07 station', location: { latitudeDeg: 34.015, longitudeDeg: 2.025 },
+    { assetId: 'facility:' + stationId, code: 'R07_STATION', label: 'R07 station', location: { latitudeDeg: 34.015, longitudeDeg: 2.025 },
       facilityTypeCode: 'CS', productCodes: ['COND', 'PB'] },
-    { assetId: 'facility:' + outletId, label: 'R07 outlet', location: { latitudeDeg: 34.05, longitudeDeg: 2.077 },
+    { assetId: 'facility:' + outletId, code: 'R07_OUTLET', label: 'R07 outlet', location: { latitudeDeg: 34.05, longitudeDeg: 2.077 },
       facilityTypeCode: 'DT', productCodes: ['GPL'] },
-    { assetId: 'facility:' + unlocatedId, label: 'R07 terminal without location', location: null,
+    { assetId: 'facility:' + unlocatedId, code: 'R07_NO_LOCATION', label: 'R07 terminal without location', location: null,
       facilityTypeCode: 'TERMINAL', productCodes: [] },
   ], nextAfterId: null });
   expect(facilityPage.items.map((facility: { assetId: string }) => facility.assetId)).not.toContain('facility:' + systemOnlyId);
@@ -814,8 +814,8 @@ test('@p101-records draws the company network from recorded pipeline connections
 
   const map = page.getByRole('region', { name: 'Geographic company network' });
   await expect(map.locator('.gis-route-label')).toHaveText(['R07 pipeline', 'R07 branch pipeline']);
-  const station = map.getByRole('img', { name: /Facility: R07 station.*Compression station.*Condensate.*Crude oil/ });
-  const outlet = map.getByRole('img', { name: /Facility: R07 outlet.*Terminal.*LPG/ });
+  const station = map.getByRole('button', { name: /Facility: R07 station.*Compression station.*Condensate.*Crude oil/ });
+  const outlet = map.getByRole('button', { name: /Facility: R07 outlet.*Terminal.*LPG/ });
   await expect(station).toBeVisible();
   await expect(outlet).toBeVisible();
   await expect(station.locator('[data-symbol="compressor"]')).toHaveCSS('background-image', /conic-gradient/);
@@ -858,6 +858,15 @@ test('@p101-records draws the company network from recorded pipeline connections
   await expect(page.getByRole('region', { name: 'Company map', exact: true }).getByRole('combobox')).toHaveCount(0);
   await expect(page.getByRole('combobox', { name: 'Operating scope' })).toHaveValue('');
 
+  const search = page.getByRole('button', { name: 'Find map assets', exact: true });
+  await search.click();
+  await page.getByRole('searchbox', { name: 'Name or code' }).fill('R07_NO_LOCATION');
+  await expect(page.getByText('No map location', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Open asset', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('Select an authorized Network operating scope');
+  await expect(page).toHaveURL(/\/network\/map$/);
+  await search.press('Escape');
+
   await page.evaluate(path => {
     history.pushState(null, '', path);
     window.dispatchEvent(new PopStateEvent('popstate'));
@@ -865,4 +874,80 @@ test('@p101-records draws the company network from recorded pipeline connections
   await expect(page).toHaveURL(new RegExp('/network/pipelines/' + mainId + '$'));
   await expect(page.getByText('R07_PIPE', { exact: true })).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Company map', exact: true })).toBeVisible();
+});
+
+test('@p104-selection verifies protected company-map admission', async ({ page }) => {
+  const mode = process.env.HYFLO_P104_MODE;
+  expect(['allowed', 'revoke']).toContain(mode);
+  const ids = process.env.HYFLO_P101_FIXTURE_IDS;
+  if (!ids || !/^[1-9][0-9]*(,[1-9][0-9]*){6}$/.test(ids)) throw new Error('Missing P1-04 fixture IDs');
+  const [mainId, , stationId, , unlocatedId, , companyId] = ids.split(',');
+  const scope = 'company:' + companyId;
+  await page.goto('/login');
+  const discovery = responseFor(page, '/me/company-operating-scopes', 'GET');
+  await signIn(page, smokePassword());
+  expect((await discovery).status()).toBe(200);
+  const picker = page.getByRole('combobox', { name: 'Operating scope' });
+  await expect(picker.locator('option[value="' + scope + '"]')).toHaveCount(1);
+  const map = page.getByRole('region', { name: 'Geographic company network' });
+  await expect(map.locator('.gis-route-label')).toHaveCount(2);
+  const search = async (code: string) => {
+    await page.getByRole('button', { name: 'Find map assets', exact: true }).click();
+    await page.getByRole('searchbox', { name: 'Name or code' }).fill(code);
+  };
+  const protectedReads: Array<{ path: string; scope: string | null; status: number }> = [];
+  page.on('response', response => {
+    const url = new URL(response.url());
+    if (url.searchParams.has('scopeId') && url.pathname.startsWith(identityPath + '/network/')) {
+      protectedReads.push({ path: decodeURIComponent(url.pathname), scope: url.searchParams.get('scopeId'), status: response.status() });
+    }
+  });
+  if (mode === 'revoke') {
+    await picker.selectOption(scope);
+    const signal = process.env.HYFLO_P104_SIGNAL;
+    if (!signal) throw new Error('Missing P1-04 revocation signal');
+    await writeFile(signal + '.request', 'revoke', { flag: 'wx' });
+    await expect.poll(async () => { try { await access(signal + '.done'); return true; } catch { return false; } }, { timeout: 5000 }).toBe(true);
+    const layers = page.getByRole('button', { name: 'Map layers', exact: true });
+    await layers.click();
+    await page.getByRole('checkbox', { name: /Pipeline: Liquid transmission/ }).uncheck();
+    await layers.press('Escape');
+    await expect(map.locator('.gis-route-label')).toHaveCount(1);
+    await search('R07_PIPE');
+    await page.getByRole('button', { name: 'Open asset', exact: true }).click();
+    await expect(page.getByRole('alert')).toHaveText('This data is unavailable to your account.');
+    await expect(page).toHaveURL(/\/network\/map$/);
+    await expect(map.locator('.gis-route-label')).toHaveCount(1);
+    expect(protectedReads).toEqual([{ path: identityPath + '/network/pipelines/' + mainId + '/geometry', scope, status: 403 }]);
+    const direct = responseFor(page, '/network/pipelines/' + mainId + '/geometry', 'GET');
+    await page.evaluate(path => { history.pushState(null, '', path); window.dispatchEvent(new PopStateEvent('popstate')); }, '/network/pipelines/' + mainId);
+    expect((await direct).status()).toBe(403);
+    await expect(page.getByText('R07_PIPE', { exact: true })).toHaveCount(0);
+    return;
+  }
+  await expect(picker).toHaveValue('');
+  await search('R07_PIPE');
+  await page.getByRole('button', { name: 'Center', exact: true }).click();
+  expect(protectedReads).toEqual([]);
+  await page.getByRole('button', { name: 'Open asset', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'R07 pipeline', exact: true })).toBeVisible();
+  await expect(picker).toHaveValue(scope);
+  expect(protectedReads.filter(read => read.path === identityPath + '/network/pipelines/' + mainId + '/geometry'))
+    .toEqual(Array.from({ length: 2 }, () => ({ path: identityPath + '/network/pipelines/' + mainId + '/geometry', scope, status: 200 })));
+  await page.getByRole('link', { name: 'Company map', exact: true }).click();
+  await expect(map.locator('.gis-facility')).toHaveCount(2);
+  await search('R07_STATION');
+  await page.getByRole('button', { name: 'Open asset', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'R07 station', exact: true })).toBeVisible();
+  await page.getByRole('link', { name: 'Company map', exact: true }).click();
+  await expect(map.locator('.gis-facility')).toHaveCount(2);
+  await search('R07_NO_LOCATION');
+  await expect(page.getByText('No map location', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Open asset', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'R07 terminal without location', exact: true })).toBeVisible();
+  for (const id of [stationId, unlocatedId]) {
+    const path = identityPath + '/network/assets/facility:' + id;
+    expect(protectedReads.filter(read => read.path === path))
+      .toEqual(Array.from({ length: 2 }, () => ({ path, scope, status: 200 })));
+  }
 });

@@ -1,0 +1,73 @@
+import { useEffect, useId, useRef, useState } from 'react';
+import Search from '@mui/icons-material/Search';
+
+import type { Translate } from './i18n';
+import type { MapCandidate } from './useCompanyMapSelection';
+
+export function CompanyMapAssetSearch({ candidates, overlap, dismiss, onOpen, onCenter, ready, t }: {
+  candidates: readonly MapCandidate[];
+  overlap: readonly string[];
+  dismiss: () => void;
+  onOpen: (key: string) => void;
+  onCenter: (key: string) => void;
+  ready: boolean;
+  t: Translate;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const [query, setQuery] = useState('');
+  const id = useId();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const chooser = useRef<HTMLDivElement>(null);
+  const needle = query.trim().toLowerCase();
+  const rank = (item: MapCandidate) => [item.code, item.label].some(value => value.toLowerCase() === needle) ? 0 : 1;
+  const matches = needle ? candidates.filter(item => [item.code, item.label].some(value => value.toLowerCase().includes(needle)))
+    .sort((a, b) => rank(a) - rank(b) || (a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : 0) ||
+      (a.id.length - b.id.length || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) : [];
+  const choices = overlap.map(key => candidates.find(item => item.key === key && !item.filtered && item.mapped))
+    .filter((item): item is MapCandidate => item !== undefined);
+  const choosing = choices.length > 0;
+  useEffect(() => {
+    if (choosing) chooser.current?.querySelector('button')?.focus();
+  }, [overlap, choosing]);
+  useEffect(() => { if (expanded && !choosing) input.current?.focus(); }, [expanded, choosing]);
+  function close() {
+    if (choosing) { setExpanded(false); dismiss(); }
+    else { setExpanded(false); trigger.current?.focus(); }
+  }
+  const identity = (item: MapCandidate) => <span className="company-search-identity">
+    <bdi>{item.label}</bdi><small>{t(item.kind === 'pipeline' ? 'gisPipeline' : 'sharedMapFacility')} · <bdi>{item.code}</bdi> · <bdi>{item.id}</bdi></small>
+  </span>;
+  return <div className="company-map-search" onKeyDown={event => {
+    if (event.key === 'Escape' && (choosing || expanded)) { event.stopPropagation(); close(); }
+  }}>
+    <button type="button" ref={trigger} aria-label={t('mapAssetSearch')} aria-expanded={expanded || choosing}
+      aria-controls={id} onClick={() => { if (choosing) dismiss(); setExpanded(value => !value); }}>
+      <Search fontSize="small" />
+    </button>
+    <div id={id} hidden={!expanded && !choosing} className="company-search-panel" role="region"
+      aria-label={t(choosing ? 'mapAssetChooser' : 'mapAssetSearch')}>
+      {choosing ? <div ref={chooser}>
+        <strong>{t('mapAssetChooser')}</strong>
+        <button type="button" onClick={close}>{t('mapAssetClose')}</button>
+        <ul>{choices.map(item => <li key={item.key}><button type="button" onClick={() => { dismiss(); onOpen(item.key); }}>
+          {identity(item)}
+        </button></li>)}</ul>
+      </div> : <>
+        <label>{t('mapAssetQuery')}<input ref={input} type="search" value={query}
+          onChange={event => setQuery(event.target.value)} /></label>
+        {needle && matches.length === 0 && <p>{t('mapAssetNoMatches')}</p>}
+        {matches.length > 50 && <p>{t('mapAssetRefine')}</p>}
+        <ul>{matches.slice(0, 50).map(item => <li key={item.key} data-candidate-key={item.key}>
+          {identity(item)}
+          {item.filtered ? <small>{t('mapAssetFiltered')}</small> :
+            !item.mapped && <small>{t(item.unlocated ? 'mapAssetUnlocated' : 'mapAssetNoGeometry')}</small>}
+          <div className="company-search-actions">
+            <button type="button" disabled={!ready || item.filtered || !item.mapped} onClick={() => onCenter(item.key)}>{t('mapAssetCenter')}</button>
+            <button type="button" disabled={item.filtered} onClick={() => onOpen(item.key)}>{t('mapAssetOpen')}</button>
+          </div>
+        </li>)}</ul>
+      </>}
+    </div>
+  </div>;
+}

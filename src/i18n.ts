@@ -285,6 +285,21 @@ const messages = {
   naturalGas: ['Natural gas', 'Gaz naturel', 'الغاز الطبيعي'],
   liquid: ['Liquid product', 'Produit liquide', 'منتج سائل'],
   product: ['Product', 'Produit', 'المنتج'],
+  mapAssetSearch: ['Find map assets', 'Rechercher sur la carte', 'البحث في الخريطة'],
+  mapAssetQuery: ['Name or code', 'Nom ou code', 'الاسم أو الرمز'],
+  mapAssetChooser: ['Choose an overlapping asset', 'Choisir un actif superposé', 'اختر أصلاً متداخلاً'],
+  mapAssetClose: ['Close', 'Fermer', 'إغلاق'],
+  mapAssetNoMatches: ['No matching loaded assets.', 'Aucun actif chargé correspondant.', 'لا توجد أصول محملة مطابقة.'],
+  mapAssetRefine: ['Showing the first 50 matches. Refine your search.', '50 premiers résultats. Affinez la recherche.', 'عرض أول 50 نتيجة. ضيّق البحث.'],
+  mapAssetFiltered: ['Hidden by Layers. Adjust filters to select.', 'Masqué par les couches. Ajustez les filtres.', 'مخفي بواسطة الطبقات. اضبط عوامل التصفية.'],
+  mapAssetUnlocated: ['No map location', 'Aucune position sur la carte', 'لا يوجد موقع على الخريطة'],
+  mapAssetNoGeometry: ['No displayable route or location', 'Aucun tracé ou emplacement affichable', 'لا يوجد مسار أو موقع قابل للعرض'],
+  mapAssetCenter: ['Center', 'Centrer', 'توسيط'],
+  mapAssetOpen: ['Open asset', 'Ouvrir l’actif', 'فتح الأصل'],
+  mapAdmissionPending: ['Checking asset access…', 'Vérification de l’accès…', 'جارٍ التحقق من الوصول…'],
+  mapAdmissionScope: ['Select an authorized Network operating scope to open this asset.', 'Sélectionnez un périmètre Réseau autorisé pour ouvrir cet actif.', 'اختر نطاق تشغيل شبكة مصرحًا به لفتح هذا الأصل.'],
+  mapAdmissionDenied: ['This data is unavailable to your account.', 'Ces données sont indisponibles pour votre compte.', 'هذه البيانات غير متاحة لحسابك.'],
+  mapAdmissionUnavailable: ['Asset access could not be verified.', 'Impossible de vérifier l’accès à l’actif.', 'تعذّر التحقق من الوصول إلى الأصل.'],
 } satisfies Record<string, readonly [string, string, string]>;
 
 export type Message = keyof typeof messages;

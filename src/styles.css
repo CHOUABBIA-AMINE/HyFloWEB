@@ -571,3 +571,26 @@ tbody th { font-weight: 600; }
 .company-map-frame .company-basemap-panel button[aria-pressed="true"] { border-color: var(--accent-dark); font-weight: 700; }
 .company-map-basemap :focus-visible { outline: 2px solid var(--accent-dark); outline-offset: 2px; }
 .company-map-notices .gis-imagery-status button { pointer-events: auto; }
+
+/* P1-04: landing-only interactive map targets and local asset lookup. */
+.company-map-frame button.gis-route-label, .company-map-frame button.gis-facility[data-facility-kind="facility"] {
+  pointer-events: auto; cursor: pointer; text-align: start; font-family: inherit;
+}
+.company-map-frame button.gis-route-label:focus-visible, .company-map-frame button.gis-facility:focus-visible {
+  outline: 3px solid #125e4e; outline-offset: 2px; z-index: 3;
+}
+.company-map-search { position: relative; }
+.company-map-search > button { display: inline-grid; place-items: center; }
+.company-search-panel { position: absolute; inset-inline-end: 0; inset-block-start: 100%;
+  inline-size: min(23rem, calc(100vw - 1.5rem)); max-block-size: min(55vh, 28rem); overflow: auto;
+  box-sizing: border-box; padding: .65rem; background: var(--panel); border: 1px solid var(--border);
+  border-radius: .4rem; box-shadow: 0 3px 12px #182c3440; overscroll-behavior: contain; }
+.company-search-panel[hidden] { display: none; }
+.company-search-panel label, .company-search-identity { display: grid; gap: .2rem; overflow-wrap: anywhere; }
+.company-search-panel input { min-inline-size: 0; inline-size: 100%; box-sizing: border-box; padding: .5rem; }
+.company-search-panel ul { list-style: none; margin: .4rem 0 0; padding: 0; }
+.company-search-panel li { padding: .4rem 0; border-block-end: 1px solid var(--border); }
+.company-search-actions { display: flex; flex-wrap: wrap; gap: .35rem; margin-block-start: .3rem; }
+.company-search-panel li > button { inline-size: 100%; text-align: start; }
+.company-search-panel :focus-visible { outline: 2px solid var(--accent-dark); outline-offset: 2px; }
+@media (max-width: 480px) { .company-search-panel { inline-size: min(19rem, calc(100vw - 1.5rem)); } }

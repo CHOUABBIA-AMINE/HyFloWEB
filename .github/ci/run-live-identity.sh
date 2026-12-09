@@ -141,7 +141,7 @@ fresh_auth_window() {
   sleep "$delay"
 }
 
-npx --no-install playwright test --config playwright.live.config.ts --grep-invert '@r07|@company|@giscompany|@p101'
+npx --no-install playwright test --config playwright.live.config.ts --grep-invert '@r07|@company|@giscompany|@p101|@p104'
 fresh_auth_window 'shared map and system GIS'
 npx --no-install playwright test --config playwright.live.config.ts --grep '@p101-empty'
 
@@ -184,6 +184,31 @@ p101_fixture_ids=$(MYSQL_PWD="$db_password" docker exec -i --env MYSQL_PWD "$mys
   < .github/ci/p101-live-company-map-fixture.sql)
 HYFLO_P101_FIXTURE_IDS="$p101_fixture_ids" \
   npx --no-install playwright test --config playwright.live.config.ts --grep '@p101-records'
+fresh_auth_window 'P1-04 asset admission'
+set_company_permissions network
+HYFLO_P101_FIXTURE_IDS="$p101_fixture_ids" HYFLO_P104_MODE=allowed \
+  npx --no-install playwright test --config playwright.live.config.ts --grep '@p104-selection'
+(
+  for (( attempt=0; attempt<600; attempt++ )); do
+    if [[ -f "$scratch_dir/p104-revocation.request" ]]; then
+      set_company_permissions ordinary
+      touch "$scratch_dir/p104-revocation.done"
+      exit 0
+    fi
+    sleep 0.1
+  done
+  exit 1
+) &
+revocation_pid=$!
+if HYFLO_P101_FIXTURE_IDS="$p101_fixture_ids" HYFLO_P104_MODE=revoke HYFLO_P104_SIGNAL="$scratch_dir/p104-revocation" \
+    npx --no-install playwright test --config playwright.live.config.ts --grep '@p104-selection'; then
+  wait "$revocation_pid"
+else
+  kill "$revocation_pid" 2>/dev/null || true
+  wait "$revocation_pid" 2>/dev/null || true
+  exit 1
+fi
+set_company_permissions ordinary
 MYSQL_PWD="$db_password" docker exec -i --env MYSQL_PWD "$mysql_id" \
   mysql --protocol=tcp --host=127.0.0.1 --user=hyflo_r02 --database=hyflo_r02 <<'SQL'
 START TRANSACTION;
