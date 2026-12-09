@@ -1,6 +1,6 @@
 import { useId, useRef, useState, type KeyboardEvent } from 'react';
 
-import { facilitySymbol, pipelineWidth, productColor, productLabel, typeLabel, type LayerChoice } from './companyMapLayers';
+import { facilitySymbol, pipelineWidth, productColor, productLabel, typeLabel, type LayerChoice } from './companyMapLayerRules';
 import type { Translate } from './i18n';
 
 export function CompanyMapLayers({ choices, excluded, onToggle, onReset, t }: {

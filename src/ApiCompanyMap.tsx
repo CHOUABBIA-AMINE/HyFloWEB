@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useOutletContext } from 'react-router';
 
 import { CompanyMapLayers } from './CompanyMapLayers';
-import { facilityVisible, layerChoices, pipelineVisible, pipelineWidth, productColor } from './companyMapLayers';
+import { facilityVisible, layerChoices, pipelineVisible, pipelineWidth, productColor } from './companyMapLayerRules';
 import type { AccountProfile } from './identityApi';
 import { NetworkGisMap, type RouteLines } from './NetworkGisMap';
 import type { WorkspaceContext } from './Shell';

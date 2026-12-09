@@ -7,7 +7,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 
 import type { Translate } from './i18n';
 import { facilityProductBorder, facilityProductLabels, facilitySymbol, productLabel, typeLabel,
-  type FacilityClassification } from './companyMapLayers';
+  type FacilityClassification } from './companyMapLayerRules';
 import { inMapRegion, mapRegionInvalid, regionalBounds, regionalCenter, regionalLinePositions,
   regionalMaxZoom, regionalMinimumZoom } from './regionalMapCamera';
 
