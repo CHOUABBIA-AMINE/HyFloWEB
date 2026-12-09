@@ -2538,10 +2538,84 @@ test('renders an empty company map after direct sign-in and preserves explicit d
   await signIn(page, '/login');
   await expect(page).toHaveURL(/\/network\/map$/);
   await expect(page.getByRole('status')).toContainText('No routes or facilities to show in this region.');
+  await expect(page.getByRole('status')).not.toContainText('Some assets have no displayable location or route.');
   await expect(sharedMapRegion(page)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Fit network' })).toBeDisabled();
   await signIn(page, '/overview');
   await expect(page).toHaveURL(/\/overview$/);
+});
+
+test('reports missing geography when the company has records but nothing drawable', async ({ page }) => {
+  await page.route('**' + sharedMapApi + '/pipelines', route => route.fulfill({ json: {
+    items: [sharedPipeline('1')], nextAfterId: null,
+  } }));
+  await page.route('**' + sharedMapApi + '/pipelines/1/geometry', route => route.fulfill({ json: {
+    ...sharedGeometry('1'), segments: [],
+  } }));
+  await page.route('**' + sharedMapApi + '/facilities', route => route.fulfill({ json: {
+    items: [{ assetId: 'facility:31', label: 'Unlocated facility', location: null }], nextAfterId: null,
+  } }));
+  await signIn(page, '/login');
+  const status = page.getByRole('status');
+  await expect(status).toContainText('Some assets have no displayable location or route.');
+  await expect(status).not.toContainText('No routes or facilities to show in this region.');
+  await expect(sharedMapRegion(page).locator('.gis-route-label, .gis-facility')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Fit network' })).toBeDisabled();
+});
+
+test('reports limited company map coverage when facility discovery reaches the page cap', async ({ page }) => {
+  const cursors: (string | null)[] = [];
+  await page.route('**' + sharedMapApi + '/pipelines', route => route.fulfill({ json: {
+    items: [], nextAfterId: null,
+  } }));
+  await page.route('**' + sharedMapApi + '/facilities*', route => {
+    const cursor = new URL(route.request().url()).searchParams.get('afterId');
+    cursors.push(cursor);
+    const id = Number(cursor) + 1;
+    return route.fulfill({ json: {
+      items: [{
+        assetId: 'facility:' + id,
+        label: 'Shared facility ' + id,
+        location: id === 1 ? { latitudeDeg: 34, longitudeDeg: 2 } : null,
+      }],
+      nextAfterId: String(id),
+    } });
+  });
+  await signIn(page, '/login');
+  const status = page.getByRole('status');
+  await expect(status).toContainText('Map coverage is limited.');
+  await expect(status).not.toContainText('No routes or facilities to show in this region.');
+  await expect(sharedMapRegion(page).getByRole('img', { name: 'Facility: Shared facility 1', exact: true })).toBeVisible();
+  expect(cursors).toEqual([null, ...Array.from({ length: 19 }, (_, index) => String(index + 1))]);
+});
+
+test('reports limited company map coverage and admits only whole routes at the point budget', async ({ page }) => {
+  const geometryRequests: string[] = [];
+  const pointCounts = new Map([['1', 9000], ['2', 9000], ['3', 3000], ['4', 2000], ['5', 2]]);
+  await page.route('**' + sharedMapApi + '/facilities', route => route.fulfill({ json: {
+    items: [], nextAfterId: null,
+  } }));
+  await page.route('**' + sharedMapApi + '/pipelines', route => route.fulfill({ json: {
+    items: Array.from(pointCounts.keys(), sharedPipeline), nextAfterId: null,
+  } }));
+  await page.route('**' + sharedMapApi + '/pipelines/*/geometry', route => {
+    const pipelineId = new URL(route.request().url()).pathname.split('/').at(-2)!;
+    geometryRequests.push(pipelineId);
+    const points = Array.from({ length: pointCounts.get(pipelineId)! }, (_, index) => ({
+      latitudeDeg: 34 + Number(pipelineId) / 10,
+      longitudeDeg: 2 + index / 100_000,
+    }));
+    return route.fulfill({ json: { ...sharedGeometry(pipelineId), segments: [{ points }] } });
+  });
+  await signIn(page, '/login');
+  const status = page.getByRole('status');
+  await expect(status).toContainText('Map coverage is limited.');
+  await expect(status).not.toContainText('No routes or facilities to show in this region.');
+  const map = sharedMapRegion(page);
+  await expect(map.locator('.gis-route-label')).toHaveText(['Shared pipeline 1', 'Shared pipeline 2', 'Shared pipeline 4']);
+  await expect(map.locator('.gis-endpoint[data-pipeline-id="4"]')).toHaveCount(2);
+  await expect(map.locator('.gis-endpoint[data-pipeline-id="3"]')).toHaveCount(0);
+  expect(geometryRequests.sort()).toEqual(['1', '2', '3', '4']);
 });
 
 test('reports a partial map read and clears the whole batch on denial during a retry', async ({ page }) => {

@@ -91,8 +91,6 @@ HYFLO_DB_USERNAME=hyflo_r02 HYFLO_DB_PASSWORD="$db_password" HYFLO_JWT_KEY="$jwt
 HYFLO_SETUP_SECRET="$setup_secret" HYFLO_SETUP_OPERATOR=r02-ci \
 HYFLO_ACCESS_SECONDS=10 HYFLO_SESSION_SECONDS=30 \
 java -jar "${jars[0]}" --spring.profiles.active=dev --server.address=127.0.0.1 --server.port=18080 \
-  '--hyflo.network.shared-map.companies[R02_SMOKE].pipeline-codes=R07_PIPE' \
-  '--hyflo.network.shared-map.companies[R02_SMOKE].facility-codes=R07_STATION' \
   --spring.jpa.show-sql=false >"$scratch_dir/api.log" 2>&1 &
 api_pid=$!
 
@@ -129,6 +127,7 @@ const response = await fetch('http://127.0.0.1:18080/hyflo/api/v1/setup/initiali
 if (response.status !== 204) throw new Error('Synthetic setup failed with HTTP ' + response.status);
 NODE
 npx --no-install playwright test --config playwright.live.config.ts --grep-invert '@r07|@company|@giscompany|@p101'
+npx --no-install playwright test --config playwright.live.config.ts --grep '@p101-empty'
 
 echo 'Loading synthetic R07 inventory and topology in disposable MySQL.'
 MYSQL_PWD="$db_password" docker exec -i --env MYSQL_PWD "$mysql_id" \
@@ -164,7 +163,19 @@ COMMIT;
 SQL
 }
 set_company_permissions ordinary
-npx --no-install playwright test --config playwright.live.config.ts --grep '@p101'
+p101_fixture_ids=$(MYSQL_PWD="$db_password" docker exec -i --env MYSQL_PWD "$mysql_id" \
+  mysql --protocol=tcp --host=127.0.0.1 --user=hyflo_r02 --database=hyflo_r02 --batch --skip-column-names \
+  < .github/ci/p101-live-company-map-fixture.sql)
+HYFLO_P101_FIXTURE_IDS="$p101_fixture_ids" \
+  npx --no-install playwright test --config playwright.live.config.ts --grep '@p101-records'
+MYSQL_PWD="$db_password" docker exec -i --env MYSQL_PWD "$mysql_id" \
+  mysql --protocol=tcp --host=127.0.0.1 --user=hyflo_r02 --database=hyflo_r02 <<'SQL'
+START TRANSACTION;
+SET @system_only = (SELECT F_00 FROM T_30_02_04 WHERE F_01 = 'P101_SYSTEM_ONLY');
+DELETE FROM T_30_01_13 WHERE F_01 = @system_only;
+DELETE FROM T_30_02_04 WHERE F_00 = @system_only;
+COMMIT;
+SQL
 for mode in ordinary overview network both; do
   set_company_permissions "$mode"
   echo "Checking real R07.4.4 company capability: $mode"

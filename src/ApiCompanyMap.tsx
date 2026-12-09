@@ -18,8 +18,8 @@ export function ApiCompanyMap({ profile }: { profile: AccountProfile }) {
     : [
       data.partial ? t('sharedMapPartial') : '',
       data.limited ? t('sharedMapLimited') : '',
-      data.missing && hasFeatures ? t('sharedMapMissing') : '',
-      !hasFeatures && !data.partial && !data.limited ? t('sharedMapEmpty') : '',
+      data.missing ? t('sharedMapMissing') : '',
+      !hasFeatures && !data.missing && !data.partial && !data.limited ? t('sharedMapEmpty') : '',
       route.features.some(feature => feature.properties.approximate) ? t('gisApproximateVisible') : '',
     ].filter(Boolean).join(' ');
   return (
