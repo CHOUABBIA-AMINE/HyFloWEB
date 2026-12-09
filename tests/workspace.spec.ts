@@ -3503,7 +3503,7 @@ test('P1-04A draws every recorded status pattern in the actual route renderer', 
   await expect(map.locator('.gis-route-label')).toHaveCount(codes.length);
   await page.getByRole('button', { name: 'Fit network' }).click();
   const frame = (await canvas.boundingBox())!;
-  const bands = [];
+  const bands: Array<{ left: number; right: number; y: number }> = [];
   for (let i = 1; i <= codes.length; i++) {
     const ends = map.locator('.gis-endpoint[data-pipeline-id="' + i + '"]');
     const a = (await ends.first().boundingBox())!, b = (await ends.last().boundingBox())!;
