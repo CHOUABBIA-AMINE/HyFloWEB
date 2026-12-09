@@ -94,10 +94,10 @@ export function ApiCompanyMap({ profile }: { profile: AccountProfile }) {
       <NetworkGisMap route={route} facilities={facilities} landing t={t}
         landingBasemapAvailable={!!data && !data.unavailable}
         onLandingHit={selectHits}
-        landingSearch={(center, ready) => data && !data.unavailable && <CompanyMapAssetSearch key={language}
+        landingSearch={(center, ready) => data && !data.unavailable && <CompanyMapAssetSearch key={`asset-search:${language}`}
           candidates={candidates} overlap={overlap} dismiss={dismiss} onOpen={key => void admission.open(key)}
           onCenter={center} ready={ready} t={t} />}
-        landingControls={data && !data.unavailable && <CompanyMapLayers key={language} choices={choices} excluded={excluded}
+        landingControls={data && !data.unavailable && <CompanyMapLayers key={`layers:${language}`} choices={choices} excluded={excluded}
           onToggle={toggle} onReset={() => setFilters({ profile, excluded: emptyExclusions })} t={t} />}>
         {admission.status && data && !data.unavailable && <div className="company-map-status"
           role={admission.status === 'mapAdmissionPending' ? 'status' : 'alert'}>{t(admission.status)}</div>}

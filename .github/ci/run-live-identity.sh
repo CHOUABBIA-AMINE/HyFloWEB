@@ -46,7 +46,8 @@ cleanup() {
     wait "$api_pid" 2>/dev/null || true
   fi
   if [[ -n $mysql_id ]]; then docker rm -fv "$mysql_id" >/dev/null 2>&1 || true; fi
-  rm -f -- "$scratch_dir/api.log" "$scratch_dir/revocation.request" "$scratch_dir/revocation.done" "$scratch_dir/gis-revocation.request" "$scratch_dir/gis-revocation.done"
+  rm -f -- "$scratch_dir/api.log" "$scratch_dir/revocation.request" "$scratch_dir/revocation.done" "$scratch_dir/gis-revocation.request" "$scratch_dir/gis-revocation.done" \
+    "$scratch_dir/p104-revocation.request" "$scratch_dir/p104-revocation.done"
   rmdir -- "$scratch_dir"
 }
 trap cleanup EXIT
