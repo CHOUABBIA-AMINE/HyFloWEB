@@ -95,3 +95,53 @@ The camera uses the region for dragging, zooming and fitting all supported views
 ## Company map cartographic presentation (P1-04A)
 
 The populated places file retains all 1,251 previously delivered geometries and adds 200 national capital flags (`ADM0CAP=1`). The registered GDAL 3.10.3 trial output hash matches the delivered bytes. For this implementation the flags were copied from the [Natural Earth v5.1.2 GeoJSON](https://github.com/nvkelso/natural-earth-vector/blob/f1890d9f152c896d250a77557a5751a93d494776/geojson/ne_50m_populated_places.geojson) after checking every ordered name, scale rank and coordinate against the previous delivered asset; the resulting SHA-256 matches the registered conversion exactly. The archive was not independently downloaded or converted again in this environment. Capitals are prioritized with star symbols; other places use dots and scale ranks up to 3 below zoom 5, 5 below zoom 7, and 10 thereafter. A maximum of 18 collision-checked place labels is shown. Generalized country outlines sit above either satellite raster and below operational route layers; the land fill remains beneath imagery. These public layers carry no operational data or legal boundary authority.
+
+## P1-04C — Cartographic presentation and Western Sahara territorial outline
+
+The previous country asset and its original SHA-256 in the table above remain historical evidence. This revision keeps the Natural Earth 1:50m generalized basemap (not an authoritative survey or sovereignty determination), represents Western Sahara as a distinct territorial outline, and distinguishes the disputed territorial limit with a dashed line. It removes the former de facto internal control-line depiction from the ordinary border layer. This is a presentation-only cartographic policy; no operational route, authorization, or asset record changes. Natural Earth [disputed boundaries policy](https://www.naturalearthdata.com/about/disputed-boundaries-policy/) and [public-domain terms](https://www.naturalearthdata.com/about/terms-of-use/) apply. The source UN map PDF was unavailable; no UN geometry or UN validation is claimed.
+
+| Pinned input or output | Identifier |
+|---|---|
+| Original delivered countries.geojson Git blob | `ae01fffa6229e52dae2a6f3466658371b3d4119c` |
+| Natural Earth [v5.1.1 countries](https://github.com/nvkelso/natural-earth-vector/blob/v5.1.1/geojson/ne_50m_admin_0_countries.geojson) | Git blob `9d99f26dc470fcdbd08b062c813005acbdf73ccb` |
+| Natural Earth [v5.1.1 disputed areas](https://github.com/nvkelso/natural-earth-vector/blob/v5.1.1/geojson/ne_50m_admin_0_breakaway_disputed_areas.geojson), B19 NE_ID 1159321037 | Git blob `2a7107352af9dc9552fa13fb6c40ae9a5c9e513c` |
+| Natural Earth [v5.1.2 disputed boundary lines](https://github.com/nvkelso/natural-earth-vector/blob/v5.1.2/geojson/ne_50m_admin_0_boundary_lines_disputed_areas.geojson), B19 NE_ID 1746705527 | Git blob `6dadc77e401efeba7513e90a3cbd0d2f7b524be6` |
+| Corrected countries.geojson | Git blob `17ef619eb9ad2a31f9b61b0d05a3b199e697a480`; SHA-256 `d84d6c7fb1f076bed491d3049daf3403b573fc3ec02ecd45fbd65db61ce8ea50` |
+| Unchanged places.geojson | Git blob `2e463e02d7c0332b36496e4a8a9994a012560c8e` |
+
+Reproduce using the original delivered country asset (not by rerunning an unpinned upstream conversion). Parse the JSON; find the single MAR and SAH Polygon features. Use the exact existing vertices A=[-13.176,27.656], B=[-8.818,27.656], C=[-17.003,21.421]. Let M and S be their original exterior coordinate arrays, with the closing coordinate included; a, b, c are the zero-based indices of A, B, C in M and sc is the index of C in S. Verify the indices are unique, a < c < b, S starts and ends at B, and M.slice(c,b+1) equals the reverse of S.slice(0,sc+1). In the following JavaScript array expressions, preserve the original property order and values, existing feature order and all other coordinates.
+
+```js
+const newMAR = [...M.slice(0, a + 1), ...M.slice(b)];
+const newSAH = [B, ...M.slice(a, c + 1), ...S.slice(sc + 1)];
+// Replace the two exterior rings only. Append the outline feature followed by the disputed line.
+const regionalOutline = {
+  type: 'Feature', properties: { BOUNDARY_KIND: 'REGIONAL_OUTLINE' },
+  geometry: { type: 'MultiLineString', coordinates: [
+    [...M.slice(b), ...M.slice(1, a + 1)], newSAH.slice(1),
+  ] },
+};
+const disputedLimit = {
+  type: 'Feature', properties: { BOUNDARY_KIND: 'DISPUTED_TERRITORIAL_LIMIT' },
+  geometry: { type: 'LineString', coordinates: [A, B] },
+};
+```
+
+Set the MAR and SAH geometry.coordinates to [newMAR] and [newSAH], respectively, then append regionalOutline and disputedLimit in that order. Write JSON.stringify(collection) followed by a single LF. The implementation used ECMAScript JSON serialization in the connector execution environment (V8; engine version not exposed), with SHA-256 checked against the original published SHA-256 and the standard abc digest. The actual candidate bytes were stored as a Git blob. Checked 242 Polygon/MultiPolygon features plus exactly two classified line features, 240 other features equal to the original by JSON comparison, and 1,632 polygon rings closed with finite coordinates and at least four positions. The two changed exteriors retain winding and are valid. No global replacement, new external fetch, runtime geometry dependency, or place-label change.
+
+Offline verification used Shapely 2.1.2 / GEOS 3.13.1 on the original, corrected and pinned source rings extracted from the exact Git blobs, and on the complete candidate neighboring polygon components. Planar longitude/latitude geometry is used solely for generalized cartographic agreement, not engineering area. With the B19 polygon simplified topology-preservingly at 0.06 degrees before the subtraction, the independently approved comparisons pass:
+
+| Check | Observed | Gate |
+|---|---:|---:|
+| Corrected SAH vs full B19 IoU | 0.9984225822948034 | >= 0.95 |
+| Transferred portion vs B19 minus old SAH IoU | 0.9978004430245523 | >= 0.95 |
+| Chord Hausdorff distance to source B19 line (degrees) | 0.0007813456341471956 | <= 0.002 |
+| Combined old/new MAR–SAH footprint symmetric difference (square degrees) | 0 | 0 |
+| Corrected MAR–SAH interior overlap (square degrees) | 0 | 0 |
+| Transfer intersection with MRT and MLI (square degrees, each) | 0 | 0 |
+
+The transfer bounding box [-17.003,21.421,-8.818,27.656] was compared against each polygon component of all other country features. Only the extracted MRT and MLI components intersected that bounding box; the actual transferred polygon has zero intersection area with both. The unchanged combined footprint and absence of transfer overlap preserve neighboring-country baseline geometry. Representative points [-13,26] and [-9,26.5] lie in corrected SAH but not MAR; [-10,28] lies in corrected MAR but not SAH. The old transfer/full-B19 IoU (0.6641519001972678) is retained as historical diagnosis, not a comparable-area acceptance check. No claim of surveying accuracy or global topology repair is made.
+
+The renderer uses polygon-only land fill, ordinary boundary strokes excluding MAR/SAH polygon outlines, and a classified regional outline with the disputed shared chord omitted. A separate dashed disputed line has no solid ordinary-border underlay. Both boundary layers are above local/online imagery and below operational routes, regardless of layer load order. The three localized interface messages describe the generalized disputed limit without claiming sovereignty determination. Normal pipeline width is 2 CSS pixels, selected scoped pipeline width 3 CSS pixels; landing product colors/status patterns and scoped palette are retained. Approximation styling/notice removed; unverified datum metadata, invalid/unsupported geometry rejection and actual gaps remain. Satellite contrast casing is neutral for every route and reduced to 4 pixels (5 selected). Loading, failure, denial and retry feedback uses the normal-flow area outside the map frame; a healthy map has no persistent feedback strip. Existing attribution and functional hover/focus/toolbar controls remain.
+
+Controlled tests include the delivered asset hash and feature classification, pixel-level width, status/approximation equivalence, gap and dashed territorial-limit rendering across Standard and synthetic satellite modes, and non-floating feedback assertions. The existing live API pin and 17 live browser execution groups are preserved. Exact-SHA CI is required before development acceptance; no local full browser or live MySQL result, native Windows, real satellite imagery, operational or legal acceptance is claimed by this source change.

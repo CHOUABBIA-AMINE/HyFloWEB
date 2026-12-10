@@ -70,7 +70,6 @@ export function CompanyMapLayers({ choices, excluded, onToggle, onReset, open, o
             </svg>
             <span>{pattern.codes.length ? pattern.codes.map(code => statusLabel(code, t)).join(' / ') : t('mapStatusUnknown')}</span>
           </div>)}
-          <p>{t('mapStatusApproximate')}</p>
         </fieldset>
       </div>
     </div>

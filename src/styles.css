@@ -456,9 +456,12 @@ tbody th { font-weight: 600; }
 .company-map-landing {
   block-size: max(19rem, calc(100dvh - var(--header-height)));
   min-inline-size: 0;
+  display: flex;
+  flex-direction: column;
 }
 .company-map-frame {
-  block-size: 100%;
+  flex: 1 1 auto;
+  min-block-size: 12rem;
   position: relative;
   isolation: isolate;
   background: #dceef6;
@@ -489,24 +492,20 @@ tbody th { font-weight: 600; }
   min-block-size: 2.5rem;
   padding-inline: .65rem;
 }
-.company-map-notices {
-  position: absolute;
-  z-index: 1;
-  inset-block-start: 3.75rem;
-  inset-inline-start: .75rem;
-  max-inline-size: min(32rem, calc(100% - 1.5rem));
-  pointer-events: none;
-}
-.company-map-notices > * {
-  margin: 0 0 .35rem;
-  padding: .45rem .65rem;
+.company-map-feedback {
+  flex: 0 1 auto;
+  max-block-size: 35%;
+  overflow: auto;
+  min-inline-size: 0;
+  padding: .25rem .75rem;
   background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: .35rem;
+  border-block-start: 1px solid var(--border);
   font-size: .83rem;
-  box-shadow: 0 1px 4px #1a3e3220;
+  overflow-wrap: anywhere;
 }
-.company-map-notices button { pointer-events: auto; margin-inline-start: .35rem; }
+.company-map-feedback:empty { display: none; }
+.company-map-feedback > * { margin: .2rem 0; }
+.company-map-feedback button { margin-inline-start: .35rem; }
 .company-map-attribution {
   position: absolute;
   inset-inline-end: .75rem;
@@ -515,6 +514,8 @@ tbody th { font-weight: 600; }
   background: var(--panel);
   border-radius: .2rem;
   font-size: .72rem;
+  max-inline-size: calc(100% - 1.5rem);
+  overflow-wrap: anywhere;
   pointer-events: none;
 }
 
@@ -566,7 +567,6 @@ tbody th { font-weight: 600; }
 .company-basemap-panel p { margin: .25rem 0 0; font-size: .83rem; overflow-wrap: anywhere; }
 .company-map-frame .company-basemap-panel button[aria-pressed="true"] { border-color: var(--accent-dark); font-weight: 700; }
 .company-map-basemap :focus-visible { outline: 2px solid var(--accent-dark); outline-offset: 2px; }
-.company-map-notices .gis-imagery-status button { pointer-events: auto; }
 
 /* P1-04: landing-only interactive map targets and local asset lookup. */
 .company-map-frame button.gis-route-label, .company-map-frame button.gis-facility[data-facility-kind="facility"] {

@@ -18,8 +18,8 @@ const stationTypes = new Set(['RS', 'CLS', 'MS', 'DS', 'IS', 'SS', 'COS', 'SZS',
 export function productColor(code: string | null): string {
   return code === null ? neutral : products.get(code)?.color ?? neutral;
 }
-export function pipelineWidth(code: string | null): number {
-  return code === 'LIQUID_TRANSMISSION' ? 5 : 3;
+export function pipelineWidth(_code: string | null): number {
+  return 2;
 }
 export function facilitySymbol(code: string | null) {
   if (code === 'CS') return { kind: 'compressor', glyph: 'C' };

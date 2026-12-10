@@ -65,7 +65,6 @@ export function NetworkSystemMap({ routes, assets, assetLink, selected, selected
   const regionalMarkers = useMemo(() => markers.filter(({ coordinates }) => inMapRegion(coordinates)), [markers]);
   const hasMap = lines.features.length > 0 || markers.length > 0 || outside > 0;
   const omitted = Math.max(0, eligible - displayed);
-  const approximate = lines.features.some(feature => feature.properties.approximate);
   const coverage = displayed > 0 && (omitted > 0 || listIncomplete)
     ? t(listIncomplete ? 'gisLoadedCoverage' : 'gisRouteCoverage')
       .replace('{shown}', String(displayed)).replace('{total}', String(eligible))
@@ -74,7 +73,6 @@ export function NetworkSystemMap({ routes, assets, assetLink, selected, selected
     coverage,
     pending > 0 ? t('gisLoadingRoutes') : '',
     eligible > 0 && displayed === 0 && pending === 0 ? t('gisNoRoutesShown') : '',
-    approximate ? t('gisApproximateVisible') : '',
     eligible === 0 && !hasMap ? t('gisNoFacilityLocations') : '',
   ].filter(Boolean).join(' ');
   const reasons = [
@@ -107,7 +105,6 @@ export function NetworkSystemMap({ routes, assets, assetLink, selected, selected
         </ul>}
         {eligibleFacilities > 0 && <p>{t('gisFacilities')}: {regionalMarkers.length}/{eligibleFacilities}
           {facilityIncomplete ? ' · ' + t('gisFacilityPartial') : ''}</p>}
-        {approximate && <p>{t('gisApproximateReference')}</p>}
       </details>
       {hasMap && <NetworkGisMap company={company} route={lines} facilities={regionalMarkers} selected={selected} selectedFacility={selectedFacility} onInspectFacility={onInspectFacility} onSelect={onSelect} t={t} />}
     </section>

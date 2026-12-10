@@ -1,4 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 
 import { parseMapRegion, regionalLinePositions } from '../src/regionalMapCamera';
 import type { RouteGeometry } from '../src/workspaceApi';
@@ -427,7 +429,7 @@ test('loads the geographic map on demand and draws separate fitted route segment
   await expect(choosePipeline(page).getByRole('option')).toHaveCount(3);
   expect(cursors).toEqual([null, westPipeline.pipelineId, westPipeline.pipelineId]);
   await choosePipeline(page).selectOption(eastPipeline.pipelineId);
-  await expect(page.getByText('Approximate routes are shown.', { exact: false })).toBeVisible();
+  await expect(page.getByText('Approximate routes are shown.', { exact: false })).toHaveCount(0);
   await expect(page.locator('.gis-endpoint')).toHaveCount(4);
   await expect(routeMap(page)).toHaveCount(0);
   await page.getByText('Route details', { exact: true }).click();
@@ -486,7 +488,7 @@ test('rejects map responses from a superseded pipeline and operating scope', asy
   await expect(page.getByText('Current reach')).toBeVisible();
   await expect(page.getByText('Stale reach')).toHaveCount(0);
 
-  await expect(page.getByText('Approximate routes are shown.', { exact: false })).toBeVisible();
+  await expect(page.getByText('Approximate routes are shown.', { exact: false })).toHaveCount(0);
   await expect(page.locator('.gis-endpoint')).toHaveCount(4);
   await openResource(page, beta);
   await expect(page.locator('.gis-endpoint')).toHaveCount(0);
@@ -626,7 +628,8 @@ test('shares one pipeline with Map and plots recorded elevation without bridging
   })).toEqual([true, true, true, false, false, false, false, true]);
 
   await page.getByRole('link', { name: 'Map', exact: true }).click();
-  await expect(page.getByText('Approximate routes are shown.', { exact: false })).toBeVisible();
+  await expect(page.getByText('Approximate routes are shown.', { exact: false })).toHaveCount(0);
+  await expect(page.locator('.gis-endpoint')).not.toHaveCount(0);
   await expect(routeMap(page)).toHaveCount(0);
   await expect(choosePipeline(page)).toHaveValue(eastPipeline.pipelineId);
   await page.getByRole('link', { name: 'Elevation', exact: true }).click();
@@ -922,7 +925,7 @@ test('reports geographic rendering failure without a local plot and rejects a kn
   await choosePipeline(page).selectOption(eastPipeline.pipelineId);
   await page.getByText('Route details', { exact: true }).click();
   await expect(page.getByRole('region', { name: 'Pipeline route map' }).getByRole('status')).toContainText('This reference or route extent cannot be displayed');
-  await expect(page.getByText('Approximate routes are shown.', { exact: false })).toBeVisible();
+  await expect(page.getByText('Approximate routes are shown.', { exact: false })).toHaveCount(0);
   await expect(routeMap(page)).toHaveCount(0);
 });
 
@@ -958,12 +961,37 @@ test('fits the system and selects a route from the geographic layer or keyboard'
   expect(end).not.toBeNull();
   const canvas = map.locator('.maplibregl-canvas');
   const frame = (await canvas.boundingBox())!;
+  const measureWidth = async (rgb: number[]) => {
+    const png = await canvas.screenshot({ scale: 'css', style: '.gis-place, .gis-route-label, .gis-endpoint, .gis-facility, .maplibregl-control-container { visibility: hidden !important; }' });
+    return page.evaluate(async ({ data, rgb, x, y }) => {
+      const image = await createImageBitmap(await (await fetch('data:image/png;base64,' + data)).blob());
+      const buffer = document.createElement('canvas'); buffer.width = image.width; buffer.height = image.height;
+      const ctx = buffer.getContext('2d')!; ctx.drawImage(image, 0, 0); image.close();
+      const bytes = ctx.getImageData(0, 0, buffer.width, buffer.height).data;
+      let sum = 0;
+      for (let dx = -6; dx <= 6; dx++) {
+        const offset = (Math.round(y - 7) * buffer.width + Math.round(x) + dx) * 4;
+        const bg = Array.from(bytes.slice(offset, offset + 3));
+        const delta = rgb.map((v, i) => v - bg[i]);
+        const norm = delta.reduce((n, v) => n + v * v, 0);
+        if (norm < 1000) continue;
+        for (let dy = -5; dy <= 5; dy++) {
+          const i = ((Math.round(y) + dy) * buffer.width + Math.round(x) + dx) * 4;
+          sum += Math.max(0, Math.min(1, delta.reduce((n, v, c) => n + v * (bytes[i + c] - bg[c]), 0) / norm));
+        }
+      }
+      return sum / 13;
+    }, { data: png.toString('base64'), rgb,
+      x: (start!.x + end!.x + start!.width) / 2 - frame.x, y: start!.y + start!.height / 2 - frame.y });
+  };
+  await expect.poll(async () => { const width = await measureWidth([18, 94, 78]); return width >= 1.4 && width <= 2.6; }).toBe(true);
   await canvas.click({ position: {
     x: (start!.x + end!.x + start!.width) / 2 - frame.x,
     y: start!.y + start!.height / 2 - frame.y,
   } });
   await expect(choosePipeline(page)).toHaveValue(eastPipeline.pipelineId);
   await expect(ends.first()).toHaveClass(/gis-endpoint-selected/);
+  await expect.poll(async () => { const width = await measureWidth([6, 61, 48]); return width >= 2.4 && width <= 3.6; }).toBe(true);
   await page.getByRole('link', { name: 'Elevation', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Longitudinal elevation profile' })).toContainText('East reach');
   await expect(choosePipeline(page)).toHaveValue(eastPipeline.pipelineId);
@@ -1439,7 +1467,7 @@ test('automatically displays only drawable routes with unverified coordinates', 
   const map = page.getByRole('region', { name: 'Geographic pipeline map' });
   await expect(status).toHaveText('Loading pipeline routes…');
   releaseGeometry();
-  await expect(status).toHaveText('Showing 3 of 6 routes. Approximate routes are shown.');
+  await expect(status).toHaveText('Showing 3 of 6 routes.');
   await expect(map.locator('.gis-endpoint')).toHaveCount(6);
   await expect(systemMap.getByRole('button', { name: /Preview approximate routes|Hide approximate routes/ })).toHaveCount(0);
   const details = systemMap.getByText('Map details', { exact: true });
@@ -1449,7 +1477,7 @@ test('automatically displays only drawable routes with unverified coordinates', 
   await details.press('Enter');
   await expect(unavailable).toBeVisible();
   await expect(systemMap.getByText(/^Pending:|^Read failed or denied:|^Point limit:/)).toHaveCount(0);
-  await expect(systemMap.getByText('The map assumes WGS 84 for approximate routes.', { exact: false })).toBeVisible();
+  await expect(systemMap.getByText('The map assumes WGS 84 for approximate routes.', { exact: false })).toHaveCount(0);
   await details.press('Enter');
 
   for (const id of ['4', '5', '6']) {
@@ -1458,7 +1486,7 @@ test('automatically displays only drawable routes with unverified coordinates', 
   const language = page.getByRole('combobox', { name: 'Language' });
   await language.selectOption('fr');
   await expect(page.getByText('Détails de la carte', { exact: true })).toBeVisible();
-  await expect(page.getByText('Des tracés approximatifs sont affichés.', { exact: false })).toBeVisible();
+  await expect(page.getByText('Des tracés approximatifs sont affichés.', { exact: false })).toHaveCount(0);
   await page.getByRole('combobox', { name: 'Langue' }).selectOption('ar');
   await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
   const arabicDetails = page.getByText('تفاصيل الخريطة', { exact: true });
@@ -2512,6 +2540,19 @@ test('restores a later-page schematic selection and facility focus after keyboar
 
 const sharedMapApi = api + '/network/map';
 const sharedMapRegion = (page: Page) => page.getByRole('region', { name: 'Geographic company network' });
+
+async function expectMapFeedback(page: Page, message: string) {
+  const feedback = page.locator('.company-map-feedback');
+  await expect(feedback.getByText(message, { exact: false })).toBeVisible();
+  await expect(page.locator('.company-map-notices')).toHaveCount(0);
+  await expect(page.locator('.company-map-frame').locator('.company-map-status, .gis-imagery-status, [role="alert"], [role="status"]')).toHaveCount(0);
+  await expect(feedback).toHaveCSS('position', 'static');
+  await expect.poll(async () => {
+    const [frame, status] = await Promise.all([page.locator('.company-map-frame').boundingBox(), feedback.boundingBox()]);
+    return !!frame && !!status && status.y >= frame.y + frame.height - 1;
+  }).toBe(true);
+}
+
 const sharedPipeline = (pipelineId: string) => ({ pipelineId, code: 'PIPE_' + pipelineId, label: 'Shared pipeline ' + pipelineId, pipelineTypeCode: null, productCode: null });
 const sharedGeometry = (pipelineId: string) => ({
   pipelineId, horizontalReference: null,
@@ -2565,6 +2606,7 @@ test('opens the company map at the workspace root and loads both lists without a
     await signIn(page, '/');
     await expect(page).toHaveURL(/\/network\/map$/);
     await expect(page.getByRole('status')).toContainText('Loading the company network');
+    await expectMapFeedback(page, 'Loading the company network');
     await expect.poll(() => peak).toBe(4);
   } finally {
     startGeometry();
@@ -2576,6 +2618,7 @@ test('opens the company map at the workspace root and loads both lists without a
   await expect(map.getByRole('link')).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Company map', exact: true }).getByRole('combobox')).toHaveCount(0);
   await expect(page.getByRole('status')).toContainText('Some assets have no displayable location or route.');
+  await expectMapFeedback(page, 'Some assets have no displayable location or route.');
   expect(pipelineCursors).toEqual([null, firstId]);
   expect(facilityCursors).toEqual([null, '31']);
   expect(complete).toBe(5);
@@ -2599,6 +2642,7 @@ test('renders an empty company map after direct sign-in and preserves explicit d
   await signIn(page, '/login');
   await expect(page).toHaveURL(/\/network\/map$/);
   await expect(page.getByRole('status')).toContainText('No routes or facilities to show in this region.');
+  await expectMapFeedback(page, 'No routes or facilities to show in this region.');
   await expect(page.getByRole('status')).not.toContainText('Some assets have no displayable location or route.');
   await expect(sharedMapRegion(page)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Fit network' })).toBeDisabled();
@@ -2711,11 +2755,13 @@ test('reports a partial map read and clears the whole batch on denial during a r
     await expect(map.getByRole('button', { name: 'Facility: Shared facility' })).toBeVisible();
     await expect(map.locator('.gis-route-label')).toHaveAccessibleName(/Shared pipeline 1/);
     await expect(page.getByRole('status')).toContainText('Some map data could not be loaded.');
+    await expectMapFeedback(page, 'Some map data could not be loaded.');
     mode = 'denied';
     const aborted = page.waitForEvent('requestfailed', request =>
       new URL(request.url()).pathname === sharedMapApi + '/pipelines/1/geometry');
     await page.getByRole('status').getByRole('button', { name: 'Retry map', exact: true }).click();
     await expect(page.getByRole('status')).toContainText('Company map data is unavailable.');
+    await expectMapFeedback(page, 'Company map data is unavailable.');
     await aborted;
     release();
     await expect(map.locator('.gis-route-label, .gis-facility')).toHaveCount(0);
@@ -2798,7 +2844,9 @@ test('filters the authorized company map by recorded products and namespaced typ
   }
   await expect(map.locator('.gis-route-label[data-pipeline-id="1"]')).toHaveAttribute('data-approximate', 'false');
   await expect(map.locator('.gis-route-label[data-pipeline-id="2"]')).toHaveAttribute('data-approximate', 'true');
-  await expect(map.locator('.gis-route-label[data-pipeline-id="2"]')).toHaveAttribute('data-route-width', '5');
+  await expect(map.locator('.gis-route-label[data-pipeline-id="2"]')).toHaveAttribute('data-route-width', '2');
+  await expect(map.locator('.gis-route-label[data-pipeline-id="1"]')).toHaveAttribute('data-route-width', '2');
+  await expect(panel.getByText('Dashed outer casing:', { exact: false })).toHaveCount(0);
   await expect(panel.locator('.company-status-key')).toHaveCount(6);
   await expect(product('UNLOCATED_PRODUCT')).toBeChecked();
   await expect(panel.getByRole('checkbox', { name: 'Pipeline: UNDRAWABLE', exact: true })).toBeChecked();
@@ -2823,6 +2871,7 @@ test('filters the authorized company map by recorded products and namespaced typ
   expect(after?.y).toBeCloseTo(initial!.y, 0);
   for (const input of await checkboxes.all()) await input.uncheck();
   await expect(page.getByRole('status')).toContainText('No drawable assets match the selected filters.');
+  await expectMapFeedback(page, 'No drawable assets match the selected filters.');
   await expect(page.getByRole('status')).not.toContainText('No routes or facilities to show in this region.');
   await expect(map.locator('.gis-route-label, .gis-endpoint, .gis-facility')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Fit network' })).toBeDisabled();
@@ -2876,7 +2925,7 @@ test('filters the authorized company map by recorded products and namespaced typ
 
 test('renders classified line colors, widths and geometry gaps and fits only visible routes', async ({ page }) => {
   // Use long horizontal routes so the browser can distinguish a solid line, an
-  // actual missing segment, and repeated approximate-reference dashes.
+  // actual missing segment, status dashes and equal widths independently of reference.
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.route('**' + sharedMapApi + '/pipelines', route => route.fulfill({ json: {
     items: [
@@ -2921,7 +2970,7 @@ test('renders classified line colors, widths and geometry gaps and fits only vis
   // unrelated DOM overlays during the capture so they cannot affect pixel reads.
   const sample = async () => {
     const png = await canvas.screenshot({ scale: 'css', style:
-      '.company-map-frame .gis-controls, .company-map-notices, .gis-place, .gis-route-label, .gis-endpoint, .maplibregl-control-container, .company-map-attribution { visibility: hidden !important; }' });
+      '.company-map-frame .gis-controls, .company-map-feedback, .gis-place, .gis-route-label, .gis-endpoint, .maplibregl-control-container, .company-map-attribution { visibility: hidden !important; }' });
     return page.evaluate(async ({ base64, red, green }) => {
       const image = await createImageBitmap(await (await fetch('data:image/png;base64,' + base64)).blob());
       const buffer = document.createElement('canvas');
@@ -2932,18 +2981,24 @@ test('renders classified line colors, widths and geometry gaps and fits only vis
       function measure(line: typeof red, from: number, to: number, rgb: number[]) {
         const x0 = Math.ceil(line.left + (line.right - line.left) * from);
         const x1 = Math.floor(line.left + (line.right - line.left) * to);
-        let covered = 0, thickness = 0;
+        let covered = 0, thickness = 0, peakWidth = 0;
         for (let x = x0; x < x1; x++) {
-          let matches = 0;
-          for (let y = Math.round(line.y) - 6; y <= Math.round(line.y) + 6; y++) {
+          let matches = 0, integrated = 0;
+          const center = Math.round(line.y);
+          const bg = Array.from(pixels.slice(((center - 6) * buffer.width + x) * 4, ((center - 6) * buffer.width + x) * 4 + 3));
+          const delta = rgb.map((value, c) => value - bg[c]);
+          const norm = delta.reduce((n, value) => n + value * value, 0);
+          for (let y = center - 6; y <= center + 6; y++) {
             if (x < 0 || y < 0 || x >= buffer.width || y >= buffer.height) continue;
             const i = (y * buffer.width + x) * 4;
             if (rgb.every((value, channel) => Math.abs(pixels[i + channel] - value) < 24)) matches++;
+            if (norm > 1000) integrated += Math.max(0, Math.min(1,
+              delta.reduce((n, value, c) => n + value * (pixels[i + c] - bg[c]), 0) / norm));
           }
-          if (matches) { covered++; thickness += matches; }
+          if (matches) { covered++; thickness += matches; peakWidth = Math.max(peakWidth, integrated); }
         }
         return { coverage: covered / Math.max(1, x1 - x0),
-          thickness: thickness / Math.max(1, covered) };
+          thickness: thickness / Math.max(1, covered), peakWidth };
       }
       return { left: measure(red, .08, .22, [255, 0, 0]),
         gap: measure(red, .4, .6, [255, 0, 0]),
@@ -2958,9 +3013,9 @@ test('renders classified line colors, widths and geometry gaps and fits only vis
       solidRight: rendered.right.coverage > .9,
       gap: rendered.gap.coverage < .02,
       dashed: rendered.dashed.coverage > .3 && rendered.dashed.coverage < .92,
-      widerLiquidLine: rendered.dashed.thickness > rendered.left.thickness + .5,
+      thinEqual: [rendered.left, rendered.right, rendered.dashed].every(line => line.peakWidth >= 1.4 && line.peakWidth <= 2.7) && Math.abs(rendered.left.peakWidth - rendered.dashed.peakWidth) < .8,
     };
-  }, { timeout: 15_000 }).toEqual({ solidLeft: true, solidRight: true, gap: true, dashed: true, widerLiquidLine: true });
+  }, { timeout: 15_000 }).toEqual({ solidLeft: true, solidRight: true, gap: true, dashed: true, thinEqual: true });
   const frame = (await canvas.boundingBox())!;
   await page.mouse.move(frame.x + red.left + .15 * (red.right - red.left), frame.y + red.y);
   await expect(map.locator('.company-map-hover-label')).toContainText('IN_SERVICE');
@@ -3163,6 +3218,7 @@ test('switches the landing basemap after explicit selection while preserving the
 
   await local.click();
   await expect(page.getByText('Local satellite imagery is unavailable', { exact: false })).toBeVisible();
+  await expectMapFeedback(page, 'Local satellite imagery is unavailable');
   await expect(standard).toHaveAttribute('aria-pressed', 'true');
   manifest = 'malformed';
   await choice('Retry satellite imagery').click();
@@ -3187,11 +3243,12 @@ test('switches the landing basemap after explicit selection while preserving the
   onlineFails = true;
   await online.click();
   await expect(page.getByText('Online satellite coverage is incomplete', { exact: false })).toBeVisible();
+  await expectMapFeedback(page, 'Online satellite coverage is incomplete');
   await choice('Restore Standard').click();
   await expect(standard).toHaveAttribute('aria-pressed', 'true');
   await expect(map.locator('.gis-route-label')).toHaveCount(5);
   await expect(map.locator('.gis-facility')).toHaveCount(4);
-  expect(await camera()).toEqual(before);
+  await expect.poll(camera).toEqual(before);
   expect(fixture.requests).toEqual(businessReads);
   await trigger.press('Escape');
   await layers.click();
@@ -3222,6 +3279,7 @@ test('cancels delayed landing imagery on Standard, map denial and sign out', asy
     await trigger.click();
     await local.click();
     await expect.poll(() => attempts).toBe(1);
+    await expectMapFeedback(page, 'Checking local satellite imagery');
     const switched = cancelled();
     await standard.click();
     await switched;
@@ -3304,6 +3362,7 @@ test('searches loaded asset codes and retains the map on denied admission', asyn
   await expect(search.getByRole('button', { name: 'Center', exact: true })).toBeDisabled();
   await search.getByRole('button', { name: 'Open asset', exact: true }).click();
   await expect(page.getByRole('alert')).toHaveText('This data is unavailable to your account.');
+  await expectMapFeedback(page, 'This data is unavailable to your account.');
   await query.fill('pipe_1');
   await expect(search.getByText('Shared pipeline 1', { exact: true })).toBeVisible();
   await search.getByRole('button', { name: 'Center', exact: true }).click();
@@ -3333,11 +3392,13 @@ test('requires exact protected pipeline identity and independently rereads the d
   await target.focus();
   await target.press('Enter');
   await expect(page.getByRole('alert')).toHaveText('Asset access could not be verified.');
+  await expectMapFeedback(page, 'Asset access could not be verified.');
   await expect(page).toHaveURL(/\/network\/map$/);
   mismatch = false;
   await target.press('Enter');
   await expect(page).toHaveURL(/\/network\/pipelines\/1$/);
   await expect(page.getByRole('heading', { name: 'Protected pipeline' })).toBeVisible();
+  await expect(page.locator('.company-map-feedback, .company-map-notices')).toHaveCount(0);
   expect(reads).toBe(3);
 });
 
@@ -3421,6 +3482,7 @@ test('does not navigate when a pending protected asset is filtered out', async (
       const started = page.waitForRequest(request => new URL(request.url()).pathname === workspaceNetwork + '/pipelines/1/geometry');
     await sharedMapRegion(page).locator('button.gis-route-label[data-pipeline-id="1"]').press('Enter');
     await started;
+    await expectMapFeedback(page, 'Checking asset access');
     const aborted = page.waitForEvent('requestfailed', request => new URL(request.url()).pathname === workspaceNetwork + '/pipelines/1/geometry');
     await page.getByRole('button', { name: 'Map layers', exact: true }).click();
     await page.getByRole('checkbox', { name: 'Natural gas (GN)', exact: true }).uncheck();
@@ -3543,7 +3605,7 @@ test('P1-04A retains unknown and null status, rejects malformed status', async (
 
 test('P1-04A draws every recorded status pattern in the actual route renderer', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
-  const codes = ['IN_SERVICE', 'REDUCED', 'MAINTENANCE', 'TESTING', 'STOPPED', 'SHUTDOWN', 'OUT_OF_SERVICE', 'EMERGENCY', 'NEW_STATUS'];
+  const codes = ['IN_SERVICE', 'REDUCED', 'MAINTENANCE', 'TESTING', 'STOPPED', 'SHUTDOWN', 'OUT_OF_SERVICE', 'EMERGENCY', 'NEW_STATUS', 'IN_SERVICE'];
   await page.route('**' + sharedMapApi + '/pipelines', route => route.fulfill({ json: {
     items: codes.map((code, index) => ({ ...sharedPipeline(String(index + 1)), productCode: 'GN',
       pipelineTypeCode: 'LIQUID_TRANSMISSION', operationalStatusCode: code })), nextAfterId: null,
@@ -3552,13 +3614,16 @@ test('P1-04A draws every recorded status pattern in the actual route renderer', 
   await page.route('**' + sharedMapApi + '/pipelines/*/geometry', route => {
     const id = new URL(route.request().url()).pathname.split('/').at(-2)!;
     const latitudeDeg = 33 + Number(id) * .16;
-    return route.fulfill({ json: { ...sharedGeometry(id), horizontalReference: 'EPSG:4326',
+    return route.fulfill({ json: { ...sharedGeometry(id), horizontalReference: id === '10' ? null : 'EPSG:4326',
       segments: [{ points: [{ latitudeDeg, longitudeDeg: 1 }, { latitudeDeg, longitudeDeg: 4 }] }] } });
   });
   await signIn(page, '/login');
   const map = sharedMapRegion(page);
   const canvas = map.locator('.maplibregl-canvas');
   await expect(map.locator('.gis-route-label')).toHaveCount(codes.length);
+  await expect(page.locator('.company-map-feedback')).toBeHidden();
+  await expect(map.locator('.gis-route-label[data-pipeline-id="1"]')).toHaveAttribute('data-approximate', 'false');
+  await expect(map.locator('.gis-route-label[data-pipeline-id="10"]')).toHaveAttribute('data-approximate', 'true');
   await page.getByRole('button', { name: 'Fit network' }).click();
   const frame = (await canvas.boundingBox())!;
   const bands: Array<{ left: number; right: number; y: number }> = [];
@@ -3568,7 +3633,7 @@ test('P1-04A draws every recorded status pattern in the actual route renderer', 
     bands.push({ left: a.x + a.width / 2 - frame.x, right: b.x + b.width / 2 - frame.x, y: a.y + a.height / 2 - frame.y });
   }
   const measure = async () => {
-    const png = await canvas.screenshot({ scale: 'css', style: '.company-map-frame .gis-controls, .company-map-notices, .gis-place, .gis-route-label, .gis-endpoint, .company-map-hover-label, .maplibregl-control-container, .company-map-attribution { visibility: hidden !important; }' });
+    const png = await canvas.screenshot({ scale: 'css', style: '.company-map-frame .gis-controls, .company-map-feedback, .gis-place, .gis-route-label, .gis-endpoint, .company-map-hover-label, .maplibregl-control-container, .company-map-attribution { visibility: hidden !important; }' });
     return page.evaluate(async ({ data, bands }) => {
       const image = await createImageBitmap(await (await fetch('data:image/png;base64,' + data)).blob());
       const canvas = document.createElement('canvas');
@@ -3578,14 +3643,24 @@ test('P1-04A draws every recorded status pattern in the actual route renderer', 
       const bytes = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
       return bands.map(({ left, right, y }) => {
         const start = Math.ceil(left + (right - left) * .15), end = Math.floor(right - (right - left) * .15);
-        let covered = 0, run = 0, longest = 0;
+        let covered = 0, run = 0, longest = 0, grayOuter = 0, widthSum = 0;
         for (let x = start; x < end; x++) {
-          const i = (Math.round(y) * canvas.width + x) * 4;
+          const cy = Math.round(y);
+          const i = (cy * canvas.width + x) * 4;
           const red = bytes[i] > 220 && bytes[i + 1] < 40 && bytes[i + 2] < 40;
           if (red) { covered++; run++; longest = Math.max(longest, run); }
           else run = 0;
+          const bg = Array.from(bytes.slice(((cy - 7) * canvas.width + x) * 4, ((cy - 7) * canvas.width + x) * 4 + 3));
+          const delta = [255 - bg[0], -bg[1], -bg[2]];
+          const norm = delta.reduce((n, v) => n + v * v, 0);
+          for (let dy = -6; dy <= 6; dy++) {
+            const p = ((cy + dy) * canvas.width + x) * 4;
+            if (Math.abs(dy) >= 2 && [57, 67, 75].every((v, c) => Math.abs(bytes[p + c] - v) < 12)) grayOuter++;
+            if (red && norm > 1000) widthSum += Math.max(0, Math.min(1,
+              delta.reduce((n, v, c) => n + v * (bytes[p + c] - bg[c]), 0) / norm));
+          }
         }
-        return { coverage: covered / (end - start), longest };
+        return { coverage: covered / (end - start), longest, outerCasing: grayOuter / (end - start), width: widthSum / Math.max(1, covered) };
       });
     }, { data: png.toString('base64'), bands });
   };
@@ -3593,7 +3668,10 @@ test('P1-04A draws every recorded status pattern in the actual route renderer', 
     const rows = await measure();
     return {
       solid: rows[0].coverage > .95,
-      patterned: rows.slice(1).every(row => row.coverage > .1 && row.coverage < .96),
+      patterned: rows.slice(1, 9).every(row => row.coverage > .1 && row.coverage < .96),
+      unverifiedSolid: rows[9].coverage > .95 && Math.abs(rows[0].coverage - rows[9].coverage) < .04,
+      sameThinWidth: [rows[0], rows[9]].every(row => row.width >= 1.4 && row.width <= 2.6) && Math.abs(rows[0].width - rows[9].width) < .5,
+      noApproximationCasing: [rows[0], rows[9]].every(row => row.outerCasing < .02),
       longBeforeShort: rows[1].longest > rows[2].longest,
       shortBeforeDot: rows[2].longest > rows[4].longest,
       sharedShort: Math.abs(rows[2].coverage - rows[3].coverage) < .08,
@@ -3601,7 +3679,7 @@ test('P1-04A draws every recorded status pattern in the actual route renderer', 
       dashDot: rows[7].longest > rows[4].longest,
       fallback: rows[8].longest < rows[1].longest,
     };
-  }, { timeout: 15_000 }).toEqual({ solid: true, patterned: true, longBeforeShort: true, shortBeforeDot: true,
+  }, { timeout: 15_000 }).toEqual({ solid: true, patterned: true, unverifiedSolid: true, sameThinWidth: true, noApproximationCasing: true, longBeforeShort: true, shortBeforeDot: true,
     sharedShort: true, sharedDot: true, dashDot: true, fallback: true });
 });
 
@@ -3615,6 +3693,14 @@ test('P1-04A retains country boundaries above satellite and prioritizes capital 
   await page.route('**/maps/natural-earth/countries.geojson', route => route.fulfill({ json: {
     type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: {
       type: 'Polygon', coordinates: [[[-20, 14], [2, 14], [2, 49], [-20, 49], [-20, 14]]],
+    } }, { type: 'Feature', properties: { ADM0_A3: 'SAH' }, geometry: {
+      type: 'Polygon', coordinates: [[[2, 14], [4, 14], [4, 49], [2, 49], [2, 14]]],
+    } }, { type: 'Feature', properties: { ADM0_A3: 'MAR' }, geometry: {
+      type: 'Polygon', coordinates: [[[4, 14], [8, 14], [8, 49], [4, 49], [4, 14]]],
+    } }, { type: 'Feature', properties: { BOUNDARY_KIND: 'REGIONAL_OUTLINE' }, geometry: {
+      type: 'MultiLineString', coordinates: [[[4, 49], [2, 49], [2, 14], [4, 14]], [[4, 14], [8, 14], [8, 49], [4, 49]]],
+    } }, { type: 'Feature', properties: { BOUNDARY_KIND: 'DISPUTED_TERRITORIAL_LIMIT' }, geometry: {
+      type: 'LineString', coordinates: [[4, 14], [4, 49]],
     } }],
   } }));
   const town = (NAME: string, SCALERANK: number, ADM0CAP: number, coordinates: number[]) => ({
@@ -3648,22 +3734,29 @@ test('P1-04A retains country boundaries above satellite and prioritizes capital 
   const a = (await ends.first().boundingBox())!, b = (await ends.last().boundingBox())!;
   const frame = (await canvas.boundingBox())!;
   const x = (a.x + a.width / 2 + b.x + b.width / 2) / 2 - frame.x;
+  const disputedX = a.x + a.width / 2 + (b.x + b.width / 2 - a.x - a.width / 2) * 2 / 3 - frame.x;
   const y = a.y + a.height / 2 - frame.y;
   const readBoundary = async () => {
-    const png = await canvas.screenshot({ scale: 'css', style: '.company-map-frame .gis-controls, .company-map-notices, .gis-place, .gis-route-label, .gis-endpoint, .maplibregl-control-container, .company-map-attribution { visibility: hidden !important; }' });
-    return page.evaluate(async ({ data, x, y }) => {
+    const png = await canvas.screenshot({ scale: 'css', style: '.company-map-frame .gis-controls, .company-map-feedback, .gis-place, .gis-route-label, .gis-endpoint, .maplibregl-control-container, .company-map-attribution { visibility: hidden !important; }' });
+    return page.evaluate(async ({ data, x, disputedX, y }) => {
       const image = await createImageBitmap(await (await fetch('data:image/png;base64,' + data)).blob());
       const buffer = document.createElement('canvas'); buffer.width = image.width; buffer.height = image.height;
       const ctx = buffer.getContext('2d')!; ctx.drawImage(image, 0, 0); image.close();
       const bytes = ctx.getImageData(0, 0, buffer.width, buffer.height).data;
       const pixel = (px: number, py: number) => Array.from(bytes.slice((py * buffer.width + px) * 4, (py * buffer.width + px) * 4 + 3));
-      let border = 0, purple = 0, red = 0;
+      let border = 0, purple = 0, red = 0, disputedRows = 0;
       for (let dy = -100; dy < -20; dy++) {
         for (let dx = -2; dx <= 2; dx++) {
           const [r, g, b] = pixel(Math.round(x) + dx, Math.round(y) + dy);
           // Country line is dark desaturated blue-grey, including antialiased pixels over imagery.
           if (Math.max(r, g, b) - Math.min(r, g, b) < 65 && r < 150 && g < 150 && b < 165) border++;
         }
+        let disputed = false;
+        for (let dx = -2; dx <= 2; dx++) {
+          const [r, g, b] = pixel(Math.round(disputedX) + dx, Math.round(y) + dy);
+          if (Math.max(r, g, b) - Math.min(r, g, b) < 65 && r < 160 && g < 160 && b < 175) disputed = true;
+        }
+        if (disputed) disputedRows++;
         const [r, g, b] = pixel(Math.round(x) + 15, Math.round(y) + dy);
         if (r > 130 && r < 185 && g < 85 && b > 165) purple++;
       }
@@ -3671,20 +3764,61 @@ test('P1-04A retains country boundaries above satellite and prioritizes capital 
         const [r, g, b] = pixel(Math.round(x) + dx, Math.round(y));
         if (r > 220 && g < 50 && b < 50) red++;
       }
-      return { border: border > 25, raster: purple > 50, route: red > 0 };
-    }, { data: png.toString('base64'), x, y });
+      return { border: border > 25, dashedDispute: disputedRows > 15 && disputedRows < 70, raster: purple > 50, route: red > 0 };
+    }, { data: png.toString('base64'), x, disputedX, y });
   };
-  await expect.poll(readBoundary).toEqual({ border: true, raster: false, route: true });
+  await expect.poll(readBoundary).toEqual({ border: true, dashedDispute: true, raster: false, route: true });
   await page.getByRole('button', { name: 'Basemap', exact: true }).click();
   for (const choice of ['Satellite (Local)', 'Satellite (Online)']) {
     await page.getByRole('button', { name: choice, exact: true }).click();
-    await expect.poll(readBoundary, { timeout: 15_000 }).toEqual({ border: true, raster: true, route: true });
+    await expect.poll(readBoundary, { timeout: 15_000 }).toEqual({ border: true, dashedDispute: true, raster: true, route: true });
   }
   await page.getByRole('button', { name: 'Standard', exact: true }).click();
-  await expect.poll(readBoundary).toEqual({ border: true, raster: false, route: true });
+  await expect.poll(readBoundary).toEqual({ border: true, dashedDispute: true, raster: false, route: true });
   await page.getByRole('button', { name: 'Basemap', exact: true }).press('Escape');
   await page.getByRole('button', { name: 'Zoom out', exact: true }).click();
   await page.getByRole('button', { name: 'Zoom out', exact: true }).click();
   await expect(map.locator('.gis-place[data-capital="true"]')).toContainText('Capital');
   await expect(map.locator('.gis-place[data-scale-rank="10"][data-capital="false"]')).toHaveCount(0);
+});
+
+test('P1-04C preserves the checked geographic asset and separates the disputed limit', () => {
+  const bytes = readFileSync(new URL('../public/maps/natural-earth/countries.geojson', import.meta.url));
+  expect(createHash('sha256').update(bytes).digest('hex')).toBe('d84d6c7fb1f076bed491d3049daf3403b573fc3ec02ecd45fbd65db61ce8ea50');
+  const collection = JSON.parse(bytes.toString('utf8'));
+  expect(collection.type).toBe('FeatureCollection');
+  expect(collection.features).toHaveLength(244);
+  type Feature = { properties: { ADM0_A3?: string; BOUNDARY_KIND?: string }; geometry: { type: string; coordinates: number[][][] } };
+  const features: Feature[] = collection.features;
+  const polygons = features.filter(f => ['Polygon', 'MultiPolygon'].includes(f.geometry.type));
+  expect(polygons).toHaveLength(242);
+  const outline = features.filter(f => f.properties.BOUNDARY_KIND === 'REGIONAL_OUTLINE');
+  const limit = features.filter(f => f.properties.BOUNDARY_KIND === 'DISPUTED_TERRITORIAL_LIMIT');
+  expect(outline).toHaveLength(1);
+  expect(limit).toHaveLength(1);
+  expect(limit[0].geometry).toEqual({ type: 'LineString', coordinates: [[-13.176, 27.656], [-8.818, 27.656]] });
+  expect(outline[0].geometry.type).toBe('MultiLineString');
+  const [A, B] = [[-13.176, 27.656], [-8.818, 27.656]];
+  const edge = (a: number[], b: number[]) => JSON.stringify([a, b]);
+  for (const ring of outline[0].geometry.coordinates) {
+    const edges = ring.slice(1).map((point, i) => edge(ring[i], point));
+    expect(edges).not.toContain(edge(A, B));
+    expect(edges).not.toContain(edge(B, A));
+  }
+  const west = polygons.find(f => f.properties.ADM0_A3 === 'SAH')!;
+  const morocco = polygons.find(f => f.properties.ADM0_A3 === 'MAR')!;
+  function contains(ring: number[][], [x, y]: number[]) {
+    let inside = false;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const [xi, yi] = ring[i], [xj, yj] = ring[j];
+      if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
+    }
+    return inside;
+  }
+  for (const point of [[-13, 26], [-9, 26.5]]) {
+    expect(contains(west.geometry.coordinates[0], point)).toBe(true);
+    expect(contains(morocco.geometry.coordinates[0], point)).toBe(false);
+  }
+  expect(contains(morocco.geometry.coordinates[0], [-10, 28])).toBe(true);
+  expect(contains(west.geometry.coordinates[0], [-10, 28])).toBe(false);
 });

@@ -276,11 +276,10 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
             { id: 'water', type: 'background', paint: { 'background-color': '#dceef6' } },
             { id: 'pipeline-casing', type: 'line', source: 'route',
               layout: { 'visibility': 'none', 'line-cap': 'round', 'line-join': 'round' },
-              paint: { 'line-color': '#ffffff', 'line-width': 12 } },
+              paint: { 'line-color': '#ffffff', 'line-width': 4 } },
             { id: 'pipeline', type: 'line', source: 'route',
               layout: { 'line-cap': 'round', 'line-join': 'round' },
-              paint: { 'line-color': ['case', ['boolean', ['get', 'approximate'], false], '#984719', '#125e4e'],
-                'line-width': 4 } },
+              paint: { 'line-color': '#125e4e', 'line-width': 2 } },
           ] },
         });
         map = instance;
@@ -349,7 +348,7 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
                 tileSize: 256, minzoom: available.minZoom, maxzoom: available.maxZoom, bounds: available.bounds,
               });
               instance.addLayer({ id: satelliteLayer, type: 'raster', source,
-                paint: { 'raster-fade-duration': 0 } }, landing && instance.getLayer('boundaries') ? 'boundaries' : 'pipeline-casing');
+                paint: { 'raster-fade-duration': 0 } }, instance.getLayer('boundaries') ? 'boundaries' : 'pipeline-casing');
               instance.setLayoutProperty('pipeline-casing', 'visibility', visibilityRef.current.pipelines ? 'visible' : 'none');
               updateCoverage();
             } catch {
@@ -409,9 +408,18 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
             const before = instance.getLayer(satelliteLayer) ? satelliteLayer : 'pipeline-casing';
             if (!instance.getSource('countries')) instance.addSource('countries', { type: 'geojson', data: countries });
             if (!instance.getLayer('land')) instance.addLayer({ id: 'land', type: 'fill', source: 'countries',
+              filter: ['==', ['geometry-type'], 'Polygon'],
               paint: { 'fill-color': '#f2efd9' } }, before);
+            const borderColor = landing ? '#50616c' : '#748879';
+            const borderWidth = landing ? 1.2 : 0.8;
             if (!instance.getLayer('boundaries')) instance.addLayer({ id: 'boundaries', type: 'line', source: 'countries',
-              paint: { 'line-color': landing ? '#50616c' : '#748879', 'line-width': landing ? 1.2 : 0.8 } }, landing ? 'pipeline-casing' : before);
+              filter: ['any', ['==', ['get', 'BOUNDARY_KIND'], 'REGIONAL_OUTLINE'],
+                ['all', ['==', ['geometry-type'], 'Polygon'],
+                  ['!', ['in', ['coalesce', ['get', 'ADM0_A3'], ''], ['literal', ['MAR', 'SAH']]]]]],
+              paint: { 'line-color': borderColor, 'line-width': borderWidth } }, 'pipeline-casing');
+            if (!instance.getLayer('disputed-boundaries')) instance.addLayer({ id: 'disputed-boundaries', type: 'line', source: 'countries',
+              filter: ['==', ['get', 'BOUNDARY_KIND'], 'DISPUTED_TERRITORIAL_LIMIT'],
+              paint: { 'line-color': borderColor, 'line-width': borderWidth, 'line-dasharray': [4, 3] } }, 'pipeline-casing');
             places = towns;
             showPlaces();
           } catch {
@@ -535,11 +543,7 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
           instance.setLayoutProperty('pipeline', 'visibility', visibilityRef.current.pipelines ? 'visible' : 'none');
           if (landing) {
             const color: ExpressionSpecification = ['coalesce', ['get', 'routeColor'], '#808080'];
-            const width: ExpressionSpecification = ['number', ['get', 'routeWidth'], 3];
-            instance.addLayer({ id: 'pipeline-approximate-casing', type: 'line', source: 'route',
-              filter: ['==', ['get', 'approximate'], true],
-              layout: { 'line-cap': 'round', 'line-join': 'round' },
-              paint: { 'line-color': '#39434b', 'line-width': 2, 'line-gap-width': ['+', width, 2], 'line-dasharray': [2, 2] } }, 'pipeline');
+            const width: ExpressionSpecification = ['number', ['get', 'routeWidth'], 2];
             instance.setFilter('pipeline', ['==', ['get', 'statusPattern'], 'solid']);
             instance.setPaintProperty('pipeline', 'line-color', color);
             instance.setPaintProperty('pipeline', 'line-width', width);
@@ -723,12 +727,9 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
         marker.classList.toggle('gis-endpoint-selected', marker.dataset.pipelineId === selected);
       }
     }
-    map.setPaintProperty('pipeline', 'line-width', ['case', selection, 8, landing ? 3 : 4]);
-    map.setPaintProperty('pipeline', 'line-color', [
-      'case', selection,
-      ['case', ['boolean', ['get', 'approximate'], false], '#9c340b', '#063d30'],
-      ['case', ['boolean', ['get', 'approximate'], false], '#984719', '#125e4e'],
-    ]);
+    map.setPaintProperty('pipeline', 'line-width', ['case', selection, 3, 2]);
+    map.setPaintProperty('pipeline', 'line-color', ['case', selection, '#063d30', '#125e4e']);
+    map.setPaintProperty('pipeline-casing', 'line-width', ['case', selection, 5, 4]);
   }, [ready, selected, route, facilities, landing]);
 
   useEffect(() => {
@@ -794,11 +795,11 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
   ) : null;
 
   const attribution = <>
-    {t('gisAttribution')}{satelliteActive && <> · {satelliteAttribution}{imageryMode === 'online' && ' · NASA GIBS'} · {t('gisSatelliteHistorical')}</>}
+    {t('gisAttribution')} · {t('gisTerritorialLimit')}{satelliteActive && <> · {satelliteAttribution}{imageryMode === 'online' && ' · NASA GIBS'} · {t('gisSatelliteHistorical')}</>}
   </>;
   const imageryStatus = (
     <>
-      {basemap === 'loading' && <p className="gis-imagery-status">{t(imageryMode === 'online' ? 'gisOnlineLoading' : 'gisSatelliteLoading')}</p>}
+      {basemap === 'loading' && <p className="gis-imagery-status" role="status">{t(imageryMode === 'online' ? 'gisOnlineLoading' : 'gisSatelliteLoading')}</p>}
       {basemap === 'unavailable' && <p className="gis-imagery-status" role="alert">{t(imageryMode === 'online' ? 'gisOnlineUnavailable' : 'gisSatelliteUnavailable')}{' '}
         <button type="button" disabled={mapUnavailable} onClick={() => switchBasemap.current?.(imageryMode)}>{t('gisSatelliteRetry')}</button>
         {landing && <button type="button" disabled={mapUnavailable}
@@ -811,17 +812,19 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
   );
 
   if (landing) return (
-    <div className="company-map-frame">
-      {mapHost}
-      {controls}
-      <div className="company-map-notices">
+    <>
+      <div className="company-map-frame">
+        {mapHost}
+        {controls}
+        <small className="company-map-attribution">{attribution}</small>
+      </div>
+      <div className="company-map-feedback">
         {children}
         {mapRegionInvalid && <small>{t('gisRegionFallback')}</small>}
         {landingBasemapAvailable && imageryStatus}
         {mapError}
       </div>
-      <small className="company-map-attribution">{attribution}</small>
-    </div>
+    </>
   );
 
   return (

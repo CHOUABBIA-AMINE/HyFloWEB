@@ -95,7 +95,6 @@ export function ApiCompanyMap({ profile }: { profile: AccountProfile }) {
       data.missing ? t('sharedMapMissing') : '',
       !hasFeatures && !data.missing && !data.partial && !data.limited ? t('sharedMapEmpty') : '',
       hasFeatures && !hasVisible ? t('mapFilteredEmpty') : '',
-      route.features.some(feature => feature.properties.approximate) ? t('gisApproximateVisible') : '',
     ].filter(Boolean).join(' ');
   // A locale change closes the transient layers panel without resetting its parent-owned filters.
   return (

@@ -103,17 +103,6 @@ export function NetworkMap({ route, language, t, localOnly = false }: {
       <h2><bdi>{route.pipeline.label}</bdi></h2>
       <p className="network-reference">{t('mapDatum')} <bdi>{route.horizontalReference ?? t('mapUnknownDatum')}</bdi></p>
       {hasRoute && (!lines || reference === 'unsupported') && <p role="status">{t('gisUnsupported')}</p>}
-      {gis && reference === 'unknown' && (
-        <>
-          <div className="gis-reference gis-map-status">
-            <p role="status">{t('gisApproximateVisible')}</p>
-          </div>
-          <details className="gis-map-details">
-            <summary>{t('gisMapDetails')}</summary>
-            <p>{t('gisApproximateReference')}</p>
-          </details>
-        </>
-      )}
       {gis && <NetworkGisMap route={gis} t={t} />}
       {hasRoute ? (
         <details open={!gis}>

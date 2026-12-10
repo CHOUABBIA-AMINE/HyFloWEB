@@ -458,7 +458,7 @@ test('@r07 verifies and measures the live GIS handover', async ({ page, browser 
   await page.getByText('Route details', { exact: true }).click();
 
   await expect(page.getByRole('button', { name: /Preview approximate routes|Hide approximate routes/ })).toHaveCount(0);
-  await expect(page.getByText('Approximate routes are shown.', { exact: false })).toBeVisible();
+  await expect(page.getByText('Approximate routes are shown.', { exact: false })).toHaveCount(0);
   await expect(gis.locator('.gis-endpoint')).toHaveCount(4);
   // Live API data, but the optional imagery directory is not provisioned in CI.
   await page.getByText('Map settings', { exact: true }).click();
@@ -872,7 +872,10 @@ test('@p101-records draws the company network from recorded pipeline connections
   await expect(station.locator('[data-symbol="compressor"]')).toHaveCSS('background-image', /conic-gradient/);
   await expect(outlet.locator('[data-symbol="terminal"]')).toHaveCSS('background-color', 'rgb(0, 0, 255)');
   await expect(map.locator('.gis-route-label').first()).toHaveAttribute('data-route-color', '#FF0000');
-  await expect(map.locator('.gis-route-label').last()).toHaveAttribute('data-route-width', '5');
+  await expect(map.locator('.gis-route-label').last()).toHaveAttribute('data-route-width', '2');
+  await expect(map.locator('.gis-route-label').first()).toHaveAttribute('data-route-width', '2');
+  await expect(page.locator('.company-map-notices')).toHaveCount(0);
+  await expect(page.locator('.company-map-frame').locator('.company-map-status, .gis-imagery-status')).toHaveCount(0);
   const layerReads: string[] = [];
   page.on('request', request => {
     if (new URL(request.url()).pathname.includes('/network/map/')) layerReads.push(request.url());
