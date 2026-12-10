@@ -184,8 +184,9 @@ COMMIT;
 SQL
 }
 set_company_permissions map_only
+# The fixture contains recorded French labels; negotiate UTF-8 explicitly instead of inheriting the container locale.
 p101_fixture_ids=$(MYSQL_PWD="$db_password" docker exec -i --env MYSQL_PWD "$mysql_id" \
-  mysql --protocol=tcp --host=127.0.0.1 --user=hyflo_r02 --database=hyflo_r02 --batch --skip-column-names \
+  mysql --default-character-set=utf8mb4 --protocol=tcp --host=127.0.0.1 --user=hyflo_r02 --database=hyflo_r02 --batch --skip-column-names \
   < .github/ci/p101-live-company-map-fixture.sql)
 # Configure the geographic and classification contracts through the pinned HTTP API.
 # Only prerequisite locality and topology rows were seeded by the SQL fixture.
