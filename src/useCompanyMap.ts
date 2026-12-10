@@ -4,7 +4,8 @@ import { IdentityApiError, type AccountProfile } from './identityApi';
 import type { FacilityMarker, RouteLines } from './NetworkGisMap';
 import { geographicRouteLines, routeReference } from './NetworkMap';
 import { inMapRegion, regionalLinePositions } from './regionalMapCamera';
-import { decodeMapFacilities, decodeMapGeometry, decodeMapPipelines } from './workspaceApi';
+import type { Language } from './i18n';
+import { decodeMapFacilities, decodeMapGeometry, decodeMapPipelines, decodeMapPlaces } from './workspaceApi';
 
 type Read = (path: string, signal: AbortSignal) => Promise<unknown>;
 type Page<T> = { items: T[]; nextAfterId: string | null };
@@ -13,6 +14,8 @@ type MapData = {
   facilities: FacilityMarker[];
   pipelines: ReturnType<typeof decodeMapPipelines>['items'];
   assets: ReturnType<typeof decodeMapFacilities>['items'];
+  places: ReturnType<typeof decodeMapPlaces>['items'];
+  placeStatus: 'ready' | 'unavailable' | 'partial' | 'limited';
   denied?: boolean;
   partial: boolean;
   limited: boolean;
@@ -29,12 +32,16 @@ async function loadPages<T>(
   path: string,
   request: (path: string) => Promise<unknown>,
   decode: (value: unknown, cursor: string | null) => Page<T>,
+  language?: Language,
 ) {
   const items: T[] = [];
   let cursor: string | null = null;
   for (let page = 0; page < maxPages; page++) {
     try {
-      const suffix = cursor === null ? '' : '?' + new URLSearchParams({ afterId: cursor });
+      const params = new URLSearchParams();
+      if (cursor !== null) params.set('afterId', cursor);
+      if (language) params.set('language', language);
+      const suffix = params.size ? '?' + params : '';
       const result = decode(await request(path + suffix), cursor);
       items.push(...result.items);
       cursor = result.nextAfterId;
@@ -46,22 +53,24 @@ async function loadPages<T>(
   return { items, limited: true, failed: false };
 }
 
-export function useCompanyMap(read: Read | undefined, profile: AccountProfile) {
+export function useCompanyMap(read: Read | undefined, profile: AccountProfile, language: Language) {
   const [attempt, setAttempt] = useState(0);
-  const [result, setResult] = useState<{ profile: AccountProfile; attempt: number; data: MapData }>();
+  const [result, setResult] = useState<{ profile: AccountProfile; language: Language; attempt: number; data: MapData }>();
 
   useEffect(() => {
     if (!read) return;
     const controller = new AbortController();
     const { signal } = controller;
-    const finish = (data: MapData) => setResult({ profile, attempt, data });
+    const finish = (data: MapData) => setResult({ profile, language, attempt, data });
     const unavailable: MapData = {
-      features: [], facilities: [], pipelines: [], assets: [], partial: false, limited: false, missing: false, unavailable: true, denied: true,
+      features: [], facilities: [], pipelines: [], assets: [], places: [], placeStatus: 'unavailable', partial: false, limited: false, missing: false, unavailable: true, denied: true,
     };
     const request = async (path: string) => {
       signal.throwIfAborted();
       try {
-        return await read(path, signal);
+        const value = await read(path, signal);
+        signal.throwIfAborted();
+        return value;
       } catch (error) {
         if (!signal.aborted && error instanceof IdentityApiError && [401, 403].includes(error.status)) {
           controller.abort();
@@ -72,22 +81,31 @@ export function useCompanyMap(read: Read | undefined, profile: AccountProfile) {
     };
 
     async function load() {
-      const [pipelines, assets] = await Promise.all([
+      const [pipelines, assets, places] = await Promise.all([
         loadPages(mapBase + '/pipelines', request, decodeMapPipelines),
-        loadPages(mapBase + '/facilities', request, decodeMapFacilities),
+        loadPages(mapBase + '/facilities', request, decodeMapFacilities, language),
+        loadPages(mapBase + '/places', request, decodeMapPlaces, language),
       ]);
       if (signal.aborted) return;
+      const metadata = new Map<string | null, string>();
+      const inconsistent = new Set<string | null>();
+      for (const row of assets.items) {
+        const value = JSON.stringify([row.facilityTypeLabel, row.facilityCategory, row.station, row.markerKind]);
+        if (metadata.has(row.facilityTypeCode) && metadata.get(row.facilityTypeCode) !== value) inconsistent.add(row.facilityTypeCode);
+        metadata.set(row.facilityTypeCode, value);
+      }
+      const validAssets = assets.items.filter(row => !inconsistent.has(row.facilityTypeCode));
       const facilities: FacilityMarker[] = [];
-      for (const { assetId, code, label, location, facilityTypeCode, productCodes } of assets.items) {
+      for (const { assetId, code, label, location, ...classification } of validAssets) {
         if (!location) continue;
         const coordinates: [number, number] = [location.longitudeDeg, location.latitudeDeg];
-        if (inMapRegion(coordinates)) facilities.push({ id: assetId, code, label, kind: 'facility', coordinates, classification: { facilityTypeCode, productCodes } });
+        if (inMapRegion(coordinates)) facilities.push({ id: assetId, code, label, kind: 'facility', coordinates, classification });
       }
       const features: RouteLines['features'] = [];
       let pointCount = 0;
-      let partial = pipelines.failed || assets.failed;
+      let partial = pipelines.failed || assets.failed || inconsistent.size > 0;
       let limited = pipelines.limited || assets.limited;
-      let missing = assets.items.length > facilities.length;
+      let missing = validAssets.length > facilities.length;
 
       for (let start = 0; start < pipelines.items.length && !signal.aborted; start += workers) {
         if (pointCount >= pointLimit) {
@@ -127,16 +145,19 @@ export function useCompanyMap(read: Read | undefined, profile: AccountProfile) {
         }
       }
       if (!signal.aborted) finish({
-        features, facilities, pipelines: pipelines.items, assets: assets.items, partial, limited, missing,
+        features, facilities, pipelines: pipelines.items, assets: validAssets, partial, limited, missing,
+        places: places.items,
+        placeStatus: places.failed ? (places.items.length ? 'partial' : 'unavailable') : places.limited ? 'limited' : 'ready',
         unavailable: pipelines.failed && assets.failed && !features.length && !facilities.length,
       });
     }
     void load();
     return () => controller.abort();
-  }, [read, profile, attempt]);
+  }, [read, profile, language, attempt]);
 
   return {
-    data: result?.profile === profile && result.attempt === attempt ? result.data : undefined,
+    data: result?.profile === profile && result.language === language && result.attempt === attempt ? result.data : undefined,
+    previouslyAvailable: result?.profile === profile && !result.data.unavailable,
     retry: () => setAttempt(current => current + 1),
   };
 }

@@ -4,7 +4,7 @@ import { useOutletContext } from 'react-router';
 import { CompanyMapAssetSearch } from './CompanyMapAssetSearch';
 import { useCompanyMapSelection, type MapCandidate } from './useCompanyMapSelection';
 import { CompanyMapLayers } from './CompanyMapLayers';
-import { facilityVisible, layerChoices, pipelineVisible, pipelineWidth, productColor, statusPattern, type MapToolbarPanel } from './companyMapLayerRules';
+import { defaultGeographicLayers, type GeographicLayers, facilityVisible, layerChoices, pipelineVisible, pipelineWidth, productColor, statusPattern, type MapToolbarPanel } from './companyMapLayerRules';
 import type { AccountProfile } from './identityApi';
 import { NetworkGisMap, type RouteLines } from './NetworkGisMap';
 import type { WorkspaceContext } from './Shell';
@@ -15,9 +15,10 @@ const emptyExclusions: ReadonlySet<string> = new Set();
 
 export function ApiCompanyMap({ profile }: { profile: AccountProfile }) {
   const { readWorkspace, t, language } = useOutletContext<WorkspaceContext>();
-  const { data, retry } = useCompanyMap(readWorkspace, profile);
-  const [filters, setFilters] = useState<{ profile: AccountProfile; excluded: ReadonlySet<string> }>();
+  const { data, retry, previouslyAvailable } = useCompanyMap(readWorkspace, profile, language);
+  const [filters, setFilters] = useState<{ profile: AccountProfile; excluded: ReadonlySet<string>; geographic: GeographicLayers }>();
   const excluded = filters?.profile === profile && !data?.denied ? filters.excluded : emptyExclusions;
+  const geographic = filters?.profile === profile && !data?.denied ? filters.geographic : defaultGeographicLayers;
   useEffect(() => {
     if (data?.denied) setFilters(undefined);
   }, [data?.denied]);
@@ -77,19 +78,25 @@ export function ApiCompanyMap({ profile }: { profile: AccountProfile }) {
     setPanel(current => wasChoosing && next === 'search' ? null : current === next ? null : next);
   }
   function closePanel() { setPanel(null); dismiss(false); }
-  function toggle(key: string, selected: boolean) {
+  function toggle(keys: readonly string[], selected: boolean) {
     setFilters(current => {
       const next = new Set(current?.profile === profile ? current.excluded : emptyExclusions);
-      if (selected) next.delete(key);
-      else next.add(key);
-      return { profile, excluded: next };
+      for (const key of keys) {
+        if (selected) next.delete(key); else next.add(key);
+      }
+      return { profile, excluded: next, geographic: current?.profile === profile ? current.geographic : defaultGeographicLayers };
     });
+  }
+  function toggleGeographic(key: keyof GeographicLayers, selected: boolean) {
+    setFilters(current => ({ profile, excluded: current?.profile === profile ? current.excluded : emptyExclusions,
+      geographic: { ...(current?.profile === profile ? current.geographic : defaultGeographicLayers), [key]: selected } }));
   }
   const hasFeatures = !!(data && (data.features.length || data.facilities.length));
   const hasVisible = !!(route.features.length || facilities.length);
   const status = !data ? t('sharedMapLoading')
     : data.unavailable ? t('sharedMapUnavailable')
     : [
+      data.placeStatus === 'unavailable' ? t('mapPlacesUnavailable') : data.placeStatus === 'partial' ? t('mapPlacesPartial') : data.placeStatus === 'limited' ? t('mapPlacesLimited') : '',
       data.partial ? t('sharedMapPartial') : '',
       data.limited ? t('sharedMapLimited') : '',
       data.missing ? t('sharedMapMissing') : '',
@@ -101,7 +108,8 @@ export function ApiCompanyMap({ profile }: { profile: AccountProfile }) {
     <section className="company-map-landing" aria-label={t('sharedMapTitle')}>
       <h1 className="sr-only">{t('sharedMapTitle')}</h1>
       <NetworkGisMap route={route} facilities={facilities} landing t={t}
-        landingBasemapAvailable={!!data && !data.unavailable}
+        places={data?.places} geographic={geographic}
+        landingBasemapAvailable={data ? !data.unavailable : previouslyAvailable}
         onLandingHit={selectHits} landingPanel={panel} onLandingPanelToggle={togglePanel} onLandingDismiss={closePanel}
         landingSearch={(center, ready) => data && !data.unavailable && <CompanyMapAssetSearch key={`asset-search:${language}`}
           candidates={candidates} overlap={overlap} dismiss={dismiss} onOpen={key => void admission.open(key)}
@@ -109,12 +117,13 @@ export function ApiCompanyMap({ profile }: { profile: AccountProfile }) {
           onCenter={center} ready={ready} t={t} />}
         landingControls={data && !data.unavailable && <CompanyMapLayers key={`layers:${language}`} choices={choices} excluded={excluded} open={panel === 'layers'}
           onTogglePanel={() => togglePanel('layers')} onClose={() => setPanel(null)}
-          onToggle={toggle} onReset={() => setFilters({ profile, excluded: emptyExclusions })} t={t} />}>
+          geographic={geographic} onGeographic={toggleGeographic}
+          onToggle={toggle} onReset={() => setFilters({ profile, excluded: emptyExclusions, geographic: defaultGeographicLayers })} t={t} />}>
         {admission.status && data && !data.unavailable && <div className="company-map-status"
           role={admission.status === 'mapAdmissionPending' ? 'status' : 'alert'}>{t(admission.status)}</div>}
         {status && <div className="company-map-status" role="status">
           {status}
-          {(data?.unavailable || data?.partial) && <button type="button" onClick={retry}>{t('gisRetry')}</button>}
+          {(data?.unavailable || data?.partial || (data && data.placeStatus !== 'ready')) && <button type="button" onClick={retry}>{t('gisRetry')}</button>}
         </div>}
       </NetworkGisMap>
     </section>

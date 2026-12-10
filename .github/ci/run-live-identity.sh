@@ -126,6 +126,8 @@ const response = await fetch('http://127.0.0.1:18080/hyflo/api/v1/setup/initiali
     username: 'r02-smoke',
     email: 'r02-smoke@example.invalid',
     password: process.env.HYFLO_R02_PASSWORD,
+    initialPlatformRoleCode: 'P104D_BOOTSTRAP',
+    initialPlatformRoleName: 'Synthetic platform bootstrap',
   }),
   signal: AbortSignal.timeout(20_000),
 });
@@ -185,6 +187,105 @@ set_company_permissions map_only
 p101_fixture_ids=$(MYSQL_PWD="$db_password" docker exec -i --env MYSQL_PWD "$mysql_id" \
   mysql --protocol=tcp --host=127.0.0.1 --user=hyflo_r02 --database=hyflo_r02 --batch --skip-column-names \
   < .github/ci/p101-live-company-map-fixture.sql)
+# Configure the geographic and classification contracts through the pinned HTTP API.
+# Only prerequisite locality and topology rows were seeded by the SQL fixture.
+p104d_locality_id=$(MYSQL_PWD="$db_password" docker exec --env MYSQL_PWD "$mysql_id" \
+  mysql --protocol=tcp --host=127.0.0.1 --user=hyflo_r02 --database=hyflo_r02 --batch --skip-column-names \
+  --execute="SELECT F_00 FROM T_10_03_06 WHERE F_01='P104D_CITY'")
+p104d_curator_password=$(openssl rand -hex 24)
+if [[ ${GITHUB_ACTIONS:-} == true ]]; then
+  printf '::add-mask::%s\n' "$p104d_curator_password"
+fi
+HYFLO_P101_FIXTURE_IDS="$p101_fixture_ids" HYFLO_P104D_LOCALITY_ID="$p104d_locality_id" \
+HYFLO_P104D_CURATOR_PASSWORD="$p104d_curator_password" node --input-type=module <<'NODE'
+const root = 'http://127.0.0.1:18080/hyflo/api';
+const reason = 'Synthetic P1-04D browser fixture';
+const company = process.env.HYFLO_P101_FIXTURE_IDS.split(',').at(-1);
+const localityId = process.env.HYFLO_P104D_LOCALITY_ID;
+if (!/^[1-9][0-9]*$/.test(company) || !/^[1-9][0-9]*$/.test(localityId)) throw new Error('Missing synthetic fixture IDs');
+async function call(path, status, method = 'GET', body, bearer) {
+  const response = await fetch(root + path, {
+    method, headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+      ...(bearer ? { Authorization: 'Bearer ' + bearer } : {}) },
+    body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(15_000),
+  });
+  if (response.status !== status) throw new Error(method + ' ' + path + ': expected ' + status + ', got ' + response.status);
+  return status === 204 ? undefined : response.json();
+}
+async function session(username, password) {
+  let tokens = await call('/v1/auth/login', 200, 'POST', { username, password });
+  let issued = Date.now();
+  return async (path, status, method, body) => {
+    if (Date.now() - issued >= 7000) {
+      tokens = await call('/v1/auth/refresh', 200, 'POST', { refreshToken: tokens.refreshToken });
+      issued = Date.now();
+    }
+    return call(path, status, method, body, tokens.accessToken);
+  };
+}
+const admin = await session('r02-smoke', process.env.HYFLO_R02_PASSWORD);
+const account = await admin('/v1/identity/users?companyId=' + company, 201, 'POST', {
+  username: 'p104d-curator', email: 'p104d-curator@example.invalid', userTypeCode: 'HUMAN', reason,
+});
+const user = '/v1/identity/users/' + account.id;
+await admin(user + '/credential/initialize?companyId=' + company, 204, 'POST', {
+  password: process.env.HYFLO_P104D_CURATOR_PASSWORD, reason,
+});
+await admin(user + '/activate?companyId=' + company, 204, 'POST', { reason });
+const role = await admin('/v1/platform/roles', 201, 'POST', {
+  code: 'P104D_CURATOR', displayName: 'Synthetic map curator', platformRole: true, reason,
+});
+const permissionCodes = ['platform-facility-classification.read', 'platform-facility-classification.configure',
+  'platform-map-place.read', 'platform-map-place.configure'];
+const permissions = await admin('/v1/platform/permissions', 200);
+for (const code of permissionCodes) {
+  const permission = permissions.find(row => row.code === code && row.platformPermission && row.supported);
+  if (!permission) throw new Error('Missing curator permission ' + code);
+  await admin('/v1/platform/roles/' + role.id + '/permissions/' + permission.id + '/associate', 204, 'POST', { reason });
+}
+await admin(user + '/platform-role-grants/map-curator-initialize', 201, 'POST', { roleId: role.id, reason });
+const curator = await session('p104d-curator', process.env.HYFLO_P104D_CURATOR_PASSWORD);
+const categories = new Map();
+for (const [code, nameEn, nameFr] of [['PRODUCTION','Production','Production'], ['TRANSPORT','Transport','Transport'],
+    ['TRANSFORMATION','Transformation','Transformation']]) {
+  const result = await curator('/v1/platform/facility-classification/categories', 201, 'POST', { code, nameEn, nameFr, nameAr: null });
+  categories.set(code, result.categoryId);
+}
+const types = (await curator('/v1/platform/facility-classification/types', 200)).items;
+for (const [code, category, station, markerKind] of [['CS','TRANSPORT',true,'compressor'],
+    ['DT','TRANSFORMATION',false,'terminal'], ['P104D_PROD','PRODUCTION',false,'other'],
+    ['P104D_OTHER_STATION','TRANSPORT',true,'station']]) {
+  const type = types.find(row => row.code === code);
+  if (!type || !categories.has(category)) throw new Error('Missing fixture classification ' + code);
+  await curator('/v1/platform/facility-classification/types/' + type.typeId + '/assignment', 204, 'PUT', {
+    categoryId: categories.get(category), station, markerKind, expectedVersion: type.version,
+  });
+}
+for (const [kind, nameEn, nameFr, latitudeDeg, longitudeDeg, published] of [
+    ['CITY','Synthetic city','Ville synthétique',34.012,2.011,true],
+    ['INTEREST_ZONE','Synthetic public zone','Zone publique synthétique',34.077,2.077,true],
+    ['INTEREST_ZONE','Unpublished synthetic zone','Zone non publiée',34.045,2.04,false]]) {
+  const point = await curator('/v1/platform/map-places', 201, 'POST', {
+    kind, nameEn, nameFr, nameAr: null, latitudeDeg, longitudeDeg, localityId: kind === 'CITY' ? localityId : null,
+    priority: 50, sourceReference: 'Synthetic browser fixture only',
+  });
+  if (published) await curator('/v1/platform/map-places/' + point.pointId + '/publish', 204, 'POST', { expectedVersion: point.version });
+}
+// Runtime schema comes from the running exact-pinned API, not a static snapshot.
+const docs = await curator('/api-docs', 200);
+for (const name of ['facilities', 'places']) {
+  const operation = docs.paths['/v1/network/map/' + name]?.get;
+  if (!operation || !['afterId','language'].every(key => operation.parameters?.some(p => p.name === key)) ||
+      !operation.responses?.['200']?.content) throw new Error('Missing runtime shared-map contract ' + name);
+}
+for (const [schema, fields] of [['SharedMapFacility',['facilityTypeLabel','facilityCategory','station','markerKind']],
+    ['SharedMapPlace',['pointId','kind','label','location','priority']]]) {
+  const definition = docs.components.schemas[schema];
+  if (!fields.every(field => definition?.required?.includes(field))) throw new Error('Missing required fields in ' + schema);
+}
+console.log('Synthetic HTTP map configuration and runtime OpenAPI verified.');
+NODE
+unset p104d_curator_password
 HYFLO_P101_FIXTURE_IDS="$p101_fixture_ids" \
   npx --no-install playwright test --config playwright.live.config.ts --grep '@p101-records'
 fresh_auth_window 'P1-04 asset admission'
@@ -215,7 +316,10 @@ set_company_permissions ordinary
 MYSQL_PWD="$db_password" docker exec -i --env MYSQL_PWD "$mysql_id" \
   mysql --protocol=tcp --host=127.0.0.1 --user=hyflo_r02 --database=hyflo_r02 <<'SQL'
 START TRANSACTION;
--- Restore temporary P1-02 and P1-04A fixture changes before other regression suites.
+-- Restore temporary P1-02, P1-04A and P1-04D topology fixture changes before other regression suites.
+DELETE FROM T_30_01_11 WHERE F_01 IN ('P104D_PROD_EDGE', 'P104D_STATION_EDGE');
+DELETE FROM T_30_01_10 WHERE F_01 IN ('P104D_PROD_NODE', 'P104D_STATION_NODE');
+DELETE FROM T_30_02_04 WHERE F_01 IN ('P104D_PRODUCTION', 'P104D_STATION');
 UPDATE T_30_01_07 SET F_23 = (SELECT F_00 FROM T_30_01_03 WHERE F_01 = 'R07_OPERATING')
     WHERE F_01 IN ('R07_PIPE', 'R07_BRANCH');
 DELETE FROM T_30_01_03 WHERE F_01 IN ('IN_SERVICE', 'MAINTENANCE');

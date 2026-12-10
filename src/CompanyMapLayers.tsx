@@ -1,12 +1,14 @@
 import { useId, useRef, type KeyboardEvent } from 'react';
 
-import { facilitySymbol, pipelineWidth, productColor, productLabel, typeLabel, statusPatterns, statusLabel, type LayerChoice } from './companyMapLayerRules';
+import { facilitySymbol, facilityGroups, facilityTypeLabel, pipelineWidth, productColor, productLabel, typeLabel, statusPatterns, statusLabel, type LayerChoice, type GeographicLayers } from './companyMapLayerRules';
 import type { Translate } from './i18n';
 
-export function CompanyMapLayers({ choices, excluded, onToggle, onReset, open, onTogglePanel, onClose, t }: {
+export function CompanyMapLayers({ choices, excluded, onToggle, onReset, geographic, onGeographic, open, onTogglePanel, onClose, t }: {
   choices: readonly LayerChoice[];
   excluded: ReadonlySet<string>;
-  onToggle: (key: string, selected: boolean) => void;
+  onToggle: (keys: readonly string[], selected: boolean) => void;
+  geographic: GeographicLayers;
+  onGeographic: (key: keyof GeographicLayers, selected: boolean) => void;
   onReset: () => void;
   open: boolean;
   onTogglePanel: () => void;
@@ -26,12 +28,13 @@ export function CompanyMapLayers({ choices, excluded, onToggle, onReset, open, o
   function choiceControl(choice: LayerChoice) {
     const { namespace, code } = choice;
     const label = namespace === 'product' ? productLabel(code, t) :
-      t(namespace === 'pipeline' ? 'gisPipeline' : 'sharedMapFacility') + ': ' + typeLabel(namespace, code, t);
-    const symbol = namespace === 'facility' ? facilitySymbol(code) : null;
+      t(namespace === 'pipeline' ? 'gisPipeline' : 'sharedMapFacility') + ': ' +
+      (choice.facility ? facilityTypeLabel(choice.facility) : typeLabel(namespace, code, t));
+    const symbol = namespace === 'facility' ? facilitySymbol(choice.facility?.markerKind ?? null) : null;
     return (
       <label className="company-layer-choice" key={choice.key}>
         <input type="checkbox" checked={!excluded.has(choice.key)}
-          onChange={event => onToggle(choice.key, event.target.checked)} />
+          onChange={event => onToggle([choice.key], event.target.checked)} />
         {namespace === 'product' && <span className="company-layer-swatch" aria-hidden="true"
           style={{ backgroundColor: productColor(code) }} />}
         {namespace === 'pipeline' && <span className="company-layer-line" aria-hidden="true"
@@ -40,6 +43,16 @@ export function CompanyMapLayers({ choices, excluded, onToggle, onReset, open, o
         <bdi>{label}</bdi>
       </label>
     );
+  }
+  function parentControl(label: string, children: LayerChoice[]) {
+    const keys = children.map(choice => choice.key);
+    const selected = keys.filter(key => !excluded.has(key)).length;
+    return <label className="company-layer-choice company-layer-parent">
+      <input type="checkbox" checked={selected === keys.length}
+        ref={node => { if (node) node.indeterminate = selected > 0 && selected < keys.length; }}
+        onChange={event => onToggle(keys, event.target.checked)} />
+      <bdi>{label}</bdi>
+    </label>;
   }
   return (
     <div className="company-map-layers" onKeyDown={close}>
@@ -57,7 +70,24 @@ export function CompanyMapLayers({ choices, excluded, onToggle, onReset, open, o
         </fieldset>
         <fieldset>
           <legend>{t('mapAssetTypes')}</legend>
-          {choices.filter(choice => choice.namespace !== 'product').map(choiceControl)}
+          {choices.filter(choice => choice.namespace === 'pipeline').map(choiceControl)}
+          {facilityGroups(choices).map(group => <div className="company-layer-group" key={JSON.stringify(group.code)}>
+            {parentControl(group.label ?? t('mapUnclassified'), [...group.types, ...group.stations])}
+            <div className="company-layer-descendants">
+              {group.stations.length > 0 && <div className="company-layer-group">
+                {parentControl(t('mapStationsGroup'), group.stations)}
+                <div className="company-layer-descendants">{group.stations.map(choiceControl)}</div>
+              </div>}
+              {group.types.map(choiceControl)}
+            </div>
+          </div>)}
+        </fieldset>
+        <fieldset>
+          <legend>{t('mapGeographicLayers')}</legend>
+          <label className="company-layer-choice"><input type="checkbox" checked={geographic.cities}
+            onChange={event => onGeographic('cities', event.target.checked)} />{t('mapCities')}</label>
+          <label className="company-layer-choice"><input type="checkbox" checked={geographic.zones}
+            onChange={event => onGeographic('zones', event.target.checked)} />{t('mapInterestZones')}</label>
         </fieldset>
         {active > 0 && <p>{t('mapActiveFilters')}: {active}</p>}
         <button type="button" onClick={onReset}>{t('mapResetFilters')}</button>

@@ -16,7 +16,42 @@ INSERT INTO T_30_01_02 (F_01, F_04, F_05) VALUES
     ('GAS_TRANSMISSION', 'Gas transmission', TRUE), ('LIQUID_TRANSMISSION', 'Liquid transmission', TRUE);
 UPDATE T_30_01_07 SET F_22 = (SELECT F_00 FROM T_30_01_02 WHERE F_01 = 'GAS_TRANSMISSION') WHERE F_01 = 'R07_PIPE';
 UPDATE T_30_01_07 SET F_22 = (SELECT F_00 FROM T_30_01_02 WHERE F_01 = 'LIQUID_TRANSMISSION') WHERE F_01 = 'R07_BRANCH';
-INSERT INTO T_30_02_01 (F_01, F_04, F_05) VALUES ('CS', 'Compression station', TRUE), ('DT', 'Distribution terminal', TRUE);
+INSERT INTO T_30_02_01 (F_01, F_03, F_04, F_05, A_01) VALUES
+    ('CS', 'Station de compression', 'Compression station', TRUE, 0),
+    ('DT', 'Terminal de distribution', 'Distribution terminal', TRUE, 0),
+    ('P104D_PROD', 'Site de production', 'Production site', TRUE, 0),
+    ('P104D_OTHER_STATION', 'Station synthétique', 'Synthetic station', TRUE, 0);
+-- Base records only: classification and geographic publication are performed through HTTP.
+INSERT INTO T_10_03_01 (F_01, F_04, F_05) VALUES ('DZA', 'Synthetic Algeria', TRUE);
+SET @country = LAST_INSERT_ID();
+INSERT INTO T_10_03_04 (F_01, F_04, F_05, F_06) VALUES ('P104D_STATE', 'Synthetic state', TRUE, @country);
+SET @state = LAST_INSERT_ID();
+INSERT INTO T_10_03_05 (F_01, F_04, F_05, F_06) VALUES ('P104D_DISTRICT', 'Synthetic district', TRUE, @state);
+SET @district = LAST_INSERT_ID();
+INSERT INTO T_10_03_06 (F_01, F_03, F_04, F_05, F_07) VALUES
+    ('P104D_CITY', 'Ville synthétique', 'Synthetic city', TRUE, @district);
+-- Two additional connected facilities without locations: exercise grouping without altering map fit.
+INSERT INTO T_30_02_04 (F_01, F_02, F_09, F_12, F_13)
+    SELECT 'P104D_PRODUCTION', 'Synthetic production site', F_09,
+        (SELECT F_00 FROM T_30_02_01 WHERE F_01 = 'P104D_PROD'), F_13
+    FROM T_30_02_04 WHERE F_01 = 'R07_STATION';
+SET @production = LAST_INSERT_ID();
+INSERT INTO T_30_02_04 (F_01, F_02, F_09, F_12, F_13)
+    SELECT 'P104D_STATION', 'Synthetic other station', F_09,
+        (SELECT F_00 FROM T_30_02_01 WHERE F_01 = 'P104D_OTHER_STATION'), F_13
+    FROM T_30_02_04 WHERE F_01 = 'R07_STATION';
+SET @other_station = LAST_INSERT_ID();
+INSERT INTO T_30_01_10 (F_01, F_02, F_03) VALUES ('P104D_PROD_NODE', 'Synthetic production node', @production);
+SET @prod_node = LAST_INSERT_ID();
+INSERT INTO T_30_01_10 (F_01, F_02, F_03) VALUES ('P104D_STATION_NODE', 'Synthetic station node', @other_station);
+SET @other_node = LAST_INSERT_ID();
+-- Connect via the existing segment-linked edge relationship without changing endpoint facilities.
+INSERT INTO T_30_01_11 (F_01, F_02, F_03, F_04, F_05, F_06, F_07)
+    SELECT 'P104D_PROD_EDGE', F_02, @prod_node, F_04, F_05, F_06, F_07
+    FROM T_30_01_11 WHERE F_01 = 'R07_MAIN_EDGE';
+INSERT INTO T_30_01_11 (F_01, F_02, F_03, F_04, F_05, F_06, F_07)
+    SELECT 'P104D_STATION_EDGE', F_02, @other_node, F_04, F_05, F_06, F_07
+    FROM T_30_01_11 WHERE F_01 = 'R07_BRANCH_EDGE';
 UPDATE T_30_02_04 SET F_12 = (SELECT F_00 FROM T_30_02_01 WHERE F_01 = 'CS') WHERE F_01 = 'R07_STATION';
 UPDATE T_30_02_04 SET F_12 = (SELECT F_00 FROM T_30_02_01 WHERE F_01 = 'DT') WHERE F_01 = 'R07_OUTLET';
 INSERT INTO T_30_02_12 (F_01, F_02)

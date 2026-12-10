@@ -763,7 +763,8 @@ test('@giscompany real company GIS, multi-page membership and revocation', async
 
 function assertSharedMapResponse(response: Response) {
   expect(response.status()).toBe(200);
-  expect(new URL(response.url()).search).toBe('');
+  const url = new URL(response.url());
+  expect(url.search).toBe(/\/map\/(facilities|places)$/.test(url.pathname) ? '?language=en' : '');
   expect(response.headers()['cache-control']).toContain('no-store');
 }
 
@@ -771,6 +772,7 @@ test('@p101-empty opens the company map before any network records are loaded', 
   await page.goto('/login');
   const pipelines = responseFor(page, '/network/map/pipelines', 'GET');
   const facilities = responseFor(page, '/network/map/facilities', 'GET');
+  const places = responseFor(page, '/network/map/places', 'GET');
   const geometryRequests: string[] = [];
   page.on('request', request => {
     const path = new URL(request.url()).pathname;
@@ -779,7 +781,7 @@ test('@p101-empty opens the company map before any network records are loaded', 
     }
   });
   await signIn(page, smokePassword());
-  for (const response of await Promise.all([pipelines, facilities])) {
+  for (const response of await Promise.all([pipelines, facilities, places])) {
     assertSharedMapResponse(response);
     expect(await response.json()).toEqual({ items: [], nextAfterId: null });
   }
@@ -801,14 +803,15 @@ test('@p101-records draws the company network from recorded pipeline connections
   const login = responseFor(page, '/auth/login');
   const pipelines = responseFor(page, '/network/map/pipelines', 'GET');
   const facilities = responseFor(page, '/network/map/facilities', 'GET');
+  const places = responseFor(page, '/network/map/places', 'GET');
   const mainGeometry = responseFor(page, '/network/map/pipelines/' + mainId + '/geometry', 'GET');
   const branchGeometry = responseFor(page, '/network/map/pipelines/' + branchId + '/geometry', 'GET');
   await signIn(page, smokePassword());
   const tokens = await issuedTokens(await login);
-  const [pipelineResponse, facilityResponse, mainResponse, branchResponse] =
-    await Promise.all([pipelines, facilities, mainGeometry, branchGeometry]);
+  const [pipelineResponse, facilityResponse, placeResponse, mainResponse, branchResponse] =
+    await Promise.all([pipelines, facilities, places, mainGeometry, branchGeometry]);
   await expect(page).toHaveURL(/\/network\/map$/);
-  for (const response of [pipelineResponse, facilityResponse, mainResponse, branchResponse]) {
+  for (const response of [pipelineResponse, facilityResponse, placeResponse, mainResponse, branchResponse]) {
     assertSharedMapResponse(response);
   }
   expect(await pipelineResponse.json()).toEqual({ items: [
@@ -816,13 +819,26 @@ test('@p101-records draws the company network from recorded pipeline connections
     { pipelineId: branchId, code: 'R07_BRANCH', label: 'R07 branch pipeline', pipelineTypeCode: 'LIQUID_TRANSMISSION', productCode: 'GN', operationalStatusCode: 'MAINTENANCE' },
   ], nextAfterId: null });
   const facilityPage = await facilityResponse.json();
-  expect(facilityPage).toEqual({ items: [
+  expect(facilityPage.nextAfterId).toBeNull();
+  expect(facilityPage.items.slice(0, 3)).toEqual([
     { assetId: 'facility:' + stationId, code: 'R07_STATION', label: 'R07 station', location: { latitudeDeg: 34.015, longitudeDeg: 2.025 },
-      facilityTypeCode: 'CS', productCodes: ['COND', 'PB'] },
+      facilityTypeCode: 'CS', productCodes: ['COND', 'PB'], facilityTypeLabel: 'Compression station',
+      facilityCategory: { code: 'TRANSPORT', label: 'Transport' }, station: true, markerKind: 'compressor' },
     { assetId: 'facility:' + outletId, code: 'R07_OUTLET', label: 'R07 outlet', location: { latitudeDeg: 34.05, longitudeDeg: 2.077 },
-      facilityTypeCode: 'DT', productCodes: ['GPL'] },
+      facilityTypeCode: 'DT', productCodes: ['GPL'], facilityTypeLabel: 'Distribution terminal',
+      facilityCategory: { code: 'TRANSFORMATION', label: 'Transformation' }, station: false, markerKind: 'terminal' },
     { assetId: 'facility:' + unlocatedId, code: 'R07_NO_LOCATION', label: 'R07 terminal without location', location: null,
-      facilityTypeCode: 'TERMINAL', productCodes: [] },
+      facilityTypeCode: 'TERMINAL', productCodes: [], facilityTypeLabel: 'Terminal', facilityCategory: null,
+      station: false, markerKind: 'other' },
+  ]);
+  expect(facilityPage.items.slice(3)).toEqual([
+    expect.objectContaining({ code: 'P104D_PRODUCTION', facilityTypeLabel: 'Production site', facilityCategory: { code: 'PRODUCTION', label: 'Production' }, station: false, markerKind: 'other' }),
+    expect.objectContaining({ code: 'P104D_STATION', facilityTypeLabel: 'Synthetic station', facilityCategory: { code: 'TRANSPORT', label: 'Transport' }, station: true, markerKind: 'station' }),
+  ]);
+  const placePage = await placeResponse.json();
+  expect(placePage).toEqual({ items: [
+    { pointId: expect.stringMatching(/^[1-9][0-9]*$/), kind: 'CITY', label: 'Synthetic city', location: { latitudeDeg: 34.012, longitudeDeg: 2.011 }, priority: 50 },
+    { pointId: expect.stringMatching(/^[1-9][0-9]*$/), kind: 'INTEREST_ZONE', label: 'Synthetic public zone', location: { latitudeDeg: 34.077, longitudeDeg: 2.077 }, priority: 50 },
   ], nextAfterId: null });
   expect(facilityPage.items.map((facility: { assetId: string }) => facility.assetId)).not.toContain('facility:' + systemOnlyId);
 
@@ -840,6 +856,8 @@ test('@p101-records draws the company network from recorded pipeline connections
   const protectedPaths = [
     identityPath + '/network/pipelines/' + mainId + '/geometry' + ownCompany,
     identityPath + '/network/assets/facility:' + stationId + ownCompany,
+    identityPath + '/platform/facility-classification/categories',
+    identityPath + '/platform/map-places',
   ];
   const denials = await page.evaluate(async ({ paths, accessToken }) => {
     return Promise.all(paths.map(async path => {
@@ -848,10 +866,7 @@ test('@p101-records draws the company network from recorded pipeline connections
       return { status: response.status, code, detail };
     }));
   }, { paths: protectedPaths, accessToken: tokens.accessToken });
-  expect(denials).toEqual([
-    { status: 403, code: 'ACCESS_DENIED', detail: 'Access denied' },
-    { status: 403, code: 'ACCESS_DENIED', detail: 'Access denied' },
-  ]);
+  expect(denials).toEqual(Array.from({ length: 4 }, () => ({ status: 403, code: 'ACCESS_DENIED', detail: 'Access denied' })));
 
   const map = page.getByRole('region', { name: 'Geographic company network' });
   const mainTarget = map.locator('.gis-route-label[data-pipeline-id="' + mainId + '"]');
@@ -866,7 +881,7 @@ test('@p101-records draws the company network from recorded pipeline connections
   await branchTarget.blur();
   await expect(map.locator('.company-map-hover-label')).toHaveCount(0);
   const station = map.getByRole('button', { name: /Facility: R07 station.*Compression station.*Condensate.*Crude oil/ });
-  const outlet = map.getByRole('button', { name: /Facility: R07 outlet.*Terminal.*LPG/ });
+  const outlet = map.getByRole('button', { name: /Facility: R07 outlet.*Distribution terminal.*LPG/ });
   await expect(station).toBeVisible();
   await expect(outlet).toBeVisible();
   await expect(station.locator('[data-symbol="compressor"]')).toHaveCSS('background-image', /conic-gradient/);
@@ -890,7 +905,10 @@ test('@p101-records draws the company network from recorded pipeline connections
   await page.getByRole('button', { name: 'Map layers', exact: true }).click();
   const panel = page.getByRole('region', { name: 'Map layers', exact: true });
   await expect(panel.getByRole('checkbox', { name: 'Natural gas (GN)', exact: true })).toBeChecked();
-  await expect(panel.getByRole('checkbox', { name: 'Unclassified', exact: true })).toBeChecked();
+  await expect(panel.getByRole('group', { name: 'Products', exact: true }).getByRole('checkbox', { name: 'Unclassified', exact: true })).toBeChecked();
+  await expect(panel.getByRole('checkbox', { name: 'Transport', exact: true })).toBeChecked();
+  await expect(panel.getByRole('checkbox', { name: 'Production', exact: true })).toBeChecked();
+  await expect(panel.getByRole('checkbox', { name: 'Transformation', exact: true })).toBeChecked();
   await expect(panel.getByText('Natural gas (GN)', { exact: true }).locator('..').locator('.company-layer-swatch')).toHaveCSS('background-color', 'rgb(255, 0, 0)');
   await panel.getByRole('checkbox', { name: /Pipeline: Gas transmission/ }).uncheck();
   await expect(map.locator('.gis-route-label')).toHaveCount(1);
@@ -901,12 +919,33 @@ test('@p101-records draws the company network from recorded pipeline connections
   await expect(station).toBeVisible();
   await panel.getByRole('checkbox', { name: /Facility: Compression station/ }).uncheck();
   await expect(station).toHaveCount(0);
+  await expect(panel.getByRole('checkbox', { name: 'Stations', exact: true })).toHaveJSProperty('indeterminate', true);
   await expect(outlet).toBeVisible();
   await panel.getByRole('button', { name: 'Reset filters' }).click();
   await expect(map.locator('.gis-route-label')).toHaveCount(2);
   await expect(station).toBeVisible();
+  const city = map.locator('.gis-place[data-place-kind="CITY"]');
+  const zone = map.locator('.gis-place[data-place-kind="INTEREST_ZONE"]');
+  await expect(city).toContainText('Synthetic city');
+  await expect(zone).toContainText('Synthetic public zone');
+  await panel.getByRole('checkbox', { name: 'Cities/localities', exact: true }).uncheck();
+  await expect(city).toHaveCount(0);
+  await expect(zone).toBeVisible();
+  await panel.getByRole('checkbox', { name: 'Zones of interest', exact: true }).uncheck();
+  await expect(zone).toHaveCount(0);
+  await panel.getByRole('button', { name: 'Reset filters' }).click();
+  await expect(city).toBeVisible();
+  await expect(zone).toBeVisible();
   expect(layerReads).toEqual([]);
   await page.getByRole('button', { name: 'Map layers', exact: true }).press('Escape');
+  const frenchPlaces = responseFor(page, '/network/map/places', 'GET');
+  await page.getByRole('combobox', { name: 'Language' }).selectOption('fr');
+  expect(new URL((await frenchPlaces).url()).search).toBe('?language=fr');
+  await expect(page.locator('.gis-place[data-place-kind="CITY"]')).toContainText('Ville synthétique');
+  const englishPlaces = responseFor(page, '/network/map/places', 'GET');
+  await page.getByRole('combobox', { name: 'Langue' }).selectOption('en');
+  expect((await englishPlaces).status()).toBe(200);
+  await expect(city).toContainText('Synthetic city');
   await expect(map.locator('.gis-facility')).toHaveCount(2);
   await expect(page.getByRole('status')).toContainText('Some assets have no displayable location or route.');
   await expect(page.getByRole('link', { name: 'Overview', exact: true })).toBeVisible();

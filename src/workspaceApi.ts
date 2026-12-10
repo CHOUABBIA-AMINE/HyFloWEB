@@ -374,13 +374,35 @@ export function decodeMapPipelines(value: unknown, afterId: string | null) {
   });
 }
 
+function mapFacilityClassification(row: RecordValue) {
+  const category = row.facilityCategory === null ? null : object(row.facilityCategory);
+  const facilityCategory = category === null ? null : { code: text(category.code, /^[A-Z][A-Z0-9_.-]{0,63}$/), label: text(category.label) };
+  const station = row.station;
+  if (typeof station !== 'boolean' || (station && facilityCategory?.code !== 'TRANSPORT')) invalid();
+  const markerKind = text(row.markerKind);
+  return { facilityTypeLabel: text(row.facilityTypeLabel), facilityCategory, station,
+    markerKind: facilityCategory && ['compressor', 'pump', 'station', 'terminal', 'other'].includes(markerKind) ? markerKind : 'other' };
+}
+
+export function decodeMapPlaces(value: unknown, afterId: string | null) {
+  return decodeMapPage(value, afterId, row => {
+    const pointId = longId(row.pointId);
+    const kind = row.kind;
+    if (kind !== 'CITY' && kind !== 'INTEREST_ZONE') invalid();
+    const priority = finite(row.priority, 0, 100);
+    if (!Number.isInteger(priority)) invalid();
+    return { id: pointId, item: { pointId, kind: kind as 'CITY' | 'INTEREST_ZONE', label: text(row.label), location: mapLocation(row.location), priority } };
+  });
+}
+
 export function decodeMapFacilities(value: unknown, afterId: string | null) {
   return decodeMapPage(value, afterId, row => {
     const assetId = longId(row.assetId, 'facility:');
     return {
       id: assetId.slice('facility:'.length),
       item: { assetId, code: text(row.code), label: text(row.label), location: row.location === null ? null : mapLocation(row.location),
-        facilityTypeCode: nullableMapCode(row.facilityTypeCode), productCodes: mapProductCodes(row.productCodes) },
+        facilityTypeCode: nullableMapCode(row.facilityTypeCode), productCodes: mapProductCodes(row.productCodes),
+        ...mapFacilityClassification(row) },
     };
   });
 }

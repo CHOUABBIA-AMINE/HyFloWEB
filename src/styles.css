@@ -615,3 +615,8 @@ tbody th { font-weight: 600; }
 .workspace-resource-list { display: grid; gap: .75rem; list-style: none; padding: 1rem; }
 .workspace-resource-list li { display: flex; flex-wrap: wrap; gap: .5rem 1rem; justify-content: space-between; }
 .workspace-inventory-blocks { display: grid; gap: 1.5rem; }
+
+/* P1-04D: parent checkboxes control only their loaded facility leaves. */
+.company-layer-parent { font-weight: 600; }
+.company-layer-descendants { margin-inline-start: .85rem; padding-inline-start: .4rem; border-inline-start: 1px solid var(--border); }
+.company-map-frame .gis-place[data-place-kind="INTEREST_ZONE"] .company-place-symbol { color: #68417e; }

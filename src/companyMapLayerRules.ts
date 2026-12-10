@@ -1,9 +1,14 @@
 import type { Message, Translate } from './i18n';
 
 export type LayerNamespace = 'product' | 'pipeline' | 'facility';
-export type LayerChoice = { namespace: LayerNamespace; code: string | null; key: string };
+export type LayerChoice = { namespace: LayerNamespace; code: string | null; key: string; facility?: FacilityClassification };
 export type PipelineClassification = { pipelineTypeCode: string | null; productCode: string | null };
-export type FacilityClassification = { facilityTypeCode: string | null; productCodes: string[] };
+export type FacilityClassification = { facilityTypeCode: string | null; productCodes: string[];
+  facilityTypeLabel: string; facilityCategory: { code: string; label: string } | null; station: boolean; markerKind: string };
+export type GeographicPoint = { pointId: string; kind: 'CITY' | 'INTEREST_ZONE'; label: string;
+  location: { latitudeDeg: number; longitudeDeg: number }; priority: number };
+export type GeographicLayers = { cities: boolean; zones: boolean };
+export const defaultGeographicLayers: GeographicLayers = { cities: true, zones: true };
 
 const products = new Map<string, { color: string; label: Message }>([
   ['GN', { color: '#FF0000', label: 'naturalGas' }],
@@ -12,8 +17,6 @@ const products = new Map<string, { color: string; label: Message }>([
   ['GPL', { color: '#0000FF', label: 'mapLpg' }],
 ]);
 const neutral = '#808080';
-const terminalTypes = new Set(['ONET', 'OFET', 'DT', 'TT', 'PT', 'ST']);
-const stationTypes = new Set(['RS', 'CLS', 'MS', 'DS', 'IS', 'SS', 'COS', 'SZS', 'PGS']);
 
 export function productColor(code: string | null): string {
   return code === null ? neutral : products.get(code)?.color ?? neutral;
@@ -21,12 +24,14 @@ export function productColor(code: string | null): string {
 export function pipelineWidth(_code: string | null): number {
   return 2;
 }
-export function facilitySymbol(code: string | null) {
-  if (code === 'CS') return { kind: 'compressor', glyph: 'C' };
-  if (code === 'PS') return { kind: 'pump', glyph: 'P' };
-  if (code !== null && terminalTypes.has(code)) return { kind: 'terminal', glyph: 'T' };
-  if (code !== null && stationTypes.has(code)) return { kind: 'station', glyph: 'S' };
-  return { kind: 'other', glyph: '◆' };
+export function facilitySymbol(kind: string | null) {
+  switch (kind) {
+    case 'compressor': return { kind, glyph: 'C' };
+    case 'pump': return { kind, glyph: 'P' };
+    case 'station': return { kind, glyph: 'S' };
+    case 'terminal': return { kind, glyph: 'T' };
+    default: return { kind: 'other', glyph: '◆' };
+  }
 }
 export function productLabel(code: string | null, t: Translate): string {
   if (code === null) return t('mapUnclassified');
@@ -38,11 +43,6 @@ export function typeLabel(namespace: 'pipeline' | 'facility', code: string | nul
   if (namespace === 'pipeline') {
     if (code === 'GAS_TRANSMISSION') return t('mapGasTransmission') + ' (' + code + ')';
     if (code === 'LIQUID_TRANSMISSION') return t('mapLiquidTransmission') + ' (' + code + ')';
-  } else {
-    if (code === 'CS') return t('mapCompressionStation') + ' (' + code + ')';
-    if (code === 'PS') return t('mapPumpingStation') + ' (' + code + ')';
-    if (terminalTypes.has(code)) return t('terminal') + ' (' + code + ')';
-    if (stationTypes.has(code)) return t('station') + ' (' + code + ')';
   }
   return code;
 }
@@ -54,9 +54,9 @@ function facilityProducts(codes: readonly string[]): readonly (string | null)[] 
 }
 export function layerChoices(pipelines: readonly PipelineClassification[], facilities: readonly FacilityClassification[]) {
   const choices = new Map<string, LayerChoice>();
-  function add(namespace: LayerNamespace, code: string | null) {
+  function add(namespace: LayerNamespace, code: string | null, facility?: FacilityClassification) {
     const key = layerKey(namespace, code);
-    choices.set(key, { namespace, code, key });
+    choices.set(key, { namespace, code, key, facility });
   }
   for (const row of pipelines) {
     add('product', row.productCode);
@@ -64,12 +64,27 @@ export function layerChoices(pipelines: readonly PipelineClassification[], facil
   }
   for (const row of facilities) {
     for (const code of facilityProducts(row.productCodes)) add('product', code);
-    add('facility', row.facilityTypeCode);
+    add('facility', row.facilityTypeCode, row);
   }
   const order: LayerNamespace[] = ['product', 'pipeline', 'facility'];
   return [...choices.values()].sort((a, b) =>
     order.indexOf(a.namespace) - order.indexOf(b.namespace) ||
     (a.code === b.code ? 0 : a.code === null ? 1 : b.code === null ? -1 : a.code < b.code ? -1 : 1));
+}
+export function facilityGroups(choices: readonly LayerChoice[]) {
+  const groups = new Map<string | null, { code: string | null; label: string | null; types: LayerChoice[]; stations: LayerChoice[] }>();
+  for (const choice of choices) {
+    if (!choice.facility) continue;
+    const category = choice.facility.facilityCategory;
+    const code = category?.code ?? null;
+    const group = groups.get(code) ?? { code, label: category?.label ?? null, types: [], stations: [] };
+    (choice.facility.station ? group.stations : group.types).push(choice);
+    groups.set(code, group);
+  }
+  return [...groups.values()].sort((a, b) => a.code === b.code ? 0 : a.code === null ? 1 : b.code === null ? -1 : a.code.localeCompare(b.code));
+}
+export function facilityTypeLabel(row: FacilityClassification) {
+  return row.facilityTypeLabel + (row.facilityTypeCode ? ' (' + row.facilityTypeCode + ')' : '');
 }
 export function pipelineVisible(row: PipelineClassification, excluded: ReadonlySet<string>): boolean {
   return !excluded.has(layerKey('product', row.productCode)) && !excluded.has(layerKey('pipeline', row.pipelineTypeCode));

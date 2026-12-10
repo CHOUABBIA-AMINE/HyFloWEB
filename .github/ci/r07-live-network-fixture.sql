@@ -29,9 +29,9 @@ INSERT INTO T_30_01_06 (F_01, F_04, F_08, F_09, F_10)
 SET @alpha = LAST_INSERT_ID();
 INSERT INTO T_30_01_06 (F_01, F_04, F_08, F_09, F_10)
     VALUES ('R07_BETA', 'R07 Beta', @company, @system_type, @operating);
-INSERT INTO T_30_02_01 (F_01, F_04, F_05) VALUES ('STATION', 'Station', TRUE);
+INSERT INTO T_30_02_01 (F_01, F_04, F_05, A_01) VALUES ('STATION', 'Station', TRUE, 0);
 SET @station_type = LAST_INSERT_ID();
-INSERT INTO T_30_02_01 (F_01, F_04, F_05) VALUES ('TERMINAL', 'Terminal', TRUE);
+INSERT INTO T_30_02_01 (F_01, F_04, F_05, A_01) VALUES ('TERMINAL', 'Terminal', TRUE, 0);
 SET @terminal_type = LAST_INSERT_ID();
 INSERT INTO T_30_02_03 (F_01, F_04, F_05) VALUES ('R07_IN_SERVICE', 'Synthetic in service', TRUE);
 SET @asset_status = LAST_INSERT_ID();

@@ -10,7 +10,7 @@ import Remove from '@mui/icons-material/Remove';
 import FitScreen from '@mui/icons-material/FitScreen';
 import { CompanyMapBasemap } from './CompanyMapBasemap';
 import type { Translate } from './i18n';
-import { facilityProductBorder, facilityProductLabels, facilitySymbol, productLabel, typeLabel,
+import { facilityProductBorder, facilityProductLabels, facilitySymbol, facilityTypeLabel, defaultGeographicLayers, type GeographicLayers, type GeographicPoint, productLabel, typeLabel,
   statusPatterns, statusLabel, type MapToolbarPanel, type FacilityClassification } from './companyMapLayerRules';
 import { inMapRegion, mapRegionInvalid, regionalBounds, regionalCenter, regionalLinePositions,
   regionalMaxZoom, regionalMinimumZoom } from './regionalMapCamera';
@@ -185,7 +185,7 @@ async function readLayer<T>(name: string, signal: AbortSignal): Promise<T> {
   return data;
 }
 
-export function NetworkGisMap({ route, facilities = noFacilities, selected, selectedFacility, onSelect, onInspectFacility, company = false, landing = false, landingBasemapAvailable = false, t, children, landingControls, landingSearch, onLandingHit, landingPanel, onLandingPanelToggle, onLandingDismiss }: {
+export function NetworkGisMap({ route, facilities = noFacilities, selected, selectedFacility, onSelect, onInspectFacility, company = false, landing = false, landingBasemapAvailable = false, places: geographicPoints = [], geographic = defaultGeographicLayers, t, children, landingControls, landingSearch, onLandingHit, landingPanel, onLandingPanelToggle, onLandingDismiss }: {
   company?: boolean;
   landing?: boolean;
   children?: ReactNode;
@@ -196,6 +196,8 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
   onLandingPanelToggle?: (panel: MapToolbarPanel) => void;
   onLandingDismiss?: () => void;
   landingBasemapAvailable?: boolean;
+  places?: GeographicPoint[];
+  geographic?: GeographicLayers;
   route: RouteLines;
   facilities?: FacilityMarker[];
   selected?: string;
@@ -222,6 +224,9 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
   const retryLayers = useRef<(() => void) | null>(null);
   const fitPositions = useRef<((positions: Position[]) => void) | null>(null);
   const updateNetwork = useRef<((route: RouteLines, facilities: FacilityMarker[]) => void) | null>(null);
+  const refreshPlaces = useRef<(() => void) | null>(null);
+  const geographicRef = useRef({ geographicPoints, geographic });
+  geographicRef.current = { geographicPoints, geographic };
   const data = useRef({ route, facilities });
   data.current = { route, facilities };
   const [visibility, setVisibility] = useState(defaultVisibility);
@@ -364,36 +369,75 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
           const viewport = instance.getBounds();
           const occupied: Array<{ x: number; y: number }> = [];
           const towns = places?.features ?? [];
-          const ordered = landing ? [...towns].sort((a, b) =>
-            Number(b.properties.ADM0CAP === 1) - Number(a.properties.ADM0CAP === 1) ||
-            a.properties.SCALERANK - b.properties.SCALERANK) : towns;
           const zoom = instance.getZoom();
-          for (const { geometry, properties } of ordered) {
+          const { geographicPoints, geographic } = geographicRef.current;
+          const normalize = (name: string) => name.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+          const aliases = (name: string) => {
+            const key = normalize(name);
+            if (['algiers', 'alger', 'الجزائر'].includes(key)) return 'algiers';
+            if (['oran', 'وهران'].includes(key)) return 'oran';
+            return key;
+          };
+          const near = (a: [number, number], b: [number, number]) => {
+            const rad = Math.PI / 180;
+            const h = Math.sin((a[1] - b[1]) * rad / 2) ** 2 +
+              Math.cos(a[1] * rad) * Math.cos(b[1] * rad) * Math.sin((a[0] - b[0]) * rad / 2) ** 2;
+            return 12742 * Math.asin(Math.min(1, Math.sqrt(h))) <= 5;
+          };
+          type Candidate = { at: [number, number]; label: string; capital: boolean; rank: number; point?: GeographicPoint };
+          const staticTowns: Candidate[] = towns.map(({ geometry, properties }) => ({
+            at: [geometry.coordinates[0], geometry.coordinates[1]], label: properties.NAME,
+            capital: properties.ADM0CAP === 1, rank: properties.SCALERANK,
+          }));
+          const recorded: Candidate[] = [];
+          const suppressed = new Set<Candidate>();
+          if (landing) for (const point of geographicPoints) {
+            const city = point.kind === 'CITY';
+            if (!(city ? geographic.cities : geographic.zones)) continue;
+            const at: [number, number] = [point.location.longitudeDeg, point.location.latitudeDeg];
+            if (!inMapRegion(at) || !viewport.contains(at)) continue;
+            const matches = city ? staticTowns.filter(town => aliases(town.label) === aliases(point.label) && near(town.at, at)) : [];
+            const capital = matches.some(town => town.capital);
+            if (!capital && zoom < (city ? 5 : 7)) continue;
+            matches.forEach(town => suppressed.add(town));
+            recorded.push({ at, label: point.label, capital, rank: 0, point });
+          }
+          const rankLimit = zoom < 5 ? 3 : landing && zoom < 7 ? 5 : 10;
+          const eligible = (!landing || geographic.cities ? staticTowns : []).filter(town =>
+            !suppressed.has(town) && ((landing && town.capital) || town.rank <= rankLimit));
+          const ordered = landing ? [...recorded, ...eligible].sort((a, b) =>
+            Number(b.capital) - Number(a.capital) || Number(!!b.point) - Number(!!a.point) ||
+            (a.point && b.point ? Number(a.point.kind === 'INTEREST_ZONE') - Number(b.point.kind === 'INTEREST_ZONE') ||
+              b.point.priority - a.point.priority || (BigInt(a.point.pointId) < BigInt(b.point.pointId) ? -1 : 1) :
+              a.rank - b.rank || a.label.localeCompare(b.label))) : eligible;
+          for (const candidate of ordered) {
             if (labels.length >= 18) break;
-            const at: [number, number] = [geometry.coordinates[0], geometry.coordinates[1]];
+            const { at, capital, rank, label } = candidate;
             if (!viewport.contains(at)) continue;
-            const capital = properties.ADM0CAP === 1;
-            const rankLimit = zoom < 5 ? 3 : landing && zoom < 7 ? 5 : 10;
-            if (!(landing && capital) && properties.SCALERANK > rankLimit) continue;
             const point = instance.project(at);
-            if (occupied.some((other) => Math.abs(point.x - other.x) < 90 && Math.abs(point.y - other.y) < 24)) continue;
+            if (occupied.some(other => Math.abs(point.x - other.x) < 90 && Math.abs(point.y - other.y) < 24)) continue;
             occupied.push(point);
             const element = document.createElement('span');
             element.className = 'gis-place';
             if (landing) {
               element.dataset.capital = String(capital);
-              element.dataset.scaleRank = String(properties.SCALERANK);
+              element.dataset.scaleRank = String(rank);
+              if (candidate.point) {
+                element.dataset.pointId = candidate.point.pointId;
+                element.dataset.placeKind = candidate.point.kind;
+              }
               const symbol = document.createElement('span');
               symbol.className = 'company-place-symbol';
-              symbol.textContent = capital ? '★' : '●';
+              symbol.textContent = capital ? '★' : candidate.point?.kind === 'INTEREST_ZONE' ? '◆' : '●';
               symbol.setAttribute('aria-hidden', 'true');
               const name = document.createElement('bdi');
-              name.textContent = properties.NAME;
+              name.textContent = label;
               element.append(symbol, name);
-            } else element.textContent = properties.NAME;
+            } else element.textContent = label;
             labels.push(new Marker({ element }).setLngLat(at).addTo(instance));
           }
         };
+        refreshPlaces.current = showPlaces;
         const loadBasemap = async () => {
           layers?.abort();
           const request = new AbortController();
@@ -666,7 +710,7 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
               element.dataset.facilityKind = facility.kind;
               if (href) element.setAttribute('href', href);
               else if (!landing) element.setAttribute('role', 'img');
-              const kindLabel = facility.kind === 'facility' ? facilityLabel : facility.kind === 'station' ? stationLabel : terminalLabel;
+              const kindLabel = facility.kind === 'facility' ? translateRef.current('sharedMapFacility') : facility.kind === 'station' ? stationLabel : terminalLabel;
               element.setAttribute('aria-label', kindLabel + ': ' + facility.label);
               const symbol = document.createElement('span');
               symbol.className = 'gis-facility-symbol' + (facility.kind === 'terminal' ? ' gis-facility-terminal' : '');
@@ -676,8 +720,8 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
               element.append(symbol, name);
               if (landing && facility.classification) {
                 const tr = translateRef.current;
-                const { facilityTypeCode, productCodes } = facility.classification;
-                const presentation = facilitySymbol(facilityTypeCode);
+                const { productCodes } = facility.classification;
+                const presentation = facilitySymbol(facility.classification.markerKind);
                 symbol.dataset.symbol = presentation.kind;
                 symbol.classList.add('company-classified-symbol');
                 symbol.style.background = facilityProductBorder(productCodes);
@@ -686,7 +730,7 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
                 symbol.append(glyph);
                 const details = document.createElement('bdi');
                 details.className = 'company-facility-classification';
-                details.textContent = typeLabel('facility', facilityTypeCode, tr) + ' · ' +
+                details.textContent = facilityTypeLabel(facility.classification) + ' · ' +
                   facilityProductLabels(facility.classification, tr);
                 element.append(details);
                 element.setAttribute('aria-label', kindLabel + ': ' + facility.label + ' · ' + details.textContent);
@@ -741,14 +785,20 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
       retryLayers.current = null;
       fitPositions.current = null;
       updateNetwork.current = null;
+      refreshPlaces.current = null;
     };
-  }, [attempt, selectable, navigate, metresLabel, kilometresLabel, scaleLabel, stationLabel, terminalLabel, facilityLabel, landing]);
+  }, [attempt, selectable, navigate, landing ? '' : metresLabel, landing ? '' : kilometresLabel, landing ? '' : scaleLabel,
+    landing ? '' : stationLabel, landing ? '' : terminalLabel, landing ? '' : facilityLabel, landing]);
 
   useEffect(() => {
     if (landing && !landingBasemapAvailable) switchBasemap.current?.('standard');
   }, [landing, landingBasemapAvailable]);
 
-  useEffect(() => { if (ready) updateNetwork.current?.(route, facilities); }, [route, facilities, ready]);
+  useEffect(() => { if (ready) updateNetwork.current?.(route, facilities); }, [route, facilities, ready, t]);
+  useEffect(() => { if (ready && landing) refreshPlaces.current?.(); }, [geographicPoints, geographic, ready, landing]);
+  useEffect(() => {
+    if (ready && landing) host.current?.querySelector('.maplibregl-ctrl-scale')?.setAttribute('aria-label', scaleLabel);
+  }, [ready, landing, scaleLabel]);
 
   useEffect(() => {
     visibilityRef.current = visibility;
