@@ -689,7 +689,8 @@ test('@giscompany real company GIS, multi-page membership and revocation', async
   console.log('R07.4.5 live company workload', { mode, pipelines: 52, systems: 22, facilities: 53, displayed: 51, omitted: 1, seen, peak, decodedGeometryBodyBytes: geometryBytes, resourceTiming: timing, usableMs, finalMs: Date.now() - started });
   const filter = page.getByRole('combobox', { name: 'Represented pipeline systems' });
   await expect(filter.locator('option')).toHaveCount(23);
-  await filter.selectOption({ label: 'R07 Beta' });
+  const [betaScopeId] = await filter.selectOption({ label: 'R07 Beta' });
+  expect(betaScopeId).toMatch(/^pipeline-system:[1-9][0-9]*$/);
   await expect(map.getByRole('link', { name: 'Station: R07 station' })).toHaveCount(1);
   const pipeline = page.getByRole('combobox', { name: 'Pipeline', exact: true });
   const [selectedPipelineId] = await pipeline.selectOption({ label: 'R0745 pipeline 1' });
@@ -722,11 +723,31 @@ test('@giscompany real company GIS, multi-page membership and revocation', async
   await expect(page.getByRole('region', { name: 'Longitudinal elevation profile', exact: true }).getByRole('heading', { name: 'R0745 pipeline 1', exact: true })).toBeVisible();
   await page.goBack();
   await page.goBack();
+  // Returning from the detail and elevation routes remounts the guarded company map.
+  // Its renderer replaces marker elements while the geometry batch is still arriving.
+  // Wait for the complete second workload, not just the first visible station marker.
+  await expect(page).toHaveURL(url => url.pathname + url.search === networkView(company.scopeId, 'map'));
+  await expect(filter).toHaveValue(betaScopeId);
+  await expect(pipeline).toHaveValue(selectedPipelineId);
+  await expect.poll(() => seen, { timeout: 20000 }).toEqual({
+    '/network/pipelines': 4, '/network/assets': 4, geometry: 104,
+  });
+  await expect.poll(() => active).toBe(0);
+  await Promise.all(geometryResponses);
+  expect(peak).toBeLessThanOrEqual(4);
   const station = map.getByRole('link', { name: 'Station: R07 station', exact: true });
-  const stationPath = new URL((await station.getAttribute('href'))!, page.url()).pathname;
-  const stationDetail = responseFor(page, '/workspace' + stationPath, 'GET');
-  await station.press('Enter');
-  const detail = await stationDetail;
+  await expect(station).toHaveCount(1);
+  await expect(station).toBeVisible();
+  const stationPath = new URL((await station.getAttribute('href'))!, page.url());
+  expect(decodeURIComponent(stationPath.pathname)).toMatch(/^\/network\/assets\/facility:[1-9][0-9]*$/);
+  expect(stationPath.search).toBe('');
+  await station.focus();
+  await expect(station).toBeFocused();
+  const [detail] = await Promise.all([
+    responseFor(page, '/workspace' + stationPath.pathname, 'GET'),
+    page.keyboard.press('Enter'),
+  ]);
+  await expect(page).toHaveURL(url => url.pathname === stationPath.pathname && url.search === '');
   assertSharedMapResponse(detail);
   const stationPayload = await detail.json();
   const stationSystems = stationPayload.systemContexts.map((row: { scopeId: string; label: string }) => row.scopeId);
