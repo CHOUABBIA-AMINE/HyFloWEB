@@ -794,7 +794,10 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
     if (landing && !landingBasemapAvailable) switchBasemap.current?.('standard');
   }, [landing, landingBasemapAvailable]);
 
-  useEffect(() => { if (ready) updateNetwork.current?.(route, facilities); }, [route, facilities, ready, t]);
+  // The translator function is recreated on App renders; do not replace focused
+  // markers on session/parent renders. Landing labels refresh only on a real locale change.
+  const landingMarkerLocale = landing ? facilityLabel : '';
+  useEffect(() => { if (ready) updateNetwork.current?.(route, facilities); }, [route, facilities, ready, landingMarkerLocale]);
   useEffect(() => { if (ready && landing) refreshPlaces.current?.(); }, [geographicPoints, geographic, ready, landing]);
   useEffect(() => {
     if (ready && landing) host.current?.querySelector('.maplibregl-ctrl-scale')?.setAttribute('aria-label', scaleLabel);

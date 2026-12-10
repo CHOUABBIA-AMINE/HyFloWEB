@@ -231,7 +231,10 @@ const user = '/v1/identity/users/' + account.id;
 await admin(user + '/credential/initialize?companyId=' + company, 204, 'POST', {
   password: process.env.HYFLO_P104D_CURATOR_PASSWORD, reason,
 });
-await admin(user + '/activate?companyId=' + company, 204, 'POST', { reason });
+const activated = await admin(user + '/activate?companyId=' + company, 200, 'POST', { reason });
+if (activated.id !== account.id || activated.userStatusCode !== 'ACTIVE' || activated.userTypeCode !== 'HUMAN') {
+  throw new Error('Synthetic curator activation did not return the active HUMAN account');
+}
 const role = await admin('/v1/platform/roles', 201, 'POST', {
   code: 'P104D_CURATOR', displayName: 'Synthetic map curator', platformRole: true, reason,
 });
