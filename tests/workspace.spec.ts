@@ -1006,15 +1006,25 @@ test('fits the system and selects a route from the geographic layer or keyboard'
   const center = await routeCenter();
   await canvas.click({ position: { x: center.x, y: center.y + 12 } });
   await expect(choosePipeline(page)).toHaveValue(westPipeline.pipelineId);
-  const settings = map.getByText('Map settings', { exact: true });
+  // The scoped settings are siblings of the geographic canvas region,
+  // inside the System route map panel, not descendants of the map host.
+  const systemMap = page.getByRole('region', { name: 'System route map', exact: true });
+  const settings = systemMap.getByText('Map settings', { exact: true });
   await settings.click();
-  const routes = map.getByRole('checkbox', { name: 'Pipeline routes', exact: true });
+  const routes = systemMap.getByRole('checkbox', { name: 'Pipeline routes', exact: true });
+  await expect(routes).toBeChecked();
+  const visibleCenter = await routeCenter();
   await routes.uncheck();
+  await expect(routes).not.toBeChecked();
+  await expect(map).toHaveAttribute('data-hidden-layers', /\bpipelines\b/);
   await expect(ends.first()).toBeHidden();
-  await canvas.click({ position: center });
+  await canvas.click({ position: visibleCenter });
   await expect(choosePipeline(page)).toHaveValue(westPipeline.pipelineId);
   await routes.check();
+  await expect(routes).toBeChecked();
+  await expect(map).not.toHaveAttribute('data-hidden-layers', /\bpipelines\b/);
   await expect(ends.first()).toBeVisible();
+  await expect(map.locator(`.gis-endpoint[data-pipeline-id="${westPipeline.pipelineId}"]`).first()).toHaveClass(/gis-endpoint-selected/);
   await settings.click();
   const restoredCenter = await routeCenter();
   await canvas.click({ position: { x: restoredCenter.x, y: restoredCenter.y + 4 } });
