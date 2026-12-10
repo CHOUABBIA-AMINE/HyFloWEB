@@ -155,9 +155,10 @@ npx --no-install playwright test --config playwright.live.config.ts --grep '@r07
 # Reuse the explicitly configured ordinary R07 company role only in this disposable database.
 set_company_permissions() {
   local mode=$1
-  local overview=FALSE network=FALSE
+  local overview=FALSE network=FALSE base_network=TRUE
   case "$mode" in
     ordinary) ;;
+    map_only) base_network=FALSE ;;
     overview|revoke) overview=TRUE ;;
     network) network=TRUE ;;
     both) overview=TRUE; network=TRUE ;;
@@ -171,15 +172,16 @@ SET @role = (SELECT r.F_00 FROM T_10_01_15 g
     JOIN T_10_01_08 u ON u.F_00 = g.F_08
     WHERE u.F_01 = 'r02-smoke' AND r.F_04 = FALSE AND g.F_03 IS NULL);
 DELETE rp FROM T_10_01_14 rp JOIN T_10_01_09 p ON p.F_00 = rp.F_02
- WHERE rp.F_01 = @role AND p.F_01 IN ('overview-inventory.global-read', 'network.global-read');
+ WHERE rp.F_01 = @role AND p.F_01 IN ('overview-inventory.global-read', 'network.global-read', 'network.read');
 INSERT INTO T_10_01_14 (F_01, F_02)
  SELECT @role, F_00 FROM T_10_01_09
  WHERE (F_01 = 'overview-inventory.global-read' AND $overview)
-    OR (F_01 = 'network.global-read' AND $network);
+    OR (F_01 = 'network.global-read' AND $network)
+    OR (F_01 = 'network.read' AND $base_network);
 COMMIT;
 SQL
 }
-set_company_permissions ordinary
+set_company_permissions map_only
 p101_fixture_ids=$(MYSQL_PWD="$db_password" docker exec -i --env MYSQL_PWD "$mysql_id" \
   mysql --protocol=tcp --host=127.0.0.1 --user=hyflo_r02 --database=hyflo_r02 --batch --skip-column-names \
   < .github/ci/p101-live-company-map-fixture.sql)
@@ -192,7 +194,7 @@ HYFLO_P101_FIXTURE_IDS="$p101_fixture_ids" HYFLO_P104_MODE=allowed \
 (
   for (( attempt=0; attempt<600; attempt++ )); do
     if [[ -f "$scratch_dir/p104-revocation.request" ]]; then
-      set_company_permissions ordinary
+      set_company_permissions map_only
       touch "$scratch_dir/p104-revocation.done"
       exit 0
     fi
@@ -277,7 +279,7 @@ set_company_permissions network
 (
   for (( attempt=0; attempt<600; attempt++ )); do
     if [[ -f "$scratch_dir/gis-revocation.request" ]]; then
-      set_company_permissions ordinary
+      set_company_permissions map_only
       touch "$scratch_dir/gis-revocation.done"
       exit 0
     fi

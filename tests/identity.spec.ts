@@ -6,6 +6,7 @@ const emptyScopes = { items: [], nextAfterId: null };
 
 test.beforeEach(async ({ page }) => {
   await page.route(scopePath, (route) => route.fulfill({ json: emptyScopes }));
+  await page.route('**/hyflo/api/v1/workspace/overview/inventory*', route => route.fulfill({ json: emptyScopes }));
   await page.route('**/hyflo/api/v1/me/company-operating-scopes*', route => route.fulfill({ json: emptyScopes }));
 });
 
@@ -60,7 +61,7 @@ test('uses the API profile, rotates the session and revokes the current session 
   await expect(page.getByText('qa@example.test')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Account' })).toHaveText('QA');
   await expect(page.getByRole('combobox', { name: 'Operating scope' })).toHaveCount(0);
-  await expect(page.getByRole('navigation').getByText('Network')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Network', exact: true })).toBeVisible();
   expect(await page.evaluate(() => ({
     session: JSON.stringify(sessionStorage), local: JSON.stringify(localStorage),
   }))).toEqual({ session: '{"hyflow-locale":"en"}', local: '{}' });
@@ -101,7 +102,7 @@ async function mockScopeSession(page: Page) {
 const picker = (page: Page) => page.getByRole('combobox', { name: 'Operating scope' });
 const scopeItem = (id: string, label: string) => ({ scopeId: 'pipeline-system:' + id, label });
 
-test('loads the authorized register and switches the workspace using server IDs', async ({ page }) => {
+test('loads the authorized register only on entry and pages opaque server IDs', async ({ page }) => {
   await mockScopeSession(page);
   let releaseFirst!: () => void;
   const first = new Promise<void>((resolve) => { releaseFirst = resolve; });
@@ -109,7 +110,9 @@ test('loads the authorized register and switches the workspace using server IDs'
   const id = (offset: number) => String(start + BigInt(offset));
   const items = Array.from({ length: 100 }, (_, i) => scopeItem(id(i), 'Pipeline system ' + (i + 1)));
   const additional = scopeItem(id(100), 'Another authorized system');
+  let discoveryReads = 0;
   await page.route(scopePath, async (route) => {
+    discoveryReads++;
     expect(route.request().method()).toBe('GET');
     expect(route.request().headers().authorization).toBe('Bearer fixture-access-1');
     expect(new URL(route.request().url()).port).toBe('4174');
@@ -125,38 +128,33 @@ test('loads the authorized register and switches the workspace using server IDs'
 
   await page.goto('/overview');
   await signIn(page);
+  await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible();
+  expect(discoveryReads).toBe(0);
+  await page.getByRole('link', { name: 'Operating scopes' }).click();
   await expect(page.getByRole('status')).toHaveText('Loading operating scopes…');
   await expect(picker(page)).toHaveCount(0);
   releaseFirst();
-  await expect(picker(page)).toHaveValue('');
-  const overview = page.locator('main .page-context');
-  await picker(page).selectOption(items[0].scopeId);
-  await expect(overview).toHaveText(items[0].label);
-  await picker(page).selectOption(items[1].scopeId);
-  await expect(overview).toHaveText(items[1].label);
-
-  await page.getByRole('link', { name: 'Operating scopes' }).click();
   await expect(page.getByRole('rowheader', { name: items[0].label, exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Load more scopes' }).click();
   await expect(page.getByRole('rowheader', { name: additional.label })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Load more scopes' })).toHaveCount(0);
-  await picker(page).selectOption(additional.scopeId);
+  await expect(picker(page)).toHaveCount(0);
   await page.getByRole('link', { name: 'Overview' }).click();
-  await expect(overview).toHaveText(additional.label);
-  await expect(overview.getByText(items[0].label, { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible();
+  expect(discoveryReads).toBe(2);
 });
 
-test('retries an unavailable scope read and selects a sole result', async ({ page }) => {
+test('retries an unavailable scope register without selecting a sole result', async ({ page }) => {
   await mockScopeSession(page);
   const sole = scopeItem('20', 'Authorized system');
   await page.route(scopePath, (route) => route.fulfill({ json: { items: [sole], nextAfterId: null } }));
   await page.route(scopePath, (route) => route.fulfill({ status: 503 }), { times: 1 });
-  await page.goto('/overview');
+  await page.goto('/administration');
   await signIn(page);
   await expect(page.getByRole('alert')).toHaveText('Operating scopes could not be loaded.');
   await page.getByRole('button', { name: 'Retry' }).click();
-  await expect(picker(page)).toHaveValue(sole.scopeId);
-  await expect(page.locator('main .page-context')).toHaveText(sole.label);
+  await expect(page.getByRole('rowheader', { name: sole.label })).toBeVisible();
+  await expect(picker(page)).toHaveCount(0);
 });
 
 test('clears scope context on reload and ignores a superseded continuation', async ({ page }) => {
@@ -184,7 +182,7 @@ test('clears scope context on reload and ignores a superseded continuation', asy
   });
   await page.goto('/administration');
   await signIn(page);
-  await picker(page).selectOption(initial.scopeId);
+  await expect(page.getByRole('rowheader', { name: initial.label })).toBeVisible();
   const requested = page.waitForRequest((request) => new URL(request.url()).searchParams.get('afterId') === '30');
   await page.getByRole('button', { name: 'Load more scopes' }).click();
   await requested;
@@ -212,7 +210,7 @@ test('uses one session refresh for scope authentication and reports a denied ret
     expect(route.request().headers().authorization).toBe('Bearer fixture-access-' + reads);
     return route.fulfill({ status: reads === 1 ? 401 : 403 });
   });
-  await page.goto('/overview');
+  await page.goto('/administration');
   await signIn(page);
   await expect(page.getByRole('alert')).toHaveText('Access to operating scopes was denied.');
   expect(refreshes).toBe(1);
@@ -230,12 +228,11 @@ test('paginates companies independently and preserves a system with the same num
   });
   await page.goto('/administration');
   await signIn(page);
-  await expect(picker(page).locator('option[value="pipeline-system:10"]')).toHaveCount(1);
-  await expect(picker(page).locator('option[value="company:10"]')).toHaveCount(1);
+  await expect(page.getByRole('rowheader', { name: /System ten|Authorized system/ })).toHaveCount(1);
+  await expect(page.getByRole('rowheader', { name: 'Company ten' })).toHaveCount(1);
   await page.getByRole('button', { name: 'Load more companies' }).click();
   await expect(page.getByRole('rowheader', { name: 'Second company' })).toBeVisible();
-  await picker(page).selectOption('company:11');
-  await expect(picker(page)).toHaveValue('company:11');
+  await expect(picker(page)).toHaveCount(0);
 });
 
 for (const [label, bad] of [
@@ -250,9 +247,9 @@ for (const [label, bad] of [
     await page.goto('/administration');
     await signIn(page);
     await expect(page.getByRole('alert')).toHaveText('Operating scopes could not be loaded.');
-    await expect(picker(page).locator('option[value="pipeline-system:10"]')).toHaveCount(1);
-    await expect(picker(page).locator('option[value^="company:"]')).toHaveCount(0);
-    await expect(picker(page)).toHaveValue('');
+    await expect(page.getByRole('rowheader', { name: /System ten|Authorized system/ })).toHaveCount(1);
+    await expect(page.getByRole('rowheader', { name: 'Invalid' })).toHaveCount(0);
+    await expect(picker(page)).toHaveCount(0);
   });
 }
 
@@ -266,6 +263,6 @@ test('rejects a repeated company cursor and keeps the verified system', async ({
   await signIn(page);
   await page.getByRole('button', { name: 'Load more companies' }).click();
   await expect(page.getByRole('alert')).toHaveText('Operating scopes could not be loaded.');
-  await expect(picker(page).locator('option[value="pipeline-system:10"]')).toHaveCount(1);
-  await expect(picker(page).locator('option[value="company:10"]')).toHaveCount(1);
+  await expect(page.getByRole('rowheader', { name: /System ten|Authorized system/ })).toHaveCount(1);
+  await expect(page.getByRole('rowheader', { name: 'Company ten' })).toHaveCount(1);
 });

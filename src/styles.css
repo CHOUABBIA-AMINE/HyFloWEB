@@ -87,7 +87,6 @@ svg { flex: none; }
 .picker select { appearance: none; color: var(--ink); background: white; border: 1px solid var(--border); border-radius: .5rem; min-block-size: 38px; max-inline-size: 100%; padding: .32rem 1.65rem .32rem .65rem; padding-inline-start: .65rem; padding-inline-end: 1.65rem; font-size: .87rem; }
 .picker svg { position: absolute; inset-inline-end: .48rem; color: var(--muted); pointer-events: none; }
 
-.scope-picker select { max-inline-size: min(14rem, 31vw); text-overflow: ellipsis; }
 .scope-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem; margin-block: .85rem; }
 
 .sidebar { background: var(--rail); color: var(--rail-text); }
@@ -612,3 +611,7 @@ tbody th { font-weight: 600; }
 .company-map-frame :is(.company-map-layers, .company-map-basemap, .company-map-search) { position: static; }
 .company-map-frame :is(.company-layer-panel, .company-basemap-panel, .company-search-panel) { max-inline-size: calc(100vw - 1.5rem); }
 .company-map-frame .company-map-hover-label { max-inline-size: min(26rem, calc(100vw - 2rem)); white-space: normal; overflow-wrap: anywhere; }
+
+.workspace-resource-list { display: grid; gap: .75rem; list-style: none; padding: 1rem; }
+.workspace-resource-list li { display: flex; flex-wrap: wrap; gap: .5rem 1rem; justify-content: space-between; }
+.workspace-inventory-blocks { display: grid; gap: 1.5rem; }

@@ -9,7 +9,7 @@ import Notifications from '@mui/icons-material/Notifications';
 import People from '@mui/icons-material/People';
 import Speed from '@mui/icons-material/Speed';
 import { useId, type ComponentType } from 'react';
-import { matchPath, NavLink, useLocation } from 'react-router';
+import { matchPath, NavLink } from 'react-router';
 
 import { companyMapPath } from './ApiCompanyMap';
 import type { Message, Translate } from './i18n';
@@ -50,23 +50,15 @@ export function activeGroup(pathname: string) {
   ))?.id;
 }
 
-export function Navigation({ demoMode, hasScope, companyScope, companyOverview, companyNetwork, t, expanded, onToggle, onNavigate }: {
+export function Navigation({ demoMode, t, expanded, onToggle, onNavigate }: {
   demoMode: boolean;
-  hasScope: boolean;
-  companyScope?: boolean;
-  companyOverview?: boolean;
-  companyNetwork?: boolean;
   t: Translate;
   expanded?: string;
   onToggle: (id: string) => void;
   onNavigate?: () => void;
 }) {
   const menuId = useId();
-  const onLanding = !!matchPath(companyMapPath, useLocation().pathname);
-  const visibleEntries = demoMode ? entries : apiEntries.filter((entry) =>
-    entry.label === 'sharedMapTitle' || entry.label === 'scopeRegister' ||
-    (companyScope ? ((companyOverview || onLanding) && entry.label === 'overview') ||
-      (companyNetwork && entry.label === 'network') : hasScope || entry.label === 'overview'));
+  const visibleEntries = demoMode ? entries : apiEntries;
   function destination({ path, label, icon: ItemIcon, end }: Destination) {
     return (
       <NavLink key={path} className="nav-item" to={path} end={end} onClick={onNavigate} aria-label={t(label)} title={t(label)}>
@@ -89,7 +81,7 @@ export function Navigation({ demoMode, hasScope, companyScope, companyOverview, 
               aria-label={t(label)} title={t(label)} onClick={() => onToggle(id)}>
               <GroupIcon className="nav-icon" aria-hidden /><span>{t(label)}</span><ExpandMore className="nav-chevron" aria-hidden />
             </button>
-            <div className="nav-children" id={controls} hidden={!open}>{children.map(item => destination(companyScope && item.path === '/network' ? { ...item, path: '/network', label: 'networkMap' } : item))}</div>
+            <div className="nav-children" id={controls} hidden={!open}>{children.map(destination)}</div>
           </div>
         );
       })}

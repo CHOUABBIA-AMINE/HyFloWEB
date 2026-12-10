@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 
-import { IdentityApiError } from './identityApi';
 import type { Translate } from './i18n';
 import { NetworkElevationProfile, SystemElevationProfiles } from './NetworkElevationProfile';
 import { geographicRouteLines, routeReference } from './NetworkMap';
@@ -10,11 +9,13 @@ import { useScopedSystemGeometry } from './useScopedSystemGeometry';
 import { NetworkSchematic } from './NetworkSchematic';
 import { useScopedRead } from './useScopedRead';
 import {
-  appendAssetPage, decodeAssetDetail, decodeAssetPage, decodeSchematic, decodeInventory,
+  appendAssetPage, decodeAssetPage, decodeSchematic,
   appendPipelinePage, decodePipelinePage, decodeRouteGeometry,
   facilityId, scopedPath, type PublishedRevision, type RouteGeometry,
+  appendWorkspacePage, decodeWorkspaceAsset, decodeWorkspaceContexts, decodeWorkspaceGeometry,
+  decodeWorkspaceInventory, workspaceAssetPath, workspaceContextId, workspaceGeometryPath, workspacePagePath,
 } from './workspaceApi';
-import { InventoryRow, OperatingScopeStatus, useWorkspace } from './Workspaces';
+import { InventoryRow, useWorkspace } from './Workspaces';
 
 function assetLink(id: string) {
   return '/network/assets/' + encodeURIComponent(id);
@@ -36,6 +37,8 @@ function networkHistory(state: unknown) {
     facility: 'facility' in state && typeof state.facility === 'string' && facilityId.test(state.facility) ? state.facility : undefined,
     profileMode: 'profileMode' in state && (state.profileMode === 'system' || state.profileMode === 'pipeline') ? state.profileMode : undefined,
     fromSchematic: 'fromSchematic' in state && state.fromSchematic === true,
+    assetRegister: 'assetRegister' in state && (state.assetRegister === '/network/assets' || state.assetRegister === '/engineering')
+      ? state.assetRegister : undefined,
   };
 }
 
@@ -45,15 +48,10 @@ function pipelineHistory(state: unknown) {
 }
 
 function WorkspacePage({ title, children, mapFirst = false }: { title: string; children: ReactNode; mapFirst?: boolean }) {
-  const { operatingScopes } = useWorkspace();
-  const selected = operatingScopes?.selected;
   return (
     <div className={mapFirst ? "page page-wide network-map-page" : "page"}>
-      <header className="page-header">
-        {selected && <p className="page-context"><bdi>{selected.label}</bdi></p>}
-        <h1>{title}</h1>
-      </header>
-      {selected ? children : <OperatingScopeStatus />}
+      <header className="page-header"><h1>{title}</h1></header>
+      {children}
     </div>
   );
 }
@@ -84,23 +82,55 @@ function RevisionReference({ revision }: { revision: PublishedRevision | null })
   );
 }
 
-// A generic protected-read denial cannot distinguish revoked company authority
-// from hidden resource existence. Invalidate the whole company selection.
-function useNetworkRead() {
-  const { operatingScopes, readWorkspace } = useWorkspace();
-  const scope = operatingScopes?.selectedId;
-  const invalidate = operatingScopes?.invalidateCompany;
-  const guarded = useCallback(async (path: string, signal: AbortSignal) => {
-    try {
-      if (!readWorkspace) throw new Error('Workspace unavailable');
-      return await readWorkspace(path, signal);
-    } catch (error) {
-      if (!signal.aborted && scope?.startsWith('company:') && error instanceof IdentityApiError &&
-          [401, 403].includes(error.status)) invalidate?.(scope);
-      throw error;
-    }
-  }, [readWorkspace, scope, invalidate]);
-  return readWorkspace ? guarded : undefined;
+function contextFromQuery(search: string): string | null | undefined {
+  const values = new URLSearchParams(search).getAll('context');
+  if (!values.length) return undefined;
+  if (values.length !== 1) return null;
+  try { return workspaceContextId(values[0]); } catch { return null; }
+}
+
+function resourceLink(path: string, context: string, view?: string) {
+  return path + '?' + new URLSearchParams({ context, ...(view ? { view } : {}) });
+}
+
+function networkLink(context: string, view: string) {
+  return resourceLink('/network', context, view);
+}
+
+function useWorkspacePage<T extends { items: { contextId: string; label: string }[]; nextAfterId: string | null }>(
+  path: '/workspace/network/contexts' | '/workspace/overview/inventory',
+  decode: (value: unknown) => T,
+  append: (previous: T, next: T) => T,
+) {
+  const { readWorkspace } = useWorkspace();
+  const result = useScopedRead(readWorkspace, path, workspacePagePath(path), decode, append);
+  return { ...result, loadMore: () => {
+    const cursor = result.value?.nextAfterId;
+    if (cursor) result.more(workspacePagePath(path, cursor));
+  } };
+}
+
+const decodeContextPage = (value: unknown) => decodeWorkspaceContexts(value);
+const decodeInventoryPage = (value: unknown) => decodeWorkspaceInventory(value);
+
+function ResourceDirectory({ path, engineering = false }: { path: string; engineering?: boolean }) {
+  const { t } = useWorkspace();
+  const result = useWorkspacePage('/workspace/network/contexts', decodeContextPage, appendWorkspacePage);
+  const items = (result.value?.items ?? []).filter(item => !engineering || item.contextId.startsWith('pipeline-system:'));
+  return <>
+    <ReadStatus result={result} t={t} />
+    {result.value && (!items.length && !result.value.nextAfterId ? <p role="status">{t('workspaceNoResources')}</p> :
+      <ul className="panel workspace-resource-list" aria-label={t('workspaceResources')}>
+        {items.map(item => <li key={item.contextId}>
+          <Link to={resourceLink(path, item.contextId, path === '/network' && item.contextId.startsWith('company:') ? 'map' : undefined)}>
+            <bdi>{item.label}</bdi>
+          </Link>
+          <span>{t(item.contextId.startsWith('company:') ? 'companyScope' : 'systemScope')}</span>
+        </li>)}
+      </ul>)}
+    {result.value?.nextAfterId && !result.failure && <button type="button" className="secondary"
+      disabled={result.loading} onClick={result.loadMore}>{t('workspaceMoreResources')}</button>}
+  </>;
 }
 
 function ContextReferences({ contexts }: { contexts: NonNullable<RouteGeometry['systemContexts']> }) {
@@ -111,71 +141,58 @@ function ContextReferences({ contexts }: { contexts: NonNullable<RouteGeometry['
 }
 
 export function ApiOverview() {
-  const { operatingScopes, readWorkspace, language, t } = useWorkspace();
-  const selected = operatingScopes?.selected;
-  const companyDenied = selected?.kind === 'company' && !selected.overviewInventory;
-  const scopeId = companyDenied ? undefined : selected?.scopeId;
-  const inventory = useScopedRead(readWorkspace, scopeId, scopedPath('/overview/inventory', scopeId), decodeInventory);
-  const invalidate = operatingScopes?.invalidateCompany;
-  useEffect(() => {
-    if (selected?.kind === 'company' && inventory.failure === 'workspaceReadDenied') invalidate?.(selected.scopeId);
-  }, [selected, inventory.failure, invalidate]);
+  const { language, t } = useWorkspace();
+  const result = useWorkspacePage('/workspace/overview/inventory', decodeInventoryPage, appendWorkspacePage);
   return (
     <WorkspacePage title={t('overview')}>
-      {companyDenied ? <p role="alert">{t('companyOverviewDenied')}</p> : <>
-        <ReadStatus result={inventory} t={t} />
-        {inventory.value && <InventoryRow counts={inventory.value} asOfDate={inventory.value.asOfDate} language={language} t={t} />}
-      </>}
-      {selected?.kind === 'company' && selected.network &&
-        <p><Link to="/network?view=map">{t('companyOpenMap')}</Link></p>}
+      <ReadStatus result={result} t={t} />
+      {result.value && !result.value.items.length && <p role="status">{t('workspaceNoResources')}</p>}
+      <div className="workspace-inventory-blocks">
+        {result.value?.items.map(block => <InventoryRow key={block.contextId} heading={block.label}
+          counts={block} asOfDate={block.asOfDate} language={language} t={t} />)}
+      </div>
+      {result.value?.nextAfterId && !result.failure && <button type="button" className="secondary"
+        disabled={result.loading} onClick={result.loadMore}>{t('workspaceMoreResources')}</button>}
     </WorkspacePage>
   );
-}
-
-export function CompanyNetworkUnavailable() {
-  const { operatingScopes, t } = useWorkspace();
-  const selected = operatingScopes?.selected;
-  return <WorkspacePage title={t('network')}>
-    <p role="alert">
-      {t(selected?.kind === 'company' && selected.network ? 'companySystemOnly' : 'companyNetworkDenied')}
-    </p>
-    <Link to="/administration">{t('scopeRegister')}</Link>
-    {selected?.kind === 'company' && selected.overviewInventory && <p><Link to="/overview">{t('overview')}</Link></p>}
-  </WorkspacePage>;
 }
 
 export function ApiNetwork() {
-  const { t, operatingScopes } = useWorkspace();
+  const { t } = useWorkspace();
   const location = useLocation();
+  const scopeId = contextFromQuery(location.search);
+  if (!scopeId) return <WorkspacePage title={t('topology')}>
+    {scopeId === null ? <p role="alert">{t('workspaceReadDenied')}</p> : <ResourceDirectory path="/network" />}
+    <p><Link to="/network/map">{t('sharedMapTitle')}</Link></p>
+  </WorkspacePage>;
   const view = new URLSearchParams(location.search).get('view');
   const history = networkHistory(location.state);
-  const context = history?.scopeId === operatingScopes?.selectedId ? history : undefined;
-  const company = operatingScopes?.selected?.kind === 'company';
-  const routeView = view === 'elevation' ? 'elevation' : view === 'schematic' && !company ? undefined : 'map';
+  const context = history?.scopeId === scopeId ? history : undefined;
+  const company = scopeId.startsWith('company:');
+  const routeView = view === 'elevation' ? 'elevation' : view === 'map' || company ? 'map' : undefined;
   return (
     <WorkspacePage title={t('topology')} mapFirst={routeView === 'map'}>
       <nav className="network-views" aria-label={t('networkViews')}>
-        {!company && <Link className="secondary" to="/network?view=schematic" state={context} aria-current={!routeView ? 'page' : undefined}>{t('networkSchematic')}</Link>}
-        <Link className="secondary" to="/network?view=map" state={context} aria-current={routeView === 'map' ? 'page' : undefined}>{t('networkMap')}</Link>
-        {(!company || context?.pipelineId) && <Link className="secondary" to="/network?view=elevation" state={context} aria-current={view === 'elevation' ? 'page' : undefined}>{t('networkElevation')}</Link>}
-        <Link className="secondary" to="/network/assets">{t('table')}</Link>
+        {!company && <Link className="secondary" to={networkLink(scopeId, 'schematic')} state={context} aria-current={!routeView ? 'page' : undefined}>{t('networkSchematic')}</Link>}
+        <Link className="secondary" to={networkLink(scopeId, 'map')} state={context} aria-current={routeView === 'map' ? 'page' : undefined}>{t('networkMap')}</Link>
+        {(!company || context?.pipelineId) && <Link className="secondary" to={networkLink(scopeId, 'elevation')} state={context} aria-current={view === 'elevation' ? 'page' : undefined}>{t('networkElevation')}</Link>}
+        <Link className="secondary" to={resourceLink('/network/assets', scopeId)}>{t('table')}</Link>
+        <Link className="secondary" to="/network">{t('workspaceResources')}</Link>
       </nav>
-      {company && routeView === 'elevation' && !context?.pipelineId ? <p>{t('companyChoosePipeline')} <Link to="/network?view=map">{t('networkMap')}</Link></p> :
-        routeView ? <ApiNetworkRoute key={operatingScopes?.selectedId} view={routeView} /> : <ApiNetworkSchematic key={operatingScopes?.selectedId} />}
+      {company && routeView === 'elevation' && !context?.pipelineId ? <p>{t('companyChoosePipeline')} <Link to={networkLink(scopeId, 'map')}>{t('networkMap')}</Link></p> :
+        routeView ? <ApiNetworkRoute key={scopeId} scopeId={scopeId} view={routeView} /> : <ApiNetworkSchematic key={scopeId} scopeId={scopeId} />}
     </WorkspacePage>
   );
 }
 
-function ApiNetworkRoute({ view }: { view: 'map' | 'elevation' }) {
+function ApiNetworkRoute({ view, scopeId }: { view: 'map' | 'elevation'; scopeId: string }) {
   const [discovery, setDiscovery] = useState(0);
-  return <NetworkRoute key={discovery} view={view} rediscover={() => setDiscovery(value => value + 1)} />;
+  return <NetworkRoute key={discovery} scopeId={scopeId} view={view} rediscover={() => setDiscovery(value => value + 1)} />;
 }
 
-function NetworkRoute({ view, rediscover }: { view: 'map' | 'elevation'; rediscover: () => void }) {
-  const { operatingScopes, language, t } = useWorkspace();
-  const readWorkspace = useNetworkRead();
-  const scopeId = operatingScopes?.selectedId;
-  const company = operatingScopes?.selected?.kind === 'company';
+function NetworkRoute({ view, scopeId, rediscover }: { view: 'map' | 'elevation'; scopeId: string; rediscover: () => void }) {
+  const { readWorkspace, language, t } = useWorkspace();
+  const company = scopeId.startsWith('company:');
   const navigate = useNavigate();
   const rawHistory = networkHistory(useLocation().state);
   const history = rawHistory?.scopeId === scopeId ? rawHistory : undefined;
@@ -183,7 +200,7 @@ function NetworkRoute({ view, rediscover }: { view: 'map' | 'elevation'; redisco
   const requestedFacility = history?.facility;
   const requestedFilter = company ? history?.systemFilter : undefined;
   const selectPipeline = useCallback((id: string) => {
-    void navigate('/network?view=' + view, {
+    void navigate(networkLink(scopeId, view), {
       replace: true, state: { scopeId, pipelineId: id, systemFilter: requestedFilter, facility: requestedFacility, profileMode: view === 'elevation' ? 'pipeline' : undefined }, preventScrollReset: true,
     });
   }, [navigate, scopeId, view, requestedFilter, requestedFacility]);
@@ -203,7 +220,7 @@ function NetworkRoute({ view, rediscover }: { view: 'map' | 'elevation'; redisco
   const allAssets = useMemo(() => [...new Map(
     assetPage.value?.items.map((item) => [item.assetId, item]),
   ).values()], [assetPage.value]);
-  const mapAssetLink = useCallback((id: string) => assetLink(id) + (company && scopeId ? '?' + new URLSearchParams({ scopeId }) : ''), [company, scopeId]);
+  const mapAssetLink = assetLink;
   const allItems = useMemo(() =>
     [...new Map(page.value?.items.map((item) => [item.pipelineId, item])).values()], [page.value]);
   const contexts = useMemo(() => [...new Map([...(page.value?.systemContexts ?? []), ...(assetPage.value?.systemContexts ?? [])].map(row => [row.scopeId, row])).values()], [page.value, assetPage.value]);
@@ -260,10 +277,11 @@ function NetworkRoute({ view, rediscover }: { view: 'map' | 'elevation'; redisco
   const pending = Math.max(0, items.length - systemRoutes.length - failures.length);
   const partial = !!(page.failure || cursor || failures.length || pending);
 
-  const blocked = listDenied || system.denied || (systemElevation && page.failure === 'workspaceReadDenied');
+  const blocked = listDenied || system.denied || page.failure === 'workspaceReadDenied' ||
+    (company && assetPage.failure === 'workspaceReadDenied');
   if (blocked) return <ReadStatus result={{
     loading: false, failure: 'workspaceReadDenied', retry: () => {
-      void navigate('/network?view=' + view, { replace: true, state: undefined });
+      void navigate(networkLink(scopeId, view), { replace: true, state: undefined });
       rediscover();
     },
   }} t={t} />;
@@ -274,12 +292,12 @@ function NetworkRoute({ view, rediscover }: { view: 'map' | 'elevation'; redisco
       {page.value && !items.length && !page.loading && !page.failure && <p role="status">{t('mapNoPipelines')}</p>}
       {systemElevation && items.length > 0 && <div className="scope-actions" role="group" aria-label={t('networkElevation')}>
         <button type="button" className="secondary" aria-pressed={systemProfiles} onClick={() => {
-          void navigate('/network?view=elevation', {
+          void navigate(networkLink(scopeId, 'elevation'), {
             replace: true, state: { ...history, scopeId, pipelineId: selected, profileMode: 'system' },
           });
         }}>{t('systemProfiles')}</button>
         <button type="button" className="secondary" aria-pressed={!systemProfiles} onClick={() => {
-          void navigate('/network?view=elevation', {
+          void navigate(networkLink(scopeId, 'elevation'), {
             replace: true, state: { ...history, scopeId, pipelineId: selected, profileMode: 'pipeline' },
           });
         }}>{t('individualProfile')}</button>
@@ -292,7 +310,7 @@ function NetworkRoute({ view, rediscover }: { view: 'map' | 'elevation'; redisco
               const compatible = selected && (!filter || membership[selected] === filter);
               const matchingFacility = facility && mapAssets.some(asset => asset.assetId === facility
                 && (!filter || asset.systemScopeIds.includes(filter)));
-              void navigate('/network?view=map', { replace: true, preventScrollReset: true,
+              void navigate(networkLink(scopeId, 'map'), { replace: true, preventScrollReset: true,
                 state: { scopeId, pipelineId: compatible ? selected : undefined, systemFilter: filter,
                   facility: matchingFacility ? facility : undefined } });
             }}><option value="">{t('companyAllSystems')}</option>{contexts.map(row => <option key={row.scopeId} value={row.scopeId}>{row.label}</option>)}</select>
@@ -381,30 +399,25 @@ function NetworkRoute({ view, rediscover }: { view: 'map' | 'elevation'; redisco
 }
 
 export function ApiPipelineInformation() {
-  const { operatingScopes, language, t } = useWorkspace();
-  const readWorkspace = useNetworkRead();
+  const { readWorkspace, language, t } = useWorkspace();
   const { pipelineId } = useParams();
   const location = useLocation();
-  const scopeId = operatingScopes?.selectedId;
   const history = pipelineHistory(location.state);
-  const permittedContext = !history || (history.pipelineId === pipelineId && history.scopeId === scopeId);
-  const valid = pipelineId !== undefined && pipelineIdentifier.test(pipelineId);
-  // A scope switch can replace the browser URL before the route unmounts.
-  const path = valid && permittedContext && location.pathname === window.location.pathname
-    ? scopedPath(pipelineLink(pipelineId) + '/geometry', scopeId) : undefined;
-  const decode = useCallback((value: unknown, expectedScope: string) =>
-    decodeRouteGeometry(value, expectedScope, pipelineId ?? ''), [pipelineId]);
-  const result = useScopedRead(readWorkspace, scopeId, path, decode);
+  const path = validResourcePath(pipelineId, workspaceGeometryPath);
+  const decode = useCallback((value: unknown) => decodeWorkspaceGeometry(value, pipelineId ?? ''), [pipelineId]);
+  const result = useScopedRead(readWorkspace, pipelineId, path, decode);
   const info = result.value;
-  const returnContext = info ? { ...history, scopeId, pipelineId: info.pipeline.pipelineId } : undefined;
+  const system = info?.pipeline.systemScopeId;
+  const returnContext = system && history?.scopeId === system && history.pipelineId === pipelineId ? history : undefined;
 
   return (
     <WorkspacePage title={t('pipelineInformation')}>
       <nav className="network-views" aria-label={t('networkViews')}>
-        <Link className="secondary" to="/network?view=map" state={returnContext}>{t(scopeId?.startsWith('company:') ? 'companyBackMap' : 'pipelineBackMap')}</Link>
-        {info && <Link className="secondary" to="/network?view=elevation" state={returnContext}>{t('networkElevation')}</Link>}
+        <Link className="secondary" to={returnContext ? networkLink(returnContext.scopeId, 'map') : '/network/map'} state={returnContext}>{t('pipelineBackMap')}</Link>
+        {system && <Link className="secondary" to={networkLink(system, 'elevation')}
+          state={{ scopeId: system, pipelineId }}>{t('networkElevation')}</Link>}
       </nav>
-      {(!valid || !permittedContext) && <p role="alert">{t('workspaceReadDenied')}</p>}
+      {!path && <p role="alert">{t('workspaceReadDenied')}</p>}
       <ReadStatus result={result} t={t} />
       {info && <>
         <section className="panel asset-detail">
@@ -413,7 +426,7 @@ export function ApiPipelineInformation() {
             <div><dt>{t('reference')}</dt><dd><bdi>{info.pipeline.code}</bdi></dd></div>
             <div><dt>{t('elevationReference')}</dt><dd><bdi>{info.elevationReference ?? t('elevationUnknownReference')}</bdi></dd></div>
           </dl>
-          {scopeId?.startsWith('company:') ? <ContextReferences contexts={info.systemContexts ?? []} /> : <RevisionReference revision={info.latestPublishedRevision} />}
+          <ContextReferences contexts={info.systemContexts} />
         </section>
         <GeographicRouteDetails route={info} language={language} t={t} />
       </>}
@@ -447,14 +460,13 @@ function GeographicRouteDetails({ route, language, t }: {
   );
 }
 
-function ApiNetworkSchematic() {
+function ApiNetworkSchematic({ scopeId }: { scopeId: string }) {
   const [generation, setGeneration] = useState(0);
-  return <ConnectedSchematic key={generation} rediscover={() => setGeneration(value => value + 1)} />;
+  return <ConnectedSchematic key={generation} scopeId={scopeId} rediscover={() => setGeneration(value => value + 1)} />;
 }
 
-function ConnectedSchematic({ rediscover }: { rediscover: () => void }) {
-  const { operatingScopes, readWorkspace, t } = useWorkspace();
-  const scopeId = operatingScopes?.selectedId;
+function ConnectedSchematic({ scopeId, rediscover }: { scopeId: string; rediscover: () => void }) {
+  const { readWorkspace, t } = useWorkspace();
   const navigate = useNavigate();
   const rawHistory = networkHistory(useLocation().state);
   const history = rawHistory?.scopeId === scopeId ? rawHistory : undefined;
@@ -484,7 +496,7 @@ function ConnectedSchematic({ rediscover }: { rediscover: () => void }) {
 
   function choose(id: string) {
     if (id && !page.value?.items.some(item => item.pipelineId === id)) return;
-    void navigate('/network?view=schematic', { replace: true, state: { scopeId, pipelineId: id || undefined }, preventScrollReset: true });
+    void navigate(networkLink(scopeId, 'schematic'), { replace: true, state: { scopeId, pipelineId: id || undefined }, preventScrollReset: true });
   }
   function facilityState(id: string) {
     return { scopeId, pipelineId: selected, facility: id, fromSchematic: true };
@@ -551,9 +563,22 @@ function ConnectedSchematic({ rediscover }: { rediscover: () => void }) {
 }
 
 export function ApiAssetRegister({ engineering = false }: { engineering?: boolean }) {
-  const { operatingScopes, t } = useWorkspace();
-  const readWorkspace = useNetworkRead();
-  const scopeId = operatingScopes?.selectedId;
+  const { t } = useWorkspace();
+  const scopeId = contextFromQuery(useLocation().search);
+  const title = t(engineering ? 'engineering' : 'table');
+  if (!scopeId || (engineering && scopeId.startsWith('company:'))) {
+    return <WorkspacePage title={title}>
+      {scopeId === null || scopeId ? <p role="alert">{t('workspaceReadDenied')}</p> :
+        <ResourceDirectory path={engineering ? '/engineering' : '/network/assets'} engineering={engineering} />}
+    </WorkspacePage>;
+  }
+  return <ScopedAssetRegister key={scopeId} scopeId={scopeId} title={title} register={engineering ? '/engineering' : '/network/assets'} />;
+}
+
+function ScopedAssetRegister({ scopeId, title, register }: {
+  scopeId: string; title: string; register: '/engineering' | '/network/assets';
+}) {
+  const { readWorkspace, t } = useWorkspace();
   const [draft, setDraft] = useState('');
   const [query, setQuery] = useState('');
   const path = (afterId?: string) => scopedPath('/network/assets', scopeId, {
@@ -562,7 +587,7 @@ export function ApiAssetRegister({ engineering = false }: { engineering?: boolea
   });
   const page = useScopedRead(readWorkspace, scopeId, path(), decodeAssetPage, appendAssetPage);
   return (
-    <WorkspacePage title={t(engineering ? 'engineering' : 'table')}>
+    <WorkspacePage title={title}>
       <form className="scope-actions network-search" onSubmit={(event) => {
         event.preventDefault();
         setQuery(draft.trim());
@@ -581,7 +606,7 @@ export function ApiAssetRegister({ engineering = false }: { engineering?: boolea
               <thead><tr><th scope="col">{t('asset')}</th><th scope="col">{t('reference')}</th><th scope="col">{t('kind')}</th>{page.value.company && <><th scope="col">{t('companySystemFilter')}</th><th scope="col">{t('companyLocation')}</th></>}</tr></thead>
               <tbody>{page.value.items.map((item) => (
                 <tr key={item.assetId}>
-                  <th scope="row"><Link to={assetLink(item.assetId) + (page.value?.company && scopeId ? '?' + new URLSearchParams({ scopeId }) : '')}><bdi>{item.label}</bdi></Link></th>
+                  <th scope="row"><Link to={assetLink(item.assetId)} state={{ scopeId, facility: item.assetId, assetRegister: register }}><bdi>{item.label}</bdi></Link></th>
                   <td><bdi>{item.code}</bdi></td><td><bdi>{item.facilityTypeCode}</bdi></td>
                   {page.value?.company && <><td>{page.value.systemContexts.filter(row => item.systemScopeIds.includes(row.scopeId)).map(row => <div key={row.scopeId}><bdi>{row.label}</bdi></div>)}</td><td>{item.location ? t('companyLocated') : t('companyUnlocated')}</td></>}
                 </tr>
@@ -602,47 +627,40 @@ export function ApiAssetRegister({ engineering = false }: { engineering?: boolea
   );
 }
 
+function validResourcePath(id: string | undefined, build: (id: string) => string) {
+  if (id === undefined) return undefined;
+  try { return build(id); } catch { return undefined; }
+}
+
 export function ApiAssetDetail() {
-  const { operatingScopes, t } = useWorkspace();
-  const readWorkspace = useNetworkRead();
+  const { readWorkspace, t } = useWorkspace();
   const { id } = useParams();
-  const location = useLocation();
-  const scopeId = operatingScopes?.selectedId;
-  const historyScope = new URLSearchParams(location.search).get('scopeId');
-  const history = networkHistory(location.state);
-  const matchesHistory = !history || (history.scopeId === scopeId && history.facility === id);
-  const validId = id !== undefined && facilityId.test(id) && (!historyScope || historyScope === scopeId) && matchesHistory;
-  // During navigation the browser can already have left the detail route.
-  const path = validId && location.pathname === window.location.pathname
-    ? scopedPath(assetLink(id), scopeId) : undefined;
-  const decode = useAssetDecoder(id);
-  const detail = useScopedRead(readWorkspace, scopeId, path, decode);
+  const history = networkHistory(useLocation().state);
+  const path = validResourcePath(id, workspaceAssetPath);
+  const decode = useCallback((value: unknown) => decodeWorkspaceAsset(value, id ?? ''), [id]);
+  const detail = useScopedRead(readWorkspace, id, path, decode);
   const asset = detail.value?.asset;
-  const returnContext = asset && history && matchesHistory ? history : undefined;
-  const returnView = returnContext?.fromSchematic && !scopeId?.startsWith('company:') ? 'schematic' : 'map';
+  const returnContext = history?.facility === id && history && asset?.systemScopeIds.includes(history.scopeId) ? history : undefined;
+  const returnPath = returnContext
+    ? returnContext.assetRegister
+      ? resourceLink(returnContext.assetRegister, returnContext.scopeId)
+      : networkLink(returnContext.scopeId, returnContext.fromSchematic ? 'schematic' : 'map')
+    : '/network/map';
   return (
     <WorkspacePage title={asset?.label ?? t('asset')}>
-      <p><Link to={'/network?view=' + returnView} state={returnContext}>{t(scopeId?.startsWith('company:') ? 'companyBackMap' : 'backNetwork')}</Link></p>
-      {!validId && <p role="alert">{t('workspaceReadDenied')}</p>}
+      <p><Link to={returnPath} state={returnContext}>{t('backNetwork')}</Link></p>
+      {!path && <p role="alert">{t('workspaceReadDenied')}</p>}
       <ReadStatus result={detail} t={t} />
       {detail.value && asset && <>
-        {scopeId?.startsWith('company:') ? <ContextReferences contexts={detail.value.systemContexts} /> : <RevisionReference revision={detail.value.latestPublishedRevision} />}
+        <ContextReferences contexts={detail.value.systemContexts} />
         <section className="panel asset-detail">
           <dl className="record-fields">
             <div><dt>{t('reference')}</dt><dd><bdi>{asset.code}</bdi></dd></div>
             <div><dt>{t('kind')}</dt><dd><bdi>{asset.facilityTypeCode}</bdi></dd></div>
-            {scopeId?.startsWith('company:') && <div><dt>{t('companyLocation')}</dt><dd>{asset.location ? t('companyLocated') : t('companyUnlocated')}</dd></div>}
+            <div><dt>{t('companyLocation')}</dt><dd>{asset.location ? t('companyLocated') : t('companyUnlocated')}</dd></div>
           </dl>
         </section>
       </>}
     </WorkspacePage>
   );
-}
-
-function useAssetDecoder(id: string | undefined) {
-  return useCallback((value: unknown, scopeId: string) => {
-    const result = decodeAssetDetail(value, scopeId);
-    if (result.asset.assetId !== id) throw new Error('Invalid HyFlo facility response');
-    return result;
-  }, [id]);
 }

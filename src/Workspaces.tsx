@@ -7,7 +7,7 @@ import Hub from '@mui/icons-material/Hub';
 import Insights from '@mui/icons-material/Insights';
 import Search from '@mui/icons-material/Search';
 import Waves from '@mui/icons-material/Waves';
-import { useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { Link, useOutletContext, useParams } from 'react-router';
 
 import { assignedToDemoOperator, demoOperator, demoReportingDate, scopes, type Asset, type DemoScope } from './demo';
@@ -15,15 +15,24 @@ import { Dialog } from './Dialog';
 import type { AccountProfile } from './identityApi';
 import type { Translate } from './i18n';
 import type { WorkspaceContext } from './Shell';
+import { useOperatingScopes } from './useOperatingScopes';
 
 export function useWorkspace() {
   return useOutletContext<WorkspaceContext>();
 }
 
-function useDemoWorkspace() {
-  const { demoScope, t, language } = useWorkspace();
-  if (!demoScope) throw new Error('Demo scope is unavailable');
-  return { scope: demoScope, t, language };
+function uniqueById<T extends { id: string }>(items: readonly T[]) {
+  return [...new Map(items.map(item => [item.id, item])).values()];
+}
+
+const demoAssets = uniqueById(scopes.flatMap(scope => scope.assets));
+const demoSystems = uniqueById(scopes.flatMap(scope => scope.pipelineSystems));
+const demoTasks = assignedToDemoOperator(uniqueById(scopes.flatMap(scope => scope.tasks)));
+const demoAlarms = assignedToDemoOperator(uniqueById(scopes.flatMap(scope => scope.alarms)));
+const demoVolumes = new Map<string, DemoScope['volumes'][number]>();
+for (const { product, unit, amount } of scopes.flatMap(scope => scope.volumes)) {
+  const key = product + ':' + unit;
+  demoVolumes.set(key, { product, unit, amount: amount + (demoVolumes.get(key)?.amount ?? 0) });
 }
 
 function Page({ title, description, children, wide = false }: {
@@ -32,11 +41,9 @@ function Page({ title, description, children, wide = false }: {
   children: ReactNode;
   wide?: boolean;
 }) {
-  const { scope, t } = useDemoWorkspace();
   return (
     <div className={wide ? 'page page-wide' : 'page'}>
       <header className="page-header">
-        <p className="page-context">{scope.name} <span aria-hidden="true">/</span> {t(scope.product)}</p>
         <h1>{title}</h1>
         <p>{description}</p>
       </header>
@@ -73,9 +80,9 @@ function Topology({ scope, onSelect, t }: {
   t: Translate;
 }) {
   return (
-    <section className="panel topology-panel" aria-label={t('topology')}>
+    <section className="panel topology-panel" aria-label={scope.name}>
       <header className="panel-heading">
-        <div><h2>{t('topology')}</h2><p>{t('topologyNote')}</p></div>
+        <div><h2>{scope.name}</h2><p>{t('topologyNote')}</p></div>
       </header>
       <ol className="topology" style={{ gridTemplateColumns: `repeat(${scope.assets.length}, minmax(0, 1fr))` }}>
         {scope.assets.map((asset) => {
@@ -103,12 +110,14 @@ function ActivityItems({ t }: { t: Translate }) {
   );
 }
 
-export function InventoryRow({ counts, language, t, asOfDate }: {
+export function InventoryRow({ counts, language, t, asOfDate, heading }: {
   counts: { pipelineSystems: number; pipelines: number; stations: number; inletTerminals: number; outletTerminals: number };
   language: WorkspaceContext['language'];
   t: Translate;
   asOfDate?: string;
+  heading?: string;
 }) {
+  const id = useId();
   const number = new Intl.NumberFormat(language);
   const inventory = [
     { label: 'pipelineSystems', icon: AccountTree },
@@ -116,8 +125,8 @@ export function InventoryRow({ counts, language, t, asOfDate }: {
     { label: 'stations', icon: Business },
   ] as const;
   return (
-    <section aria-labelledby="overview-inventory">
-      <h2 id="overview-inventory">{t('inventory')}</h2>
+    <section aria-labelledby={id}>
+      <h2 id={id}>{heading ? <bdi>{heading}</bdi> : t('inventory')}</h2>
       {asOfDate && <p className="network-reference">{t('reportingDay')} · <time dateTime={asOfDate}>{new Intl.DateTimeFormat(language, {
         dateStyle: 'medium', timeZone: 'UTC',
       }).format(new Date(asOfDate))}</time></p>}
@@ -141,17 +150,17 @@ export function InventoryRow({ counts, language, t, asOfDate }: {
 }
 
 export function Overview() {
-  const { scope, t, language } = useDemoWorkspace();
+  const { t, language } = useWorkspace();
   const number = new Intl.NumberFormat(language);
   const date = new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeZone: 'UTC' });
-  const stations = scope.assets.filter(({ kind }) => kind === 'station').length;
-  const terminals = scope.assets.filter(({ kind }) => kind === 'terminal');
-  const pipelineIds = new Set(scope.pipelineSystems.flatMap(({ pipelineIds }) => pipelineIds));
+  const stations = demoAssets.filter(({ kind }) => kind === 'station').length;
+  const terminals = demoAssets.filter(({ kind }) => kind === 'terminal');
+  const pipelineIds = new Set(demoSystems.flatMap(({ pipelineIds }) => pipelineIds));
   return (
     <Page title={t('overview')} description={t('overviewIntro')}>
       <div className="overview-rows">
         <InventoryRow t={t} language={language} counts={{
-          pipelineSystems: scope.pipelineSystems.length,
+          pipelineSystems: demoSystems.length,
           pipelines: pipelineIds.size,
           stations,
           inletTerminals: terminals.filter((terminal) => terminal.direction === 'inlet').length,
@@ -164,14 +173,14 @@ export function Overview() {
             <p>{t('reportingDay')} · <time dateTime={demoReportingDate}>{date.format(new Date(demoReportingDate))}</time></p>
           </header>
           <dl className="volume-list">
-            {scope.volumes.map(({ product, amount, unit }) => (
-              <div key={product}>
+            {[...demoVolumes].map(([key, { product, amount, unit }]) => (
+              <div key={key}>
                 <dt>{t(product)}</dt>
                 <dd><bdi>{number.format(amount)} <span>{unit}</span></bdi></dd>
               </div>
             ))}
           </dl>
-          {scope.volumes.some(({ unit }) => unit === 'Sm³') && <p className="volume-note">{t('standardVolume')}</p>}
+          {[...demoVolumes.values()].some(({ unit }) => unit === 'Sm³') && <p className="volume-note">{t('standardVolume')}</p>}
         </section>
 
         <section aria-labelledby="overview-assigned">
@@ -179,11 +188,11 @@ export function Overview() {
           <div className="assignment-grid">
             <div className="panel summary-card">
               <span className="summary-label"><NotificationsActive fontSize="small" aria-hidden />{t('alarms')}</span>
-              <strong>{number.format(assignedToDemoOperator(scope.alarms).length)}</strong>
+              <strong>{number.format(demoAlarms.length)}</strong>
             </div>
             <Link className="panel summary-card" to="/work">
               <span className="summary-label"><Assignment fontSize="small" aria-hidden />{t('tasks')}</span>
-              <strong>{number.format(assignedToDemoOperator(scope.tasks).length)}</strong>
+              <strong>{number.format(demoTasks.length)}</strong>
             </Link>
           </div>
         </section>
@@ -216,27 +225,26 @@ function AssetTable({ assets, t, onSelect }: { assets: readonly Asset[]; t: Tran
 }
 
 export function Network({ assetsOnly = false }: { assetsOnly?: boolean }) {
-  const { scope, t } = useDemoWorkspace();
+  const { t } = useWorkspace();
   const [selected, setSelected] = useState<Asset>();
   return (
     <Page title={t(assetsOnly ? 'table' : 'network')}
       description={t(assetsOnly ? 'assetListIntro' : 'networkIntro')} wide={!assetsOnly}>
-      {!assetsOnly && <Topology scope={scope} onSelect={setSelected} t={t} />}
-      <AssetSearch scope={scope} t={t} onSelect={setSelected} showHeading={!assetsOnly} />
+      {!assetsOnly && scopes.map(scope => <Topology key={scope.id} scope={scope} onSelect={setSelected} t={t} />)}
+      <AssetSearch t={t} onSelect={setSelected} showHeading={!assetsOnly} />
       {selected && <Inspector asset={selected} onClose={() => setSelected(undefined)} t={t} />}
     </Page>
   );
 }
 
-function AssetSearch({ scope, t, onSelect, showHeading }: {
-  scope: DemoScope;
+function AssetSearch({ t, onSelect, showHeading }: {
   t: Translate;
   onSelect: (asset: Asset) => void;
   showHeading: boolean;
 }) {
   const [query, setQuery] = useState('');
   const term = query.trim().toLowerCase();
-  const assets = scope.assets.filter((asset) =>
+  const assets = demoAssets.filter((asset) =>
     [asset.name, asset.id, t(asset.kind)].some((text) => text.toLowerCase().includes(term)),
   );
 
@@ -255,9 +263,9 @@ function AssetSearch({ scope, t, onSelect, showHeading }: {
 }
 
 export function AssetRecord() {
-  const { scope, t } = useDemoWorkspace();
+  const { t } = useWorkspace();
   const { id } = useParams();
-  const asset = scope.assets.find((item) => item.id === id);
+  const asset = demoAssets.find((item) => item.id === id);
   if (!asset) return <Missing />;
   return (
     <Page title={asset.name} description={t('detail')}>
@@ -267,7 +275,7 @@ export function AssetRecord() {
 }
 
 export function Operations() {
-  const { scope, t, language } = useDemoWorkspace();
+  const { t, language } = useWorkspace();
   const formatter = new Intl.NumberFormat(language);
   return (
     <Page title={t('operations')} description={t('operationsIntro')}>
@@ -275,9 +283,9 @@ export function Operations() {
         <table>
           <thead><tr><th scope="col">{t('asset')}</th><th scope="col">{t('metric')}</th><th scope="col">{t('value')}</th><th scope="col">{t('observedAt')} (UTC)</th><th scope="col">{t('quality')}</th></tr></thead>
           <tbody>
-            {scope.observations.map(({ assetId, metric, value, unit, time }) => (
+            {scopes.flatMap(scope => scope.observations).map(({ assetId, metric, value, unit, time }) => (
               <tr key={`${assetId}:${metric}`}>
-                <th scope="row">{scope.assets.find((asset) => asset.id === assetId)?.name ?? assetId}</th>
+                <th scope="row">{demoAssets.find((asset) => asset.id === assetId)?.name ?? assetId}</th>
                 <td>{t(metric)}</td><td><bdi>{formatter.format(value)} {unit}</bdi></td>
                 <td><time dateTime={`2026-11-28T${time}:00Z`} dir="ltr">2026-11-28 {time}</time></td>
                 <td>{t('good')}</td>
@@ -291,20 +299,20 @@ export function Operations() {
 }
 
 export function Engineering() {
-  const { scope, t } = useDemoWorkspace();
+  const { t } = useWorkspace();
   return (
     <Page title={t('engineering')} description={t('engineeringIntro')}>
-      <section className="panel"><AssetTable assets={scope.assets} t={t} /></section>
+      <section className="panel"><AssetTable assets={demoAssets} t={t} /></section>
     </Page>
   );
 }
 
 export function Work() {
-  const { scope, t } = useDemoWorkspace();
+  const { t } = useWorkspace();
   return (
     <Page title={t('work')} description={t('workIntro')}>
       <ul className="panel work-list">
-        {assignedToDemoOperator(scope.tasks).map((item) => (
+        {demoTasks.map((item) => (
           <li key={item.id}><Link className="table-link" to={item.to}>{t(item.label)}</Link><span className="status-label">{t(item.status)}</span></li>
         ))}
       </ul>
@@ -331,30 +339,19 @@ export function ScopeRegister() {
   );
 }
 
-export function OperatingScopeStatus() {
-  const { operatingScopes, t } = useWorkspace();
-  if (!operatingScopes) return null;
-  const { loading, error, items, selected, retry } = operatingScopes;
-  if (error) return (
-    <div className="scope-actions">
-      <p role="alert">{t(error)}</p>
-      <button type="button" className="secondary" onClick={retry}>{t('retryScopes')}</button>
-    </div>
-  );
-  if (loading) return <p role="status">{t('scopeLoading')}</p>;
-  if (items.length === 0) return <p role="status">{t('scopeEmpty')}</p>;
-  if (!selected) return <p>{t('chooseScope')}</p>;
-  return null;
-}
-
 export function ApiScopeRegister() {
-  const { operatingScopes, t } = useWorkspace();
-  if (!operatingScopes) return null;
-  const { items, error, reload, systems, companies } = operatingScopes;
+  const { profile, readScopes, readCompanyScopes, t } = useWorkspace();
+  const { items, error, systems, companies } = useOperatingScopes(profile, readScopes, readCompanyScopes);
+  const loading = systems.loading || companies.loading;
   return (
     <div className="page">
       <header className="page-header"><h1>{t('scopeRegister')}</h1></header>
-      <OperatingScopeStatus />
+      {[systems, companies].filter(source => source.error).map(source => <div className="scope-actions"
+        key={source === systems ? 'systems' : 'companies'}>
+        <p role="alert">{source.error && t(source.error)}</p>
+        <button type="button" className="secondary" onClick={source.retry}>{t('retryScopes')}</button>
+      </div>)}
+      {loading ? <p role="status">{t('scopeLoading')}</p> : !error && !items.length && <p role="status">{t('scopeEmpty')}</p>}
       {items.length > 0 && <section className="panel table-scroll">
         <table>
           <thead><tr><th scope="col">{t('scope')}</th><th scope="col">{t('scopeKind')}</th></tr></thead>
@@ -365,7 +362,7 @@ export function ApiScopeRegister() {
       <div className="scope-actions">
         {systems.nextAfterId !== null && !systems.error && <button type="button" className="secondary" disabled={systems.loading} onClick={systems.loadMore}>{t('loadMoreScopes')}</button>}
         {companies.nextAfterId !== null && !companies.error && <button type="button" className="secondary" disabled={companies.loading} onClick={companies.loadMore}>{t('loadMoreCompanies')}</button>}
-        <button type="button" className="secondary" onClick={reload}>{t('reloadScopes')}</button>
+        <button type="button" className="secondary" onClick={() => { systems.reload(); companies.reload(); }}>{t('reloadScopes')}</button>
         {error && <p>{t(systems.error && companies.error ? 'scopeKind' : systems.error ? 'systemScope' : 'companyScope')}</p>}
       </div>
     </div>

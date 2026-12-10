@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { IdentityApiError, type AccountProfile, type OperatingScope, type OperatingScopePage } from './identityApi';
 
-type ReadScopes = (afterId: string | null, signal: AbortSignal) => Promise<OperatingScopePage>;
+export type ReadScopes = (afterId: string | null, signal: AbortSignal) => Promise<OperatingScopePage>;
 type ScopeState = {
   items: OperatingScope[];
   nextAfterId: string | null;
@@ -50,43 +50,17 @@ function useScopeSource(profile: AccountProfile | undefined, read: ReadScopes) {
     else setResult(undefined);
     return () => pending.current?.abort();
   }, [profile, load]);
-  const invalidate = useCallback((account: AccountProfile) => {
-    pending.current?.abort();
-    setResult({ profile: account, scopes: { ...initial, loading: false, error: 'scopeDenied' } });
-  }, []);
   return {
     ...state,
     reload: () => { if (profile) void load(profile); },
     retry: () => { if (profile) void load(profile, state.retryPage ?? null); },
     loadMore: () => { if (profile && state.nextAfterId !== null && !state.loading && !state.error) void load(profile, state.nextAfterId); },
-    invalidate,
   };
 }
 
 export function useOperatingScopes(profile: AccountProfile | undefined, read: ReadScopes, readCompanies: ReadScopes) {
   const systems = useScopeSource(profile, read);
   const companies = useScopeSource(profile, readCompanies);
-  const [preference, setPreference] = useState<{ profile: AccountProfile; id: string }>();
   const items = [...systems.items, ...companies.items];
-  const loading = systems.loading || companies.loading;
-  const error = systems.error ?? companies.error;
-  const preferred = preference?.profile === profile ? preference?.id : undefined;
-  const selected = items.find(item => item.scopeId === preferred) ??
-    (preferred === undefined && !loading && !error && systems.nextAfterId === null && companies.nextAfterId === null && items.length === 1 ? items[0] : undefined);
-  const invalidateCompany = useCallback((scopeId: string) => {
-    if (!profile || !scopeId.startsWith('company:')) return;
-    companies.invalidate(profile);
-    setPreference({ profile, id: '' });
-  }, [profile, companies.invalidate]);
-  return {
-    items, loading, error, selected, selectedId: selected?.scopeId, systems, companies, invalidateCompany,
-    select: (id: string) => {
-      if (profile && items.some(item => item.scopeId === id)) setPreference({ profile, id });
-    },
-    reload: () => {
-      if (profile && selected) setPreference({ profile, id: selected.scopeId });
-      systems.reload(); companies.reload();
-    },
-    retry: () => { if (systems.error) systems.retry(); if (companies.error) companies.retry(); },
-  };
+  return { items, systems, companies, error: systems.error ?? companies.error };
 }

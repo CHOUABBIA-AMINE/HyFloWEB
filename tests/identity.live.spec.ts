@@ -13,7 +13,7 @@ function smokePassword(): string {
 
 function responseFor(page: Page, path: string, method = 'POST') {
   return page.waitForResponse(
-    response => new URL(response.url()).pathname === identityPath + path
+    response => decodeURIComponent(new URL(response.url()).pathname) === decodeURIComponent(identityPath + path)
       && response.request().method() === method,
     { timeout: 20_000 },
   );
@@ -27,6 +27,33 @@ async function signIn(page: Page, password: string) {
     throw new Error('Could not enter the synthetic password in the browser.');
   }
   await page.getByRole('button', { name: 'Sign in' }).click();
+}
+
+async function openPath(page: Page, path: string) {
+  await page.evaluate(target => {
+    history.pushState(null, '', target);
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  }, path);
+}
+
+function networkView(context: string, view: 'map' | 'schematic' | 'elevation') {
+  return '/network?' + new URLSearchParams({ context, view });
+}
+
+async function assertWorkspaceDenial(response: Response) {
+  expect(new URL(response.url()).search).toBe('');
+  expect(response.status()).toBe(403);
+  expect(response.headers()['cache-control']).toContain('no-store');
+  // The UI can stop reading after the denial status. Repeat the read with the same bearer to inspect the complete problem.
+  const authorization = (await response.request().allHeaders()).authorization;
+  expect(Boolean(authorization?.startsWith('Bearer '))).toBe(true);
+  const denial = await response.request().frame().page().request.get(response.url(), { headers: { Authorization: authorization } });
+  expect(denial.status()).toBe(403);
+  const problem = await denial.json();
+  expect(problem).toMatchObject({ code: 'ACCESS_DENIED', detail: 'Access denied' });
+  for (const key of ['scopeId', 'pipelineId', 'pipeline', 'segments', 'asset', 'assetId', 'systemContexts']) {
+    expect(problem).not.toHaveProperty(key);
+  }
 }
 
 async function issuedTokens(response: Response) {
@@ -61,10 +88,10 @@ test('loads the live profile, rotates tokens, and revokes the session at logout'
   expect((await profile).status()).toBe(200);
   await expect(page.getByRole('heading', { name: 'Profile' })).toBeVisible();
   await expect(page.getByText(email, { exact: true })).toBeVisible();
+  await page.getByRole('link', { name: 'Operating scopes' }).click();
   const scopeResponse = await scopes;
   expect(scopeResponse.status()).toBe(200);
   expect(await scopeResponse.json()).toEqual({ items: [], nextAfterId: null });
-  await page.getByRole('link', { name: 'Operating scopes' }).click();
   await expect(page.getByRole('status')).toHaveText('No operating scopes are assigned to your account.');
   await expect(page.getByRole('combobox', { name: 'Operating scope' })).toHaveCount(0);
 
@@ -220,26 +247,21 @@ async function verifyProtectedScopeDenials(page: Page, beta: Response, pipelineI
 
 test('@r07 verifies and measures the live GIS handover', async ({ page, browser }) => {
   await page.goto('/overview');
-  const scopeResponse = responseFor(page, '/me/operating-scopes', 'GET');
+  const inventory = responseFor(page, '/workspace/overview/inventory', 'GET');
   await signIn(page, smokePassword());
-  expect((await scopeResponse).status()).toBe(200);
-  const picker = page.getByRole('combobox', { name: 'Operating scope' });
-  await expect(picker).toHaveValue('');
-  const numbers = page.getByRole('region', { name: 'Network inventory' }).locator('strong, dd');
-
-  const alphaInventory = responseFor(page, '/overview/inventory', 'GET');
-  await picker.selectOption({ label: 'R07 Alpha' });
-  const alpha = await alphaInventory;
-  expect(alpha.status()).toBe(200);
-  expect(await alpha.json()).toMatchObject({
-    pipelineSystems: 1, pipelines: 2, stations: 1, inletTerminals: 0, outletTerminals: 1,
-  });
-  await expect(numbers).toHaveText(['1', '2', '1', '0', '1']);
-
+  const inventoryResponse = await inventory;
+  expect(inventoryResponse.status()).toBe(200);
+  const { items: inventoryItems } = await inventoryResponse.json();
+  const alpha = inventoryItems.find((row: { label: string }) => row.label === 'R07 Alpha');
+  const beta = inventoryItems.find((row: { label: string }) => row.label === 'R07 Beta');
+  expect(alpha).toMatchObject({ pipelineSystems: 1, pipelines: 2, stations: 1, inletTerminals: 0, outletTerminals: 1 });
+  expect(beta).toMatchObject({ pipelineSystems: 1, pipelines: 0, stations: 0, inletTerminals: 0, outletTerminals: 0 });
+  await expect(page.getByRole('region', { name: 'R07 Alpha' }).locator('strong, dd')).toHaveText(['1', '2', '1', '0', '1']);
+  await expect(page.getByRole('combobox', { name: 'Operating scope' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Network', exact: true }).click();
-  const alphaGraph = responseFor(page, '/network/schematic', 'GET');
   await page.getByRole('link', { name: 'Network topology' }).click();
-  await page.getByRole('link', { name: 'Network schematic' }).click();
+  const alphaGraph = responseFor(page, '/network/schematic', 'GET');
+  await page.getByRole('link', { name: 'R07 Alpha', exact: true }).click();
   expect((await alphaGraph).status()).toBe(200);
   const schematic = page.getByRole('region', { name: 'Network schematic' });
   await expect(schematic.getByText('Not to scale')).toBeVisible();
@@ -325,12 +347,11 @@ test('@r07 verifies and measures the live GIS handover', async ({ page, browser 
   await expect(page.getByText('Latest published system revision', { exact: false })).toContainText('2');
 
   const betaGraph = responseFor(page, '/network/schematic', 'GET');
-  await picker.selectOption({ label: 'R07 Beta' });
-  await page.getByRole('link', { name: 'Network schematic' }).click();
+  await openPath(page, networkView(beta.contextId, 'schematic'));
   const empty = await betaGraph;
   expect(empty.status()).toBe(200);
   expect(await empty.json()).toMatchObject({ nodes: [], connections: [], latestPublishedRevision: null });
-  await expect(page).toHaveURL(/\/network\?view=schematic$/);
+  await expect(page).toHaveURL(new RegExp('/network\\?context=.*&view=schematic$'));
   await expect(page.getByRole('status')).toHaveText('No connections for this operating scope.');
   await expect(schematic).toHaveCount(0);
   await expect(page.getByText('R07 station', { exact: false })).toHaveCount(0);
@@ -339,19 +360,14 @@ test('@r07 verifies and measures the live GIS handover', async ({ page, browser 
   await expect(systemProfiles).toHaveCount(0);
 
 
-  const betaInventory = responseFor(page, '/overview/inventory', 'GET');
+  const betaInventory = responseFor(page, '/workspace/overview/inventory', 'GET');
   await page.getByRole('link', { name: 'Overview' }).click();
-  const beta = await betaInventory;
-  expect(beta.status()).toBe(200);
-  expect(await beta.json()).toMatchObject({
-    pipelineSystems: 1, pipelines: 0, stations: 0, inletTerminals: 0, outletTerminals: 0,
-  });
-  await expect(numbers).toHaveText(['1', '0', '0', '0', '0']);
+  expect((await betaInventory).status()).toBe(200);
+  await expect(page.getByRole('region', { name: 'R07 Beta' }).locator('strong, dd')).toHaveText(['1', '0', '0', '0', '0']);
 
-  await page.getByRole('button', { name: 'Network', exact: true }).click();
   const emptyPipelines = responseFor(page, '/network/pipelines', 'GET');
   const emptyFacilities = responseFor(page, '/network/assets', 'GET');
-  await page.getByRole('link', { name: 'Network topology' }).click();
+  await openPath(page, networkView(beta.contextId, 'map'));
   const emptyPipelineResponse = await emptyPipelines;
   expect(emptyPipelineResponse.status()).toBe(200);
   expect(await emptyPipelineResponse.json()).toMatchObject({ items: [], nextAfterId: null });
@@ -367,7 +383,7 @@ test('@r07 verifies and measures the live GIS handover', async ({ page, browser 
     new RegExp('^' + identityPath + '/network/pipelines/[1-9][0-9]*/geometry$').test(new URL(response.url()).pathname)
       && response.request().method() === 'GET' && response.ok()
       && (await response.json()).pipeline.code === 'R07_PIPE');
-  await picker.selectOption({ label: 'R07 Alpha' });
+  await openPath(page, networkView(alpha.contextId, 'map'));
   const list = await pipelinePage;
   expect(list.status()).toBe(200);
   const payload = await list.json();
@@ -415,15 +431,15 @@ test('@r07 verifies and measures the live GIS handover', async ({ page, browser 
     const facilityDetail = page.waitForResponse(response => {
       const url = new URL(response.url());
       return response.request().method() === 'GET' &&
-        decodeURIComponent(url.pathname) === identityPath + '/network/assets/' + asset.assetId;
+        decodeURIComponent(url.pathname) === identityPath + '/workspace/network/assets/' + asset.assetId;
     });
     const marker = gis.getByRole('link', { name: markerName });
     await marker.focus();
     await marker.press('Enter');
     const detail = await facilityDetail;
     expect(detail.status()).toBe(200);
-    expect(new URL(detail.url()).searchParams.get('scopeId')).toBe(payload.scopeId);
-    expect(await detail.json()).toMatchObject({ scopeId: payload.scopeId, asset });
+    expect(new URL(detail.url()).search).toBe('');
+    expect(await detail.json()).toMatchObject({ asset: { ...asset, systemScopeIds: [payload.scopeId] } });
     await expect(page.getByRole('heading', { name: asset.label })).toBeVisible();
     await page.goBack();
   }
@@ -523,11 +539,11 @@ test('@r07 verifies and measures the live GIS handover', async ({ page, browser 
   await expect(gis.locator('.gis-endpoint')).toHaveCount(4);
   const informationLink = page.getByRole('link', { name: 'Pipeline information' });
   const branchPath = '/network/pipelines/' + branch.pipelineId + '/geometry';
-  const informationRead = responseFor(page, branchPath, 'GET');
+  const informationRead = responseFor(page, '/workspace' + branchPath, 'GET');
   await informationLink.click();
   const authorizedInformation = await informationRead;
   expect(authorizedInformation.status()).toBe(200);
-  expect(new URL(authorizedInformation.url()).searchParams.get('scopeId')).toBe(payload.scopeId);
+  expect(new URL(authorizedInformation.url()).search).toBe('');
   await expect(page.getByRole('heading', { name: 'R07 branch pipeline' })).toBeVisible();
   await expect(page.getByText('R07_BRANCH', { exact: true })).toBeVisible();
   await page.getByRole('link', { name: 'Back to system map' }).click();
@@ -538,14 +554,14 @@ test('@r07 verifies and measures the live GIS handover', async ({ page, browser 
   const mismatchedReads: string[] = [];
   page.on('request', request => {
     const url = new URL(request.url());
-    if (url.pathname === identityPath + branchPath && url.searchParams.get('scopeId') !== payload.scopeId) {
+    if (url.pathname === identityPath + '/workspace' + branchPath && url.search !== '') {
       mismatchedReads.push(url.pathname);
     }
   });
   const afterSwitch = responseFor(page, '/network/pipelines', 'GET');
   const afterAssetSwitch = responseFor(page, '/network/assets', 'GET');
-  await picker.selectOption({ label: 'R07 Beta' });
-  await expect(page).toHaveURL(/\/network\?view=map$/);
+  await openPath(page, networkView(beta.contextId, 'map'));
+  await expect(page).toHaveURL(new RegExp('/network\\?context=.*&view=map$'));
   const result = await afterSwitch;
   expect(result.status()).toBe(200);
   expect(await result.json()).toMatchObject({ items: [], nextAfterId: null });
@@ -573,61 +589,56 @@ test('@company verifies real company capability and Overview', async ({ page }) 
   const overview = ['overview', 'both', 'revoke'].includes(mode!);
   const network = ['network', 'both'].includes(mode!);
   await page.goto('/overview');
-  const companyResponse = responseFor(page, '/me/company-operating-scopes', 'GET');
+  const inventory = responseFor(page, '/workspace/overview/inventory', 'GET');
   await signIn(page, smokePassword());
-  const response = await companyResponse;
+  const response = await inventory;
   expect(response.status()).toBe(200);
-  const body = await response.json();
-  const picker = page.getByRole('combobox', { name: 'Operating scope' });
-  await expect(picker.locator('option[value^="pipeline-system:"]')).toHaveCount(2);
-  if (mode === 'ordinary') {
-    expect(body).toEqual({ items: [], nextAfterId: null });
-    await expect(picker.locator('option[value^="company:"]')).toHaveCount(0);
-    return;
+  const { items } = await response.json();
+  const company = items.find((row: { contextId: string }) => row.contextId.startsWith('company:'));
+  if (overview) {
+    expect(items).toHaveLength(1);
+    expect(company).toMatchObject({ pipelineSystems: 2, pipelines: 2, stations: 1, inletTerminals: 0, outletTerminals: 1 });
+    await expect(page.getByRole('region', { name: company.label }).locator('strong, dd')).toHaveText(['2', '2', '1', '0', '1']);
+  } else {
+    expect(company).toBeUndefined();
+    expect(items.map((row: { label: string }) => row.label)).toEqual(['R07 Alpha', 'R07 Beta']);
   }
-  expect(body.items).toHaveLength(1);
-  const company = body.items[0];
-  expect(company).toMatchObject({ network, overviewInventory: overview });
-  expect(company.scopeId).toMatch(/^company:[1-9][0-9]*$/);
-  const requests: string[] = [];
-  page.on('request', request => {
-    const url = new URL(request.url());
-    if (url.searchParams.get('scopeId') === company.scopeId) requests.push(url.pathname);
-  });
-  await picker.selectOption(company.scopeId);
-  const numbers = page.getByRole('region', { name: 'Network inventory' }).locator('strong, dd');
-  if (overview) await expect(numbers).toHaveText(['2', '2', '1', '0', '1']);
-  else await expect(page.getByRole('alert')).toHaveText('Company Overview is unavailable to your account.');
-  await expect(page.getByRole('button', { name: 'Network', exact: true })).toHaveCount(network ? 1 : 0);
+  const directory = responseFor(page, '/workspace/network/contexts', 'GET');
+  await openPath(page, '/network');
+  const directoryResponse = await directory;
+  expect(directoryResponse.status()).toBe(200);
+  const { items: contexts } = await directoryResponse.json();
+  expect(contexts.filter((row: { contextId: string }) => row.contextId.startsWith('company:'))).toHaveLength(network ? 1 : 0);
+  expect(contexts.filter((row: { contextId: string }) => row.contextId.startsWith('pipeline-system:'))).toHaveLength(2);
+  await expect(page.getByRole('combobox', { name: 'Operating scope' })).toHaveCount(0);
   if (mode === 'revoke') {
     const signal = process.env.HYFLO_R744_SIGNAL;
     if (!signal) throw new Error('Missing isolated revocation signal');
     await writeFile(signal + '.request', 'revoke', { flag: 'wx' });
     await expect.poll(async () => { try { await access(signal + '.done'); return true; } catch { return false; } }, { timeout: 5000 }).toBe(true);
-    await picker.selectOption({ label: 'R07 Alpha' });
-    // Wait for Alpha to finish before selecting the stale company option.
-    await expect(numbers).toHaveText(['1', '2', '1', '0', '1']);
-    const rejected = page.waitForResponse(r => new URL(r.url()).pathname === identityPath + '/overview/inventory' &&
-      new URL(r.url()).searchParams.get('scopeId') === company.scopeId);
-    await picker.selectOption(company.scopeId);
-    expect((await rejected).status()).toBe(403);
-    await expect(page.getByRole('alert')).toHaveText('Access to operating scopes was denied.');
-    await expect(numbers).toHaveCount(0);
-    const refreshed = responseFor(page, '/me/company-operating-scopes', 'GET');
-    await page.getByRole('button', { name: 'Retry' }).click();
-    expect(await (await refreshed).json()).toEqual({ items: [], nextAfterId: null });
-    await expect(picker.locator('option[value^="company:"]')).toHaveCount(0);
-  } else {
-    expect(requests).toEqual(overview ? [identityPath + '/overview/inventory'] : []);
+    const refreshed = responseFor(page, '/workspace/overview/inventory', 'GET');
+    await page.getByRole('link', { name: 'Overview' }).click();
+    expect((await refreshed).status()).toBe(200);
+    expect((await (await refreshed).json()).items.map((row: { label: string }) => row.label)).toEqual(['R07 Alpha', 'R07 Beta']);
+    await expect(page.getByRole('region', { name: company.label })).toHaveCount(0);
+    await expect(page.getByRole('region', { name: 'R07 Alpha' }).locator('strong, dd')).toHaveText(['1', '2', '1', '0', '1']);
+    const bearer = (await response.request().allHeaders()).authorization;
+    const denied = await page.evaluate(async ({ bearer, id, prefix }) => {
+      const result = await fetch(prefix + '/overview/inventory?' + new URLSearchParams({ scopeId: id }),
+        { headers: { Authorization: bearer }, cache: 'no-store' });
+      const problem = await result.json();
+      return { status: result.status, code: problem.code, hasCounts: 'pipelines' in problem };
+    }, { bearer, id: company.contextId, prefix: identityPath });
+    expect(denied).toEqual({ status: 403, code: 'ACCESS_DENIED', hasCounts: false });
   }
 });
 
 test('@giscompany real company GIS, multi-page membership and revocation', async ({ page }) => {
   const mode = process.env.HYFLO_R745_MODE;
   expect(['network', 'both', 'revoke']).toContain(mode);
-  await page.goto('/overview');
+  await page.goto('/network');
   const login = responseFor(page, '/auth/login');
-  const discovery = responseFor(page, '/me/company-operating-scopes', 'GET');
+  const discovery = responseFor(page, '/workspace/network/contexts', 'GET');
   await signIn(page, smokePassword());
   const loginResponse = await login;
   expect(loginResponse.status(),
@@ -636,11 +647,10 @@ test('@giscompany real company GIS, multi-page membership and revocation', async
   const response = await discovery;
   expect(response.status()).toBe(200);
   const { items } = await response.json();
-  expect(items).toHaveLength(1);
-  const company = items[0];
-  expect(company).toMatchObject({ network: true, overviewInventory: mode === 'both' });
-  const picker = page.getByRole('combobox', { name: 'Operating scope' });
-  await picker.selectOption(company.scopeId);
+  const companyContext = items.find((row: { contextId: string }) => row.contextId.startsWith('company:'));
+  expect(companyContext?.contextId).toMatch(/^company:[1-9][0-9]*$/);
+  const company = { scopeId: companyContext.contextId, label: companyContext.label };
+  await expect(page.getByRole('combobox', { name: 'Operating scope' })).toHaveCount(0);
   const seen: Record<string, number> = {};
   let active = 0, peak = 0, geometryBytes = 0;
   const tracked = new Set<Request>();
@@ -661,7 +671,7 @@ test('@giscompany real company GIS, multi-page membership and revocation', async
     }
   });
   const started = Date.now();
-  await page.getByRole('link', { name: 'Open company map' }).click();
+  await page.getByRole('link', { name: company.label, exact: true }).click();
   const map = page.getByRole('region', { name: 'Geographic pipeline map' });
   await expect(map.locator('.gis-route-label').first()).toBeVisible();
   const usableMs = Date.now() - started;
@@ -694,13 +704,13 @@ test('@giscompany real company GIS, multi-page membership and revocation', async
     await writeFile(signal + '.request', 'revoke', { flag: 'wx' });
     await expect.poll(async () => { try { await access(signal + '.done'); return true; } catch { return false; } }, { timeout: 5000 }).toBe(true);
     const denied = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/geometry') &&
-      new URL(response.url()).searchParams.get('scopeId') === company.scopeId && response.status() === 403);
+      new URL(response.url()).pathname.startsWith(identityPath + '/workspace/network/pipelines/') && response.status() === 403);
     await page.getByRole('link', { name: 'Pipeline information', exact: true }).click();
-    expect((await denied).status()).toBe(403);
-    await expect(page.getByRole('alert')).toHaveText('Access to operating scopes was denied.');
+    await assertWorkspaceDenial(await denied);
+    await expect(page.getByRole('alert')).toHaveText('This data is unavailable to your account.');
     await expect(map).toHaveCount(0);
-    const refreshed = responseFor(page, '/me/company-operating-scopes', 'GET');
-    await page.getByRole('button', { name: 'Retry' }).click();
+    const refreshed = responseFor(page, '/workspace/network/contexts', 'GET');
+    await openPath(page, '/network');
     expect(await (await refreshed).json()).toEqual({ items: [], nextAfterId: null });
     return;
   }
@@ -710,11 +720,24 @@ test('@giscompany real company GIS, multi-page membership and revocation', async
   await page.getByRole('link', { name: 'Elevation', exact: true }).click();
   await expect(pipeline).toHaveValue(selectedPipelineId);
   await expect(page.getByRole('region', { name: 'Longitudinal elevation profile', exact: true }).getByRole('heading', { name: 'R0745 pipeline 1', exact: true })).toBeVisible();
-  // The same real company selector may not reveal a nonexistent facility.
+  await page.goBack();
+  await page.goBack();
+  const station = map.getByRole('link', { name: 'Station: R07 station', exact: true });
+  const stationPath = new URL((await station.getAttribute('href'))!, page.url()).pathname;
+  const stationDetail = responseFor(page, '/workspace' + stationPath, 'GET');
+  await station.press('Enter');
+  const detail = await stationDetail;
+  assertSharedMapResponse(detail);
+  const stationPayload = await detail.json();
+  const stationSystems = stationPayload.systemContexts.map((row: { scopeId: string; label: string }) => row.scopeId);
+  expect(stationSystems).toEqual(stationPayload.asset.systemScopeIds);
+  expect(stationPayload.systemContexts.map((row: { label: string }) => row.label)).toEqual(['R07 Alpha', 'R07 Beta']);
+  await expect(page.getByRole('heading', { name: 'R07 station', exact: true })).toBeVisible();
+  // The real company permission must still protect existence of an absent facility.
   const denied = page.waitForResponse(response => decodeURIComponent(new URL(response.url()).pathname).endsWith('/assets/facility:9223372036854775807'));
   await page.evaluate(() => { history.pushState(null, '', '/network/assets/facility:9223372036854775807'); window.dispatchEvent(new PopStateEvent('popstate')); });
-  expect((await denied).status()).toBe(403);
-  await expect(page.getByRole('alert')).toHaveText('Access to operating scopes was denied.');
+  await assertWorkspaceDenial(await denied);
+  await expect(page.getByRole('alert')).toHaveText('This data is unavailable to your account.');
 });
 
 function assertSharedMapResponse(response: Response) {
@@ -759,14 +782,11 @@ test('@p101-records draws the company network from recorded pipeline connections
   const facilities = responseFor(page, '/network/map/facilities', 'GET');
   const mainGeometry = responseFor(page, '/network/map/pipelines/' + mainId + '/geometry', 'GET');
   const branchGeometry = responseFor(page, '/network/map/pipelines/' + branchId + '/geometry', 'GET');
-  const companyScopes = responseFor(page, '/me/company-operating-scopes', 'GET');
   await signIn(page, smokePassword());
   const tokens = await issuedTokens(await login);
-  const [pipelineResponse, facilityResponse, mainResponse, branchResponse, companyResponse] =
-    await Promise.all([pipelines, facilities, mainGeometry, branchGeometry, companyScopes]);
+  const [pipelineResponse, facilityResponse, mainResponse, branchResponse] =
+    await Promise.all([pipelines, facilities, mainGeometry, branchGeometry]);
   await expect(page).toHaveURL(/\/network\/map$/);
-  expect(companyResponse.status()).toBe(200);
-  expect(await companyResponse.json()).toEqual({ items: [], nextAfterId: null });
   for (const response of [pipelineResponse, facilityResponse, mainResponse, branchResponse]) {
     assertSharedMapResponse(response);
   }
@@ -867,21 +887,22 @@ test('@p101-records draws the company network from recorded pipeline connections
   await expect(page.getByRole('status')).toContainText('Some assets have no displayable location or route.');
   await expect(page.getByRole('link', { name: 'Overview', exact: true })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Company map', exact: true }).getByRole('combobox')).toHaveCount(0);
-  await expect(page.getByRole('combobox', { name: 'Operating scope' })).toHaveValue('');
+  await expect(page.getByRole('combobox', { name: 'Operating scope' })).toHaveCount(0);
 
   const search = page.getByRole('button', { name: 'Find map assets', exact: true });
   await search.click();
   await page.getByRole('searchbox', { name: 'Name or code' }).fill('R07_NO_LOCATION');
   await expect(page.getByText('No map location', { exact: true })).toBeVisible();
+  const admission = responseFor(page, '/workspace/network/assets/facility%3A' + unlocatedId, 'GET');
   await page.getByRole('button', { name: 'Open asset', exact: true }).click();
-  await expect(page.getByRole('alert')).toContainText('Select an authorized Network operating scope');
+  await assertWorkspaceDenial(await admission);
+  await expect(page.getByRole('alert')).toHaveText('This data is unavailable to your account.');
   await expect(page).toHaveURL(/\/network\/map$/);
   await search.press('Escape');
 
-  await page.evaluate(path => {
-    history.pushState(null, '', path);
-    window.dispatchEvent(new PopStateEvent('popstate'));
-  }, '/network/pipelines/' + mainId);
+  const direct = responseFor(page, '/workspace/network/pipelines/' + mainId + '/geometry', 'GET');
+  await openPath(page, '/network/pipelines/' + mainId);
+  await assertWorkspaceDenial(await direct);
   await expect(page).toHaveURL(new RegExp('/network/pipelines/' + mainId + '$'));
   await expect(page.getByText('R07_PIPE', { exact: true })).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Company map', exact: true })).toBeVisible();
@@ -892,14 +913,11 @@ test('@p104-selection verifies protected company-map admission', async ({ page }
   expect(['allowed', 'revoke']).toContain(mode);
   const ids = process.env.HYFLO_P101_FIXTURE_IDS;
   if (!ids || !/^[1-9][0-9]*(,[1-9][0-9]*){6}$/.test(ids)) throw new Error('Missing P1-04 fixture IDs');
-  const [mainId, , stationId, , unlocatedId, , companyId] = ids.split(',');
-  const scope = 'company:' + companyId;
+  const [mainId, , stationId, , unlocatedId] = ids.split(',');
   await page.goto('/login');
-  const discovery = responseFor(page, '/me/company-operating-scopes', 'GET');
   await signIn(page, smokePassword());
-  expect((await discovery).status()).toBe(200);
   const picker = page.getByRole('combobox', { name: 'Operating scope' });
-  await expect(picker.locator('option[value="' + scope + '"]')).toHaveCount(1);
+  await expect(picker).toHaveCount(0);
   const map = page.getByRole('region', { name: 'Geographic company network' });
   await expect(map.locator('.gis-route-label')).toHaveCount(2);
   const search = async (code: string) => {
@@ -909,12 +927,11 @@ test('@p104-selection verifies protected company-map admission', async ({ page }
   const protectedReads: Array<{ path: string; scope: string | null; status: number }> = [];
   page.on('response', response => {
     const url = new URL(response.url());
-    if (url.searchParams.has('scopeId') && url.pathname.startsWith(identityPath + '/network/')) {
+    if (url.pathname.startsWith(identityPath + '/workspace/network/')) {
       protectedReads.push({ path: decodeURIComponent(url.pathname), scope: url.searchParams.get('scopeId'), status: response.status() });
     }
   });
   if (mode === 'revoke') {
-    await picker.selectOption(scope);
     const signal = process.env.HYFLO_P104_SIGNAL;
     if (!signal) throw new Error('Missing P1-04 revocation signal');
     await writeFile(signal + '.request', 'revoke', { flag: 'wx' });
@@ -929,22 +946,22 @@ test('@p104-selection verifies protected company-map admission', async ({ page }
     await expect(page.getByRole('alert')).toHaveText('This data is unavailable to your account.');
     await expect(page).toHaveURL(/\/network\/map$/);
     await expect(map.locator('.gis-route-label')).toHaveCount(1);
-    expect(protectedReads).toEqual([{ path: identityPath + '/network/pipelines/' + mainId + '/geometry', scope, status: 403 }]);
-    const direct = responseFor(page, '/network/pipelines/' + mainId + '/geometry', 'GET');
+    expect(protectedReads).toEqual([{ path: identityPath + '/workspace/network/pipelines/' + mainId + '/geometry', scope: null, status: 403 }]);
+    const direct = responseFor(page, '/workspace/network/pipelines/' + mainId + '/geometry', 'GET');
     await page.evaluate(path => { history.pushState(null, '', path); window.dispatchEvent(new PopStateEvent('popstate')); }, '/network/pipelines/' + mainId);
-    expect((await direct).status()).toBe(403);
+    await assertWorkspaceDenial(await direct);
     await expect(page.getByText('R07_PIPE', { exact: true })).toHaveCount(0);
     return;
   }
-  await expect(picker).toHaveValue('');
+  await expect(picker).toHaveCount(0);
   await search('R07_PIPE');
   await page.getByRole('button', { name: 'Center', exact: true }).click();
   expect(protectedReads).toEqual([]);
   await page.getByRole('button', { name: 'Open asset', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'R07 pipeline', exact: true })).toBeVisible();
-  await expect(picker).toHaveValue(scope);
-  expect(protectedReads.filter(read => read.path === identityPath + '/network/pipelines/' + mainId + '/geometry'))
-    .toEqual(Array.from({ length: 2 }, () => ({ path: identityPath + '/network/pipelines/' + mainId + '/geometry', scope, status: 200 })));
+  await expect(picker).toHaveCount(0);
+  expect(protectedReads.filter(read => read.path === identityPath + '/workspace/network/pipelines/' + mainId + '/geometry'))
+    .toEqual(Array.from({ length: 2 }, () => ({ path: identityPath + '/workspace/network/pipelines/' + mainId + '/geometry', scope: null, status: 200 })));
   await page.getByRole('link', { name: 'Company map', exact: true }).click();
   await expect(map.locator('.gis-facility')).toHaveCount(2);
   await search('R07_STATION');
@@ -957,8 +974,8 @@ test('@p104-selection verifies protected company-map admission', async ({ page }
   await page.getByRole('button', { name: 'Open asset', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'R07 terminal without location', exact: true })).toBeVisible();
   for (const id of [stationId, unlocatedId]) {
-    const path = identityPath + '/network/assets/facility:' + id;
+    const path = identityPath + '/workspace/network/assets/facility:' + id;
     expect(protectedReads.filter(read => read.path === path))
-      .toEqual(Array.from({ length: 2 }, () => ({ path, scope, status: 200 })));
+      .toEqual(Array.from({ length: 2 }, () => ({ path, scope: null, status: 200 })));
   }
 });

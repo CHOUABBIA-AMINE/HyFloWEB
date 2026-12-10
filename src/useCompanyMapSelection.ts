@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router';
 
 import { IdentityApiError, type AccountProfile } from './identityApi';
 import type { WorkspaceContext } from './Shell';
-import { decodeAssetDetail, decodeRouteGeometry, scopedPath } from './workspaceApi';
+import { decodeWorkspaceAsset, decodeWorkspaceGeometry, workspaceAssetPath, workspaceGeometryPath } from './workspaceApi';
 
 export type MapCandidate = {
   key: string;
@@ -16,80 +16,38 @@ export type MapCandidate = {
   unlocated: boolean;
 };
 
-type Scopes = WorkspaceContext['operatingScopes'];
-type Status = 'mapAdmissionPending' | 'mapAdmissionScope' | 'mapAdmissionDenied' | 'mapAdmissionUnavailable';
+type Status = 'mapAdmissionPending' | 'mapAdmissionDenied' | 'mapAdmissionUnavailable';
 type Context = {
   profile: AccountProfile;
   data: object | undefined;
   candidates: readonly MapCandidate[];
   read: WorkspaceContext['readWorkspace'];
-  scopes: Scopes;
-  discovery: string;
-  selectedId: string | undefined;
 };
-type Admission = {
-  sequence: number;
-  controller: AbortController;
-  context: Context;
-  candidate: MapCandidate;
-  scopeId: string;
-  committing: boolean;
-};
-
-function discoveryKey(scopes: Scopes) {
-  return JSON.stringify(scopes ? [scopes.systems.items, scopes.systems.loading, scopes.systems.error,
-    scopes.systems.nextAfterId, scopes.companies.items, scopes.companies.loading,
-    scopes.companies.error, scopes.companies.nextAfterId] : null);
-}
-
-function scopeFor(scopes: Scopes) {
-  if (!scopes) return undefined;
-  const selected = scopes.selected;
-  if (selected) return selected.kind === 'system' || selected.network ? selected.scopeId : undefined;
-  const companies = scopes.companies;
-  if (companies.loading || companies.error || companies.nextAfterId !== null) return undefined;
-  const eligible = companies.items.filter(item => item.kind === 'company' && item.network);
-  return eligible.length === 1 ? eligible[0].scopeId : undefined;
-}
+type Admission = { controller: AbortController; context: Context; candidate: MapCandidate };
 
 function destination(candidate: MapCandidate) {
   return (candidate.kind === 'pipeline' ? '/network/pipelines/' : '/network/assets/') + encodeURIComponent(candidate.id);
 }
 
 export function useCompanyMapSelection(profile: AccountProfile, data: object | undefined,
-  candidates: readonly MapCandidate[], read: Context['read'], scopes: Scopes) {
+  candidates: readonly MapCandidate[], read: Context['read']) {
   const navigate = useNavigate();
   const [status, setStatus] = useState<Status>();
   const pending = useRef<Admission | null>(null);
-  const sequence = useRef(0);
-  const context: Context = { profile, data, candidates, read, scopes,
-    discovery: discoveryKey(scopes), selectedId: scopes?.selectedId };
+  const context: Context = { profile, data, candidates, read };
   const latest = useRef(context);
 
   function cancel() {
-    sequence.current++;
     pending.current?.controller.abort();
     pending.current = null;
     setStatus(undefined);
   }
 
   function valid(request: Admission, current: Context) {
-    return window.location.pathname === '/network/map' && pending.current === request && sequence.current === request.sequence && !request.controller.signal.aborted &&
+    return window.location.pathname === '/network/map' && pending.current === request && !request.controller.signal.aborted &&
       current.profile === request.context.profile && current.data === request.context.data &&
-      current.read === request.context.read && current.discovery === request.context.discovery &&
-      current.candidates.some(item => item.key === request.candidate.key && !item.filtered) &&
-      (current.selectedId === request.context.selectedId ||
-        (request.committing && current.selectedId === request.scopeId));
-  }
-
-  function finish(request: Admission) {
-    if (!valid(request, latest.current) || latest.current.selectedId !== request.scopeId) return;
-    pending.current = null;
-    setStatus(undefined);
-    const candidate = request.candidate;
-    void navigate(destination(candidate), { state: candidate.kind === 'pipeline'
-      ? { scopeId: request.scopeId, pipelineId: candidate.id }
-      : { scopeId: request.scopeId, facility: candidate.id } });
+      current.read === request.context.read &&
+      current.candidates.some(item => item.key === request.candidate.key && !item.filtered);
   }
 
   useLayoutEffect(() => {
@@ -97,7 +55,6 @@ export function useCompanyMapSelection(profile: AccountProfile, data: object | u
     const request = pending.current;
     if (!request) return;
     if (!valid(request, context)) cancel();
-    else if (request.committing && context.selectedId === request.scopeId) finish(request);
   });
   useLayoutEffect(() => () => {
     pending.current?.controller.abort();
@@ -109,22 +66,18 @@ export function useCompanyMapSelection(profile: AccountProfile, data: object | u
     const current = latest.current;
     const candidate = current.candidates.find(item => item.key === key && !item.filtered);
     if (!current.data || !candidate || !current.read) return;
-    const scopeId = scopeFor(current.scopes);
-    if (!scopeId) { setStatus('mapAdmissionScope'); return; }
-    const request: Admission = { sequence: sequence.current, controller: new AbortController(), context: current, candidate, scopeId, committing: false };
+    const request: Admission = { controller: new AbortController(), context: current, candidate };
     pending.current = request;
     setStatus('mapAdmissionPending');
     try {
-      const path = scopedPath(destination(candidate) + (candidate.kind === 'pipeline' ? '/geometry' : ''), scopeId)!;
+      const path = candidate.kind === 'pipeline' ? workspaceGeometryPath(candidate.id) : workspaceAssetPath(candidate.id);
       const value = await current.read(path, request.controller.signal);
-      if (candidate.kind === 'pipeline') decodeRouteGeometry(value, scopeId, candidate.id);
-      else if (decodeAssetDetail(value, scopeId).asset.assetId !== candidate.id) throw new Error('Invalid facility identity');
+      if (candidate.kind === 'pipeline') decodeWorkspaceGeometry(value, candidate.id);
+      else decodeWorkspaceAsset(value, candidate.id);
       if (!valid(request, latest.current)) return;
-      if (latest.current.selectedId === scopeId) finish(request);
-      else {
-        request.committing = true;
-        latest.current.scopes?.select(scopeId);
-      }
+      pending.current = null;
+      setStatus(undefined);
+      void navigate(destination(candidate));
     } catch (error) {
       if (!valid(request, latest.current)) return;
       pending.current = null;

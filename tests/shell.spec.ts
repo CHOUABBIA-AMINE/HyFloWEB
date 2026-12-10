@@ -33,7 +33,7 @@ test('restores a deep link after entry and closes it after sign-out', async ({ p
   await expect(page.getByRole('navigation')).toHaveCount(0);
 });
 
-test('filters assets, restores inspector focus and clears an old-scope record', async ({ page }) => {
+test('filters both corridors, restores inspector focus and opens stable asset links', async ({ page }) => {
   await enter(page, '/network');
   const table = page.getByRole('table');
   await page.getByRole('searchbox', { name: 'Search assets' }).fill('N-S02');
@@ -48,12 +48,14 @@ test('filters assets, restores inspector focus and clears an old-scope record', 
   await station.click();
   await inspector.getByRole('link', { name: 'Open asset record' }).click();
   await expect(page).toHaveURL(/\/network\/assets\/N-S02$/);
-  await page.getByRole('combobox', { name: 'Operating scope' }).selectOption('south');
-  await expect(page).toHaveURL(/\/network$/);
-  await expect(page.getByRole('main')).toContainText('South Corridor');
-  await expect(page.getByRole('main')).not.toContainText('Cedar Station');
+  await expect(page.getByRole('combobox', { name: 'Operating scope' })).toHaveCount(0);
+  await page.getByRole('link', { name: 'Back to network' }).click();
+  await expect(page.getByRole('region', { name: 'South Corridor' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'North Corridor' })).toBeVisible();
+  await page.goto('/network/assets/S-S02');
+  await expect(page.getByRole('heading', { name: 'Valley Station' })).toBeVisible();
   await page.goto('/network/assets/N-S02');
-  await expect(page.getByRole('heading', { name: 'Page unavailable' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Cedar Station' })).toBeVisible();
 });
 
 test('switches languages and navigates from a mobile RTL drawer', async ({ page }) => {
@@ -70,6 +72,7 @@ test('switches languages and navigates from a mobile RTL drawer', async ({ page 
   await drawer.getByRole('link', { name: 'طوبولوجيا الشبكة', exact: true }).click();
   await expect(drawer).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'الشبكة', exact: true })).toBeVisible();
+  await expect(page.getByRole('banner').getByRole('combobox')).toHaveCount(1);
   const dimensions = await page.evaluate(() => ({
     viewport: document.documentElement.clientWidth,
     body: document.documentElement.scrollWidth,
@@ -110,28 +113,14 @@ test('collapses desktop navigation and opens tasks and notifications', async ({ 
   expect(calls).toEqual([]);
 });
 
-test('switches scope while navigation to an asset record is pending', async ({ page }) => {
-  await enter(page, '/network');
-  await page.getByRole('table').getByRole('button', { name: 'Cedar Station' }).click();
-  const record = page.getByRole('dialog').getByRole('link', { name: 'Open asset record' });
-
-  // Dispatch both actions in one browser task so the router has not committed the new view.
-  const pendingPath = await record.evaluate((link) => {
-    const scope = document.querySelector<HTMLSelectElement>('.scope-picker select');
-    if (!(link instanceof HTMLAnchorElement) || !scope) {
-      throw new Error('Asset link and operating scope selector are required');
-    }
-    link.click();
-    const pathname = window.location.pathname;
-    scope.value = 'south';
-    scope.dispatchEvent(new Event('change', { bubbles: true }));
-    return pathname;
-  });
-
-  expect(pendingPath).toBe('/network/assets/N-S02');
-  await expect(page).toHaveURL(/\/network$/);
-  await expect(page.getByRole('main')).toContainText('South Corridor');
-  await expect(page.getByRole('main')).not.toContainText('Cedar Station');
+test('ignores a legacy corridor preference on direct links and removes it', async ({ page }) => {
+  await page.addInitScript(() => sessionStorage.setItem('hyflow-demo-scope', 'south'));
+  await enter(page, '/network/assets/N-S02');
+  await expect(page.getByRole('heading', { name: 'Cedar Station' })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem('hyflow-demo-scope'))).toBeNull();
+  await page.goto('/network/assets/S-S02');
+  await expect(page.getByRole('heading', { name: 'Valley Station' })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Operating scope' })).toHaveCount(0);
 });
 
 test('rejects incorrect demo credentials and toggles password visibility', async ({ page }) => {
@@ -153,7 +142,7 @@ test('rejects incorrect demo credentials and toggles password visibility', async
   await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible();
 });
 
-test('renders uploaded branding and the three scoped Overview rows', async ({ page }) => {
+test('renders uploaded branding and the three multi-corridor Overview rows', async ({ page }) => {
   await page.goto('/login');
   const logo = page.getByRole('img', { name: 'HyFlo' });
   await expect(logo).toBeVisible();
@@ -165,20 +154,16 @@ test('renders uploaded branding and the three scoped Overview rows', async ({ pa
   const rows = page.getByRole('main').getByRole('region');
   await expect(rows).toHaveCount(3);
   const inventory = rows.nth(0);
-  await expect(inventory).toContainText('Pipeline systems1');
-  await expect(inventory).toContainText('Pipelines2');
-  await expect(inventory).toContainText('Stations1');
-  await expect(inventory).toContainText('In1Out1');
+  await expect(inventory).toContainText('Pipeline systems3');
+  await expect(inventory).toContainText('Pipelines4');
+  await expect(inventory).toContainText('Stations2');
+  await expect(inventory).toContainText('In2Out2');
   await expect(rows.nth(1)).toContainText('1,284,000 Sm³');
   await expect(rows.nth(2)).toContainText('Alarms1');
-  await expect(rows.nth(2)).toContainText('Tasks2');
+  await expect(rows.nth(2)).toContainText('Tasks3');
 
-  await page.getByRole('combobox', { name: 'Operating scope' }).selectOption('south');
-  await expect(inventory).toContainText('Pipeline systems2');
   await expect(rows.nth(1)).toContainText('Crude oil8,760 m³');
   await expect(rows.nth(1)).toContainText('LPG1,420 m³');
-  await expect(rows.nth(2)).toContainText('Alarms0');
-  await expect(rows.nth(2)).toContainText('Tasks1');
-  await rows.nth(2).getByRole('link', { name: 'Tasks 1' }).click();
-  await expect(page.getByRole('main').getByRole('listitem')).toHaveCount(1);
+  await rows.nth(2).getByRole('link', { name: 'Tasks 3' }).click();
+  await expect(page.getByRole('main').getByRole('listitem')).toHaveCount(3);
 });

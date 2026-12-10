@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 
 import { IdentityApiError } from './identityApi';
 import { decodeRouteGeometry, scopedPath, type RouteGeometry } from './workspaceApi';
@@ -6,7 +6,7 @@ import { decodeRouteGeometry, scopedPath, type RouteGeometry } from './workspace
 type Read = (path: string, signal: AbortSignal) => Promise<unknown>;
 type Failure = 'workspaceReadDenied' | 'workspaceReadUnavailable';
 type Result = { route: RouteGeometry; failure?: never } | { route?: never; failure: Failure };
-type Batch = { scope: string; read: Read; routes: Map<string, Result>; loading: boolean };
+type Batch = { key: string; scope: string; read: Read; routes: Map<string, Result>; loading: boolean };
 
 export function useScopedSystemGeometry(read: Read | undefined, scopeId: string | undefined, ids: string[] | undefined, membership?: Record<string, string>, protectBatch = false) {
   const key = ids && scopeId ? JSON.stringify([...new Set(ids)].map(id => [id, membership?.[id] ?? null])) : undefined;
@@ -15,9 +15,9 @@ export function useScopedSystemGeometry(read: Read | undefined, scopeId: string 
   const cache = useRef<Batch | undefined>(undefined);
   const [deniedRead, setDeniedRead] = useState<Read>();
   const denied = !!read && deniedRead === read;
-  const current = key && batch?.scope === scopeId && batch?.read === read ? batch : undefined;
+  const current = key && batch?.key === key && batch.scope === scopeId && batch?.read === read ? batch : undefined;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (denied || !read || !scopeId) {
       cache.current = undefined;
       setBatch(undefined);
@@ -43,7 +43,7 @@ export function useScopedSystemGeometry(read: Read | undefined, scopeId: string 
     const pending = pipelines.filter(id => !routes.has(id));
     const update = (loading: boolean) => {
       if (request.signal.aborted) return;
-      const next = { scope, read: fetchGeometry, routes: new Map(routes), loading };
+      const next = { key, scope, read: fetchGeometry, routes: new Map(routes), loading };
       for (const [id, result] of routes) if (result.route) saved.set(id, result);
       cache.current = { ...next, routes: saved };
       setBatch(next);
@@ -67,7 +67,7 @@ export function useScopedSystemGeometry(read: Read | undefined, scopeId: string 
             request.abort();
             cache.current = undefined;
             setBatch(undefined);
-            if (protectBatch) setDeniedRead(() => fetchGeometry);
+            setDeniedRead(() => fetchGeometry);
             return;
           }
           routes.set(id, { failure: denied ? 'workspaceReadDenied' : 'workspaceReadUnavailable' });
@@ -83,6 +83,6 @@ export function useScopedSystemGeometry(read: Read | undefined, scopeId: string 
     routes: denied ? undefined : current?.routes,
     denied,
     loading: !!key && (current?.loading ?? true),
-    retry: () => setAttempt(value => value + 1),
+    retry: () => { setDeniedRead(undefined); setAttempt(value => value + 1); },
   };
 }

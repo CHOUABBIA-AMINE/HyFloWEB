@@ -1,22 +1,22 @@
 import ExpandMore from '@mui/icons-material/ExpandMore';
 import NotificationsNone from '@mui/icons-material/NotificationsNone';
-import { useEffect, useState } from 'react';
-import { matchPath, NavLink, Outlet, useLocation } from 'react-router';
+import { useEffect, useMemo, useState } from 'react';
+import { NavLink, Outlet, useLocation } from 'react-router';
 
 import type { AccountProfile } from './identityApi';
-import { scopes, type DemoScope } from './demo';
 import { Dialog } from './Dialog';
 import { languages, type Language, type Translate } from './i18n';
 
-import { companyMapPath } from './ApiCompanyMap';
 import { activeGroup, Navigation } from './Navigation';
 import { ProfileMenu } from './ProfileMenu';
-import type { useOperatingScopes } from './useOperatingScopes';
+import type { ReadScopes } from './useOperatingScopes';
 
 export interface WorkspaceContext {
-  demoScope?: DemoScope;
+  demoMode: boolean;
+  profile?: AccountProfile;
   readWorkspace?: (path: string, signal: AbortSignal) => Promise<unknown>;
-  operatingScopes?: ReturnType<typeof useOperatingScopes>;
+  readScopes: ReadScopes;
+  readCompanyScopes: ReadScopes;
   t: Translate;
   language: Language;
 }
@@ -44,14 +44,13 @@ export function LanguagePicker({ language, onChange, t }: {
   );
 }
 
-export function Shell({ language, onLanguage, onScope, onSignOut, demoScope, operatingScopes, readWorkspace, profile, t }: WorkspaceContext & {
+export function Shell({ language, onLanguage, onSignOut, demoMode, readScopes, readCompanyScopes, readWorkspace, profile, t }: WorkspaceContext & {
   onLanguage: (value: Language) => void;
-  profile?: AccountProfile;
-  onScope: (id: string) => void;
   onSignOut: () => void;
 }) {
-  const demoMode = demoScope !== undefined;
   const location = useLocation();
+  const sessionRead = useMemo(() => profile && readWorkspace
+    ? (path: string, signal: AbortSignal) => readWorkspace(path, signal) : undefined, [profile, readWorkspace]);
   const [mobile, setMobile] = useState(() => matchMedia('(max-width: 760px)').matches);
   const [collapsed, setCollapsed] = useState(false);
   const [navigationOpen, setNavigationOpen] = useState(false);
@@ -103,35 +102,18 @@ export function Shell({ language, onLanguage, onScope, onSignOut, demoScope, ope
         </div>
         <div className="topbar-controls">
           {demoMode && <span className="demo-label">{t('demo')}</span>}
-          {(demoScope || (operatingScopes && operatingScopes.items.length > 0)) && (
-            <label className="picker scope-picker">
-              <span className="sr-only">{t('scope')}</span>
-              <select value={demoScope?.id ?? operatingScopes?.selectedId ?? ''} onChange={(event) => onScope(event.target.value)}>
-                {demoScope ? scopes.map((item) => <option key={item.id} value={item.id}>{item.name}</option>) : <>
-                  <option value="" disabled>{t('chooseScope')}</option>
-                  {(['system', 'company'] as const).map(kind => {
-                    const items = operatingScopes?.items.filter(item => item.kind === kind) ?? [];
-                    return items.length > 0 && <optgroup key={kind} label={t(kind === 'company' ? 'companyScope' : 'systemScope')}>
-                      {items.map(item => <option key={item.scopeId} value={item.scopeId}>{item.label}</option>)}
-                    </optgroup>;
-                  })}
-                </>}
-              </select>
-              <ExpandMore fontSize="small" />
-            </label>
-          )}
           <LanguagePicker language={language} onChange={onLanguage} t={t} />
           {demoMode && <NavLink className="icon-button notification-shortcut" to="/notifications" aria-label={t('notification')}><NotificationsNone /></NavLink>}
           <ProfileMenu username={profile?.username} t={t} rtl={language === 'ar'} onSignOut={onSignOut} />
         </div>
       </header>
-      <aside className="sidebar" id="desktop-nav"><Navigation demoMode={demoMode} hasScope={Boolean(operatingScopes?.selectedId)} companyScope={operatingScopes?.selected?.kind === 'company'} companyNetwork={operatingScopes?.selected?.kind === 'company' && operatingScopes.selected.network} companyOverview={operatingScopes?.selected?.kind === 'company' && operatingScopes.selected.overviewInventory} t={t} expanded={collapsed ? undefined : expanded} onToggle={toggleGroup} /></aside>
+      <aside className="sidebar" id="desktop-nav"><Navigation demoMode={demoMode} t={t} expanded={collapsed ? undefined : expanded} onToggle={toggleGroup} /></aside>
       <main id="workspace" tabIndex={-1} className="workspace">
-        <Outlet key={matchPath(companyMapPath, location.pathname) ? companyMapPath : demoScope?.id ?? operatingScopes?.selectedId} context={{ demoScope, operatingScopes, readWorkspace, t, language } satisfies WorkspaceContext} />
+        <Outlet context={{ demoMode, profile, readScopes, readCompanyScopes, readWorkspace: sessionRead, t, language } satisfies WorkspaceContext} />
       </main>
       {navigationOpen && mobile && (
         <Dialog title={t('workspace')} onClose={() => setNavigationOpen(false)} placement="start" t={t}>
-          <div className="mobile-nav"><Navigation demoMode={demoMode} hasScope={Boolean(operatingScopes?.selectedId)} companyScope={operatingScopes?.selected?.kind === 'company'} companyNetwork={operatingScopes?.selected?.kind === 'company' && operatingScopes.selected.network} companyOverview={operatingScopes?.selected?.kind === 'company' && operatingScopes.selected.overviewInventory} t={t} expanded={expanded} onToggle={toggleGroup} onNavigate={() => setNavigationOpen(false)} /></div>
+          <div className="mobile-nav"><Navigation demoMode={demoMode} t={t} expanded={expanded} onToggle={toggleGroup} onNavigate={() => setNavigationOpen(false)} /></div>
         </Dialog>
       )}
 

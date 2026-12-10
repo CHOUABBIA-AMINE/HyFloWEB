@@ -271,16 +271,12 @@ function finite(value: unknown, min = -Infinity, max = Infinity): number {
   return value;
 }
 
-export function decodeRouteGeometry(value: unknown, scopeId: string, pipelineId: string) {
-  const { item, asOfDate } = scoped(value, scopeId);
-  const selected = pipeline(item.pipeline, companyScope(scopeId));
-  if (item.source !== 'CURRENT_RECORDS' || selected.pipelineId !== pipelineId) invalid();
-
+function routeSegments(item: RecordValue, strictIds: boolean) {
   const segmentIds = new Set<string>();
   let remainingPoints = 10_000;
-  const segments = array(item.segments, 500).map((value) => {
+  return array(item.segments, 500).map((value) => {
     const segment = object(value);
-    const segmentId = companyScope(scopeId) ? longId(segment.segmentId) : text(segment.segmentId, decimalId);
+    const segmentId = strictIds ? longId(segment.segmentId) : text(segment.segmentId, decimalId);
     if (segmentIds.has(segmentId)) invalid();
     segmentIds.add(segmentId);
     const startChainageKm = finite(segment.startChainageKm, 0);
@@ -301,8 +297,15 @@ export function decodeRouteGeometry(value: unknown, scopeId: string, pipelineId:
     });
     return { segmentId, code: text(segment.code), label: text(segment.label), startChainageKm, endChainageKm, points };
   });
+}
+
+export function decodeRouteGeometry(value: unknown, scopeId: string, pipelineId: string) {
+  const { item, asOfDate } = scoped(value, scopeId);
+  const selected = pipeline(item.pipeline, companyScope(scopeId));
+  if (item.source !== 'CURRENT_RECORDS' || selected.pipelineId !== pipelineId) invalid();
+
   return {
-    pipeline: selected, latestPublishedRevision: revision(item.latestPublishedRevision), segments, asOfDate,
+    pipeline: selected, latestPublishedRevision: revision(item.latestPublishedRevision), segments: routeSegments(item, companyScope(scopeId)), asOfDate,
     systemContexts: contexts(item, scopeId, selected.systemScopeId ? [selected.systemScopeId] : []),
     horizontalReference: item.horizontalReference === null ? null : text(item.horizontalReference),
     elevationReference: item.elevationReference === null ? null : text(item.elevationReference),
@@ -394,4 +397,131 @@ export function decodeMapGeometry(value: unknown, pipelineId: string) {
       return { segmentId: String(index), points: samples.map(mapLocation) };
     }),
   };
+}
+
+/** Resource-addressed workspace contract (P1-04B). */
+export function workspaceContextId(value: unknown): string {
+  const id = text(value);
+  if (id.startsWith('company:')) return longId(id, 'company:');
+  return longId(id, 'pipeline-system:');
+}
+
+function compareWorkspaceContext(left: string, right: string): number {
+  const a = workspaceContextId(left);
+  const b = workspaceContextId(right);
+  const aCompany = a.startsWith('company:');
+  const bCompany = b.startsWith('company:');
+  if (aCompany !== bCompany) return aCompany ? -1 : 1;
+  const aId = BigInt(a.slice(a.indexOf(':') + 1));
+  const bId = BigInt(b.slice(b.indexOf(':') + 1));
+  return aId < bId ? -1 : aId > bId ? 1 : 0;
+}
+
+function workspaceDate(value: unknown): string {
+  const date = text(value, /^\d{4}-\d{2}-\d{2}$/);
+  const parsed = new Date(date + 'T00:00:00Z');
+  if (!Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date) invalid();
+  return date;
+}
+
+function workspaceContext(row: RecordValue) {
+  return { contextId: workspaceContextId(row.contextId), label: text(row.label) };
+}
+
+type WorkspaceContextItem = ReturnType<typeof workspaceContext>;
+type WorkspacePage<T extends WorkspaceContextItem> = { items: T[]; nextAfterId: string | null };
+
+function workspacePage<T extends WorkspaceContextItem>(value: unknown, afterId: string | null,
+  decode: (row: RecordValue) => T): WorkspacePage<T> {
+  const page = object(value);
+  let last = afterId === null ? null : workspaceContextId(afterId);
+  const items = array(page.items, 50).map(value => {
+    const item = decode(object(value));
+    if (last !== null && compareWorkspaceContext(last, item.contextId) >= 0) invalid();
+    last = item.contextId;
+    return item;
+  });
+  const nextAfterId = page.nextAfterId === null ? null : workspaceContextId(page.nextAfterId);
+  if (nextAfterId !== null && (items.length !== 50 || nextAfterId !== last)) invalid();
+  return { items, nextAfterId };
+}
+
+export function decodeWorkspaceContexts(value: unknown, afterId: string | null = null) {
+  return workspacePage(value, afterId, workspaceContext);
+}
+
+export function decodeWorkspaceInventory(value: unknown, afterId: string | null = null) {
+  return workspacePage(value, afterId, row => ({
+    ...workspaceContext(row), asOfDate: workspaceDate(row.asOfDate),
+    pipelineSystems: integer(row.pipelineSystems), pipelines: integer(row.pipelines),
+    stations: integer(row.stations), inletTerminals: integer(row.inletTerminals),
+    outletTerminals: integer(row.outletTerminals),
+  }));
+}
+
+export function appendWorkspacePage<T extends WorkspaceContextItem>(previous: WorkspacePage<T>, page: WorkspacePage<T>): WorkspacePage<T> {
+  const cursor = previous.nextAfterId;
+  if (cursor === null || previous.items.at(-1)?.contextId !== cursor) invalid();
+  let last = cursor;
+  for (const item of page.items) {
+    if (compareWorkspaceContext(last, item.contextId) >= 0) invalid();
+    last = item.contextId;
+  }
+  if (page.nextAfterId !== null && (page.items.length !== 50 || page.nextAfterId !== last)) invalid();
+  return { items: [...previous.items, ...page.items], nextAfterId: page.nextAfterId };
+}
+
+function workspaceResource(value: unknown) {
+  const item = object(value);
+  if ('scopeId' in item || 'latestPublishedRevision' in item) invalid();
+  return { item, asOfDate: workspaceDate(item.asOfDate) };
+}
+
+function workspaceSystemContexts(item: RecordValue, represented: string[]): SystemContext[] {
+  if (!represented.length || !Array.isArray(item.systemContexts) || item.systemContexts.length !== represented.length) invalid();
+  ordered(represented, null, 'pipeline-system:');
+  return item.systemContexts.map((value, index) => {
+    const row = object(value);
+    const scopeId = longId(row.scopeId, 'pipeline-system:');
+    if (scopeId !== represented[index]) invalid();
+    const latestPublishedRevision = revision(row.latestPublishedRevision);
+    if (latestPublishedRevision) longId(latestPublishedRevision.revisionId);
+    return { scopeId, label: text(row.label), latestPublishedRevision };
+  });
+}
+
+export function decodeWorkspaceAsset(value: unknown, expectedId: string) {
+  longId(expectedId, 'facility:');
+  const { item, asOfDate } = workspaceResource(value);
+  const raw = object(item.asset);
+  if (raw.location !== null) mapLocation(raw.location);
+  const selected = asset(raw, true);
+  if (longId(selected.assetId, 'facility:') !== expectedId) invalid();
+  return { asOfDate, asset: selected, systemContexts: workspaceSystemContexts(item, selected.systemScopeIds) };
+}
+
+export function decodeWorkspaceGeometry(value: unknown, expectedId: string) {
+  longId(expectedId);
+  const { item, asOfDate } = workspaceResource(value);
+  const selected = pipeline(item.pipeline, true);
+  if (item.source !== 'CURRENT_RECORDS' || selected.pipelineId !== expectedId || !selected.systemScopeId) invalid();
+  return {
+    asOfDate, pipeline: selected, latestPublishedRevision: null,
+    segments: routeSegments(item, true),
+    systemContexts: workspaceSystemContexts(item, [selected.systemScopeId]),
+    horizontalReference: item.horizontalReference === null ? null : text(item.horizontalReference),
+    elevationReference: item.elevationReference === null ? null : text(item.elevationReference),
+  };
+}
+
+export function workspacePagePath(path: '/workspace/network/contexts' | '/workspace/overview/inventory', afterId: string | null = null) {
+  return afterId === null ? path : path + '?' + new URLSearchParams({ afterId: workspaceContextId(afterId) });
+}
+
+export function workspaceAssetPath(id: string) {
+  return '/workspace/network/assets/' + encodeURIComponent(longId(id, 'facility:'));
+}
+
+export function workspaceGeometryPath(id: string) {
+  return '/workspace/network/pipelines/' + encodeURIComponent(longId(id)) + '/geometry';
 }

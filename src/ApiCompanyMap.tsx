@@ -14,7 +14,7 @@ export const companyMapPath = '/network/map';
 const emptyExclusions: ReadonlySet<string> = new Set();
 
 export function ApiCompanyMap({ profile }: { profile: AccountProfile }) {
-  const { readWorkspace, operatingScopes, t, language } = useOutletContext<WorkspaceContext>();
+  const { readWorkspace, t, language } = useOutletContext<WorkspaceContext>();
   const { data, retry } = useCompanyMap(readWorkspace, profile);
   const [filters, setFilters] = useState<{ profile: AccountProfile; excluded: ReadonlySet<string> }>();
   const excluded = filters?.profile === profile && !data?.denied ? filters.excluded : emptyExclusions;
@@ -49,7 +49,7 @@ export function ApiCompanyMap({ profile }: { profile: AccountProfile }) {
         mapped: markers.has(row.assetId), unlocated: row.location === null })),
     ];
   }, [data, excluded]);
-  const admission = useCompanyMapSelection(profile, data, candidates, readWorkspace, operatingScopes);
+  const admission = useCompanyMapSelection(profile, data, candidates, readWorkspace);
   const [hit, setHit] = useState<{ data: typeof data; excluded: ReadonlySet<string>; keys: string[] }>();
   const origin = useRef<HTMLElement | null>(null);
   const overlap = useMemo(() => hit?.data === data && hit?.excluded === excluded ? hit.keys : [], [hit, data, excluded]);

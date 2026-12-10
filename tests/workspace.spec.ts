@@ -32,6 +32,12 @@ function graph(scopeId: string) {
 }
 
 test.beforeEach(async ({ page }) => {
+  await page.route('**' + workspaceInventory, route => route.fulfill({ json: responsePage([]) }));
+  await page.route('**' + workspaceNetwork + '/contexts*', route => route.fulfill({ json: responsePage([
+    { contextId: alpha, label: 'Alpha' }, { contextId: beta, label: 'Beta' },
+  ]) }));
+  await page.route('**' + workspaceNetwork + '/assets/*', route => route.fulfill({ status: 403 }));
+  await page.route('**' + workspaceNetwork + '/pipelines/*/geometry', route => route.fulfill({ status: 403 }));
   await page.route('**' + api + '/network/pipelines?*', route => {
     const scope = new URL(route.request().url()).searchParams.get('scopeId')!;
     return route.fulfill({ json: { ...context(scope), items: [], nextAfterId: null } });
@@ -57,96 +63,166 @@ async function signIn(page: Page, path = '/overview') {
   await page.getByLabel('Username').fill('workspace');
   await page.getByLabel('Password', { exact: true }).fill('fixture-password');
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(picker(page)).toHaveValue('');
+  await expect(page.locator("#workspace")).toBeVisible();
+  await expect(picker(page)).toHaveCount(0);
 }
 
 const picker = (page: Page) => page.getByRole('combobox', { name: 'Operating scope' });
+async function openPath(page: Page, path: string) {
+  await page.evaluate(target => {
+    history.pushState(null, '', target);
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  }, path);
+}
+
+async function openResource(page: Page, context: string, target?: string) {
+  const current = new URL(page.url());
+  const path = new URL(target ?? (['/network', '/network/assets', '/engineering'].includes(current.pathname)
+    ? current.pathname + current.search : '/network?view=map'), current.origin);
+  path.searchParams.set('context', context);
+  await openPath(page, path.pathname + path.search);
+}
+
+const workspaceApi = api + '/workspace';
+const workspaceNetwork = workspaceApi + '/network';
+const workspaceInventory = workspaceApi + '/overview/inventory';
+function inventoryBlock(id: string, populated: boolean, label = id) {
+  const { scopeId, ...values } = counts(id, populated);
+  return { ...values, contextId: scopeId, label };
+}
+const responsePage = <T>(items: T[], nextAfterId: string | null = null) => ({ items, nextAfterId });
+
+function resourceGeometry(scopeId: string, selected: Parameters<typeof routeGeometry>[1], points: Parameters<typeof routeGeometry>[2]) {
+  const { scopeId: _, latestPublishedRevision, ...geometry } = routeGeometry(scopeId, selected, points);
+  return { ...geometry, pipeline: { ...geometry.pipeline, systemScopeId: scopeId },
+    systemContexts: [{ scopeId, label: scopeId, latestPublishedRevision }] };
+}
+
+function resourceAsset(item: typeof facility & { location?: unknown; systemScopeIds?: string[] }, system = alpha) {
+  const ids = item.systemScopeIds ?? [system];
+  return { asOfDate: context(system).asOfDate, asset: { ...item, location: item.location ?? null, systemScopeIds: ids },
+    systemContexts: ids.map(scopeId => ({ scopeId, label: scopeId, latestPublishedRevision: context(scopeId).latestPublishedRevision })) };
+}
+
 const inventoryNumbers = (page: Page) =>
-  page.getByRole('region', { name: 'Network inventory' }).locator('strong, dd');
+  page.locator('.workspace-inventory-blocks').locator('strong, dd');
 
-test('shows scoped inventory, follows a graph facility and clears it on a scope switch', async ({ page }) => {
-  const detailScopes: Array<string | null> = [];
-  await page.route('**' + api + '/overview/inventory?*', (route) => {
-    const url = new URL(route.request().url());
-    expect(url.origin).toBe('http://127.0.0.1:4174');
+test('shows authorized inventory blocks and follows an independently read schematic facility', async ({ page }) => {
+  const detailUrls: string[] = [];
+  await page.route('**' + workspaceInventory, route => {
     expect(route.request().headers().authorization).toBe('Bearer fixture-workspace-token');
-    const scope = url.searchParams.get('scopeId');
-    expect([alpha, beta]).toContain(scope);
-    return route.fulfill({ json: counts(scope!, scope === alpha) });
+    return route.fulfill({ json: responsePage([inventoryBlock(alpha, true, 'Alpha'), inventoryBlock(beta, false, 'Beta')]) });
   });
-  await page.route('**' + api + '/network/schematic?*', (route) => {
-    const scope = new URL(route.request().url()).searchParams.get('scopeId');
-    expect([alpha, beta]).toContain(scope);
-    return route.fulfill({ json: graph(scope!) });
+  await page.route('**' + api + '/network/schematic?*', route =>
+    route.fulfill({ json: graph(new URL(route.request().url()).searchParams.get('scopeId')!) }));
+  await page.route('**' + workspaceNetwork + '/assets/*', route => {
+    detailUrls.push(decodeURIComponent(route.request().url()));
+    return route.fulfill({ json: resourceAsset(facility) });
   });
-  await page.route('**' + api + '/network/assets/*?*', (route) => {
-    const url = new URL(route.request().url());
-    expect(decodeURIComponent(url.pathname)).toBe(api + '/network/assets/' + facility.assetId);
-    detailScopes.push(url.searchParams.get('scopeId'));
-    return route.fulfill({ json: { ...context(alpha), asset: facility } });
-  });
-
   await signIn(page);
-  await expect(inventoryNumbers(page)).toHaveCount(0);
-  await picker(page).selectOption(alpha);
-  await expect(inventoryNumbers(page)).toHaveText(['1', '1', '1', '0', '1']);
+  await expect(page.getByRole('region', { name: 'Alpha' }).locator('strong, dd')).toHaveText(['1', '1', '1', '0', '1']);
+  await expect(page.getByRole('region', { name: 'Beta' }).locator('strong, dd')).toHaveText(['1', '0', '0', '0', '0']);
   await page.getByRole('button', { name: 'Network', exact: true }).click();
   await page.getByRole('link', { name: 'Network topology' }).click();
-  await page.getByRole('link', { name: 'Network schematic' }).click();
+  await page.getByRole('link', { name: 'Alpha', exact: true }).click();
   await expect(page.getByRole('list', { name: 'Network connections' })).toContainText('FORWARD');
   const schematic = page.getByRole('region', { name: 'Network schematic' });
   await expect(schematic.getByText('Not to scale')).toBeVisible();
-  const node = schematic.getByRole('link', { name: /Alpha station node/ });
-  await node.focus();
-  await node.press('Enter');
+  await schematic.getByRole('link', { name: /Alpha station node/ }).press('Enter');
   await expect(page.getByRole('heading', { name: 'Alpha station' })).toBeVisible();
   await expect(page.getByText('Latest published system revision', { exact: false })).toBeVisible();
-
-  await picker(page).selectOption(beta);
-  await expect(page).toHaveURL(/\/network$/);
-  await expect(schematic).toHaveCount(0);
+  await openResource(page, beta, '/network?view=schematic');
   await expect(page.getByText('Alpha station', { exact: false })).toHaveCount(0);
-  expect(detailScopes).toEqual([alpha]);
-  await page.getByRole('link', { name: 'Overview' }).click();
-  await expect(inventoryNumbers(page)).toHaveText(['1', '0', '0', '0', '0']);
+  expect(detailUrls).toEqual(['http://127.0.0.1:4174' + workspaceNetwork + '/assets/' + facility.assetId]);
 });
 
-test('distinguishes unavailable inventory from zeros and discards a superseded scope response', async ({ page }) => {
-  let release!: () => void;
-  let settle!: () => void;
-  const delayed = new Promise<void>((resolve) => { release = resolve; });
-  const finished = new Promise<void>((resolve) => { settle = resolve; });
-  let betaRequests = 0;
-  await page.route('**' + api + '/overview/inventory?*', async (route) => {
-    const scope = new URL(route.request().url()).searchParams.get('scopeId');
-    if (scope === alpha) {
-      await delayed;
-      try {
-        await route.fulfill({ json: counts(alpha, true) });
-      } catch {
-        // The request can be aborted once Alpha is deselected.
-      } finally {
-        settle();
-      }
-      return;
-    }
-    betaRequests += 1;
-    if (betaRequests === 1) await route.fulfill({ status: 503 });
-    else await route.fulfill({ json: counts(beta, false) });
+test('pages the authorized directory across resource kinds and clears a denied continuation', async ({ page }) => {
+  const company = { contextId: 'company:9223372036854775807', label: 'Company aggregate' };
+  const system = (id: number) => ({ contextId: 'pipeline-system:' + id, label: 'System ' + id });
+  const first = [company, ...Array.from({ length: 49 }, (_, index) => system(index + 1))];
+  const cursors: (string | null)[] = [];
+  let continuation = 0;
+  await page.route('**' + workspaceNetwork + '/contexts*', route => {
+    const url = new URL(route.request().url());
+    const cursor = url.searchParams.get('afterId');
+    cursors.push(cursor);
+    expect(url.searchParams.has('scopeId')).toBe(false);
+    if (cursor === null) return route.fulfill({ json: responsePage(first, first.at(-1)!.contextId) });
+    if (++continuation === 1) return route.fulfill({ json: responsePage([system(49)]) });
+    if (continuation === 2) return route.fulfill({ status: 403 });
+    return route.fulfill({ json: responsePage([system(50), system(51)]) });
   });
-  await signIn(page);
-  const started = page.waitForRequest((request) => request.url().includes('/overview/inventory'));
-  await picker(page).selectOption(alpha);
-  await started;
-  await expect(page.getByRole('status')).toHaveText('Loading workspace data…');
-  await picker(page).selectOption(beta);
+  await signIn(page, '/network');
+  const directory = page.getByRole('list', { name: 'Network resources' });
+  const more = page.getByRole('button', { name: 'Load more resources' });
+  const retry = page.getByRole('button', { name: 'Retry' });
+  await expect(directory.getByRole('link')).toHaveCount(50);
+  await expect(directory.getByRole('link', { name: company.label })).toHaveAttribute('href',
+    '/network?context=company%3A9223372036854775807&view=map');
+  await more.click();
   await expect(page.getByRole('alert')).toHaveText('Workspace data could not be loaded.');
-  await expect(inventoryNumbers(page)).toHaveCount(0);
-  await page.getByRole('button', { name: 'Retry' }).click();
-  await expect(inventoryNumbers(page)).toHaveText(['1', '0', '0', '0', '0']);
-  release();
-  await finished;
-  await expect(inventoryNumbers(page)).toHaveText(['1', '0', '0', '0', '0']);
+  await expect(directory.getByRole('link')).toHaveCount(50);
+  await retry.click();
+  await expect(page.getByRole('alert')).toHaveText('This data is unavailable to your account.');
+  await expect(directory).toHaveCount(0);
+  await retry.click();
+  await more.click();
+  await expect(directory.getByRole('link')).toHaveCount(52);
+  await expect(directory.getByRole('link', { name: 'System 51' })).toHaveAttribute('href',
+    '/network?context=pipeline-system%3A51');
+  expect(cursors).toEqual([null, 'pipeline-system:49', 'pipeline-system:49', null, 'pipeline-system:49']);
+});
+
+test('guards explicit contexts independently and rejects malformed locators before sending a read', async ({ page }) => {
+  const requested: string[] = [];
+  await page.route('**' + workspaceNetwork + '/contexts*', route => {
+    requested.push('directory');
+    return route.fulfill({ status: 503 });
+  });
+  await page.route('**' + api + '/network/assets?*', route => {
+    const id = new URL(route.request().url()).searchParams.get('scopeId')!;
+    requested.push(id);
+    return id === alpha
+      ? route.fulfill({ json: { ...context(alpha), items: [facility], nextAfterId: null } })
+      : route.fulfill({ status: 403 });
+  });
+  await signIn(page, '/network/assets?context=pipeline-system%3A10');
+  await expect(page.getByRole('link', { name: facility.label })).toBeVisible();
+  await openPath(page, '/network/assets?context=pipeline-system%3A9223372036854775807');
+  await expect(page.getByRole('alert')).toHaveText('This data is unavailable to your account.');
+  await expect(page.getByRole('link', { name: facility.label })).toHaveCount(0);
+  for (const suffix of ['pipeline-system%3A9223372036854775808', 'pipeline-system%3A010',
+    'pipeline-system%3A10&context=pipeline-system%3A20']) {
+    await openPath(page, '/network/assets?context=' + suffix);
+    await expect(page.getByRole('alert')).toHaveText('This data is unavailable to your account.');
+  }
+  expect(requested).toEqual([alpha, 'pipeline-system:9223372036854775807']);
+});
+
+test('distinguishes an unavailable inventory from zero and ignores a superseded response', async ({ page }) => {
+  let release!: () => void;
+  const delayed = new Promise<void>(resolve => { release = resolve; });
+  let reads = 0;
+  await page.route('**' + workspaceInventory, async route => {
+    reads++;
+    if (reads === 1) {
+      await delayed;
+      await route.fulfill({ json: responsePage([inventoryBlock(alpha, true, 'Stale Alpha')]) }).catch(() => {});
+    } else if (reads === 2) await route.fulfill({ status: 503 });
+    else await route.fulfill({ json: responsePage([inventoryBlock(beta, false, 'Beta')]) });
+  });
+  try {
+    await signIn(page);
+    await expect(page.getByRole('status')).toHaveText('Loading workspace data…');
+    await openPath(page, '/network');
+    await openPath(page, '/overview');
+    await expect(page.getByRole('alert')).toHaveText('Workspace data could not be loaded.');
+    await expect(inventoryNumbers(page)).toHaveCount(0);
+    await page.getByRole('button', { name: 'Retry' }).click();
+    await expect(inventoryNumbers(page)).toHaveText(['1', '0', '0', '0', '0']);
+    release();
+    await expect(page.getByText('Stale Alpha')).toHaveCount(0);
+  } finally { release(); }
 });
 
 test('searches and pages the facility register and rejects a denied inspector read', async ({ page }) => {
@@ -183,7 +259,7 @@ test('searches and pages the facility register and rejects a denied inspector re
   await page.route('**' + api + '/network/assets/*?*', (route) => route.fulfill({ status: 403 }));
 
   await signIn(page, '/network/assets');
-  await picker(page).selectOption(alpha);
+  await openResource(page, alpha);
   await expect(page.getByRole('rowheader', { name: 'Alpha station' })).toBeVisible();
   const startOld = page.waitForRequest((request) => new URL(request.url()).searchParams.get('q') === 'old');
   await page.getByRole('searchbox', { name: 'Search assets' }).fill('old');
@@ -199,6 +275,7 @@ test('searches and pages the facility register and rejects a denied inspector re
 
   await page.getByRole('link', { name: 'Engineering' }).click();
   await expect(page.getByRole('heading', { name: 'Engineering' })).toBeVisible();
+  await page.getByRole('link', { name: 'Alpha', exact: true }).click();
   await page.getByRole('link', { name: 'Alpha station' }).click();
   await expect(page.getByRole('alert')).toHaveText('This data is unavailable to your account.');
   await expect(page.getByText('STATION_31')).toHaveCount(0);
@@ -221,7 +298,7 @@ test('lays out a branch, a return and parallel connections in stable schematic o
   } }));
 
   await signIn(page, '/network?view=schematic');
-  await picker(page).selectOption(alpha);
+  await openResource(page, alpha);
   const schematic = page.getByRole('region', { name: 'Network schematic' });
   const cards = schematic.locator('.schematic-nodes > li');
   await expect(cards.locator('bdi')).toHaveText(['Alpha station node', 'Alpha endpoint', 'Branch endpoint']);
@@ -264,12 +341,12 @@ test('ignores a delayed graph after switching to an empty system', async ({ page
   });
   await signIn(page, '/network?view=schematic');
   const started = page.waitForRequest((request) => request.url().includes('/network/schematic'));
-  await picker(page).selectOption(alpha);
+  await openResource(page, alpha);
   await started;
   await expect(page.getByRole('status')).toHaveText('Loading workspace data…');
   const schematic = page.getByRole('region', { name: 'Network schematic' });
   await expect(schematic).toHaveCount(0);
-  await picker(page).selectOption(beta);
+  await openResource(page, beta);
   await expect(page.getByRole('alert')).toHaveText('Workspace data could not be loaded.');
   await expect(schematic).toHaveCount(0);
   await page.getByRole('button', { name: 'Retry' }).click();
@@ -337,13 +414,13 @@ test('loads the geographic map on demand and draws separate fitted route segment
   });
 
   await signIn(page, '/network?view=schematic');
-  await picker(page).selectOption(alpha);
+  await openResource(page, alpha);
   await expect(page.getByRole('region', { name: 'Network schematic' })).toBeVisible();
   await expect.poll(() => cursors).toEqual([null]);
   cursors.length = 0;
 
   await page.getByRole('link', { name: 'Map', exact: true }).click();
-  await expect(page).toHaveURL(/\/network\?view=map$/);
+  await expect(page).toHaveURL(/\/network\?context=pipeline-system%3A10&view=map$/);
   await expect(choosePipeline(page)).toHaveValue('');
   await expect(page.getByRole('alert')).toHaveText('Workspace data could not be loaded.');
   await page.getByRole('button', { name: 'Retry' }).click();
@@ -394,7 +471,7 @@ test('rejects map responses from a superseded pipeline and operating scope', asy
   });
 
   await signIn(page, '/network?view=map');
-  await picker(page).selectOption(alpha);
+  await openResource(page, alpha);
   await expect(choosePipeline(page)).toHaveValue('');
   const requestedWest = () => page.waitForRequest((request) =>
     new URL(request.url()).pathname.endsWith('/' + westPipeline.pipelineId + '/geometry'));
@@ -411,11 +488,11 @@ test('rejects map responses from a superseded pipeline and operating scope', asy
 
   await expect(page.getByText('Approximate routes are shown.', { exact: false })).toBeVisible();
   await expect(page.locator('.gis-endpoint')).toHaveCount(4);
-  await picker(page).selectOption(beta);
+  await openResource(page, beta);
   await expect(page.locator('.gis-endpoint')).toHaveCount(0);
 
   const formerScope = requestedWest();
-  await picker(page).selectOption(alpha);
+  await openResource(page, alpha);
   await formerScope;
   await choosePipeline(page).selectOption(westPipeline.pipelineId);
   await expect(routeMap(page)).toHaveCount(0);
@@ -440,7 +517,7 @@ test('rejects map responses from a superseded pipeline and operating scope', asy
   const emptyStatus = page.getByRole('status').filter({ hasText: /^No pipelines for this operating scope\.$/ });
   const facilityLoading = page.getByRole('status').filter({ hasText: /^Loading map facilities…$/ });
   try {
-    await picker(page).selectOption(beta);
+    await openResource(page, beta);
     releases[1]();
     await completions[1];
     await expect(emptyStatus).toBeVisible();
@@ -471,7 +548,7 @@ test('shows recoverable map read failures and distinguishes insufficient geometr
     else await route.fulfill({ json: routeGeometry(alpha, westPipeline, [mapSegment('3', 'Recorded point', [2])]) });
   });
   await signIn(page, '/network?view=map');
-  await picker(page).selectOption(alpha);
+  await openResource(page, alpha);
   await expect(choosePipeline(page)).toHaveValue(westPipeline.pipelineId);
   await expect(page.getByRole('alert')).toHaveText('This data is unavailable to your account.');
   await page.getByRole('button', { name: 'Retry' }).click();
@@ -524,7 +601,7 @@ test('shares one pipeline with Map and plots recorded elevation without bridging
   });
 
   await signIn(page, '/network?view=elevation');
-  await picker(page).selectOption(alpha);
+  await openResource(page, alpha);
   await expect(choosePipeline(page)).toHaveValue('');
   await choosePipeline(page).selectOption(eastPipeline.pipelineId);
   const profile = page.getByRole('region', { name: 'Longitudinal elevation profile' });
@@ -595,7 +672,7 @@ test('clears elevation on pipeline and scope changes and distinguishes insuffici
   });
 
   await signIn(page, '/network?view=elevation');
-  await picker(page).selectOption(alpha);
+  await openResource(page, alpha);
   await choosePipeline(page).selectOption(westPipeline.pipelineId);
   await expect(elevationPlot(page)).toBeVisible();
   await expect(page.getByText('Unspecified elevation reference')).toBeVisible();
@@ -608,11 +685,11 @@ test('clears elevation on pipeline and scope changes and distinguishes insuffici
   await choosePipeline(page).selectOption(westPipeline.pipelineId);
   await expect(elevationPlot(page)).toBeVisible();
   expect(westReads).toBe(1);
-  await picker(page).selectOption(beta);
+  await openResource(page, beta);
   await expect(elevationPlot(page)).toHaveCount(0);
-  await picker(page).selectOption(alpha);
+  await openResource(page, alpha);
   await requested;
-  await picker(page).selectOption(beta);
+  await openResource(page, beta);
   release();
   await settled;
   await expect(page.getByRole('status').filter({ hasText: /^No pipelines for this operating scope\.$/ })).toBeVisible();
@@ -663,7 +740,7 @@ test('loads system elevation in bounded pages and opens independent pipeline cha
 
   await signIn(page, '/network?view=elevation');
   const start = Date.now();
-  await picker(page).selectOption(alpha);
+  await openResource(page, alpha);
   const profiles = page.getByRole('region', { name: 'System profiles', exact: true });
   await expect(profiles.getByRole('img').first()).toBeVisible();
   firstUsableMs = Date.now() - start;
@@ -719,7 +796,7 @@ test('isolates failed system profile reads and requires new discovery after deni
     return route.fulfill({ json: routeGeometry(east === 1 ? beta : alpha, westPipeline, []) });
   });
   await signIn(page, '/network?view=elevation');
-  await picker(page).selectOption(alpha);
+  await openResource(page, alpha);
   const profiles = page.getByRole('region', { name: 'System profiles', exact: true });
   await expect(profiles.getByRole('heading', { name: 'West pipeline' })).toBeVisible();
   await expect(profiles.getByRole('heading', { name: 'East pipeline' })).toHaveCount(0);
@@ -758,7 +835,7 @@ test('renders referenced GIS with local layers, geographic fit and independent b
     ].map(segment => ({ ...segment, points: segment.points.map(point => ({ ...point, latitudeDeg: 36.765 })) }))), horizontalReference: 'EPSG:4326',
   } }));
   await signIn(page, '/network?view=map');
-  await picker(page).selectOption(alpha);
+  await openResource(page, alpha);
   const map = page.getByRole('region', { name: 'Geographic pipeline map' });
   const endpoints = map.locator('.gis-endpoint');
   await expect(endpoints).toHaveCount(2);
@@ -812,7 +889,7 @@ test('renders referenced GIS with local layers, geographic fit and independent b
   await expect(endpoints.first()).toBeInViewport();
   await expect(endpoints.last()).toBeInViewport();
   expect(external).toEqual([]);
-  await picker(page).selectOption(beta);
+  await openResource(page, beta);
   await expect(map).toHaveCount(0);
 });
 
@@ -835,7 +912,7 @@ test('reports geographic rendering failure without a local plot and rejects a kn
     } });
   });
   await signIn(page, '/network?view=map');
-  await picker(page).selectOption(alpha);
+  await openResource(page, alpha);
   await choosePipeline(page).selectOption(westPipeline.pipelineId);
   await expect(routeMap(page)).toHaveCount(0);
   await expect(page.getByRole('alert')).toContainText('Geographic rendering unavailable');
@@ -864,8 +941,12 @@ test('fits the system and selects a route from the geographic layer or keyboard'
     }]);
     return route.fulfill({ json: { ...base, horizontalReference: west ? 'EPSG:4326' : null } });
   });
+  await page.route('**' + workspaceNetwork + '/pipelines/*/geometry', route => {
+    expect(new URL(route.request().url()).search).toBe('');
+    return route.fulfill({ json: resourceGeometry(alpha, eastPipeline, [mapSegment('1', 'East reach', [2.3, 2.4])]) });
+  });
   await signIn(page, '/network?view=map');
-  await picker(page).selectOption(alpha);
+  await openResource(page, alpha);
   const map = page.getByRole('region', { name: 'Geographic pipeline map' });
   await expect(map.locator('.gis-endpoint')).toHaveCount(4);
   await page.getByRole('button', { name: 'Fit to system' }).click();
@@ -915,7 +996,7 @@ test('fits the system and selects a route from the geographic layer or keyboard'
   await page.getByRole('menuitem', { name: 'Sign out' }).click();
   await expect(map).toHaveCount(0);
   await signIn(page, '/network?view=map');
-  await picker(page).selectOption(alpha);
+  await openResource(page, alpha);
   await expect(map.locator('.gis-endpoint')).toHaveCount(4);
   await expect(choosePipeline(page)).toHaveValue('');
 });
@@ -957,7 +1038,7 @@ test('loads all system pages and bounds concurrent reads and rendered points wit
     }
   });
   await signIn(page, '/network?view=map');
-  await picker(page).selectOption(alpha);
+  await openResource(page, alpha);
   await expect.poll(() => requested.length).toBe(53);
   const map = page.getByRole('region', { name: 'Geographic pipeline map' });
   await expect(map.locator('.gis-endpoint')).toHaveCount(4);
@@ -993,11 +1074,11 @@ test('plots scoped facility markers and route labels and opens the existing insp
       { ...mappedTerminal, assetId: 'facility:35', label: 'Malformed terminal', location: { latitudeDeg: '34', longitudeDeg: 2 } },
     ] } });
   });
-  await page.route('**' + api + '/network/assets/*?*', (route) => {
+  await page.route('**' + workspaceNetwork + '/assets/*', (route) => {
     const url = new URL(route.request().url());
-    expect(url.searchParams.get('scopeId')).toBe(alpha);
-    expect(decodeURIComponent(url.pathname)).toBe(api + '/network/assets/' + facility.assetId);
-    return route.fulfill({ json: { ...context(alpha), asset: mappedStation } });
+    expect(url.search).toBe('');
+    expect(decodeURIComponent(url.pathname)).toBe(workspaceNetwork + '/assets/' + facility.assetId);
+    return route.fulfill({ json: resourceAsset(mappedStation) });
   });
   await page.route('**' + api + '/network/pipelines?*', (route) =>
     route.fulfill({ json: { ...context(alpha), items: [westPipeline], nextAfterId: null } }));
@@ -1005,7 +1086,7 @@ test('plots scoped facility markers and route labels and opens the existing insp
     route.fulfill({ json: routeGeometry(alpha, westPipeline, [mapSegment('1', 'West reach', [2, 3])]) }));
 
   await signIn(page, '/network?view=map');
-  await picker(page).selectOption(alpha);
+  await openResource(page, alpha);
   const map = page.getByRole('region', { name: 'Geographic pipeline map' });
   const station = map.getByRole('link', { name: 'Station: Alpha station' });
   const terminal = map.getByRole('link', { name: 'Terminal: Alpha terminal' });
@@ -1052,7 +1133,7 @@ test('continues facility-only paging, retries independently and clears markers o
     return route.fulfill({ json: { ...context(alpha), items: [mappedStation, mappedTerminal], nextAfterId: '32' } });
   });
   await signIn(page, '/network?view=map');
-  await picker(page).selectOption(alpha);
+  await openResource(page, alpha);
   const map = page.getByRole('region', { name: 'Geographic facility map' });
   await expect(map.getByRole('link', { name: 'Station: Alpha station' })).toBeVisible();
   await expect(page.getByRole('alert')).toHaveText('Map facilities could not be loaded.');
@@ -1060,7 +1141,7 @@ test('continues facility-only paging, retries independently and clears markers o
   await expect(map.locator('.gis-facility')).toHaveCount(2);
   await expect.poll(() => cursors).toEqual([null, '31', '31', '32']);
   await expect(page.getByText('Some facilities are outside the map load.', { exact: false })).toHaveCount(0);
-  await picker(page).selectOption(beta);
+  await openResource(page, beta);
   await expect(page.getByRole('alert')).toHaveText('Map facilities are unavailable to your account.');
   await expect(map).toHaveCount(0);
 });
@@ -1090,14 +1171,14 @@ test('discards facility continuations after scope changes and sign-out', async (
     })(), done);
   });
   await signIn(page, '/network?view=map');
-  await picker(page).selectOption(alpha);
+  await openResource(page, alpha);
   await expect.poll(() => held.length).toBe(1);
   await expect(page.getByRole('link', { name: 'Station: Alpha station' })).toBeVisible();
-  await picker(page).selectOption(beta);
+  await openResource(page, beta);
   held[0]();
   await completed[0];
   await expect(page.locator('.gis-facility')).toHaveCount(0);
-  await picker(page).selectOption(alpha);
+  await openResource(page, alpha);
   await expect.poll(() => held.length).toBe(2);
   await page.getByRole('button', { name: 'Account' }).click();
   await page.getByRole('menuitem', { name: 'Sign out' }).click();
@@ -1136,7 +1217,7 @@ test('searches loaded authorized pipelines and keeps the selection across filter
     return route.fulfill({ json: { ...routeGeometry(alpha, item, [segment]), horizontalReference: 'EPSG:4326' } });
   });
   await signIn(page, '/network?view=map');
-  await picker(page).selectOption(alpha);
+  await openResource(page, alpha);
   const search = page.getByRole('searchbox', { name: 'Search pipelines' });
   const select = choosePipeline(page);
   const map = page.getByRole('region', { name: 'Geographic pipeline map' });
@@ -1157,7 +1238,7 @@ test('searches loaded authorized pipelines and keeps the selection across filter
   await expect(page.getByRole('button', { name: 'Fit to selected route' })).toBeEnabled();
   expect(cursorReads).toEqual([null, westPipeline.pipelineId, '92']);
   expect(geometries.size).toBe(3);
-  await picker(page).selectOption(beta);
+  await openResource(page, beta);
   await expect(map).toHaveCount(0);
   await expect(search).toHaveCount(0);
 });
@@ -1178,7 +1259,7 @@ test('toggles live map layers without moving the map and fits visible targets wi
       horizontalReference: 'EPSG:4326' } }));
   await page.setViewportSize({ width: 940, height: 720 });
   await signIn(page, '/network?view=map');
-  await picker(page).selectOption(alpha);
+  await openResource(page, alpha);
   const map = page.getByRole('region', { name: 'Geographic pipeline map' });
   const station = map.getByRole('link', { name: 'Station: Scope station' });
   const endpoints = map.locator('.gis-endpoint');
@@ -1220,7 +1301,7 @@ test('toggles live map layers without moving the map and fits visible targets wi
   await expect(fitSelected).toBeDisabled();
   await expect(fitSystem).toBeDisabled();
 
-  await picker(page).selectOption(beta);
+  await openResource(page, beta);
   const facilityOnly = page.getByRole('region', { name: 'Geographic facility map' });
   await expect(facilityOnly.getByRole('link', { name: 'Station: Scope station' })).toBeVisible();
   await expect(fitSelected).toBeDisabled();
@@ -1268,7 +1349,7 @@ test('draws 102 authorized routes over three pages and retries only failed geome
   });
   await signIn(page, '/network?view=map');
   const started = Date.now();
-  await picker(page).selectOption(alpha);
+  await openResource(page, alpha);
   const map = page.getByRole('region', { name: 'Geographic pipeline map' });
   await expect(page.getByText('Showing 101 of 102 routes.')).toBeVisible();
   await page.getByText('Map details', { exact: true }).click();
@@ -1299,15 +1380,15 @@ test('places both facility kinds from later pages and toggles them independently
     const first = { ...facility, assetId: 'facility:30', location: null };
     return route.fulfill({ json: { ...context(alpha), items: after ? [mappedStation, mappedTerminal] : [first], nextAfterId: after ? null : '30' } });
   });
-  await page.route('**' + api + '/network/assets/*?*', route => {
+  await page.route('**' + workspaceNetwork + '/assets/*', route => {
     const url = new URL(route.request().url());
-    expect(url.searchParams.get('scopeId')).toBe(alpha);
+    expect(url.search).toBe('');
     const asset = [mappedStation, mappedTerminal].find(item => decodeURIComponent(url.pathname).endsWith('/' + item.assetId));
     expect(asset).toBeTruthy();
-    return route.fulfill({ json: { ...context(alpha), asset } });
+    return route.fulfill({ json: resourceAsset(asset!) });
   });
   await signIn(page, '/network?view=map');
-  await picker(page).selectOption(alpha);
+  await openResource(page, alpha);
   const map = page.getByRole('region', { name: 'Geographic pipeline map' });
   const station = map.getByRole('link', { name: 'Station: Alpha station' });
   const terminal = map.getByRole('link', { name: 'Terminal: Alpha terminal' });
@@ -1352,7 +1433,7 @@ test('automatically displays only drawable routes with unverified coordinates', 
     } });
   });
   await signIn(page, '/network?view=map');
-  await picker(page).selectOption(alpha);
+  await openResource(page, alpha);
   const systemMap = page.getByRole('region', { name: 'System route map' });
   const status = systemMap.locator('.gis-map-status').getByRole('status');
   const map = page.getByRole('region', { name: 'Geographic pipeline map' });
@@ -1385,7 +1466,8 @@ test('automatically displays only drawable routes with unverified coordinates', 
   await arabicDetails.press('Enter');
   await expect(page.getByText('هندسة أو مرجع غير متاح: 3', { exact: true })).toBeVisible();
   await expect(page.getByRole('region', { name: 'الخريطة الجغرافية لخط الأنابيب' }).locator('.gis-endpoint')).toHaveCount(6);
-  await page.getByRole('combobox', { name: 'نطاق التشغيل' }).selectOption(beta);
+  await openResource(page, beta);
+  await expect(page.getByRole('combobox', { name: 'نطاق التشغيل' })).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'الخريطة الجغرافية لخط الأنابيب' }).locator('.gis-endpoint')).toHaveCount(6);
 
   await page.getByRole('combobox', { name: 'اللغة' }).selectOption('en');
@@ -1415,8 +1497,8 @@ test('defaults to a wide map with accessible collapsed settings and route detail
       connections: source.connections.map(edge => ({ ...edge, pipelineId: id })),
     } : source });
   });
-  await signIn(page, '/network');
-  await picker(page).selectOption(alpha);
+  await signIn(page, '/network?view=map');
+  await openResource(page, alpha);
   const map = page.getByRole('region', { name: 'Geographic pipeline map' });
   await expect(map.locator('.gis-endpoint')).toHaveCount(2);
   const settings = page.getByText('Map settings', { exact: true });
@@ -1495,7 +1577,7 @@ test('contains the camera and retains authorised out-of-region routes in the sel
     return route.fulfill({ json: routeGeometry(alpha, pipelines[index], [mapSegment('1', 'Regional reach', longitudes[index])]) });
   });
   await signIn(page, '/network?view=map');
-  await picker(page).selectOption(alpha);
+  await openResource(page, alpha);
   const map = page.getByRole('region', { name: 'Geographic pipeline map' });
   await expect(page.getByText('Showing 2 of 3 routes.', { exact: false })).toBeVisible();
   await page.getByText('Map details', { exact: true }).click();
@@ -1589,7 +1671,7 @@ async function satelliteWorkspace(page: Page) {
     return route.fulfill({ json: { ...context(scope), items: scope === alpha ? [mappedStation, mappedTerminal] : [], nextAfterId: null } });
   });
   await signIn(page, '/network?view=map');
-  await picker(page).selectOption(alpha);
+  await openResource(page, alpha);
   const map = page.getByRole('region', { name: 'Geographic pipeline map' });
   await expect(map.locator('.gis-endpoint')).toHaveCount(2);
   await expect(map.locator('.gis-facility')).toHaveCount(2);
@@ -1712,7 +1794,7 @@ test('switches a decoded local raster backdrop without changing authorized overl
   await expect(page.getByText('NASA Earth Observatory · MODIS Blue Marble', { exact: false })).toHaveCount(0);
   await satellite.click();
   await expect(satellite).toHaveAttribute('aria-pressed', 'true');
-  await picker(page).selectOption(beta);
+  await openResource(page, beta);
   await page.getByText('Map settings', { exact: true }).click();
   await expect(standard).toHaveAttribute('aria-pressed', 'true');
   await expect(map.locator('.gis-endpoint[data-pipeline-id="' + westPipeline.pipelineId + '"]')).toHaveCount(0);
@@ -1832,7 +1914,7 @@ test('discards a pending local imagery manifest when the operating scope changes
   await page.route('**/maps/satellite/tiles/**', route => { tiles++; return route.abort(); });
   await page.getByRole('button', { name: 'Satellite (Local)', exact: true }).click();
   await requested;
-  await picker(page).selectOption(beta);
+  await openResource(page, beta);
   await expect(map.locator('.gis-endpoint[data-pipeline-id="' + eastPipeline.pipelineId + '"]')).toHaveCount(2);
   release();
   await completed;
@@ -1934,7 +2016,7 @@ test('opts in to decoded online WMTS tiles, preserves map state and cancels stal
   await activateOnline(page);
   await tileStarted;
   const cancelled = page.waitForEvent('requestfailed', request => request.url().startsWith(onlineTileBase));
-  await picker(page).selectOption(beta);
+  await openResource(page, beta);
   await cancelled;
   finishTile();
   await page.getByText('Map settings', { exact: true }).click();
@@ -1986,22 +2068,20 @@ test('rejects online tile errors and redirects without disrupting the geographic
   expect(unexpected).toEqual([]);
 });
 
-test('validates direct pipeline information against the selected scope and returned identity', async ({ page }) => {
+test('validates direct pipeline information against resource identity and authorized membership', async ({ page }) => {
   const pipelinePath = '/network/pipelines/' + eastPipeline.pipelineId;
   const reads: Array<string | null> = [];
   let scenario = 'transient';
-  await page.route('**' + api + '/network/pipelines/*/geometry?*', route => {
+  await page.route('**' + workspaceNetwork + '/pipelines/*/geometry', route => {
     reads.push(new URL(route.request().url()).searchParams.get('scopeId'));
     if (scenario === 'transient') return route.fulfill({ status: 503, json: {} });
-    if (scenario === 'wrongId') return route.fulfill({ json: routeGeometry(alpha, westPipeline, []) });
-    if (scenario === 'wrongScope') return route.fulfill({ json: routeGeometry(beta, eastPipeline, []) });
+    if (scenario === 'wrongId') return route.fulfill({ json: resourceGeometry(alpha, westPipeline, []) });
+    if (scenario === 'wrongScope') return route.fulfill({ json: { ...resourceGeometry(alpha, eastPipeline, []),
+      systemContexts: [{ scopeId: beta, label: 'Wrong', latestPublishedRevision: null }] } });
     if (scenario === 'denied') return route.fulfill({ status: 403, json: { code: 'ACCESS_DENIED' } });
-    return route.fulfill({ json: routeGeometry(alpha, eastPipeline, []) });
+    return route.fulfill({ json: resourceGeometry(alpha, eastPipeline, []) });
   });
-  await signIn(page, pipelinePath);
-  await expect(page.getByText('Choose an operating scope', { exact: true }).last()).toBeVisible();
-  expect(reads).toEqual([]);
-  await picker(page).selectOption(alpha);
+  await signIn(page, pipelinePath + '?scopeId=company%3A999');
   const unavailable = page.getByRole('alert');
   const retry = page.getByRole('button', { name: 'Retry', exact: true });
   await expect(unavailable).toBeVisible();
@@ -2021,7 +2101,7 @@ test('validates direct pipeline information against the selected scope and retur
   await expect(page.getByRole('heading', { name: 'East pipeline' })).toBeVisible();
   await expect(page.getByText('No drawable route for this pipeline.')).toBeVisible();
   await expect(page.getByText('Unspecified elevation reference')).toBeVisible();
-  expect(reads).toEqual(Array(5).fill(alpha));
+  expect(reads).toEqual(Array(5).fill(null));
   await page.getByRole('combobox', { name: 'Language' }).selectOption('fr');
   await expect(page.getByRole('heading', { name: 'Informations sur la conduite' })).toBeVisible();
   await page.locator('select').filter({ has: page.locator('option[value="ar"]') }).selectOption('ar');
@@ -2039,29 +2119,27 @@ test('rejects malformed pipeline IDs and discards delayed information on scope c
     const scope = new URL(route.request().url()).searchParams.get('scopeId')!;
     return route.fulfill({ json: { ...context(scope), items: [], nextAfterId: null } });
   });
-  await page.route('**' + api + '/network/pipelines/*/geometry?*', async route => {
+  await page.route('**' + workspaceNetwork + '/pipelines/*/geometry', async route => {
     reads.push(new URL(route.request().url()).searchParams.get('scopeId'));
     received();
     await pending;
-    await route.fulfill({ json: routeGeometry(alpha, eastPipeline, []) }).catch(() => {});
+    await route.fulfill({ json: resourceGeometry(alpha, eastPipeline, []) }).catch(() => {});
   });
   await signIn(page, '/network/pipelines/01');
-  await picker(page).selectOption(alpha);
   await expect(page.getByRole('alert')).toHaveText('This data is unavailable to your account.');
   expect(reads).toEqual([]);
 
   await signIn(page, '/network/pipelines/' + eastPipeline.pipelineId);
-  await picker(page).selectOption(alpha);
   await requestSeen;
-  await picker(page).selectOption(beta);
+  await openResource(page, beta);
   try {
-    await expect(page).toHaveURL(/\/network\?view=map$/);
+    await expect(page).toHaveURL(/\/network\?view=map&context=pipeline-system%3A20$/);
     await expect(page.getByText('No pipelines for this operating scope.')).toBeVisible();
   } finally {
     release();
   }
   await expect(page.getByRole('heading', { name: 'East pipeline' })).toHaveCount(0);
-  expect(reads).toEqual([alpha]);
+  expect(reads).toEqual([null]);
 });
 
 for (const mode of ['ordinary', 'overview', 'network', 'both'] as const) {
@@ -2069,96 +2147,70 @@ for (const mode of ['ordinary', 'overview', 'network', 'both'] as const) {
     const overview = mode === 'overview' || mode === 'both';
     const network = mode === 'network' || mode === 'both';
     const company = 'company:10';
-    let companyReads = 0;
-    const forbidden: string[] = [];
-    await page.route('**' + api + '/me/company-operating-scopes*', route => route.fulfill({ json: {
-      items: mode === 'ordinary' ? [] : [{ scopeId: company, label: 'Company ten', network, overviewInventory: overview }], nextAfterId: null,
-    } }));
-    await page.route('**' + api + '/overview/inventory?*', route => {
-      const scope = new URL(route.request().url()).searchParams.get('scopeId')!;
-      if (scope === company) companyReads++;
-      return route.fulfill({ json: scope === company ? { ...counts(company, true), pipelineSystems: 2, pipelines: 2 } : counts(scope, true) });
+    let legacyDiscovery = 0;
+    await page.route('**' + api + '/me/*operating-scopes*', route => {
+      legacyDiscovery++;
+      return route.fulfill({ status: 503 });
     });
-    page.on('request', request => {
-      const url = new URL(request.url());
-      if (url.pathname.startsWith(api + '/network/') && url.searchParams.get('scopeId') === company) forbidden.push(url.pathname);
-    });
-    await signIn(page, '/network/assets/facility:31');
-    if (mode === 'ordinary') {
-      await expect(picker(page).locator('option[value^="company:"]')).toHaveCount(0);
-      return;
+    await page.route('**' + workspaceInventory, route => overview
+      ? route.fulfill({ json: responsePage([inventoryBlock(company, true, 'Company ten')]) }) : route.fulfill({ status: 403 }));
+    await page.route('**' + workspaceNetwork + '/contexts*', route => route.fulfill({ json: responsePage(
+      network ? [{ contextId: company, label: 'Company ten' }] : [],
+    ) }));
+    for (const endpoint of ['/network/pipelines', '/network/assets']) {
+      await page.route('**' + api + endpoint + '?*', route => network
+        ? route.fulfill({ json: { ...context(company), items: [], nextAfterId: null, systemContexts: [] } })
+        : route.fulfill({ status: 403 }));
     }
-    await picker(page).selectOption(company);
-    // Scope switch from an asset detail returns to Overview; the old inspector cannot mount.
-    await expect(page).toHaveURL(/\/overview$/);
-    if (overview) await expect(inventoryNumbers(page)).toHaveText(['2', '2', '1', '0', '1']);
-    else await expect(page.getByRole('alert')).toHaveText('Company Overview is unavailable to your account.');
-    await expect(page.getByRole('button', { name: 'Network', exact: true })).toHaveCount(network ? 1 : 0);
-    // Direct navigation must respect the independently verified Network capability.
-    await page.route('**' + api + '/network/pipelines?*', route => route.fulfill({ json: { ...context(company), items: [], nextAfterId: null, systemContexts: [] } }));
-    await page.route('**' + api + '/network/assets?*', route => route.fulfill({ json: { ...context(company), items: [], nextAfterId: null, systemContexts: [] } }));
-    await page.evaluate(() => { history.pushState(null, '', '/network?view=map'); window.dispatchEvent(new PopStateEvent('popstate')); });
+    await signIn(page);
+    if (overview) await expect(page.getByRole('region', { name: 'Company ten' })).toBeVisible();
+    else await expect(page.getByRole('alert')).toHaveText('This data is unavailable to your account.');
+    await openPath(page, '/network');
+    await expect(page.getByRole('link', { name: 'Company ten', exact: true })).toHaveCount(network ? 1 : 0);
+    await openResource(page, company, '/network?view=map');
     await expect(page.getByText(network ? 'No pipelines for this operating scope.' :
-      'Company Network is unavailable to your account.')).toBeVisible();
-    if (network) await expect.poll(() => [...forbidden].sort()).toEqual([api + '/network/assets', api + '/network/pipelines']);
-    else expect(forbidden).toEqual([]);
-    expect(companyReads).toBe(overview ? 1 : 0);
+      'This data is unavailable to your account.', { exact: true })).toBeVisible();
+    expect(legacyDiscovery).toBe(0);
   });
 }
 
-test('company inventory denial clears selection and requires fresh discovery', async ({ page }) => {
-  const company = 'company:10';
+test('company inventory denial clears protected data and requires a fresh request', async ({ page }) => {
   let revoked = false;
-  await page.route('**' + api + '/me/company-operating-scopes*', route => route.fulfill({ json: {
-    items: revoked ? [] : [{ scopeId: company, label: 'Company ten', network: false, overviewInventory: true }], nextAfterId: null,
-  } }));
-  await page.route('**' + api + '/overview/inventory?*', route => {
-    const scope = new URL(route.request().url()).searchParams.get('scopeId')!;
-    return scope === company && revoked ? route.fulfill({ status: 403 }) : route.fulfill({ json: counts(scope, true) });
+  let reads = 0;
+  await page.route('**' + workspaceInventory, route => {
+    reads++;
+    return revoked ? route.fulfill({ status: 403 })
+      : route.fulfill({ json: responsePage([inventoryBlock('company:10', true, 'Company ten')]) });
   });
   await signIn(page);
-  await picker(page).selectOption(company);
   await expect(inventoryNumbers(page)).toHaveText(['1', '1', '1', '0', '1']);
   revoked = true;
-  await picker(page).selectOption(alpha);
-  await picker(page).selectOption(company);
-  await expect(page.getByRole('alert')).toHaveText('Access to operating scopes was denied.');
+  await openPath(page, '/network');
+  await openPath(page, '/overview');
+  await expect(page.getByRole('alert')).toHaveText('This data is unavailable to your account.');
   await expect(inventoryNumbers(page)).toHaveCount(0);
-  await expect(picker(page).locator('option[value="company:10"]')).toHaveCount(0);
   await page.getByRole('button', { name: 'Retry' }).click();
-  await expect(picker(page).locator('option[value="company:10"]')).toHaveCount(0);
+  await expect.poll(() => reads).toBe(3);
+  await expect(inventoryNumbers(page)).toHaveCount(0);
 });
 
-test('company Overview distinguishes unavailable, zero and delayed results', async ({ page }) => {
-  const company = 'company:10';
-  let attempt = 0;
-  let release!: () => void;
-  const hold = new Promise<void>(resolve => { release = resolve; });
-  await page.route('**' + api + '/me/company-operating-scopes*', route => route.fulfill({ json: {
-    items: [{ scopeId: company, label: 'Company ten', network: true, overviewInventory: true }], nextAfterId: null,
-  } }));
-  await page.route('**' + api + '/overview/inventory?*', async route => {
-    const scope = new URL(route.request().url()).searchParams.get('scopeId')!;
-    if (scope !== company) return route.fulfill({ json: counts(scope, true) });
-    attempt++;
-    if (attempt === 1) return route.fulfill({ status: 503 });
-    if (attempt === 3) await hold;
-    try { await route.fulfill({ json: { ...counts(company, false), pipelineSystems: 0 } }); } catch { /* aborted */ }
+test('company Overview preserves earlier blocks on unavailable continuation and clears them on denial', async ({ page }) => {
+  const blocks = Array.from({ length: 50 }, (_, i) => ({ ...inventoryBlock('company:' + (i + 1), false), pipelineSystems: 0 }));
+  let continuation = 0;
+  await page.route('**' + workspaceInventory + '*', route => {
+    const cursor = new URL(route.request().url()).searchParams.get('afterId');
+    if (cursor === null) return route.fulfill({ json: responsePage(blocks, 'company:50') });
+    expect(cursor).toBe('company:50');
+    return route.fulfill({ status: ++continuation === 1 ? 503 : 403 });
   });
   await signIn(page);
-  await picker(page).selectOption(company);
+  await expect(page.getByRole('region', { name: 'company:50', exact: true }).locator('strong, dd')).toHaveText(['0', '0', '0', '0', '0']);
+  await page.getByRole('button', { name: 'Load more resources' }).click();
   await expect(page.getByRole('alert')).toHaveText('Workspace data could not be loaded.');
-  await expect(inventoryNumbers(page)).toHaveCount(0);
+  await expect(inventoryNumbers(page)).toHaveCount(250);
   await page.getByRole('button', { name: 'Retry' }).click();
-  await expect(inventoryNumbers(page)).toHaveText(['0', '0', '0', '0', '0']);
-  await picker(page).selectOption(alpha);
-  await expect(inventoryNumbers(page)).toHaveText(['1', '1', '1', '0', '1']);
-  const started = page.waitForRequest(request => new URL(request.url()).searchParams.get('scopeId') === company);
-  await picker(page).selectOption(company);
-  await started;
-  await picker(page).selectOption(alpha);
-  release();
-  await expect(inventoryNumbers(page)).toHaveText(['1', '1', '1', '0', '1']);
+  await expect(page.getByRole('alert')).toHaveText('This data is unavailable to your account.');
+  await expect(inventoryNumbers(page)).toHaveCount(0);
 });
 
 const companyScope = 'company:10';
@@ -2192,7 +2244,11 @@ test('company GIS traverses 102 routes and 53 facilities, filters membership and
   let active = 0, peak = 0, bytes = 0;
   await page.route('**' + api + '/network/pipelines?*', route => {
     const url = new URL(route.request().url());
-    expect(url.searchParams.get('scopeId')).toBe(companyScope);
+    const scope = url.searchParams.get('scopeId');
+    if (scope === represented[1].scopeId) {
+      return route.fulfill({ json: { ...context(scope), items: [pipelines[1]], nextAfterId: null } });
+    }
+    expect(scope).toBe(companyScope);
     const after = url.searchParams.get('afterId'); listCursors.push(after);
     return route.fulfill({ json: companyPage(pipelines, after) });
   });
@@ -2200,14 +2256,18 @@ test('company GIS traverses 102 routes and 53 facilities, filters membership and
     const after = new URL(route.request().url()).searchParams.get('afterId'); assetCursors.push(after);
     return route.fulfill({ json: companyPage(assets, after) });
   });
-  await page.route('**' + api + '/network/assets/*?*', route => {
+  await page.route('**' + workspaceNetwork + '/assets/*', route => {
     const id = decodeURIComponent(new URL(route.request().url()).pathname.split('/').at(-1)!);
     const asset = assets.find(row => row.assetId === id)!;
-    return route.fulfill({ json: { ...companyContext(asset.systemScopeIds), asset } });
+    return route.fulfill({ json: { ...resourceAsset(asset), systemContexts: companyContext(asset.systemScopeIds).systemContexts } });
   });
   await page.route('**' + api + '/network/pipelines/*/geometry?*', async route => {
-    const id = new URL(route.request().url()).pathname.split('/').at(-2)!;
+    const url = new URL(route.request().url());
+    const id = url.pathname.split('/').at(-2)!;
     const item = pipelines[Number(id) - 1];
+    if (url.searchParams.get('scopeId') === represented[1].scopeId) {
+      return route.fulfill({ json: routeGeometry(represented[1].scopeId, item, [mapSegment(id, 'System reach', [2, 3])]) });
+    }
     reads.push(id); active++; peak = Math.max(peak, active);
     try {
       if (id === '102' && reads.filter(value => value === id).length === 1) return await route.fulfill({ status: 503 });
@@ -2220,10 +2280,15 @@ test('company GIS traverses 102 routes and 53 facilities, filters membership and
   });
   const graphs: string[] = [];
   page.on('request', request => { if (new URL(request.url()).pathname === api + '/network/schematic') graphs.push(request.url()); });
+  await page.route('**' + workspaceNetwork + '/pipelines/*/geometry', route => {
+    const id = new URL(route.request().url()).pathname.split('/').at(-2)!;
+    const item = pipelines[Number(id) - 1];
+    const geometry = resourceGeometry(item.systemScopeId, item, [mapSegment(id, 'Company reach ' + id, [2.002, 2.102])]);
+    return route.fulfill({ json: { ...geometry, systemContexts: companyContext([item.systemScopeId]).systemContexts } });
+  });
   await signIn(page);
-  await picker(page).selectOption(companyScope);
   const started = Date.now();
-  await page.getByRole('link', { name: 'Open company map' }).click();
+  await openResource(page, companyScope);
   const map = page.getByRole('region', { name: 'Geographic pipeline map' });
   await expect(map.locator('.gis-route-label').first()).toBeVisible();
   const usableMs = Date.now() - started;
@@ -2256,16 +2321,18 @@ test('company GIS traverses 102 routes and 53 facilities, filters membership and
   await expect(page.getByText('Represented 2', { exact: true }).last()).toBeVisible();
   await page.getByRole('link', { name: 'Elevation', exact: true }).click();
   await expect(page.getByRole('combobox', { name: 'Pipeline', exact: true })).toHaveValue('2');
-  await page.getByRole('link', { name: 'Map', exact: true }).last().click();
+  await page.goBack();
+  await page.goBack();
   await expect(map.getByRole('link', { name: 'Station: Company facility 1', exact: true })).toHaveCount(1);
   await map.getByRole('link', { name: 'Station: Company facility 1', exact: true }).press('Enter');
   await expect(page.getByRole('heading', { name: 'Company facility 1' })).toBeVisible();
   await expect(page.getByText('Represented 1', { exact: true }).last()).toBeVisible();
   await expect(page.getByText('Represented 2', { exact: true }).last()).toBeVisible();
-  await page.getByRole('link', { name: 'Back to company map' }).click();
+  await expect(page.getByRole('link', { name: 'Back to Network' })).toHaveAttribute('href', '/network/map');
+  await page.goBack();
   await expect(filter).toHaveValue(represented[1].scopeId);
   await expect(choosePipeline(page)).toHaveValue('2');
-  await expect(map.getByRole('link', { name: 'Station: Company facility 1', exact: true })).toHaveAttribute('aria-current', 'true');
+  await expect(map.getByRole('link', { name: 'Station: Company facility 1', exact: true })).toBeVisible();
 });
 
 for (const denyAt of ['list', 'continuation', 'geometry', 'detail'] as const) {
@@ -2283,17 +2350,14 @@ for (const denyAt of ['list', 'continuation', 'geometry', 'detail'] as const) {
       if (denyAt === 'geometry') { denial = true; return route.fulfill({ status: 403 }); }
       return route.fulfill({ json: { ...routeGeometry(companyScope, item, [mapSegment('1', 'Protected reach', [2, 3])]), ...companyContext([item.systemScopeId]) } });
     });
-    await page.route('**' + api + '/network/assets/*?*', route => { denial = true; return route.fulfill({ status: 403 }); });
+    await page.route('**' + workspaceNetwork + '/assets/*', route => { denial = true; return route.fulfill({ status: 403 }); });
     await signIn(page);
-    await picker(page).selectOption(companyScope);
-    if (denyAt === 'detail') {
-      await page.evaluate(() => { history.pushState(null, '', '/network/assets/facility:999'); window.dispatchEvent(new PopStateEvent('popstate')); });
-    } else await page.getByRole('link', { name: 'Open company map' }).click();
-    await expect(page.getByRole('alert')).toHaveText('Access to operating scopes was denied.');
+    if (denyAt === 'detail') await openPath(page, '/network/assets/facility:999');
+    else await openResource(page, companyScope);
+    await expect(page.getByRole('alert')).toHaveText('This data is unavailable to your account.');
     expect(denial).toBe(true);
     await expect(page.locator('.gis-facility, .gis-route-label')).toHaveCount(0);
-    await expect(picker(page).locator('option[value="company:10"]')).toHaveCount(0);
-    await expect(picker(page)).toHaveValue('');
+    await expect(picker(page)).toHaveCount(0);
   });
 }
 
@@ -2313,8 +2377,7 @@ test('rejects company geometry with mismatched system membership and retains ver
     return route.fulfill({ json: { ...routeGeometry(companyScope, item, [mapSegment(id, 'Reach ' + id, [2, 3])]), ...companyContext([item.systemScopeId]) } });
   });
   await signIn(page);
-  await picker(page).selectOption(companyScope);
-  await page.getByRole('link', { name: 'Open company map' }).click();
+  await openResource(page, companyScope);
   await expect(page.getByText('Showing 1 of 2 routes.')).toBeVisible();
   await page.getByText('Map details', { exact: true }).click();
   await expect(page.getByText('Read failed or denied: 1', { exact: true })).toBeVisible();
@@ -2337,9 +2400,8 @@ for (const defect of ['repeat final page', 'missing context', 'wrong scope', 'du
     await page.route('**' + api + '/network/assets?*', route => route.fulfill({ json: { ...companyContext([]), items: [], nextAfterId: null } }));
     await page.route('**' + api + '/network/pipelines/*/geometry?*', route => route.fulfill({ json: { ...routeGeometry(companyScope, item, []), ...companyContext([item.systemScopeId]) } }));
     await signIn(page);
-    await picker(page).selectOption(companyScope);
-    await page.getByRole('link', { name: 'Open company map' }).click();
-    await expect(page.getByRole('alert')).toHaveText('Workspace data could not be loaded.');
+    await openResource(page, companyScope);
+      await expect(page.getByRole('alert')).toHaveText('Workspace data could not be loaded.');
     await expect(page.locator('.gis-route-label')).toHaveCount(0);
   });
 }
@@ -2365,11 +2427,10 @@ test('discards a late company geometry when switching to an authorized system', 
     catch { /* aborted */ } finally { settled(); }
   });
   await signIn(page);
-  await picker(page).selectOption(companyScope);
   const started = page.waitForRequest(request => new URL(request.url()).pathname.endsWith('/geometry'));
-  await page.getByRole('link', { name: 'Open company map' }).click();
+  await openResource(page, companyScope);
   await started;
-  await picker(page).selectOption(beta);
+  await openResource(page, beta);
   release();
   await finished;
   await expect(page.getByText('No pipelines for this operating scope.')).toBeVisible();
@@ -2394,7 +2455,7 @@ test('selects only discovered pipeline schematics and keeps endpoint evidence se
       connections: source.connections.map(edge => ({ ...edge, pipelineId: '91' })) } });
   });
   await signIn(page, '/network?view=schematic');
-  await picker(page).selectOption(alpha);
+  await openResource(page, alpha);
   const selection = page.getByRole('combobox', { name: 'Schematic selection' });
   await expect(selection.getByRole('option')).toHaveCount(3);
   await selection.selectOption('91');
@@ -2428,13 +2489,13 @@ test('restores a later-page schematic selection and facility focus after keyboar
       connections: source.connections.map(edge => ({ ...edge, pipelineId: id })),
     } });
   });
-  await page.route('**' + api + '/network/assets/*?*', route => {
-    expect(decodeURIComponent(new URL(route.request().url()).pathname)).toBe(api + '/network/assets/' + facility.assetId);
-    return route.fulfill({ json: { ...context(alpha), asset: facility } });
+  await page.route('**' + workspaceNetwork + '/assets/*', route => {
+    expect(decodeURIComponent(new URL(route.request().url()).pathname)).toBe(workspaceNetwork + '/assets/' + facility.assetId);
+    return route.fulfill({ json: resourceAsset(facility) });
   });
 
   await signIn(page, '/network?view=schematic');
-  await picker(page).selectOption(alpha);
+  await openResource(page, alpha);
   const diagram = page.getByRole('region', { name: 'Network schematic' });
   const selection = page.getByRole('combobox', { name: 'Schematic selection' });
   await expect(diagram).toBeVisible();
@@ -2523,7 +2584,7 @@ test('opens the company map at the workspace root and loads both lists without a
   expect(box?.width).toBe(390);
   expect(box?.height).toBeGreaterThan(600);
   await page.getByRole('button', { name: 'Fit network' }).click();
-  await picker(page).selectOption(alpha);
+  await expect(picker(page)).toHaveCount(0);
   await expect(page).toHaveURL(/\/network\/map$/);
   await expect(map.getByRole('button', { name: 'Facility: Shared facility' })).toBeVisible();
   expect(pipelineCursors).toHaveLength(2);
@@ -3007,10 +3068,10 @@ test.describe('touch company map layers', () => {
     const frame = (await canvas.boundingBox())!;
     expect(y).toBeGreaterThan(frame.y);
     await page.touchscreen.tap(x, y);
-    await expect(page.getByRole('alert')).toContainText('Select an authorized Network operating scope');
+    await expect(page.getByRole('alert')).toHaveText('This data is unavailable to your account.');
     await expect(map.locator('.company-map-hover-label')).toHaveCount(0);
     await map.locator('.gis-facility[data-asset-id="facility:31"]').tap();
-    await expect(page.getByRole('alert')).toContainText('Select an authorized Network operating scope');
+    await expect(page.getByRole('alert')).toHaveText('This data is unavailable to your account.');
     await expect(map.locator('.company-map-hover-label')).toHaveCount(0);
     await expect(page).toHaveURL(/\/network\/map$/);
   });
@@ -3119,7 +3180,7 @@ test('switches the landing basemap after explicit selection while preserving the
   await expect.poll(() => requests.includes('wmts')).toBe(true);
   await expect(page.locator('.company-map-attribution')).toContainText('NASA GIBS');
   await expect(choice('Load online imagery')).toHaveCount(0);
-  await picker(page).selectOption(alpha);
+  await expect(picker(page)).toHaveCount(0);
   await expect(online).toHaveAttribute('aria-pressed', 'true');
 
   await standard.click();
@@ -3227,7 +3288,7 @@ test.describe('company map touch controls', () => {
 test('searches loaded asset codes and retains the map on denied admission', async ({ page }) => {
   const fixture = await classifiedMapFixture(page);
   const reads: string[] = [];
-  await page.route('**' + api + '/network/pipelines/*/geometry?*', route => {
+  await page.route('**' + workspaceNetwork + '/pipelines/*/geometry', route => {
     reads.push(route.request().url());
     return route.fulfill({ status: 403 });
   });
@@ -3242,17 +3303,16 @@ test('searches loaded asset codes and retains the map on denied admission', asyn
   await expect(search.getByText('No map location', { exact: true })).toBeVisible();
   await expect(search.getByRole('button', { name: 'Center', exact: true })).toBeDisabled();
   await search.getByRole('button', { name: 'Open asset', exact: true }).click();
-  await expect(page.getByRole('alert')).toContainText('Select an authorized Network operating scope');
+  await expect(page.getByRole('alert')).toHaveText('This data is unavailable to your account.');
   await query.fill('pipe_1');
   await expect(search.getByText('Shared pipeline 1', { exact: true })).toBeVisible();
   await search.getByRole('button', { name: 'Center', exact: true }).click();
   expect(fixture.requests).toEqual(before);
   expect(reads).toEqual([]);
-  await picker(page).selectOption(alpha);
   await search.getByRole('button', { name: 'Open asset', exact: true }).click();
   await expect(page.getByRole('alert')).toHaveText('This data is unavailable to your account.');
   expect(reads).toHaveLength(1);
-  expect(new URL(reads[0]).searchParams.get('scopeId')).toBe(alpha);
+  expect(new URL(reads[0]).search).toBe('');
   await expect(page).toHaveURL(/\/network\/map$/);
   await expect(map.locator('.gis-route-label')).toHaveCount(6);
   await query.press('Escape');
@@ -3263,13 +3323,12 @@ test('requires exact protected pipeline identity and independently rereads the d
   await classifiedMapFixture(page);
   let mismatch = true;
   let reads = 0;
-  await page.route('**' + api + '/network/pipelines/1/geometry?*', route => {
+  await page.route('**' + workspaceNetwork + '/pipelines/1/geometry', route => {
     reads++;
-    return route.fulfill({ json: routeGeometry(alpha, mapPipeline(mismatch ? '2' : '1', 'Protected pipeline'), []) });
+    return route.fulfill({ json: resourceGeometry(alpha, mapPipeline(mismatch ? '2' : '1', 'Protected pipeline'), []) });
   });
   await signIn(page, '/login');
   await expect(sharedMapRegion(page).locator('.gis-route-label')).toHaveCount(6);
-  await picker(page).selectOption(alpha);
   const target = sharedMapRegion(page).locator('button.gis-route-label[data-pipeline-id="1"]');
   await target.focus();
   await target.press('Enter');
@@ -3282,28 +3341,28 @@ test('requires exact protected pipeline identity and independently rereads the d
   expect(reads).toBe(3);
 });
 
-test('uses the uniquely discovered Network company scope before opening an unlocated facility', async ({ page }) => {
+test('opens an unlocated facility and validates both represented systems without scope discovery', async ({ page }) => {
   await companySession(page);
   await classifiedMapFixture(page);
   let reads = 0;
-  await page.route('**' + api + '/network/assets/*?*', route => {
+  await page.route('**' + workspaceNetwork + '/assets/*', route => {
     const url = new URL(route.request().url());
-    expect(url.searchParams.get('scopeId')).toBe(companyScope);
-    expect(decodeURIComponent(url.pathname)).toBe(api + '/network/assets/facility:35');
+    expect(url.search).toBe('');
+    expect(decodeURIComponent(url.pathname)).toBe(workspaceNetwork + '/assets/facility:35');
     reads++;
-    return route.fulfill({ json: { ...companyContext([alpha]), asset: {
+    return route.fulfill({ json: resourceAsset({
       assetId: 'facility:35', code: 'FAC_35', label: 'Protected terminal', facilityTypeCode: 'TERMINAL',
-      location: null, systemScopeIds: [alpha],
-    } } });
+      location: null, systemScopeIds: [alpha, beta],
+    }) });
   });
   await signIn(page, '/login');
   await expect(sharedMapRegion(page).locator('.gis-route-label')).toHaveCount(6);
-  await expect(picker(page).locator('option[value="company:10"]')).toHaveCount(1);
+  await expect(picker(page)).toHaveCount(0);
   await page.getByRole('button', { name: 'Find map assets', exact: true }).click();
   await page.getByRole('searchbox', { name: 'Name or code' }).fill('FAC_35');
   await page.getByRole('button', { name: 'Open asset', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Protected terminal' })).toBeVisible();
-  await expect(picker(page)).toHaveValue(companyScope);
+  await expect(picker(page)).toHaveCount(0);
   expect(reads).toBe(2);
 });
 
@@ -3322,12 +3381,11 @@ test('chooses overlapping rendered lines without duplicating segments or admitti
     return route.fulfill({ json: { ...sharedGeometry(id), horizontalReference: id === '1' ? 'EPSG:4326' : null,
       segments: id === '1' ? [{ points }, { points }] : [{ points }] } });
   });
-  await page.route('**' + api + '/network/pipelines/*/geometry?*', route => {
+  await page.route('**' + workspaceNetwork + '/pipelines/*/geometry', route => {
     reads.push(new URL(route.request().url()).pathname);
     return route.fulfill({ status: 403 });
   });
   await signIn(page, '/login');
-  await picker(page).selectOption(alpha);
   const map = sharedMapRegion(page);
   await expect(map.locator('.gis-route-label')).toHaveCount(2);
   await page.getByRole('button', { name: 'Fit network' }).click();
@@ -3346,31 +3404,31 @@ test('chooses overlapping rendered lines without duplicating segments or admitti
   await expect(map.locator('.gis-route-label[data-pipeline-id="1"]')).toHaveCount(0);
   await page.mouse.click(x, y);
   await expect(page.getByRole('alert')).toHaveText('This data is unavailable to your account.');
-  expect(reads).toEqual([api + '/network/pipelines/2/geometry']);
+  expect(reads).toEqual([workspaceNetwork + '/pipelines/2/geometry']);
 });
 
-test('does not navigate on a superseded protected read after the operating scope changes', async ({ page }) => {
+test('does not navigate when a pending protected asset is filtered out', async ({ page }) => {
   await classifiedMapFixture(page);
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
-  await page.route('**' + api + '/network/pipelines/1/geometry?*', async route => {
+  await page.route('**' + workspaceNetwork + '/pipelines/1/geometry', async route => {
     await gate;
-    await route.fulfill({ json: routeGeometry(alpha, mapPipeline('1', 'Stale protected record'), []) }).catch(() => {});
+    await route.fulfill({ json: resourceGeometry(alpha, mapPipeline('1', 'Stale protected record'), []) }).catch(() => {});
   });
   try {
     await signIn(page, '/login');
     await expect(sharedMapRegion(page).locator('.gis-route-label')).toHaveCount(6);
-    await picker(page).selectOption(alpha);
-    const started = page.waitForRequest(request => new URL(request.url()).pathname === api + '/network/pipelines/1/geometry');
+      const started = page.waitForRequest(request => new URL(request.url()).pathname === workspaceNetwork + '/pipelines/1/geometry');
     await sharedMapRegion(page).locator('button.gis-route-label[data-pipeline-id="1"]').press('Enter');
     await started;
-    const aborted = page.waitForEvent('requestfailed', request => new URL(request.url()).pathname === api + '/network/pipelines/1/geometry');
-    await picker(page).selectOption(beta);
+    const aborted = page.waitForEvent('requestfailed', request => new URL(request.url()).pathname === workspaceNetwork + '/pipelines/1/geometry');
+    await page.getByRole('button', { name: 'Map layers', exact: true }).click();
+    await page.getByRole('checkbox', { name: 'Natural gas (GN)', exact: true }).uncheck();
     await aborted;
     release();
     await expect(page).toHaveURL(/\/network\/map$/);
     await expect(page.getByText('Stale protected record', { exact: true })).toHaveCount(0);
-    await expect(sharedMapRegion(page).locator('.gis-route-label')).toHaveCount(6);
+    await expect(sharedMapRegion(page).locator('.gis-route-label')).toHaveCount(5);
   } finally { release(); }
 });
 
