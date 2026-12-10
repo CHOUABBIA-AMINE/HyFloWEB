@@ -532,12 +532,54 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
           instance.on('movestart', hideHover);
           lifetime.signal.addEventListener('abort', hideHover, { once: true });
         } else if (selectable) {
-          instance.on('click', 'pipeline', (event) => {
-            const id = event.features?.[0]?.properties.pipelineId;
-            if (typeof id === 'string') interactions.current.onSelect?.(id);
+          // Keep the interaction target independent of the thin visual stroke.
+          // Prefer the original exact rendered hit; for an offset click, choose
+          // the closest currently rendered route inside the same 6 px tolerance
+          // used by the company map. Hidden or superseded routes cannot be hit.
+          const scopedHits = (point: { x: number; y: number }, radius: number) => {
+            if (!visibilityRef.current.pipelines || !instance.getLayer('pipeline')) return [];
+            const visible = new Set(data.current.route.features.map(feature => feature.properties.pipelineId));
+            const features = radius === 0
+              ? instance.queryRenderedFeatures([point.x, point.y], { layers: ['pipeline'] })
+              : instance.queryRenderedFeatures([[point.x - radius, point.y - radius],
+                  [point.x + radius, point.y + radius]], { layers: ['pipeline'] });
+            return [...new Set(features.map(feature => feature.properties.pipelineId)
+              .filter((id): id is string => typeof id === 'string' && visible.has(id)))];
+          };
+          instance.on('click', event => {
+            const exact = scopedHits(event.point, 0);
+            if (exact.length) { interactions.current.onSelect?.(exact[0]); return; }
+            const nearby = scopedHits(event.point, 6);
+            if (nearby.length === 1) { interactions.current.onSelect?.(nearby[0]); return; }
+            if (!nearby.length) return;
+            // Distances are in screen pixels. Compare recorded segment edges,
+            // never connect a gap or use a label/marker as authority.
+            const candidates = new Set(nearby);
+            let best: { id: string; distance: number } | undefined;
+            for (const feature of data.current.route.features) {
+              const id = feature.properties.pipelineId;
+              if (!candidates.has(id)) continue;
+              const points = feature.geometry.coordinates;
+              for (let i = 1; i < points.length; i++) {
+                const a = instance.project([points[i - 1][0], points[i - 1][1]]);
+                const b = instance.project([points[i][0], points[i][1]]);
+                const dx = b.x - a.x, dy = b.y - a.y;
+                const length = dx * dx + dy * dy;
+                const fraction = length ? Math.max(0, Math.min(1,
+                  ((event.point.x - a.x) * dx + (event.point.y - a.y) * dy) / length)) : 0;
+                const distance = Math.hypot(event.point.x - (a.x + fraction * dx),
+                  event.point.y - (a.y + fraction * dy));
+                if (!best || distance < best.distance) best = { id, distance };
+              }
+            }
+            if (best) interactions.current.onSelect?.(best.id);
           });
-          instance.on('mouseenter', 'pipeline', () => { instance.getCanvas().style.cursor = 'pointer'; });
-          instance.on('mouseleave', 'pipeline', () => { instance.getCanvas().style.cursor = ''; });
+          instance.on('mousemove', event => {
+            instance.getCanvas().style.cursor = scopedHits(event.point, 6).length ? 'pointer' : '';
+          });
+          instance.getCanvas().addEventListener('pointerleave', () => {
+            instance.getCanvas().style.cursor = '';
+          }, { signal: lifetime.signal });
         }
         instance.once('load', () => {
           instance.setLayoutProperty('pipeline', 'visibility', visibilityRef.current.pipelines ? 'visible' : 'none');

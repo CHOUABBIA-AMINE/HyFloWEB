@@ -992,6 +992,34 @@ test('fits the system and selects a route from the geographic layer or keyboard'
   await expect(choosePipeline(page)).toHaveValue(eastPipeline.pipelineId);
   await expect(ends.first()).toHaveClass(/gis-endpoint-selected/);
   await expect.poll(async () => { const width = await measureWidth([6, 61, 48]); return width >= 2.4 && width <= 3.6; }).toBe(true);
+
+  // A thin route must still be selectable near the stroke, without treating
+  // more distant space or a hidden pipeline as an interaction target.
+  await choosePipeline(page).selectOption(westPipeline.pipelineId);
+  await expect(map.locator(`.gis-endpoint[data-pipeline-id="${westPipeline.pipelineId}"]`).first()).toHaveClass(/gis-endpoint-selected/);
+  const routeCenter = async () => {
+    const [a, b, bounds] = await Promise.all([ends.first().boundingBox(), ends.last().boundingBox(), canvas.boundingBox()]);
+    if (!a || !b || !bounds) throw new Error('Missing route or canvas bounds');
+    return { x: (a.x + a.width / 2 + b.x + b.width / 2) / 2 - bounds.x,
+      y: (a.y + a.height / 2 + b.y + b.height / 2) / 2 - bounds.y };
+  };
+  const center = await routeCenter();
+  await canvas.click({ position: { x: center.x, y: center.y + 12 } });
+  await expect(choosePipeline(page)).toHaveValue(westPipeline.pipelineId);
+  const settings = map.getByText('Map settings', { exact: true });
+  await settings.click();
+  const routes = map.getByRole('checkbox', { name: 'Pipeline routes', exact: true });
+  await routes.uncheck();
+  await expect(ends.first()).toBeHidden();
+  await canvas.click({ position: center });
+  await expect(choosePipeline(page)).toHaveValue(westPipeline.pipelineId);
+  await routes.check();
+  await expect(ends.first()).toBeVisible();
+  await settings.click();
+  const restoredCenter = await routeCenter();
+  await canvas.click({ position: { x: restoredCenter.x, y: restoredCenter.y + 4 } });
+  await expect(choosePipeline(page)).toHaveValue(eastPipeline.pipelineId);
+  await expect(ends.first()).toHaveClass(/gis-endpoint-selected/);
   await page.getByRole('link', { name: 'Elevation', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Longitudinal elevation profile' })).toContainText('East reach');
   await expect(choosePipeline(page)).toHaveValue(eastPipeline.pipelineId);
@@ -3644,43 +3672,62 @@ test('P1-04A draws every recorded status pattern in the actual route renderer', 
       return bands.map(({ left, right, y }) => {
         const start = Math.ceil(left + (right - left) * .15), end = Math.floor(right - (right - left) * .15);
         let covered = 0, run = 0, longest = 0, grayOuter = 0, widthSum = 0;
+        const cy = Math.round(y);
         for (let x = start; x < end; x++) {
-          const cy = Math.round(y);
-          const i = (cy * canvas.width + x) * 4;
-          const red = bytes[i] > 220 && bytes[i + 1] < 40 && bytes[i + 2] < 40;
-          if (red) { covered++; run++; longest = Math.max(longest, run); }
-          else run = 0;
-          const bg = Array.from(bytes.slice(((cy - 7) * canvas.width + x) * 4, ((cy - 7) * canvas.width + x) * 4 + 3));
+          // A 2 px antialiased stroke (especially a fractional dash or a
+          // subpixel-aligned solid line) need not contain a saturated center
+          // pixel. Integrate the red ink across its perpendicular pixel band.
+          // Use the local background above/below the stroke and reject
+          // off-color evidence rather than counting dark basemap borders.
+          const above = ((cy - 7) * canvas.width + x) * 4;
+          const below = ((cy + 7) * canvas.width + x) * 4;
+          const bg = [0, 1, 2].map(c => (bytes[above + c] + bytes[below + c]) / 2);
           const delta = [255 - bg[0], -bg[1], -bg[2]];
           const norm = delta.reduce((n, v) => n + v * v, 0);
+          let ink = 0;
           for (let dy = -6; dy <= 6; dy++) {
             const p = ((cy + dy) * canvas.width + x) * 4;
             if (Math.abs(dy) >= 2 && [57, 67, 75].every((v, c) => Math.abs(bytes[p + c] - v) < 12)) grayOuter++;
-            if (red && norm > 1000) widthSum += Math.max(0, Math.min(1,
+            if (norm <= 1000) continue;
+            const alpha = Math.max(0, Math.min(1,
               delta.reduce((n, v, c) => n + v * (bytes[p + c] - bg[c]), 0) / norm));
+            const residual = Math.max(...delta.map((v, c) => Math.abs(bytes[p + c] - (bg[c] + alpha * v))));
+            if (residual <= 24) ink += alpha;
           }
+          // A quarter pixel of equivalent fully opaque ink is measurable;
+          // an empty dash gap has approximately zero ink. Width is integrated
+          // for EVERY column, not only for center pixels classified as red.
+          if (ink >= .25) { covered++; run++; longest = Math.max(longest, run); }
+          else run = 0;
+          widthSum += ink;
         }
-        return { coverage: covered / (end - start), longest, outerCasing: grayOuter / (end - start), width: widthSum / Math.max(1, covered) };
+        return { coverage: covered / (end - start), longest, outerCasing: grayOuter / (end - start), width: widthSum / (end - start) };
       });
     }, { data: png.toString('base64'), bands });
   };
-  await expect.poll(async () => {
-    const rows = await measure();
-    return {
-      solid: rows[0].coverage > .95,
-      patterned: rows.slice(1, 9).every(row => row.coverage > .1 && row.coverage < .96),
-      unverifiedSolid: rows[9].coverage > .95 && Math.abs(rows[0].coverage - rows[9].coverage) < .04,
-      sameThinWidth: [rows[0], rows[9]].every(row => row.width >= 1.4 && row.width <= 2.6) && Math.abs(rows[0].width - rows[9].width) < .5,
-      noApproximationCasing: [rows[0], rows[9]].every(row => row.outerCasing < .02),
-      longBeforeShort: rows[1].longest > rows[2].longest,
-      shortBeforeDot: rows[2].longest > rows[4].longest,
-      sharedShort: Math.abs(rows[2].coverage - rows[3].coverage) < .08,
-      sharedDot: [5, 6].every(i => Math.abs(rows[4].coverage - rows[i].coverage) < .08),
-      dashDot: rows[7].longest > rows[4].longest,
-      fallback: rows[8].longest < rows[1].longest,
-    };
-  }, { timeout: 15_000 }).toEqual({ solid: true, patterned: true, unverifiedSolid: true, sameThinWidth: true, noApproximationCasing: true, longBeforeShort: true, shortBeforeDot: true,
-    sharedShort: true, sharedDot: true, dashDot: true, fallback: true });
+  let measured: Awaited<ReturnType<typeof measure>> = [];
+  try {
+    await expect.poll(async () => {
+      const rows = measured = await measure();
+      return {
+        solid: rows[0].coverage > .95,
+        patterned: rows.slice(1, 9).every(row => row.coverage > .1 && row.coverage < .96),
+        unverifiedSolid: rows[9].coverage > .95 && Math.abs(rows[0].coverage - rows[9].coverage) < .04,
+        sameThinWidth: [rows[0], rows[9]].every(row => row.width >= 1.4 && row.width <= 2.6) && Math.abs(rows[0].width - rows[9].width) < .5,
+        noApproximationCasing: [rows[0], rows[9]].every(row => row.outerCasing < .02),
+        longBeforeShort: rows[1].longest > rows[2].longest,
+        shortBeforeDot: rows[2].longest > rows[4].longest,
+        sharedShort: Math.abs(rows[2].coverage - rows[3].coverage) < .08,
+        sharedDot: [5, 6].every(i => Math.abs(rows[4].coverage - rows[i].coverage) < .08),
+        dashDot: rows[7].longest > rows[4].longest,
+        fallback: rows[8].longest < rows[1].longest,
+      };
+    }, { timeout: 15_000 }).toEqual({ solid: true, patterned: true, unverifiedSolid: true, sameThinWidth: true, noApproximationCasing: true, longBeforeShort: true, shortBeforeDot: true,
+      sharedShort: true, sharedDot: true, dashDot: true, fallback: true });
+  } finally {
+    console.log('P1-04C route pixel measurements ' + JSON.stringify(codes.map((code, index) =>
+      ({ code, approximate: index === 9, ...measured[index] }))));
+  }
 });
 
 test('P1-04A retains country boundaries above satellite and prioritizes capital symbols', async ({ page }) => {
