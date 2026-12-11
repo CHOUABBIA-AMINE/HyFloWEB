@@ -748,7 +748,8 @@ test('@giscompany real company GIS, multi-page membership and revocation', async
     page.keyboard.press('Enter'),
   ]);
   await expect(page).toHaveURL(url => url.pathname === stationPath.pathname && url.search === '');
-  assertSharedMapResponse(detail);
+  expect(detail.status()).toBe(200);
+  expect(detail.headers()['cache-control']).toContain('no-store');
   expect(new URL(detail.url()).search).toBe('?language=en');
   const stationPayload = await detail.json();
   const stationSystems = stationPayload.systemContexts.map((row: { scopeId: string; label: string }) => row.scopeId);
