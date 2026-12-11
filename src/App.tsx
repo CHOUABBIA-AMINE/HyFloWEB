@@ -118,7 +118,14 @@ export function App() {
           <Route path="administration" element={demoMode ? <ScopeRegister /> : <ApiScopeRegister />} />
           <Route path="profile" element={<Profile account={api.profile} />} />
           <Route path="network" element={demoMode ? <Network /> : <ApiNetwork />} />
-          {!demoMode && <Route path="network/pipelines/:pipelineId" element={<ApiPipelineInformation />} />}
+          {!demoMode && <>
+            <Route path="network/pipelines/:pipelineId" element={<ApiPipelineInformation />} />
+            <Route path="network/pipelines/:pipelineId/alarms" element={<ApiPipelineInformation tab="alarms" />} />
+            <Route path="network/pipelines/:pipelineId/elevation" element={<ApiPipelineInformation tab="elevation" />} />
+            <Route path="network/pipelines/:pipelineId/schematic" element={<ApiPipelineInformation tab="schematic" />} />
+            <Route path="network/assets/:id/alarms" element={<ApiAssetDetail tab="alarms" />} />
+            <Route path="network/assets/:id/composition" element={<ApiAssetDetail tab="composition" />} />
+          </>}
           <Route path="network/assets" element={demoMode ? <Network assetsOnly /> : <ApiAssetRegister />} />
           <Route path="network/assets/:id" element={demoMode ? <AssetRecord /> : <ApiAssetDetail />} />
           <Route path="engineering" element={demoMode ? <Engineering /> : <ApiAssetRegister engineering />} />

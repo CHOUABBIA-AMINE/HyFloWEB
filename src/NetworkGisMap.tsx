@@ -47,6 +47,7 @@ const onlineCoverage: Pick<SatelliteManifest, 'minZoom' | 'maxZoom' | 'bounds'> 
   minZoom: 0, maxZoom: 8, bounds: [-180, -85.05112878, 180, 85.05112878],
 };
 type ImageryMode = keyof typeof satelliteProtocols;
+export type LandingCamera = { center: [number, number]; zoom: number; basemap: 'standard' | ImageryMode };
 let imagerySequence = 0;
 const imageryRequests = new Map<number, { mode: ImageryMode; signal: AbortSignal }>();
 const satelliteAttribution = 'NASA Earth Observatory · MODIS Blue Marble';
@@ -185,7 +186,9 @@ async function readLayer<T>(name: string, signal: AbortSignal): Promise<T> {
   return data;
 }
 
-export function NetworkGisMap({ route, facilities = noFacilities, selected, selectedFacility, onSelect, onInspectFacility, company = false, landing = false, landingBasemapAvailable = false, places: geographicPoints = [], geographic = defaultGeographicLayers, t, children, landingControls, landingSearch, onLandingHit, landingPanel, onLandingPanelToggle, onLandingDismiss }: {
+export function NetworkGisMap({ route, facilities = noFacilities, selected, selectedFacility, onSelect, onInspectFacility, company = false, landing = false, landingBasemapAvailable = false, places: geographicPoints = [], geographic = defaultGeographicLayers, t, children, landingControls, landingSearch, onLandingHit, landingPanel, onLandingPanelToggle, onLandingDismiss, restoreCamera, captureCamera }: {
+  restoreCamera?: LandingCamera;
+  captureCamera?: (value: LandingCamera) => void;
   company?: boolean;
   landing?: boolean;
   children?: ReactNode;
@@ -207,6 +210,8 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
   t: Translate;
 }) {
   const navigate = useNavigate();
+  const presentation = useRef({ restoreCamera, captureCamera });
+  presentation.current = { restoreCamera, captureCamera };
   const interactions = useRef({ onSelect, onInspectFacility, onLandingHit, onLandingDismiss });
   interactions.current = { onSelect, onInspectFacility, onLandingHit, onLandingDismiss };
   const selectable = !!onSelect;
@@ -326,7 +331,16 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
           if (previous && instance.getSource(previous)) instance.removeSource(previous);
           if (instance.getLayer('pipeline-casing')) instance.setLayoutProperty('pipeline-casing', 'visibility', 'none');
         };
+        let selectedBasemap: LandingCamera['basemap'] = 'standard';
+        const capturePresentation = () => {
+          const center = instance.getCenter();
+          if (landing) presentation.current.captureCamera?.({
+            center: [center.lng, center.lat], zoom: instance.getZoom(), basemap: selectedBasemap,
+          });
+        };
         switchBasemap.current = (mode) => {
+          selectedBasemap = mode;
+          capturePresentation();
           stopImagery();
           restoreStandard();
           setConfirmOnline(false);
@@ -494,6 +508,7 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
         instance.on('webglcontextlost', failRenderer);
         instance.on('moveend', showPlaces);
         instance.on('moveend', updateCoverage);
+        instance.on('moveend', capturePresentation);
         // Only landing selection combines line layers and DOM marker hit areas.
         const hit = (x: number, y: number, origin: HTMLElement, forced?: string) => {
           if (!landing || !interactions.current.onLandingHit) return;
@@ -758,10 +773,17 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
                 .setLngLat(facility.coordinates).addTo(instance));
             }
             const positions = visiblePositions(route, facilities, visibilityRef.current);
-            if (!landing || (!initiallyFitted && positions.length)) {
+            const saved = presentation.current.restoreCamera;
+            if (landing && !initiallyFitted && saved && inMapRegion(saved.center)
+                && Number.isFinite(saved.zoom) && saved.zoom >= instance.getMinZoom() && saved.zoom <= instance.getMaxZoom()) {
+              initiallyFitted = true;
+              instance.jumpTo({ center: saved.center, zoom: saved.zoom });
+              if (saved.basemap !== 'standard') switchBasemap.current?.(saved.basemap);
+            } else if (!landing || (!initiallyFitted && positions.length)) {
               fitPositions.current?.(positions);
               initiallyFitted = true;
             }
+            capturePresentation();
           };
           setReady(true);
           void loadBasemap();

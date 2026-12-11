@@ -41,7 +41,7 @@ function networkView(context: string, view: 'map' | 'schematic' | 'elevation') {
 }
 
 async function assertWorkspaceDenial(response: Response) {
-  expect(new URL(response.url()).search).toBe('');
+  expect(new URL(response.url()).search).toBe('?language=en');
   expect(response.status()).toBe(403);
   expect(response.headers()['cache-control']).toContain('no-store');
   // The UI can stop reading after the denial status. Repeat the read with the same bearer to inspect the complete problem.
@@ -438,7 +438,7 @@ test('@r07 verifies and measures the live GIS handover', async ({ page, browser 
     await marker.press('Enter');
     const detail = await facilityDetail;
     expect(detail.status()).toBe(200);
-    expect(new URL(detail.url()).search).toBe('');
+    expect(new URL(detail.url()).search).toBe('?language=en');
     expect(await detail.json()).toMatchObject({ asset: { ...asset, systemScopeIds: [payload.scopeId] } });
     await expect(page.getByRole('heading', { name: asset.label })).toBeVisible();
     await page.goBack();
@@ -543,7 +543,7 @@ test('@r07 verifies and measures the live GIS handover', async ({ page, browser 
   await informationLink.click();
   const authorizedInformation = await informationRead;
   expect(authorizedInformation.status()).toBe(200);
-  expect(new URL(authorizedInformation.url()).search).toBe('');
+  expect(new URL(authorizedInformation.url()).search).toBe('?language=en');
   await expect(page.getByRole('heading', { name: 'R07 branch pipeline' })).toBeVisible();
   await expect(page.getByText('R07_BRANCH', { exact: true })).toBeVisible();
   await page.getByRole('link', { name: 'Back to system map' }).click();
@@ -749,6 +749,7 @@ test('@giscompany real company GIS, multi-page membership and revocation', async
   ]);
   await expect(page).toHaveURL(url => url.pathname === stationPath.pathname && url.search === '');
   assertSharedMapResponse(detail);
+  expect(new URL(detail.url()).search).toBe('?language=en');
   const stationPayload = await detail.json();
   const stationSystems = stationPayload.systemContexts.map((row: { scopeId: string; label: string }) => row.scopeId);
   expect(stationSystems).toEqual(stationPayload.asset.systemScopeIds);
@@ -1040,5 +1041,69 @@ test('@p104-selection verifies protected company-map admission', async ({ page }
     const path = identityPath + '/workspace/network/assets/facility:' + id;
     expect(protectedReads.filter(read => read.path === path))
       .toEqual(Array.from({ length: 2 }, () => ({ path, scope: null, status: 200 })));
+  }
+});
+
+test('@p105 reads exact asset pages and clears recorded alarms after server revocation', async ({ browser, page }) => {
+  const ids = process.env.HYFLO_P105_FIXTURE_IDS;
+  const signal = process.env.HYFLO_P105_SIGNAL;
+  const password = process.env.HYFLO_P105_PASSWORD;
+  if (!ids || !signal || !password) throw new Error('Expected the disposable P1-05 browser runner');
+  const [, , pipelineId, branchId, stationId] = ids.split(',');
+  const pipeline = '/network/pipelines/' + pipelineId;
+  const facility = '/network/assets/facility%3A' + stationId;
+  const alarmEndpoint = '/workspace' + pipeline + '/alarms';
+  await page.goto(pipeline + '/alarms');
+  const networkOnly = responseFor(page, alarmEndpoint, 'GET');
+  await signIn(page, smokePassword());
+  expect((await networkOnly).status()).toBe(403);
+  await expect(page.getByRole('alert')).toHaveText('This data is unavailable to your account.');
+
+  const reader = await browser.newPage({ baseURL: new URL(page.url()).origin });
+  try {
+    const selectedReads: string[] = [];
+    reader.on('request', request => {
+      const url = new URL(request.url());
+      if (url.pathname.startsWith(identityPath + '/workspace/network/')) selectedReads.push(url.pathname);
+    });
+    await reader.goto(pipeline);
+    await reader.getByLabel('Username').fill('p105-reader');
+    await reader.getByLabel('Password', { exact: true }).fill(password);
+    await reader.getByRole('button', { name: 'Sign in' }).click();
+    await expect(reader.getByText('DN500', { exact: true })).toBeVisible();
+    await expect(reader.getByRole('button', { name: 'Telemetry', exact: true })).toBeDisabled();
+    expect(selectedReads.every(path => path.endsWith('/geometry'))).toBe(true);
+    const tabs = reader.getByRole('navigation', { name: 'Views', exact: true });
+    await tabs.getByRole('link', { name: 'Elevation profile' }).click();
+    await expect(reader.getByRole('region', { name: 'Longitudinal elevation profile' })).toContainText('R07 west segment');
+    await tabs.getByRole('link', { name: '1D schematic' }).click();
+    await expect(reader.getByRole('region', { name: 'Network schematic' })).toBeVisible();
+    await expect(reader.getByText('R07 unlocated node', { exact: true })).toHaveCount(0);
+    await openPath(reader, facility + '/composition');
+    await expect(reader.getByText(/P1-05 test child/)).toBeVisible();
+    await expect(reader.getByText(/P1-05 installed pump/)).toBeVisible();
+    await expect(reader.getByText(/P1-05 removed pump/)).toHaveCount(0);
+    await expect(reader.getByRole('button', { name: 'Telemetry', exact: true })).toBeDisabled();
+    await tabs.getByRole('link', { name: 'Alarms' }).click();
+    await expect(reader.getByRole('heading', { name: /P105_FACILITY_ALARM/ })).toBeVisible();
+    await expect(reader.getByText('Status unknown', { exact: true })).toBeVisible();
+    await openPath(reader, '/network/pipelines/' + branchId + '/alarms');
+    await expect(reader.getByText('No matching recorded alarms.', { exact: true })).toBeVisible();
+    await openPath(reader, pipeline + '/alarms');
+    await expect(reader.getByRole('heading', { name: /P105_PIPE_ALARM/ })).toBeVisible();
+    await expect(reader.getByText('Raised · P105_RAISED', { exact: true })).toBeVisible();
+    await writeFile(signal + '.request', 'revoke', { flag: 'wx' });
+    await expect.poll(async () => access(signal + '.done').then(() => true, () => false)).toBe(true);
+    const denied = responseFor(reader, alarmEndpoint, 'GET');
+    await reader.getByRole('combobox', { name: 'Language' }).selectOption('fr');
+    const refusal = await denied;
+    expect(refusal.status()).toBe(403);
+    expect(new URL(refusal.url()).searchParams.get('language')).toBe('fr');
+    await expect(reader.getByRole('alert')).toHaveText('Ces données sont indisponibles pour votre compte.');
+    await expect(reader.getByRole('heading', { name: /P105_PIPE_ALARM/ })).toHaveCount(0);
+    await expect(reader.getByRole('navigation', { name: 'Vues', exact: true })).toHaveCount(0);
+    expect(selectedReads.some(path => path.endsWith('/telemetry'))).toBe(false);
+  } finally {
+    await reader.close();
   }
 });

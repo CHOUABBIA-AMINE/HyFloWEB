@@ -40,7 +40,7 @@ test.beforeEach(async ({ page }) => {
     { contextId: alpha, label: 'Alpha' }, { contextId: beta, label: 'Beta' },
   ]) }));
   await page.route('**' + workspaceNetwork + '/assets/*', route => route.fulfill({ status: 403 }));
-  await page.route('**' + workspaceNetwork + '/pipelines/*/geometry', route => route.fulfill({ status: 403 }));
+  await page.route('**' + workspaceNetwork + '/pipelines/*/geometry*', route => route.fulfill({ status: 403 }));
   await page.route('**' + api + '/network/pipelines?*', route => {
     const scope = new URL(route.request().url()).searchParams.get('scopeId')!;
     return route.fulfill({ json: { ...context(scope), items: [], nextAfterId: null } });
@@ -93,17 +93,31 @@ function inventoryBlock(id: string, populated: boolean, label = id) {
   const { scopeId, ...values } = counts(id, populated);
   return { ...values, contextId: scopeId, label };
 }
+const catalogLabel = (code: string, label = code) => ({ code, label });
+const pipelineInfo = {
+  pipelineType: catalogLabel('GAS', 'Gas pipeline'), operationalStatus: catalogLabel('CURRENT', 'Operating'),
+  productCode: null, lengthKm: 10, nominalDiameter: 'DN500', nominalThickness: null, nominalRoughness: null,
+  nominalConstructionMaterial: null, designMaxPressureBarAbsolute: 70, designMinPressureBarAbsolute: null,
+  operatingMaxPressureBarAbsolute: null, operatingMinPressureBarAbsolute: null,
+  designCapacity: 65, operatingCapacity: null, capacityUnitCode: 'CUBIC_METRE_PER_HOUR',
+  installationDate: null, commissioningDate: null,
+};
+const facilityInfo = {
+  facilityTypeLabel: 'Station', facilityCategory: null, station: true, markerKind: 'STATION',
+  assetStatus: catalogLabel('CURRENT', 'Operating'), productCodes: [], nominalCapacity: null,
+  capacityUnitCode: 'CUBIC_METRE_PER_HOUR', installationDate: null, commissioningDate: null,
+};
 const responsePage = <T>(items: T[], nextAfterId: string | null = null) => ({ items, nextAfterId });
 
 function resourceGeometry(scopeId: string, selected: Parameters<typeof routeGeometry>[1], points: Parameters<typeof routeGeometry>[2]) {
   const { scopeId: _, latestPublishedRevision, ...geometry } = routeGeometry(scopeId, selected, points);
-  return { ...geometry, pipeline: { ...geometry.pipeline, systemScopeId: scopeId },
+  return { ...geometry, information: pipelineInfo, pipeline: { ...geometry.pipeline, systemScopeId: scopeId },
     systemContexts: [{ scopeId, label: scopeId, latestPublishedRevision }] };
 }
 
 function resourceAsset(item: typeof facility & { location?: unknown; systemScopeIds?: string[] }, system = alpha) {
   const ids = item.systemScopeIds ?? [system];
-  return { asOfDate: context(system).asOfDate, asset: { ...item, location: item.location ?? null, systemScopeIds: ids },
+  return { asOfDate: context(system).asOfDate, information: facilityInfo, asset: { ...item, location: item.location ?? null, systemScopeIds: ids },
     systemContexts: ids.map(scopeId => ({ scopeId, label: scopeId, latestPublishedRevision: context(scopeId).latestPublishedRevision })) };
 }
 
@@ -136,7 +150,7 @@ test('shows authorized inventory blocks and follows an independently read schema
   await expect(page.getByText('Latest published system revision', { exact: false })).toBeVisible();
   await openResource(page, beta, '/network?view=schematic');
   await expect(page.getByText('Alpha station', { exact: false })).toHaveCount(0);
-  expect(detailUrls).toEqual(['http://127.0.0.1:4174' + workspaceNetwork + '/assets/' + facility.assetId]);
+  expect(detailUrls).toEqual(['http://127.0.0.1:4174' + workspaceNetwork + '/assets/' + facility.assetId + '?language=en']);
 });
 
 test('pages the authorized directory across resource kinds and clears a denied continuation', async ({ page }) => {
@@ -945,8 +959,8 @@ test('fits the system and selects a route from the geographic layer or keyboard'
     }]);
     return route.fulfill({ json: { ...base, horizontalReference: west ? 'EPSG:4326' : null } });
   });
-  await page.route('**' + workspaceNetwork + '/pipelines/*/geometry', route => {
-    expect(new URL(route.request().url()).search).toBe('');
+  await page.route('**' + workspaceNetwork + '/pipelines/*/geometry*', route => {
+    expect(new URL(route.request().url()).search).toBe('?language=en');
     return route.fulfill({ json: resourceGeometry(alpha, eastPipeline, [mapSegment('1', 'East reach', [2.3, 2.4])]) });
   });
   await signIn(page, '/network?view=map');
@@ -1143,7 +1157,7 @@ test('plots scoped facility markers and route labels and opens the existing insp
   });
   await page.route('**' + workspaceNetwork + '/assets/*', (route) => {
     const url = new URL(route.request().url());
-    expect(url.search).toBe('');
+    expect(url.search).toBe('?language=en');
     expect(decodeURIComponent(url.pathname)).toBe(workspaceNetwork + '/assets/' + facility.assetId);
     return route.fulfill({ json: resourceAsset(mappedStation) });
   });
@@ -1449,7 +1463,7 @@ test('places both facility kinds from later pages and toggles them independently
   });
   await page.route('**' + workspaceNetwork + '/assets/*', route => {
     const url = new URL(route.request().url());
-    expect(url.search).toBe('');
+    expect(url.search).toBe('?language=en');
     const asset = [mappedStation, mappedTerminal].find(item => decodeURIComponent(url.pathname).endsWith('/' + item.assetId));
     expect(asset).toBeTruthy();
     return route.fulfill({ json: resourceAsset(asset!) });
@@ -2139,7 +2153,7 @@ test('validates direct pipeline information against resource identity and author
   const pipelinePath = '/network/pipelines/' + eastPipeline.pipelineId;
   const reads: Array<string | null> = [];
   let scenario = 'transient';
-  await page.route('**' + workspaceNetwork + '/pipelines/*/geometry', route => {
+  await page.route('**' + workspaceNetwork + '/pipelines/*/geometry*', route => {
     reads.push(new URL(route.request().url()).searchParams.get('scopeId'));
     if (scenario === 'transient') return route.fulfill({ status: 503, json: {} });
     if (scenario === 'wrongId') return route.fulfill({ json: resourceGeometry(alpha, westPipeline, []) });
@@ -2186,7 +2200,7 @@ test('rejects malformed pipeline IDs and discards delayed information on scope c
     const scope = new URL(route.request().url()).searchParams.get('scopeId')!;
     return route.fulfill({ json: { ...context(scope), items: [], nextAfterId: null } });
   });
-  await page.route('**' + workspaceNetwork + '/pipelines/*/geometry', async route => {
+  await page.route('**' + workspaceNetwork + '/pipelines/*/geometry*', async route => {
     reads.push(new URL(route.request().url()).searchParams.get('scopeId'));
     received();
     await pending;
@@ -2347,7 +2361,7 @@ test('company GIS traverses 102 routes and 53 facilities, filters membership and
   });
   const graphs: string[] = [];
   page.on('request', request => { if (new URL(request.url()).pathname === api + '/network/schematic') graphs.push(request.url()); });
-  await page.route('**' + workspaceNetwork + '/pipelines/*/geometry', route => {
+  await page.route('**' + workspaceNetwork + '/pipelines/*/geometry*', route => {
     const id = new URL(route.request().url()).pathname.split('/').at(-2)!;
     const item = pipelines[Number(id) - 1];
     const geometry = resourceGeometry(item.systemScopeId, item, [mapSegment(id, 'Company reach ' + id, [2.002, 2.102])]);
@@ -3401,7 +3415,7 @@ test.describe('company map touch controls', () => {
 test('searches loaded asset codes and retains the map on denied admission', async ({ page }) => {
   const fixture = await classifiedMapFixture(page);
   const reads: string[] = [];
-  await page.route('**' + workspaceNetwork + '/pipelines/*/geometry', route => {
+  await page.route('**' + workspaceNetwork + '/pipelines/*/geometry*', route => {
     reads.push(route.request().url());
     return route.fulfill({ status: 403 });
   });
@@ -3426,7 +3440,7 @@ test('searches loaded asset codes and retains the map on denied admission', asyn
   await search.getByRole('button', { name: 'Open asset', exact: true }).click();
   await expect(page.getByRole('alert')).toHaveText('This data is unavailable to your account.');
   expect(reads).toHaveLength(1);
-  expect(new URL(reads[0]).search).toBe('');
+  expect(new URL(reads[0]).search).toBe('?language=en');
   await expect(page).toHaveURL(/\/network\/map$/);
   await expect(map.locator('.gis-route-label')).toHaveCount(6);
   await query.press('Escape');
@@ -3437,7 +3451,7 @@ test('requires exact protected pipeline identity and independently rereads the d
   await classifiedMapFixture(page);
   let mismatch = true;
   let reads = 0;
-  await page.route('**' + workspaceNetwork + '/pipelines/1/geometry', route => {
+  await page.route('**' + workspaceNetwork + '/pipelines/1/geometry*', route => {
     reads++;
     return route.fulfill({ json: resourceGeometry(alpha, mapPipeline(mismatch ? '2' : '1', 'Protected pipeline'), []) });
   });
@@ -3463,7 +3477,7 @@ test('opens an unlocated facility and validates both represented systems without
   let reads = 0;
   await page.route('**' + workspaceNetwork + '/assets/*', route => {
     const url = new URL(route.request().url());
-    expect(url.search).toBe('');
+    expect(url.search).toBe('?language=en');
     expect(decodeURIComponent(url.pathname)).toBe(workspaceNetwork + '/assets/facility:35');
     reads++;
     return route.fulfill({ json: resourceAsset({
@@ -3497,7 +3511,7 @@ test('chooses overlapping rendered lines without duplicating segments or admitti
     return route.fulfill({ json: { ...sharedGeometry(id), horizontalReference: id === '1' ? 'EPSG:4326' : null,
       segments: id === '1' ? [{ points }, { points }] : [{ points }] } });
   });
-  await page.route('**' + workspaceNetwork + '/pipelines/*/geometry', route => {
+  await page.route('**' + workspaceNetwork + '/pipelines/*/geometry*', route => {
     reads.push(new URL(route.request().url()).pathname);
     return route.fulfill({ status: 403 });
   });
@@ -3527,7 +3541,7 @@ test('does not navigate when a pending protected asset is filtered out', async (
   await classifiedMapFixture(page);
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
-  await page.route('**' + workspaceNetwork + '/pipelines/1/geometry', async route => {
+  await page.route('**' + workspaceNetwork + '/pipelines/1/geometry*', async route => {
     await gate;
     await route.fulfill({ json: resourceGeometry(alpha, mapPipeline('1', 'Stale protected record'), []) }).catch(() => {});
   });
@@ -4011,4 +4025,119 @@ test('P1-04D isolates geographic paging failures, discards superseded locales an
     await expect(status).toContainText('Company map data is unavailable.');
     await expect(map.locator('.gis-route-label, .gis-facility, .gis-place[data-point-id]')).toHaveCount(0);
   } finally { release(); }
+});
+
+test('P1-05 opens authorized asset tabs, restores map layers, and clears data on live denial', async ({ page }) => {
+  await classifiedMapFixture(page);
+  await page.goto('/login');
+  const jpeg = await syntheticJpeg(page);
+  await page.route('https://gibs.earthdata.nasa.gov/**', route => route.fulfill({ contentType: 'image/jpeg', body: jpeg }));
+  const paths: string[] = [];
+  let denied = false;
+  await page.route('**' + workspaceNetwork + '/pipelines/1/geometry*', route => {
+    paths.push('geometry');
+    return route.fulfill({ json: resourceGeometry(alpha, mapPipeline('1', 'P1-05 pipeline'), []) });
+  });
+  await page.route('**' + workspaceNetwork + '/pipelines/1/schematic', route => {
+    paths.push('schematic');
+    return route.fulfill({ json: { ...graph(alpha), connections: graph(alpha).connections.map(row => ({ ...row, pipelineId: '1' })), pipeline: mapPipeline('1', 'P1-05 pipeline') } });
+  });
+  await page.route('**' + workspaceNetwork + '/pipelines/1/alarms*', route => {
+    const url = new URL(route.request().url());
+    paths.push('alarms');
+    expect(url.searchParams.get('language')).toBe('en');
+    if (denied) return route.fulfill({ status: 403 });
+    const after = url.searchParams.get('afterId');
+    const items = Array.from({ length: after ? 1 : 50 }, (_, i) => ({
+      alarmId: String(after ? 51 : i + 1), alarmNumber: 'P105-' + (after ? 51 : i + 1),
+      title: 'Synthetic recorded alarm', raisedAt: '2026-12-10T20:00:01Z', firstDetectedAt: '2026-12-10T20:00:00Z',
+      type: catalogLabel('PROCESS'), severity: catalogLabel('SERIOUS'), status: null,
+      topologyRevisionId: '2', provenance: 'RECORDED_SUBJECT',
+    }));
+    return route.fulfill({ json: { subjectTypeCode: 'PIPELINE', subjectId: '1', items, nextAfterId: after ? null : '50' } });
+  });
+  await page.route('**' + workspaceNetwork + '/assets/facility%3A31?*', route => route.fulfill({
+    json: resourceAsset({ ...facility, assetId: 'facility:31', label: 'P1-05 station' }),
+  }));
+  await page.route('**' + workspaceNetwork + '/assets/facility%3A31/composition*', route => {
+    const url = new URL(route.request().url());
+    const next = url.searchParams.get('afterFacilityId');
+    expect(url.searchParams.has('afterInstallationId')).toBe(false);
+    return route.fulfill({ json: { assetId: 'facility:31', asOfDate: '2026-12-10',
+      children: responsePage(Array.from({ length: next ? 1 : 50 }, (_, i) => ({
+        assetId: 'facility:' + (next ? 151 : 101 + i), code: 'CHILD-' + (next ? 151 : 101 + i), label: 'Test child',
+        facilityType: catalogLabel('STATION'), assetStatus: catalogLabel('CURRENT'),
+      })), next ? null : '150'),
+      equipment: responsePage([{ installationId: '1', equipmentId: '1', code: 'TEST-PUMP', label: 'Test pump',
+        equipmentType: catalogLabel('PUMP'), assetStatus: catalogLabel('CURRENT'), modelCode: 'MODEL', modelLabel: 'Pump model',
+        installationDate: '2026-12-09', commissioningDate: null }]),
+    } });
+  });
+  await signIn(page, '/login');
+  const map = sharedMapRegion(page);
+  const route = map.locator('button.gis-route-label[data-pipeline-id="1"]');
+  await expect(route).toHaveCount(1);
+  const layers = () => page.getByRole('button', { name: 'Map layers', exact: true });
+  await layers().click();
+  const cities = page.getByRole('checkbox', { name: 'Cities/localities', exact: true });
+  await cities.uncheck();
+  await layers().click();
+  await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
+  const basemap = page.getByRole('button', { name: 'Basemap', exact: true });
+  const online = page.getByRole('button', { name: 'Satellite (Online)', exact: true });
+  await basemap.click();
+  await online.click();
+  await expect(online).toHaveAttribute('aria-pressed', 'true');
+  await basemap.press('Escape');
+  const endpoint = map.locator('.gis-endpoint[data-pipeline-id="1"]').first();
+  const cameraPosition = await endpoint.boundingBox();
+  expect(cameraPosition).not.toBeNull();
+  const restored = async () => {
+    await expect.poll(async () => {
+      const position = await endpoint.boundingBox();
+      return !!position && Math.abs(position.x - cameraPosition!.x) <= 2
+        && Math.abs(position.y - cameraPosition!.y) <= 2;
+    }).toBe(true);
+    await basemap.click();
+    await expect(online).toHaveAttribute('aria-pressed', 'true');
+    await basemap.press('Escape');
+  };
+  await route.focus();
+  await route.press('Enter');
+  await expect(page.getByText('65 m³/h')).toBeVisible();
+  await expect(page.getByText('70 bar absolute')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Telemetry' })).toBeDisabled();
+  expect(paths.every(path => path === 'geometry')).toBe(true);
+  await page.goBack();
+  await restored();
+  await route.focus();
+  await route.press('Enter');
+  await page.getByRole('link', { name: 'Back to system map' }).click();
+  await restored();
+  await expect(route).toHaveCount(1);
+  await layers().click();
+  await expect(cities).not.toBeChecked();
+  await layers().click();
+  await route.focus();
+  await route.press('Enter');
+  const tabs = page.getByRole('navigation', { name: 'Views', exact: true });
+  await tabs.getByRole('link', { name: '1D schematic' }).click();
+  await expect(page.getByRole('region', { name: 'Network schematic' })).toBeVisible();
+  expect(paths.filter(path => path !== 'geometry')).toEqual(['schematic']);
+  await tabs.getByRole('link', { name: 'Alarms' }).click();
+  await expect(page.getByText('Status unknown').first()).toBeVisible();
+  await page.getByRole('button', { name: 'Next alarms' }).click();
+  await expect(page.getByRole('heading', { name: /P105-51/ })).toBeVisible();
+  denied = true;
+  await page.getByRole('button', { name: 'First page' }).click();
+  await expect(page.getByRole('alert')).toHaveText('This data is unavailable to your account.');
+  await expect(page.getByText('Synthetic recorded alarm')).toHaveCount(0);
+  await expect(tabs).toHaveCount(0);
+  await openPath(page, '/network/assets/facility%3A31/composition');
+  await expect(page.getByText(/TEST-PUMP/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Telemetry' })).toBeDisabled();
+  await page.getByRole('button', { name: 'Next child facilities' }).click();
+  await expect(page.getByText(/CHILD-151/)).toBeVisible();
+  await expect(page.getByText(/TEST-PUMP/)).toBeVisible();
+  await expect(page.getByText(/CHILD-101/)).toHaveCount(0);
 });

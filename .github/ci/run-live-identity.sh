@@ -47,7 +47,8 @@ cleanup() {
   fi
   if [[ -n $mysql_id ]]; then docker rm -fv "$mysql_id" >/dev/null 2>&1 || true; fi
   rm -f -- "$scratch_dir/api.log" "$scratch_dir/revocation.request" "$scratch_dir/revocation.done" "$scratch_dir/gis-revocation.request" "$scratch_dir/gis-revocation.done" \
-    "$scratch_dir/p104-revocation.request" "$scratch_dir/p104-revocation.done"
+    "$scratch_dir/p104-revocation.request" "$scratch_dir/p104-revocation.done" \
+    "$scratch_dir/p105-revocation.request" "$scratch_dir/p105-revocation.done"
   rmdir -- "$scratch_dir"
 }
 trap cleanup EXIT
@@ -144,7 +145,7 @@ fresh_auth_window() {
   sleep "$delay"
 }
 
-npx --no-install playwright test --config playwright.live.config.ts --grep-invert '@r07|@company|@giscompany|@p101|@p104'
+npx --no-install playwright test --config playwright.live.config.ts --grep-invert '@r07|@company|@giscompany|@p101|@p104|@p105'
 fresh_auth_window 'shared map and system GIS'
 npx --no-install playwright test --config playwright.live.config.ts --grep '@p101-empty'
 
@@ -316,7 +317,137 @@ else
   wait "$revocation_pid" 2>/dev/null || true
   exit 1
 fi
+fresh_auth_window 'P1-05 asset pages'
+set_company_permissions network
+p105_fixture_ids=$(MYSQL_PWD="$db_password" docker exec -i --env MYSQL_PWD "$mysql_id" \
+  mysql --default-character-set=utf8mb4 --protocol=tcp --host=127.0.0.1 --user=hyflo_r02 --database=hyflo_r02 --batch --skip-column-names \
+  < .github/ci/p105-live-asset-pages-fixture.sql)
+p105_password=$(openssl rand -hex 24)
+if [[ ${GITHUB_ACTIONS:-} == true ]]; then printf '::add-mask::%s\n' "$p105_password"; fi
+HYFLO_P105_FIXTURE_IDS="$p105_fixture_ids" HYFLO_P105_PASSWORD="$p105_password" \
+HYFLO_P105_SIGNAL="$scratch_dir/p105-revocation" node --input-type=module <<'NODE'
+import { spawn } from 'node:child_process';
+import { access, writeFile } from 'node:fs/promises';
+import { setTimeout as sleep } from 'node:timers/promises';
+
+const root = 'http://127.0.0.1:18080/hyflo/api';
+const reason = 'Synthetic P1-05 browser fixture';
+const [company, networkRole, pipeline, branch, facility] = process.env.HYFLO_P105_FIXTURE_IDS.split(',');
+if (![company, networkRole, pipeline, branch, facility].every(id => /^[1-9][0-9]*$/.test(id ?? ''))) {
+  throw new Error('Missing synthetic P1-05 fixture IDs');
+}
+const signal = process.env.HYFLO_P105_SIGNAL;
+let tokens;
+async function call(path, expected, method = 'GET', body, bearer) {
+  const response = await fetch(root + path, {
+    method, headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+      ...(bearer ? { Authorization: 'Bearer ' + bearer } : {}) },
+    body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(12_000),
+  });
+  if (response.status !== expected) throw new Error(method + ' ' + path + ': expected ' + expected + ', got ' + response.status);
+  return expected === 204 ? undefined : response.json();
+}
+async function admin(path, status, method, body) {
+  if (!tokens || Date.parse(tokens.sessionExpiresAt) - Date.now() < 3000) {
+    tokens = await call('/v1/auth/login', 200, 'POST', { username: 'r02-smoke', password: process.env.HYFLO_R02_PASSWORD });
+  } else if (Date.parse(tokens.accessExpiresAt) - Date.now() < 3000) {
+    tokens = await call('/v1/auth/refresh', 200, 'POST', { refreshToken: tokens.refreshToken });
+  }
+  return call(path, status, method, body, tokens.accessToken);
+}
+const selector = '?companyId=' + company;
+const account = await admin('/v1/identity/users' + selector, 201, 'POST', {
+  username: 'p105-reader', email: 'p105-reader@example.invalid', userTypeCode: 'HUMAN', reason,
+});
+const user = '/v1/identity/users/' + account.id;
+await admin(user + '/credential/initialize' + selector, 204, 'POST', { password: process.env.HYFLO_P105_PASSWORD, reason });
+await admin(user + '/activate' + selector, 200, 'POST', { reason });
+const validTo = new Date(Date.now() + 20 * 60_000).toISOString();
+await admin(user + '/role-grants' + selector, 201, 'POST', { roleId: Number(networkRole), validTo, reason });
+const role = await admin('/v1/platform/roles', 201, 'POST', {
+  code: 'P105_ALARM_READER', displayName: 'Synthetic alarm reader', platformRole: false, reason,
+});
+const permissions = await admin('/v1/platform/permissions', 200);
+const permission = permissions.find(entry => entry.code === 'alarm.read' && entry.supported && !entry.platformPermission);
+if (!permission) throw new Error('Missing supported alarm.read permission');
+await admin('/v1/platform/roles/' + role.id + '/permissions/' + permission.id + '/associate', 204, 'POST', { reason });
+const grant = await admin(user + '/role-grants/alarm-reader-initialize' + selector, 201, 'POST', { roleId: role.id, reason });
+if (grant.scopeType !== 'GLOBAL' || grant.validTo !== null || grant.companyId !== Number(company)) {
+  throw new Error('Invalid first alarm-reader grant');
+}
+
+const docs = await admin('/api-docs', 200);
+const workspace = '/v1/workspace/network';
+for (const [path, schema, params] of [
+  ['/pipelines/{pipelineId}/geometry', 'WorkspaceRouteGeometry', ['pipelineId', 'language']],
+  ['/pipelines/{pipelineId}/schematic', 'Schematic', ['pipelineId']],
+  ['/pipelines/{pipelineId}/alarms', 'AssetAlarmPage', ['pipelineId', 'language', 'afterId']],
+  ['/assets/{assetId}', 'WorkspaceAssetDetail', ['assetId', 'language']],
+  ['/assets/{assetId}/composition', 'WorkspaceComposition', ['assetId', 'language', 'afterFacilityId', 'afterInstallationId']],
+  ['/assets/{assetId}/alarms', 'AssetAlarmPage', ['assetId', 'language', 'afterId']],
+]) {
+  const operation = docs.paths[workspace + path]?.get;
+  if (!operation || operation.parameters?.length !== params.length ||
+      !params.every(name => operation.parameters.some(parameter => parameter.name === name)) ||
+      !Object.values(operation.responses?.['200']?.content ?? {}).some(value => value.schema?.$ref === '#/components/schemas/' + schema)) {
+    throw new Error('Missing pinned asset OpenAPI contract ' + path);
+  }
+}
+for (const [schema, fields] of [
+  ['WorkspaceRouteGeometry', ['information']], ['WorkspaceAssetDetail', ['information']],
+  ['WorkspaceComposition', ['children', 'equipment']], ['AssetAlarmPage', ['subjectTypeCode', 'subjectId', 'items', 'nextAfterId']],
+]) {
+  if (!fields.every(key => docs.components.schemas[schema]?.required?.includes(key))) throw new Error('Missing required fields in ' + schema);
+}
+const appointment = docs.paths['/v1/identity/users/{userId}/role-grants/alarm-reader-initialize']?.post;
+if (!appointment?.responses?.['201'] || Object.keys(docs.paths).some(path => path.startsWith(workspace) && path.includes('/telemetry'))) {
+  throw new Error('Unexpected workspace appointment or telemetry OpenAPI');
+}
+
+const child = spawn('npx', ['--no-install', 'playwright', 'test', '--config', 'playwright.live.config.ts', '--grep', '@p105'],
+  { stdio: 'inherit', env: process.env });
+let browserFinished = false;
+const browser = new Promise((resolve, reject) => {
+  child.once('error', reject);
+  child.once('exit', code => {
+    browserFinished = true;
+    if (code === 0) resolve();
+    else reject(new Error('P1-05 live Chromium failed'));
+  });
+});
+const revoke = async () => {
+  for (let attempt = 0; attempt < 600 && !browserFinished; attempt++) {
+    const requested = await access(signal + '.request').then(() => true, () => false);
+    if (requested) {
+      await admin(user + '/role-grants/' + grant.id + '/revoke' + selector, 204, 'POST');
+      await writeFile(signal + '.done', 'revoked', { flag: 'wx' });
+      return;
+    }
+    await sleep(100);
+  }
+  throw new Error('The P1-05 browser did not request grant revocation');
+};
+try { await Promise.all([browser, revoke()]); }
+finally { if (!browserFinished) child.kill('SIGTERM'); }
+NODE
+unset p105_password
 set_company_permissions ordinary
+MYSQL_PWD="$db_password" docker exec -i --env MYSQL_PWD "$mysql_id" \
+  mysql --protocol=tcp --host=127.0.0.1 --user=hyflo_r02 --database=hyflo_r02 <<'SQL'
+START TRANSACTION;
+DELETE e FROM T_50_01_03 e JOIN T_50_01_02 a ON e.F_07=a.F_00 WHERE a.F_01='P105_PIPE_ALARM';
+DELETE FROM T_50_01_02 WHERE F_01 IN ('P105_PIPE_ALARM','P105_FACILITY_ALARM');
+DELETE FROM T_50_01_01 WHERE F_02 IN ('P105_PROCESS','P105_SERIOUS','P105_RAISED');
+DELETE i FROM T_30_02_07 i JOIN T_30_02_05 e ON i.F_07=e.F_00 WHERE e.F_01 IN ('P105_PUMP_CURRENT','P105_PUMP_REMOVED');
+DELETE FROM T_30_02_05 WHERE F_01 IN ('P105_PUMP_CURRENT','P105_PUMP_REMOVED');
+DELETE FROM T_30_02_06 WHERE F_01='P105_MODEL';
+DELETE FROM T_30_02_02 WHERE F_01='P105_PUMP';
+DELETE FROM T_30_03_04 WHERE F_01='P105_MANUFACTURER';
+DELETE FROM T_30_03_01 WHERE F_01='P105_PARTY_TYPE';
+DELETE FROM T_30_03_02 WHERE F_01='P105_PARTY_STATUS';
+DELETE FROM T_30_02_04 WHERE F_01='P105_CHILD';
+COMMIT;
+SQL
 MYSQL_PWD="$db_password" docker exec -i --env MYSQL_PWD "$mysql_id" \
   mysql --protocol=tcp --host=127.0.0.1 --user=hyflo_r02 --database=hyflo_r02 <<'SQL'
 START TRANSACTION;

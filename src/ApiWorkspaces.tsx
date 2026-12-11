@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 
-import type { Translate } from './i18n';
+import type { Language, Message, Translate } from './i18n';
 import { NetworkElevationProfile, SystemElevationProfiles } from './NetworkElevationProfile';
 import { geographicRouteLines, routeReference } from './NetworkMap';
 import { NetworkSystemMap } from './NetworkSystemMap';
@@ -14,6 +14,7 @@ import {
   facilityId, scopedPath, type PublishedRevision, type RouteGeometry,
   appendWorkspacePage, decodeWorkspaceAsset, decodeWorkspaceContexts, decodeWorkspaceGeometry,
   decodeWorkspaceInventory, workspaceAssetPath, workspaceContextId, workspaceGeometryPath, workspacePagePath,
+  decodeWorkspaceAlarms, decodeWorkspaceComposition, workspaceAlarmsPath, workspaceCompositionPath, workspaceSchematicPath,
 } from './workspaceApi';
 import { InventoryRow, useWorkspace } from './Workspaces';
 
@@ -398,40 +399,196 @@ function NetworkRoute({ view, scopeId, rediscover }: { view: 'map' | 'elevation'
   );
 }
 
-export function ApiPipelineInformation() {
+type AssetTab = 'information' | 'alarms' | 'elevation' | 'schematic' | 'composition';
+const pipelineTabs = ['information', 'alarms', 'elevation', 'schematic'] as const;
+const facilityTabs = ['information', 'alarms', 'composition'] as const;
+const tabLabels: Record<AssetTab, Message> = { information: 'assetInformation', alarms: 'assetAlarms',
+  elevation: 'assetElevation', schematic: 'assetSchematic', composition: 'assetComposition' };
+
+function AssetTabs({ base, tab, tabs, state, t }: {
+  base: string; tab: AssetTab; tabs: readonly AssetTab[]; state: unknown; t: Translate;
+}) {
+  return <nav className="asset-tabs" aria-label={t('assetViews')}>
+    {tabs.map(key => <Link key={key} to={base + (key === 'information' ? '' : '/' + key)} state={state}
+      aria-current={key === tab ? 'page' : undefined}>{t(tabLabels[key])}</Link>)}
+    <button type="button" disabled>{t('assetTelemetry')}</button>
+  </nav>;
+}
+
+function catalogText(value: { code: string; label: string } | null) {
+  return value && (value.code === value.label ? value.label : value.label + ' · ' + value.code);
+}
+
+function assetValue(value: string | number | null, language: Language, t: Translate, unit?: string) {
+  if (value === null) return t('assetNotRecorded');
+  return typeof value === 'number' ? new Intl.NumberFormat(language, { maximumFractionDigits: 12 }).format(value) + (unit ? ' ' + unit : '') : value;
+}
+
+function AssetFields({ fields, language, t }: {
+  fields: [Message, string | number | null, string?][]; language: Language; t: Translate;
+}) {
+  return <dl className="record-fields">{fields.map(([label, value, unit]) => <div key={label}>
+    <dt>{t(label)}</dt><dd><bdi>{assetValue(value, language, t, unit)}</bdi></dd>
+  </div>)}</dl>;
+}
+
+function useAssetDenial(base: ReturnType<typeof useScopedRead>, readKey: string) {
+  const { clearMapPresentation } = useWorkspace();
+  const [denied, setDenied] = useState<string>();
+  const onDenied = useCallback(() => {
+    setDenied(readKey);
+    clearMapPresentation?.();
+  }, [clearMapPresentation, readKey]);
+  const deniedBase = base.failure === 'workspaceReadDenied';
+  useLayoutEffect(() => { if (deniedBase) clearMapPresentation?.(); }, [clearMapPresentation, deniedBase]);
+  return { blocked: denied === readKey, onDenied, retry: () => { setDenied(undefined); base.retry(); } };
+}
+
+function AssetTabStatus({ result, onDenied }: {
+  result: Pick<ReturnType<typeof useScopedRead>, 'failure' | 'loading' | 'retry'>; onDenied: () => void;
+}) {
+  const { t } = useWorkspace();
+  const denied = result.failure === 'workspaceReadDenied';
+  useLayoutEffect(() => { if (denied) onDenied(); }, [denied, onDenied]);
+  return <ReadStatus result={result} t={t} />;
+}
+
+function AssetAlarmTab({ id, facility, onDenied }: { id: string; facility: boolean; onDenied: () => void }) {
+  const { readWorkspace, language, t } = useWorkspace();
+  const [cursor, setCursor] = useState<string | null>(null);
+  const decode = useCallback((value: unknown) => decodeWorkspaceAlarms(value, id, facility, cursor), [id, facility, cursor]);
+  const result = useScopedRead(readWorkspace, id, workspaceAlarmsPath(id, language, facility, cursor), decode);
+  const dateFormat = new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'medium', timeZone: 'UTC' });
+  return <section className="panel asset-tab-content" aria-label={t('assetAlarms')}>
+    <AssetTabStatus result={result} onDenied={onDenied} />
+    {result.value && <>
+      {result.value.items.length === 0 && <p role="status">{t('assetAlarmsEmpty')}</p>}
+      <ul className="asset-records">{result.value.items.map(item => <li key={item.alarmId}>
+        <h3><bdi>{item.alarmNumber} · {item.title}</bdi></h3>
+        <AssetFields language={language} t={t} fields={[
+          ['kind', catalogText(item.type)], ['assetSeverity', catalogText(item.severity)],
+          ['assetStatus', catalogText(item.status) ?? t('assetUnknownStatus')],
+          ['assetRaised', dateFormat.format(new Date(item.raisedAt)) + ' UTC'],
+          ['assetDetected', dateFormat.format(new Date(item.firstDetectedAt)) + ' UTC'],
+          ['assetAlarmRevision', item.topologyRevisionId],
+        ]} />
+      </li>)}</ul>
+      {result.value.nextAfterId && <button type="button" className="secondary" onClick={() => setCursor(result.value?.nextAfterId ?? null)}>{t('assetNextAlarms')}</button>}
+    </>}
+    {cursor && result.failure !== 'workspaceReadDenied' && <button type="button" className="secondary" onClick={() => setCursor(null)}>{t('assetFirstPage')}</button>}
+  </section>;
+}
+
+function AssetCompositionTab({ id, onDenied }: { id: string; onDenied: () => void }) {
+  const { readWorkspace, language, t } = useWorkspace();
+  const [child, setChild] = useState<string | null>(null);
+  const [equipment, setEquipment] = useState<string | null>(null);
+  const decode = useCallback((value: unknown) => decodeWorkspaceComposition(value, id, child, equipment), [id, child, equipment]);
+  const result = useScopedRead(readWorkspace, id, workspaceCompositionPath(id, language, child, equipment), decode);
+  const contents = result.value;
+  return <section className="asset-tab-content" aria-label={t('assetComposition')}>
+    <AssetTabStatus result={result} onDenied={onDenied} />
+    {contents && <>
+      <section className="panel"><h2>{t('assetChildren')}</h2>
+        {contents.children.items.length === 0 && <p>{t('assetNoChildren')}</p>}
+        <ul className="asset-records">{contents.children.items.map(item => <li key={item.assetId}>
+          <Link to={assetLink(item.assetId)}><bdi>{item.label} · {item.code}</bdi></Link>
+          <AssetFields language={language} t={t} fields={[[ 'kind', catalogText(item.facilityType)], ['assetStatus', catalogText(item.assetStatus)]]} />
+        </li>)}</ul>
+        {contents.children.nextAfterId && <button type="button" className="secondary" onClick={() => setChild(contents.children.nextAfterId)}>{t('assetNextChildren')}</button>}
+        {child && <button type="button" className="secondary" onClick={() => setChild(null)}>{t('assetFirstPage')}</button>}
+      </section>
+      <section className="panel"><h2>{t('assetEquipment')}</h2>
+        {contents.equipment.items.length === 0 && <p>{t('assetNoEquipment')}</p>}
+        <ul className="asset-records">{contents.equipment.items.map(item => <li key={item.installationId}>
+          <h3><bdi>{item.label} · {item.code}</bdi></h3>
+          <AssetFields language={language} t={t} fields={[
+            ['kind', catalogText(item.equipmentType)], ['assetStatus', catalogText(item.assetStatus)],
+            ['assetModel', item.modelLabel + ' · ' + item.modelCode], ['assetInstalled', item.installationDate],
+            ['assetCommissioned', item.commissioningDate],
+          ]} />
+        </li>)}</ul>
+        {contents.equipment.nextAfterId && <button type="button" className="secondary" onClick={() => setEquipment(contents.equipment.nextAfterId)}>{t('assetNextEquipment')}</button>}
+        {equipment && <button type="button" className="secondary" onClick={() => setEquipment(null)}>{t('assetFirstPage')}</button>}
+      </section>
+    </>}
+  </section>;
+}
+
+function SelectedSchematic({ id, system, onDenied }: { id: string; system: string; onDenied: () => void }) {
+  const { readWorkspace, t, language } = useWorkspace();
+  const decode = useCallback((value: unknown) => decodeSchematic(value, system, id), [id, system, language]);
+  const result = useScopedRead(readWorkspace, id, workspaceSchematicPath(id), decode);
+  const graph = result.value;
+  return <>
+    <AssetTabStatus result={result} onDenied={onDenied} />
+    {graph && <>
+      <p className="network-reference">{t('currentTopology')}</p>
+      <RevisionReference revision={graph.latestPublishedRevision} />
+      {graph.connections.length > 0 && <NetworkSchematic nodes={graph.nodes} connections={graph.connections}
+        assetLink={assetLink} facilityState={facility => ({ facility, fromSchematic: false })} t={t} />}
+      {graph.connections.length === 0 && graph.endpointAttachments.length === 0 && <p role="status">{t('emptyNetwork')}</p>}
+      {graph.endpointAttachments.length > 0 && <section className="panel schematic-evidence">
+        <h2>{t('schematicDeclarations')}</h2>
+        <ul>{graph.endpointAttachments.map(row => <li key={row.role}>
+          {t(row.role === 'DEPARTURE' ? 'schematicDeparture' : 'schematicArrival')} ·
+          <Link to={assetLink(row.assetId)}><bdi>{graph.facilities.find(item => item.assetId === row.assetId)?.label}</bdi></Link>
+        </li>)}</ul>
+      </section>}
+    </>}
+  </>;
+}
+
+export function ApiPipelineInformation({ tab = 'information' }: { tab?: typeof pipelineTabs[number] }) {
   const { readWorkspace, language, t } = useWorkspace();
   const { pipelineId } = useParams();
   const location = useLocation();
   const history = pipelineHistory(location.state);
-  const path = validResourcePath(pipelineId, workspaceGeometryPath);
-  const decode = useCallback((value: unknown) => decodeWorkspaceGeometry(value, pipelineId ?? ''), [pipelineId]);
+  const path = validResourcePath(pipelineId, id => workspaceGeometryPath(id, language));
+  const decode = useCallback((value: unknown, id: string) => decodeWorkspaceGeometry(value, id), [location.key]);
   const result = useScopedRead(readWorkspace, pipelineId, path, decode);
-  const info = result.value;
+  const { blocked, onDenied, retry } = useAssetDenial(result, location.key + language);
+  const info = blocked ? undefined : result.value;
   const system = info?.pipeline.systemScopeId;
   const returnContext = system && history?.scopeId === system && history.pipelineId === pipelineId ? history : undefined;
+  const recorded = info?.information;
 
-  return (
-    <WorkspacePage title={t('pipelineInformation')}>
-      <nav className="network-views" aria-label={t('networkViews')}>
-        <Link className="secondary" to={returnContext ? networkLink(returnContext.scopeId, 'map') : '/network/map'} state={returnContext}>{t('pipelineBackMap')}</Link>
-        {system && <Link className="secondary" to={networkLink(system, 'elevation')}
-          state={{ scopeId: system, pipelineId }}>{t('networkElevation')}</Link>}
-      </nav>
-      {!path && <p role="alert">{t('workspaceReadDenied')}</p>}
-      <ReadStatus result={result} t={t} />
-      {info && <>
+  return <WorkspacePage title={t('pipelineInformation')}>
+    <nav className="network-views" aria-label={t('networkViews')}>
+      <Link className="secondary" to={returnContext ? networkLink(returnContext.scopeId, 'map') : '/network/map'} state={returnContext}>{t('pipelineBackMap')}</Link>
+      {system && history?.pipelineId === pipelineId && <Link className="secondary" to={networkLink(system, 'elevation')}
+        state={{ scopeId: system, pipelineId }}>{t('networkElevation')}</Link>}
+    </nav>
+    {!path && <p role="alert">{t('workspaceReadDenied')}</p>}
+    <ReadStatus result={blocked ? { loading: false, failure: 'workspaceReadDenied', retry } : result} t={t} />
+    {info && pipelineId && <>
+      <AssetTabs base={pipelineLink(pipelineId)} tab={tab} tabs={pipelineTabs} state={returnContext} t={t} />
+      {tab === 'information' && recorded && <>
         <section className="panel asset-detail">
           <p>{t('currentTopology')}</p>
-          <dl className="record-fields">
-            <div><dt>{t('reference')}</dt><dd><bdi>{info.pipeline.code}</bdi></dd></div>
-            <div><dt>{t('elevationReference')}</dt><dd><bdi>{info.elevationReference ?? t('elevationUnknownReference')}</bdi></dd></div>
-          </dl>
+          <AssetFields language={language} t={t} fields={[
+            ['reference', info.pipeline.code], ['kind', catalogText(recorded.pipelineType)],
+            ['assetStatus', catalogText(recorded.operationalStatus)], ['product', recorded.productCode],
+            ['assetLength', recorded.lengthKm, 'km'], ['assetDiameter', recorded.nominalDiameter],
+            ['assetThickness', recorded.nominalThickness], ['assetRoughness', recorded.nominalRoughness],
+            ['assetMaterial', recorded.nominalConstructionMaterial],
+            ['assetDesignMaxPressure', recorded.designMaxPressureBarAbsolute, t('assetBarAbsolute')],
+            ['assetDesignMinPressure', recorded.designMinPressureBarAbsolute, t('assetBarAbsolute')],
+            ['assetOperatingMaxPressure', recorded.operatingMaxPressureBarAbsolute, t('assetBarAbsolute')],
+            ['assetOperatingMinPressure', recorded.operatingMinPressureBarAbsolute, t('assetBarAbsolute')],
+            ['assetDesignCapacity', recorded.designCapacity, 'm³/h'], ['assetOperatingCapacity', recorded.operatingCapacity, 'm³/h'],
+            ['assetInstalled', recorded.installationDate], ['assetCommissioned', recorded.commissioningDate],
+            ['elevationReference', info.elevationReference ?? t('elevationUnknownReference')],
+          ]} />
           <ContextReferences contexts={info.systemContexts} />
         </section>
         <GeographicRouteDetails route={info} language={language} t={t} />
       </>}
-    </WorkspacePage>
-  );
+      {tab === 'elevation' && <NetworkElevationProfile route={info} language={language} t={t} />}
+      {tab === 'schematic' && system && <SelectedSchematic id={pipelineId} system={system} onDenied={onDenied} />}
+      {tab === 'alarms' && <AssetAlarmTab key={pipelineId + language} id={pipelineId} facility={false} onDenied={onDenied} />}
+    </>}
+  </WorkspacePage>;
 }
 
 function GeographicRouteDetails({ route, language, t }: {
@@ -632,35 +789,46 @@ function validResourcePath(id: string | undefined, build: (id: string) => string
   try { return build(id); } catch { return undefined; }
 }
 
-export function ApiAssetDetail() {
-  const { readWorkspace, t } = useWorkspace();
+export function ApiAssetDetail({ tab = 'information' }: { tab?: typeof facilityTabs[number] }) {
+  const { readWorkspace, language, t } = useWorkspace();
   const { id } = useParams();
-  const history = networkHistory(useLocation().state);
-  const path = validResourcePath(id, workspaceAssetPath);
-  const decode = useCallback((value: unknown) => decodeWorkspaceAsset(value, id ?? ''), [id]);
-  const detail = useScopedRead(readWorkspace, id, path, decode);
-  const asset = detail.value?.asset;
+  const location = useLocation();
+  const history = networkHistory(location.state);
+  const path = validResourcePath(id, id => workspaceAssetPath(id, language));
+  const decode = useCallback((value: unknown, id: string) => decodeWorkspaceAsset(value, id), [location.key]);
+  const result = useScopedRead(readWorkspace, id, path, decode);
+  const { blocked, onDenied, retry } = useAssetDenial(result, location.key + language);
+  const detail = blocked ? undefined : result.value;
+  const asset = detail?.asset;
   const returnContext = history?.facility === id && history && asset?.systemScopeIds.includes(history.scopeId) ? history : undefined;
   const returnPath = returnContext
     ? returnContext.assetRegister
       ? resourceLink(returnContext.assetRegister, returnContext.scopeId)
       : networkLink(returnContext.scopeId, returnContext.fromSchematic ? 'schematic' : 'map')
     : '/network/map';
-  return (
-    <WorkspacePage title={asset?.label ?? t('asset')}>
-      <p><Link to={returnPath} state={returnContext}>{t('backNetwork')}</Link></p>
-      {!path && <p role="alert">{t('workspaceReadDenied')}</p>}
-      <ReadStatus result={detail} t={t} />
-      {detail.value && asset && <>
-        <ContextReferences contexts={detail.value.systemContexts} />
+  return <WorkspacePage title={asset?.label ?? t('asset')}>
+    <p><Link to={returnPath} state={returnContext}>{t('backNetwork')}</Link></p>
+    {!path && <p role="alert">{t('workspaceReadDenied')}</p>}
+    <ReadStatus result={blocked ? { loading: false, failure: 'workspaceReadDenied', retry } : result} t={t} />
+    {detail && asset && id && <>
+      <AssetTabs base={assetLink(id)} tab={tab} tabs={facilityTabs} state={returnContext} t={t} />
+      {tab === 'information' && <>
+        <ContextReferences contexts={detail.systemContexts} />
         <section className="panel asset-detail">
-          <dl className="record-fields">
-            <div><dt>{t('reference')}</dt><dd><bdi>{asset.code}</bdi></dd></div>
-            <div><dt>{t('kind')}</dt><dd><bdi>{asset.facilityTypeCode}</bdi></dd></div>
-            <div><dt>{t('companyLocation')}</dt><dd>{asset.location ? t('companyLocated') : t('companyUnlocated')}</dd></div>
-          </dl>
+          <AssetFields language={language} t={t} fields={[
+            ['reference', asset.code], ['kind', detail.information.facilityTypeLabel + ' · ' + asset.facilityTypeCode],
+            ['assetCategory', catalogText(detail.information.facilityCategory)],
+            ['assetStatus', catalogText(detail.information.assetStatus)],
+            ['station', t(detail.information.station ? 'assetYes' : 'assetNo')], ['assetMarkerKind', detail.information.markerKind],
+            ['product', detail.information.productCodes.join(', ') || null],
+            ['assetNominalCapacity', detail.information.nominalCapacity, 'm³/h'],
+            ['assetInstalled', detail.information.installationDate], ['assetCommissioned', detail.information.commissioningDate],
+            ['companyLocation', t(asset.location ? 'companyLocated' : 'companyUnlocated')],
+          ]} />
         </section>
       </>}
-    </WorkspacePage>
-  );
+      {tab === 'alarms' && <AssetAlarmTab key={id + language} id={id} facility onDenied={onDenied} />}
+      {tab === 'composition' && <AssetCompositionTab key={id + language} id={id} onDenied={onDenied} />}
+    </>}
+  </WorkspacePage>;
 }

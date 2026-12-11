@@ -6,7 +6,7 @@ import { useCompanyMapSelection, type MapCandidate } from './useCompanyMapSelect
 import { CompanyMapLayers } from './CompanyMapLayers';
 import { defaultGeographicLayers, type GeographicLayers, facilityVisible, layerChoices, pipelineVisible, pipelineWidth, productColor, statusPattern, type MapToolbarPanel } from './companyMapLayerRules';
 import type { AccountProfile } from './identityApi';
-import { NetworkGisMap, type RouteLines } from './NetworkGisMap';
+import { NetworkGisMap, type LandingCamera, type RouteLines } from './NetworkGisMap';
 import type { WorkspaceContext } from './Shell';
 import { useCompanyMap } from './useCompanyMap';
 
@@ -14,17 +14,28 @@ export const companyMapPath = '/network/map';
 const emptyExclusions: ReadonlySet<string> = new Set();
 
 export function ApiCompanyMap({ profile }: { profile: AccountProfile }) {
-  const { readWorkspace, t, language } = useOutletContext<WorkspaceContext>();
+  const { readWorkspace, t, language, readMapPresentation, saveMapPresentation, clearMapPresentation } = useOutletContext<WorkspaceContext>();
   const { data, retry, previouslyAvailable } = useCompanyMap(readWorkspace, profile, language);
+  const [restore, setRestore] = useState(() => readMapPresentation?.());
+  const camera = useRef<LandingCamera | undefined>(undefined);
   const [filters, setFilters] = useState<{ profile: AccountProfile; excluded: ReadonlySet<string>; geographic: GeographicLayers }>();
-  const excluded = filters?.profile === profile && !data?.denied ? filters.excluded : emptyExclusions;
-  const geographic = filters?.profile === profile && !data?.denied ? filters.geographic : defaultGeographicLayers;
-  useEffect(() => {
-    if (data?.denied) setFilters(undefined);
-  }, [data?.denied]);
   const [panel, setPanel] = useState<MapToolbarPanel | null>(null);
   useEffect(() => { setPanel(null); }, [language, profile, data]);
   const choices = useMemo(() => layerChoices(data?.pipelines ?? [], data?.assets ?? []), [data]);
+  const authorized = !!data && !data.unavailable;
+  const localFilters = filters?.profile === profile && !data?.denied ? filters : undefined;
+  const savedExclusions = useMemo(() => restore && authorized
+    ? new Set(choices.filter(choice => restore.excluded.has(choice.key)).map(choice => choice.key)) : emptyExclusions,
+  [restore, authorized, choices]);
+  const excluded = localFilters?.excluded ?? savedExclusions;
+  const geographic = localFilters?.geographic ?? (authorized ? restore?.geographic : undefined) ?? defaultGeographicLayers;
+  useEffect(() => {
+    if (data?.denied) {
+      setFilters(undefined);
+      setRestore(undefined);
+      clearMapPresentation?.();
+    }
+  }, [data?.denied, clearMapPresentation]);
   const route = useMemo<RouteLines>(() => ({
     type: 'FeatureCollection',
     features: (data?.features ?? []).filter(({ properties }) =>
@@ -50,7 +61,11 @@ export function ApiCompanyMap({ profile }: { profile: AccountProfile }) {
         mapped: markers.has(row.assetId), unlocated: row.location === null })),
     ];
   }, [data, excluded]);
-  const admission = useCompanyMapSelection(profile, data, candidates, readWorkspace);
+  const currentLayers = useRef({ excluded, geographic });
+  currentLayers.current = { excluded, geographic };
+  const admission = useCompanyMapSelection(profile, data, candidates, readWorkspace, language,
+    () => saveMapPresentation?.({ camera: camera.current, ...currentLayers.current }),
+    () => clearMapPresentation?.());
   const [hit, setHit] = useState<{ data: typeof data; excluded: ReadonlySet<string>; keys: string[] }>();
   const origin = useRef<HTMLElement | null>(null);
   const overlap = useMemo(() => hit?.data === data && hit?.excluded === excluded ? hit.keys : [], [hit, data, excluded]);
@@ -79,17 +94,16 @@ export function ApiCompanyMap({ profile }: { profile: AccountProfile }) {
   }
   function closePanel() { setPanel(null); dismiss(false); }
   function toggle(keys: readonly string[], selected: boolean) {
-    setFilters(current => {
-      const next = new Set(current?.profile === profile ? current.excluded : emptyExclusions);
+    setFilters(() => {
+      const next = new Set(excluded);
       for (const key of keys) {
         if (selected) next.delete(key); else next.add(key);
       }
-      return { profile, excluded: next, geographic: current?.profile === profile ? current.geographic : defaultGeographicLayers };
+      return { profile, excluded: next, geographic };
     });
   }
   function toggleGeographic(key: keyof GeographicLayers, selected: boolean) {
-    setFilters(current => ({ profile, excluded: current?.profile === profile ? current.excluded : emptyExclusions,
-      geographic: { ...(current?.profile === profile ? current.geographic : defaultGeographicLayers), [key]: selected } }));
+    setFilters({ profile, excluded, geographic: { ...geographic, [key]: selected } });
   }
   const hasFeatures = !!(data && (data.features.length || data.facilities.length));
   const hasVisible = !!(route.features.length || facilities.length);
@@ -109,6 +123,8 @@ export function ApiCompanyMap({ profile }: { profile: AccountProfile }) {
       <h1 className="sr-only">{t('sharedMapTitle')}</h1>
       <NetworkGisMap route={route} facilities={facilities} landing t={t}
         places={data?.places} geographic={geographic}
+        restoreCamera={authorized ? restore?.camera : undefined}
+        captureCamera={authorized ? value => { camera.current = value; } : undefined}
         landingBasemapAvailable={data ? !data.unavailable : previouslyAvailable}
         onLandingHit={selectHits} landingPanel={panel} onLandingPanelToggle={togglePanel} onLandingDismiss={closePanel}
         landingSearch={(center, ready) => data && !data.unavailable && <CompanyMapAssetSearch key={`asset-search:${language}`}

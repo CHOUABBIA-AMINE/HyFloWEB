@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 
 import { IdentityApiError, type AccountProfile } from './identityApi';
+import type { Language } from './i18n';
 import type { WorkspaceContext } from './Shell';
 import { decodeWorkspaceAsset, decodeWorkspaceGeometry, workspaceAssetPath, workspaceGeometryPath } from './workspaceApi';
 
@@ -22,6 +23,7 @@ type Context = {
   data: object | undefined;
   candidates: readonly MapCandidate[];
   read: WorkspaceContext['readWorkspace'];
+  language: Language;
 };
 type Admission = { controller: AbortController; context: Context; candidate: MapCandidate };
 
@@ -30,11 +32,12 @@ function destination(candidate: MapCandidate) {
 }
 
 export function useCompanyMapSelection(profile: AccountProfile, data: object | undefined,
-  candidates: readonly MapCandidate[], read: Context['read']) {
+  candidates: readonly MapCandidate[], read: Context['read'], language: Language,
+  savePresentation: () => void, clearPresentation: () => void) {
   const navigate = useNavigate();
   const [status, setStatus] = useState<Status>();
   const pending = useRef<Admission | null>(null);
-  const context: Context = { profile, data, candidates, read };
+  const context: Context = { profile, data, candidates, read, language };
   const latest = useRef(context);
 
   function cancel() {
@@ -46,7 +49,7 @@ export function useCompanyMapSelection(profile: AccountProfile, data: object | u
   function valid(request: Admission, current: Context) {
     return window.location.pathname === '/network/map' && pending.current === request && !request.controller.signal.aborted &&
       current.profile === request.context.profile && current.data === request.context.data &&
-      current.read === request.context.read &&
+      current.read === request.context.read && current.language === request.context.language &&
       current.candidates.some(item => item.key === request.candidate.key && !item.filtered);
   }
 
@@ -70,19 +73,21 @@ export function useCompanyMapSelection(profile: AccountProfile, data: object | u
     pending.current = request;
     setStatus('mapAdmissionPending');
     try {
-      const path = candidate.kind === 'pipeline' ? workspaceGeometryPath(candidate.id) : workspaceAssetPath(candidate.id);
+      const path = candidate.kind === 'pipeline' ? workspaceGeometryPath(candidate.id, current.language) : workspaceAssetPath(candidate.id, current.language);
       const value = await current.read(path, request.controller.signal);
       if (candidate.kind === 'pipeline') decodeWorkspaceGeometry(value, candidate.id);
       else decodeWorkspaceAsset(value, candidate.id);
       if (!valid(request, latest.current)) return;
       pending.current = null;
       setStatus(undefined);
+      savePresentation();
       void navigate(destination(candidate));
     } catch (error) {
       if (!valid(request, latest.current)) return;
       pending.current = null;
-      setStatus(error instanceof IdentityApiError && [401, 403].includes(error.status)
-        ? 'mapAdmissionDenied' : 'mapAdmissionUnavailable');
+      const denied = error instanceof IdentityApiError && [401, 403].includes(error.status);
+      if (denied) clearPresentation();
+      setStatus(denied ? 'mapAdmissionDenied' : 'mapAdmissionUnavailable');
     }
   }
 

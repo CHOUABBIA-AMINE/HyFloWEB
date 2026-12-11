@@ -512,6 +512,54 @@ function workspaceSystemContexts(item: RecordValue, represented: string[]): Syst
   });
 }
 
+function catalog(value: unknown) {
+  const row = object(value);
+  return { code: text(row.code), label: text(row.label) };
+}
+
+function nullable<T>(value: unknown, decode: (value: unknown) => T): T | null {
+  return value === null ? null : decode(value);
+}
+
+function capacityUnit(value: unknown) {
+  if (value !== 'CUBIC_METRE_PER_HOUR') invalid();
+  return value;
+}
+
+function assetDates(row: RecordValue) {
+  const installationDate = nullable(row.installationDate, workspaceDate);
+  const commissioningDate = nullable(row.commissioningDate, workspaceDate);
+  if (installationDate && commissioningDate && installationDate > commissioningDate) invalid();
+  return { installationDate, commissioningDate };
+}
+
+function pipelineInformation(value: unknown) {
+  const row = object(value);
+  return {
+    pipelineType: catalog(row.pipelineType), operationalStatus: catalog(row.operationalStatus),
+    productCode: nullable(row.productCode, text), lengthKm: nullable(row.lengthKm, finite),
+    nominalDiameter: nullable(row.nominalDiameter, text), nominalThickness: nullable(row.nominalThickness, text),
+    nominalRoughness: nullable(row.nominalRoughness, text), nominalConstructionMaterial: nullable(row.nominalConstructionMaterial, text),
+    designMaxPressureBarAbsolute: nullable(row.designMaxPressureBarAbsolute, finite),
+    designMinPressureBarAbsolute: nullable(row.designMinPressureBarAbsolute, finite),
+    operatingMaxPressureBarAbsolute: nullable(row.operatingMaxPressureBarAbsolute, finite),
+    operatingMinPressureBarAbsolute: nullable(row.operatingMinPressureBarAbsolute, finite),
+    designCapacity: nullable(row.designCapacity, finite), operatingCapacity: nullable(row.operatingCapacity, finite),
+    capacityUnitCode: capacityUnit(row.capacityUnitCode), ...assetDates(row),
+  };
+}
+
+function facilityInformation(value: unknown) {
+  const row = object(value);
+  if (typeof row.station !== 'boolean') invalid();
+  return {
+    facilityTypeLabel: text(row.facilityTypeLabel), facilityCategory: nullable(row.facilityCategory, catalog),
+    station: row.station, markerKind: text(row.markerKind), assetStatus: catalog(row.assetStatus),
+    productCodes: mapProductCodes(row.productCodes), nominalCapacity: nullable(row.nominalCapacity, finite),
+    capacityUnitCode: capacityUnit(row.capacityUnitCode), ...assetDates(row),
+  };
+}
+
 export function decodeWorkspaceAsset(value: unknown, expectedId: string) {
   longId(expectedId, 'facility:');
   const { item, asOfDate } = workspaceResource(value);
@@ -519,7 +567,7 @@ export function decodeWorkspaceAsset(value: unknown, expectedId: string) {
   if (raw.location !== null) mapLocation(raw.location);
   const selected = asset(raw, true);
   if (longId(selected.assetId, 'facility:') !== expectedId) invalid();
-  return { asOfDate, asset: selected, systemContexts: workspaceSystemContexts(item, selected.systemScopeIds) };
+  return { asOfDate, asset: selected, information: facilityInformation(item.information), systemContexts: workspaceSystemContexts(item, selected.systemScopeIds) };
 }
 
 export function decodeWorkspaceGeometry(value: unknown, expectedId: string) {
@@ -528,7 +576,7 @@ export function decodeWorkspaceGeometry(value: unknown, expectedId: string) {
   const selected = pipeline(item.pipeline, true);
   if (item.source !== 'CURRENT_RECORDS' || selected.pipelineId !== expectedId || !selected.systemScopeId) invalid();
   return {
-    asOfDate, pipeline: selected, latestPublishedRevision: null,
+    asOfDate, pipeline: selected, latestPublishedRevision: null, information: pipelineInformation(item.information),
     segments: routeSegments(item, true),
     systemContexts: workspaceSystemContexts(item, [selected.systemScopeId]),
     horizontalReference: item.horizontalReference === null ? null : text(item.horizontalReference),
@@ -540,10 +588,88 @@ export function workspacePagePath(path: '/workspace/network/contexts' | '/worksp
   return afterId === null ? path : path + '?' + new URLSearchParams({ afterId: workspaceContextId(afterId) });
 }
 
-export function workspaceAssetPath(id: string) {
-  return '/workspace/network/assets/' + encodeURIComponent(longId(id, 'facility:'));
+type AssetLanguage = 'en' | 'fr' | 'ar';
+
+export function workspaceAssetPath(id: string, language: AssetLanguage) {
+  return '/workspace/network/assets/' + encodeURIComponent(longId(id, 'facility:')) + '?' + new URLSearchParams({ language });
 }
 
-export function workspaceGeometryPath(id: string) {
-  return '/workspace/network/pipelines/' + encodeURIComponent(longId(id)) + '/geometry';
+function workspacePipelinePath(id: string) {
+  return '/workspace/network/pipelines/' + longId(id);
+}
+
+export function workspaceGeometryPath(id: string, language: AssetLanguage) {
+  return workspacePipelinePath(id) + '/geometry?' + new URLSearchParams({ language });
+}
+
+export function workspaceSchematicPath(id: string) {
+  return workspacePipelinePath(id) + '/schematic';
+}
+
+function page<T>(value: unknown, cursor: string | null, decode: (row: RecordValue) => T,
+  id: (item: T) => string, prefix = '') {
+  const row = object(value);
+  const items = array(row.items, 50).map(raw => decode(object(raw)));
+  const nextAfterId = nullable(row.nextAfterId, value => longId(value));
+  ordered(items.map(id), nextAfterId, prefix, cursor);
+  if (nextAfterId && items.length !== 50) invalid();
+  return { items, nextAfterId };
+}
+
+export function decodeWorkspaceComposition(value: unknown, id: string, child: string | null, equipment: string | null) {
+  const row = object(value);
+  if (longId(row.assetId, 'facility:') !== id) invalid();
+  const asOfDate = workspaceDate(row.asOfDate);
+  return {
+    asOfDate,
+    children: page(row.children, child, item => ({
+      assetId: longId(item.assetId, 'facility:'), code: text(item.code), label: text(item.label),
+      facilityType: catalog(item.facilityType), assetStatus: catalog(item.assetStatus),
+    }), item => item.assetId, 'facility:'),
+    equipment: page(row.equipment, equipment, item => {
+      const installationDate = workspaceDate(item.installationDate);
+      const commissioningDate = nullable(item.commissioningDate, workspaceDate);
+      if (installationDate > asOfDate || (commissioningDate && commissioningDate < installationDate)) invalid();
+      return { installationId: longId(item.installationId), equipmentId: longId(item.equipmentId),
+        code: text(item.code), label: text(item.label), equipmentType: catalog(item.equipmentType),
+        assetStatus: catalog(item.assetStatus), modelCode: text(item.modelCode), modelLabel: text(item.modelLabel),
+        installationDate, commissioningDate };
+    }, item => item.installationId),
+  };
+}
+
+export function workspaceCompositionPath(id: string, language: AssetLanguage, child: string | null, equipment: string | null) {
+  const [path, query] = workspaceAssetPath(id, language).split('?');
+  const params = new URLSearchParams(query);
+  if (child) params.set('afterFacilityId', longId(child));
+  if (equipment) params.set('afterInstallationId', longId(equipment));
+  return path + '/composition?' + params;
+}
+
+function alarmTime(value: unknown) {
+  const utc = text(value, /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,9})?Z$/);
+  workspaceDate(utc.slice(0, 10));
+  return utc;
+}
+
+export function decodeWorkspaceAlarms(value: unknown, id: string, facility: boolean, cursor: string | null) {
+  const row = object(value);
+  if (row.subjectTypeCode !== (facility ? 'FACILITY' : 'PIPELINE') ||
+      longId(row.subjectId) !== (facility ? longId(id, 'facility:').slice(9) : longId(id))) invalid();
+  return page(row, cursor, item => {
+    const raisedAt = alarmTime(item.raisedAt);
+    const firstDetectedAt = alarmTime(item.firstDetectedAt);
+    const sortable = (value: string) => value.slice(0, 19) + (value.split('.')[1]?.slice(0, -1) ?? '').padEnd(9, '0');
+    if (sortable(firstDetectedAt) > sortable(raisedAt) || item.provenance !== 'RECORDED_SUBJECT') invalid();
+    return { alarmId: longId(item.alarmId), alarmNumber: text(item.alarmNumber), title: text(item.title),
+      raisedAt, firstDetectedAt, type: catalog(item.type), severity: catalog(item.severity),
+      status: nullable(item.status, catalog), topologyRevisionId: longId(item.topologyRevisionId) };
+  }, item => item.alarmId);
+}
+
+export function workspaceAlarmsPath(id: string, language: AssetLanguage, facility: boolean, cursor: string | null) {
+  const path = facility ? workspaceAssetPath(id, language).split('?')[0] : workspacePipelinePath(id);
+  const params = new URLSearchParams({ language });
+  if (cursor) params.set('afterId', longId(cursor));
+  return path + '/alarms?' + params;
 }

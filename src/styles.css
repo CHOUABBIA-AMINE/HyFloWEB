@@ -620,3 +620,15 @@ tbody th { font-weight: 600; }
 .company-layer-parent { font-weight: 600; }
 .company-layer-descendants { margin-inline-start: .85rem; padding-inline-start: .4rem; border-inline-start: 1px solid var(--border); }
 .company-map-frame .gis-place[data-place-kind="INTEREST_ZONE"] .company-place-symbol { color: #68417e; }
+
+.asset-tabs { display: flex; gap: .5rem; flex-wrap: wrap; margin-block: 1rem; }
+.asset-tabs a, .asset-tabs button {
+  border: 1px solid currentColor; border-radius: .4rem; padding: .45rem .7rem;
+  background: transparent; color: inherit; font: inherit;
+}
+.asset-tabs a[aria-current="page"] { background: #125e4e; border-color: #125e4e; color: white; }
+.asset-tabs button:disabled { opacity: .55; cursor: not-allowed; }
+.asset-tab-content { display: grid; gap: 1rem; }
+.asset-records { list-style: none; padding: 0; }
+.asset-records > li { border-block-end: 1px solid #cddbd7; padding-block: .75rem; }
+.asset-records h3 { margin-block: 0 .4rem; }

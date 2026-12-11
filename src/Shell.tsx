@@ -1,8 +1,10 @@
 import ExpandMore from '@mui/icons-material/ExpandMore';
 import NotificationsNone from '@mui/icons-material/NotificationsNone';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router';
 
+import type { LandingCamera } from './NetworkGisMap';
+import type { GeographicLayers } from './companyMapLayerRules';
 import type { AccountProfile } from './identityApi';
 import { Dialog } from './Dialog';
 import { languages, type Language, type Translate } from './i18n';
@@ -11,8 +13,13 @@ import { activeGroup, Navigation } from './Navigation';
 import { ProfileMenu } from './ProfileMenu';
 import type { ReadScopes } from './useOperatingScopes';
 
+export type MapPresentation = { camera?: LandingCamera; excluded: ReadonlySet<string>; geographic: GeographicLayers };
+
 export interface WorkspaceContext {
   demoMode: boolean;
+  readMapPresentation?: () => MapPresentation | undefined;
+  saveMapPresentation?: (value: MapPresentation) => void;
+  clearMapPresentation?: () => void;
   profile?: AccountProfile;
   readWorkspace?: (path: string, signal: AbortSignal) => Promise<unknown>;
   readScopes: ReadScopes;
@@ -49,6 +56,16 @@ export function Shell({ language, onLanguage, onSignOut, demoMode, readScopes, r
   onSignOut: () => void;
 }) {
   const location = useLocation();
+  const mapPresentation = useRef<{ profile: AccountProfile; value: MapPresentation } | undefined>(undefined);
+  const readMapPresentation = useCallback(() => mapPresentation.current?.profile === profile
+    ? mapPresentation.current?.value : undefined, [profile]);
+  const saveMapPresentation = useCallback((value: MapPresentation) => {
+    if (profile) mapPresentation.current = { profile, value };
+  }, [profile]);
+  const clearMapPresentation = useCallback(() => { mapPresentation.current = undefined; }, []);
+  useLayoutEffect(() => {
+    if (mapPresentation.current?.profile !== profile) clearMapPresentation();
+  }, [profile, clearMapPresentation]);
   const sessionRead = useMemo(() => profile && readWorkspace
     ? (path: string, signal: AbortSignal) => readWorkspace(path, signal) : undefined, [profile, readWorkspace]);
   const [mobile, setMobile] = useState(() => matchMedia('(max-width: 760px)').matches);
@@ -109,7 +126,7 @@ export function Shell({ language, onLanguage, onSignOut, demoMode, readScopes, r
       </header>
       <aside className="sidebar" id="desktop-nav"><Navigation demoMode={demoMode} t={t} expanded={collapsed ? undefined : expanded} onToggle={toggleGroup} /></aside>
       <main id="workspace" tabIndex={-1} className="workspace">
-        <Outlet context={{ demoMode, profile, readScopes, readCompanyScopes, readWorkspace: sessionRead, t, language } satisfies WorkspaceContext} />
+        <Outlet context={{ demoMode, profile, readScopes, readCompanyScopes, readWorkspace: sessionRead, readMapPresentation, saveMapPresentation, clearMapPresentation, t, language } satisfies WorkspaceContext} />
       </main>
       {navigationOpen && mobile && (
         <Dialog title={t('workspace')} onClose={() => setNavigationOpen(false)} placement="start" t={t}>
