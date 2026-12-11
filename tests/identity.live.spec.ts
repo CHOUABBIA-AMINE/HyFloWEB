@@ -1108,3 +1108,162 @@ test('@p105 reads exact asset pages and clears recorded alarms after server revo
     await reader.close();
   }
 });
+
+test('pinned API supports the authorized Organization and position management journey @p10603', async ({ page, browser, baseURL }) => {
+  const password = process.env.HYFLO_P10603_PASSWORD;
+  const signal = process.env.HYFLO_P10603_SIGNAL;
+  const company = process.env.HYFLO_P10603_COMPANY;
+  const selections = JSON.parse(process.env.HYFLO_P10603_SELECTIONS ?? '[]') as { userId: number; roleId: number }[];
+  if (!password || !signal || !company || selections.length !== 2) throw new Error('Run the isolated Organization browser fixture.');
+
+  async function submit(target: Page, formName: string, path: string, status: number, method = 'POST') {
+    const form = target.getByRole('form', { name: formName, exact: true });
+    await form.getByLabel('Reason', { exact: true }).fill('Synthetic browser verification');
+    const result = responseFor(target, path, method);
+    await form.getByRole('button', { name: 'Submit' }).click();
+    const response = await result;
+    expect(response.status(), method + ' ' + path).toBe(status);
+    return response;
+  }
+  async function manager(target: Page, name: string) {
+    await target.goto('/management');
+    await target.getByLabel('Username').fill(name);
+    try {
+      await target.getByLabel('Password', { exact: true }).fill(password!);
+    } catch {
+      throw new Error('Could not enter the synthetic manager credential.');
+    }
+    await target.getByRole('button', { name: 'Sign in' }).click();
+    await expect(target.getByRole('heading', { name: 'Management' })).toBeVisible();
+  }
+  const button = (target: Page, name: string | RegExp) => target.getByRole('button', { name, exact: true });
+  const choose = (target: Page, label: string, option: string) => target.getByLabel(label, { exact: true }).selectOption({ label: option });
+
+  await page.goto('/management');
+  await signIn(page, smokePassword());
+  await button(page, 'First manager appointments').click();
+  const form = page.getByRole('form', { name: 'First manager appointments' });
+  let companyGrant = 0;
+  for (const [index, name] of ['p10603-organization', 'p10603-positions'].entries()) {
+    const { userId, roleId } = selections[index];
+    const platform = index === 1;
+    if (platform) await button(page, 'First shared position manager').click();
+    await form.getByLabel('Named account').selectOption(String(userId));
+    await form.getByLabel('Prepared role').selectOption(String(roleId));
+    await form.getByRole('checkbox', { name: new RegExp(name) }).check();
+    const suffix = platform ? '/platform-role-grants/position-manager-initialize' : '/role-grants/organization-manager-initialize';
+    const response = await submit(page, 'First manager appointments', '/identity/users/' + userId + suffix, 201);
+    expect(new URL(response.url()).searchParams.get('companyId')).toBe(platform ? null : company);
+    const appointed = await response.json();
+    expect(appointed).toMatchObject({ userId, roleId, validTo: null, revokedAt: null });
+    if (!platform) companyGrant = appointed.id;
+    await expect(page.getByRole('status').filter({ hasText: 'Server confirmed the action.' })).toBeVisible();
+  }
+
+  const organizationContext = await browser.newContext({ baseURL });
+  const positionContext = await browser.newContext({ baseURL });
+  try {
+    const org = await organizationContext.newPage();
+    const positions = await positionContext.newPage();
+    await manager(positions, 'p10603-positions');
+    await expect(positions.getByText('This data is unavailable to your account.')).toBeVisible();
+    await button(positions, 'Shared positions').click();
+    await button(positions, 'Create').click();
+    await positions.getByLabel('Code', { exact: true }).fill('P106_LIVE');
+    await positions.getByLabel('English title').fill('Live position');
+    await choose(positions, 'Position level', 'Engineer');
+    const createdPosition = await (await submit(positions, 'Create', '/platform/positions', 201)).json();
+    await expect(positions.getByRole('heading', { name: 'P106_LIVE — Live position' })).toBeVisible();
+    await button(positions, 'Amend').click();
+    await positions.getByLabel('English title').fill('Amended position');
+    await submit(positions, 'Amend', '/platform/positions/' + createdPosition.id, 200, 'PUT');
+    await expect(positions.getByRole('heading', { name: 'P106_LIVE — Amended position' })).toBeVisible();
+
+    await manager(org, 'p10603-organization');
+    await expect(org.getByRole('heading', { name: 'R02 Synthetic Company' })).toBeVisible();
+    await button(org, 'Create').click();
+    await org.getByLabel('Code', { exact: true }).fill('P106_LIVE_UNIT');
+    await org.getByLabel('English name').fill('Live unit');
+    await choose(org, 'Parent unit', 'R02 Synthetic Company');
+    await choose(org, 'Unit type', 'Division');
+    await choose(org, 'Status', 'Active');
+    const createdUnit = await (await submit(org, 'Create', '/organization/units', 201)).json();
+    await expect(org.getByRole('heading', { name: 'P106_LIVE_UNIT — Live unit' })).toBeVisible();
+    await button(org, 'Amend').click();
+    await org.getByLabel('English name').fill('Amended live unit');
+    await submit(org, 'Amend', '/organization/units/' + createdUnit.id, 200, 'PUT');
+    await expect(org.getByRole('heading', { name: 'P106_LIVE_UNIT — Amended live unit' })).toBeVisible();
+
+    await button(org, 'Employees').click();
+    await button(org, 'Create').click();
+    await org.getByLabel('Employee number').fill('P106-LIVE-HIRE');
+    await org.getByLabel('Latin given name').fill('Browser');
+    await org.getByLabel('Latin surname').fill('Fixture');
+    await choose(org, 'Employee type', 'Permanent');
+    await choose(org, 'Organization unit', 'Amended live unit');
+    await choose(org, 'Position', 'Amended position');
+    await choose(org, 'Assignment type', 'Primary');
+    const createdEmployee = await (await submit(org, 'Create', '/organization/employees', 201)).json();
+    await expect(org.getByRole('heading', { name: 'P106-LIVE-HIRE — Browser Fixture' })).toBeVisible();
+    await expect(org.getByRole('heading', { name: 'Assignment history' })).toBeVisible();
+    await expect(org.getByText(/Position Amended position/)).toBeVisible();
+
+    await button(positions, 'Deactivate position').click();
+    await positions.getByRole('form', { name: 'Deactivate position' }).getByRole('checkbox').check();
+    await submit(positions, 'Deactivate position', '/platform/positions/' + createdPosition.id + '/deactivate', 409);
+    await expect(positions.getByRole('alert').filter({ hasText: 'conflicts with current records' })).toBeVisible();
+    await button(positions, 'P106_VACANT — Vacant position').click();
+    const vacantId = Number(await positions.getByRole('term').filter({ hasText: 'Record ID' }).locator('xpath=following-sibling::dd').textContent());
+    expect(Number.isSafeInteger(vacantId) && vacantId > 0).toBe(true);
+    await button(positions, 'Deactivate position').click();
+    await positions.getByRole('form', { name: 'Deactivate position' }).getByRole('checkbox').check();
+    await submit(positions, 'Deactivate position', '/platform/positions/' + vacantId + '/deactivate', 200);
+    await expect(positions.getByRole('definition').getByText('INACTIVE')).toBeVisible();
+
+    await button(org, 'P106-TRANSFER — Transfer Fixture').click();
+    const transferId = Number(await org.getByRole('term').filter({ hasText: 'Record ID' }).locator('xpath=following-sibling::dd').textContent());
+    await button(org, 'Transfer assignment').click();
+    await choose(org, 'Organization unit', 'Amended live unit');
+    await choose(org, 'Position', 'Amended position');
+    await choose(org, 'Assignment type', 'Primary');
+    const transferred = await (await submit(org, 'Transfer assignment', '/organization/employees/' + transferId + '/assignments/transfer', 201)).json();
+    expect(transferred).toMatchObject({ employeeId: transferId, unitId: createdUnit.id, positionId: createdPosition.id });
+    await expect(org.getByText(/· ENDED ·/)).toBeVisible();
+
+    await button(org, 'P106-TERMINATE — Termination Fixture').click();
+    const terminationId = Number(await org.getByRole('term').filter({ hasText: 'Record ID' }).locator('xpath=following-sibling::dd').textContent());
+    await button(org, 'Terminate employment').click();
+    await org.getByRole('form', { name: 'Terminate employment' }).getByRole('checkbox').check();
+    await submit(org, 'Terminate employment', '/organization/employees/' + terminationId + '/terminate', 200);
+    await expect(org.getByRole('definition').getByText('TERMINATED')).toBeVisible();
+
+    await org.getByLabel('Company ID').fill(String(Number(company) + 10000));
+    await button(org, 'Open company').click();
+    await expect(org.getByRole('alert').filter({ hasText: 'This data is unavailable' })).toBeVisible();
+    await expect(button(org, 'P106-TERMINATE — Termination Fixture')).toHaveCount(0);
+    await org.getByLabel('Company ID').fill(company);
+    await button(org, 'Open company').click();
+    await expect(button(org, 'P106-LIVE-HIRE — Browser Fixture')).toBeVisible();
+    const read = responseFor(org, '/me/permissions', 'GET');
+    await button(org, 'Refresh access and records').click();
+    const before = await read;
+    expect(before.status()).toBe(200);
+    const bearer = (await before.request().allHeaders()).authorization;
+    expect(Boolean(bearer?.startsWith('Bearer '))).toBe(true);
+    await writeFile(signal + '.request', String(companyGrant), { flag: 'wx' });
+    await expect.poll(() => access(signal + '.done').then(() => true, () => false)).toBe(true);
+    const revoked = await org.request.get(before.url(), { headers: { Authorization: bearer! } });
+    expect(revoked.status()).toBe(403);
+    const protectedRead = await org.request.get('/hyflo/api/v1/organization/employees?companyId=' + company, {
+      headers: { Authorization: bearer! },
+    });
+    expect(protectedRead.status()).toBe(403);
+    await button(org, 'Refresh access and records').click();
+    await expect(org.getByRole('alert').filter({ hasText: 'This data is unavailable' })).toBeVisible();
+    await expect(button(org, 'P106-LIVE-HIRE — Browser Fixture')).toHaveCount(0);
+    expect(createdEmployee.employeeNumber).toBe('P106-LIVE-HIRE');
+  } finally {
+    await organizationContext.close();
+    await positionContext.close();
+  }
+});

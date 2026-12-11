@@ -6,6 +6,7 @@ import { demoOperator } from './demo';
 import { languages, translator, type Language, type Translate } from './i18n';
 import { LoginPage } from './LoginPage';
 import { ApiAssetDetail, ApiAssetRegister, ApiNetwork, ApiOverview, ApiPipelineInformation } from './ApiWorkspaces';
+import { OrganizationManagement } from './OrganizationManagement';
 import { Shell } from './Shell';
 import { useApiSession } from './useApiSession';
 import { IdentityApiError } from './identityApi';
@@ -110,7 +111,7 @@ export function App() {
           <LoginPage language={language} onLanguage={setLanguage} onSignIn={enter} demoMode={demoMode} closing={api.closing} notice={api.notice} t={t} />
         )} />
         <Route element={entered ? (
-          <Shell language={language} onLanguage={setLanguage} onSignOut={signOut} demoMode={demoMode} readScopes={api.readOperatingScopes} readCompanyScopes={api.readCompanyOperatingScopes} profile={api.profile} readWorkspace={demoMode ? undefined : api.readWorkspace} t={t} />
+          <Shell language={language} onLanguage={setLanguage} onSignOut={signOut} demoMode={demoMode} readScopes={api.readOperatingScopes} readCompanyScopes={api.readCompanyOperatingScopes} profile={api.profile} readWorkspace={demoMode ? undefined : api.readWorkspace} commandWorkspace={demoMode ? undefined : api.commandWorkspace} t={t} />
         ) : <Navigate to="/login" replace state={{ returnTo: location.pathname + location.search + location.hash }} />}>
           <Route index element={<Navigate to={landingPath} replace />} />
           {!demoMode && api.profile && <Route path={companyMapPath} element={<ApiCompanyMap profile={api.profile} />} />}
@@ -119,6 +120,7 @@ export function App() {
           <Route path="profile" element={<Profile account={api.profile} />} />
           <Route path="network" element={demoMode ? <Network /> : <ApiNetwork />} />
           {!demoMode && <>
+            <Route path="management" element={<OrganizationManagement />} />
             <Route path="network/pipelines/:pipelineId" element={<ApiPipelineInformation />} />
             <Route path="network/pipelines/:pipelineId/alarms" element={<ApiPipelineInformation tab="alarms" />} />
             <Route path="network/pipelines/:pipelineId/elevation" element={<ApiPipelineInformation tab="elevation" />} />

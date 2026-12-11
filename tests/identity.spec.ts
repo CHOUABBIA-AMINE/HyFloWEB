@@ -266,3 +266,335 @@ test('rejects a repeated company cursor and keeps the verified system', async ({
   await expect(page.getByRole('rowheader', { name: /System ten|Authorized system/ })).toHaveCount(1);
   await expect(page.getByRole('rowheader', { name: 'Company ten' })).toHaveCount(1);
 });
+
+const managementDate = '2024-06-01';
+const managementCompany = {
+  id: 1, code: 'R02', nameAr: null, nameFr: null, nameEn: 'Synthetic company', label: 'Synthetic company',
+  parentId: null, typeId: 1, typeCode: 'COMPANY', statusCode: 'ACTIVE', validFrom: managementDate, validTo: null,
+};
+const managementUnit = {
+  ...managementCompany, id: 2, code: 'OPS', nameEn: 'Operations', label: 'Operations', parentId: 1,
+  typeId: 2, typeCode: 'DIVISION',
+};
+const managementPosition = {
+  id: 3, code: 'ENG', titleAr: null, titleFr: null, titleEn: 'Engineer', descriptionAr: null,
+  descriptionFr: null, descriptionEn: null, label: 'Engineer', levelId: 5, levelCode: 'LEVEL', statusCode: 'ACTIVE',
+};
+const managementEmployee = {
+  id: 4, employeeNumber: 'E-1', firstNameAr: null, lastNameAr: null, firstNameLt: 'Fixture', lastNameLt: 'Employee',
+  email: 'fixture@example.invalid', phone: '555', employeeTypeId: 6, statusCode: 'ACTIVE',
+  hiredOn: managementDate, employmentEndsOn: null,
+};
+const managementAssignment = {
+  id: 5, employeeId: 4, unitId: 2, positionId: 3, assignmentTypeId: 7,
+  statusCode: 'ACTIVE', validFrom: managementDate, validTo: null,
+};
+const orgPage = (items: unknown[], nextAfterId: number | null = null) => ({ items, nextAfterId });
+
+async function mockManagementIdentity(page: Page, type: () => string = () => 'HUMAN') {
+  await page.route(api + '/auth/login', route => route.fulfill({ json: tokens(1) }));
+  await page.route(api + '/auth/logout', route => route.fulfill({ status: 204 }));
+  await page.route(api + '/me/profile', route => route.fulfill({ json: {
+    userId: 8, companyId: 1, username: 'qa.operator', email: null, userTypeCode: type(), userStatusCode: 'ACTIVE',
+  } }));
+}
+
+async function submitManagement(page: Page, formName: string, reason = 'Synthetic correction') {
+  const form = page.getByRole('form', { name: formName, exact: true });
+  await form.getByLabel('Reason', { exact: true }).fill(reason);
+  await form.getByRole('button', { name: 'Submit' }).click();
+}
+
+test('organization management uses admitted company records and named commands @p10603', async ({ page }) => {
+  await mockManagementIdentity(page);
+  await page.route('**/hyflo/api/v1/network/map/**', route => route.fulfill({ status: 403 }));
+  const writes: { path: string; method: string; body: object }[] = [];
+  let employee = { ...managementEmployee };
+  let assignments = [{ ...managementAssignment }];
+  let position = { ...managementPosition };
+  let unit = { ...managementUnit };
+  let watchedLookupLocale = '';
+  let expectedLanguage = 'en';
+  await page.route(/\/hyflo\/api\/v1\/(?:me\/permissions|organization\/|platform\/positions)/, async route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const path = url.pathname.split('/v1')[1];
+    const method = request.method();
+    expect(url.searchParams.get('companyId')).toBe(path.startsWith('/platform') ? null : '1');
+    expect(request.headers()['accept-language']).toBe(expectedLanguage);
+    if (method !== 'GET') {
+      const body = request.postDataJSON();
+      writes.push({ path, method, body });
+      if (path === '/organization/units') return route.fulfill({ status: 201, json: unit });
+      if (path === '/organization/units/2') {
+        unit = { ...unit, nameEn: body.nameEn, label: body.nameEn };
+        return route.fulfill({ json: unit });
+      }
+      if (path === '/organization/employees') return route.fulfill({ status: 201, json: employee });
+      if (path.endsWith('/transfer')) {
+        const transferred = { ...managementAssignment, id: 6, unitId: body.unitId, validFrom: body.effectiveOn };
+        assignments = [{ ...managementAssignment, statusCode: 'ENDED', validTo: body.effectiveOn }, transferred];
+        return route.fulfill({ status: 201, json: transferred });
+      }
+      if (path === '/organization/employees/4') {
+        employee = { ...employee, firstNameLt: body.firstNameLt };
+        return route.fulfill({ json: employee });
+      }
+      if (path.endsWith('/terminate')) {
+        employee = { ...employee, statusCode: 'TERMINATED' };
+        return route.fulfill({ json: employee });
+      }
+      if (path === '/platform/positions') return route.fulfill({ status: 201, json: position });
+      if (path.endsWith('/deactivate')) {
+        position = { ...position, statusCode: 'INACTIVE' };
+        return route.fulfill({ json: position });
+      }
+      if (path === '/platform/positions/3') {
+        position = { ...position, titleEn: body.titleEn, label: body.titleEn };
+        return route.fulfill({ json: position });
+      }
+    }
+    if (path === '/me/permissions') return route.fulfill({ json: { companyId: 1, permissionCodes: ['organization.read', 'organization.manage'] } });
+    if (path === '/organization/units/1') return route.fulfill({ json: managementCompany });
+    if (path === '/organization/units/2') return route.fulfill({ json: unit });
+    if (path === '/organization/units') {
+      const search = url.searchParams.get('search');
+      const after = url.searchParams.get('afterId');
+      const result = after === '1' ? orgPage([unit]) : search === 'OPS' ? orgPage([unit]) :
+        search === 'unsafe' ? orgPage([{ ...unit, id: 9007199254740992 }]) : orgPage([managementCompany], 1);
+      return route.fulfill({ json: result });
+    }
+    if (path.endsWith('/assignments')) return route.fulfill({ json: orgPage(assignments) });
+    if (path === '/organization/employees/4') return route.fulfill({ json: employee });
+    if (path === '/organization/employees') return route.fulfill({ json: orgPage([employee]) });
+    if (path === '/platform/positions/3') return route.fulfill({ json: position });
+    if (path.endsWith('/positions')) return route.fulfill({ json: orgPage([position]) });
+    watchedLookupLocale = request.headers()['accept-language'];
+    const choices: Record<string, [number, string, string, boolean | null]> = {
+      'unit-types': [2, 'DIVISION', 'Division', true], 'unit-statuses': [1, 'ACTIVE', 'Active', true],
+      'employee-types': [6, 'PERMANENT', 'Permanent', null], 'position-levels': [5, 'LEVEL', 'Engineer level', null],
+      'assignment-types': [7, 'PRIMARY', 'Primary', null],
+    };
+    const [id, code, label, active] = choices[path.split('/').at(-1)!];
+    return route.fulfill({ json: orgPage([{ id, code, label, active }]) });
+  });
+
+  await page.goto('/login');
+  await signIn(page);
+  await expect(page).toHaveURL(/\/map$/);
+  await expect(page.getByRole('combobox', { name: 'Operating scope' })).toHaveCount(0);
+  await page.getByRole('link', { name: 'Management' }).click();
+  await expect(page.getByRole('heading', { name: 'Synthetic company' })).toBeVisible();
+  await page.getByRole('button', { name: 'Next page' }).click();
+  await page.getByRole('button', { name: 'OPS — Operations' }).click();
+  await expect(page.getByRole('heading', { name: 'OPS — Operations' })).toBeVisible();
+  const search = page.getByRole('textbox', { name: 'Search' });
+  await search.fill('unsafe');
+  await search.press('Enter');
+  await expect(page.getByRole('alert').getByText('Workspace data could not be loaded.')).toBeVisible();
+  await search.fill('OPS');
+  await search.press('Enter');
+  await page.getByRole('button', { name: 'OPS — Operations' }).click();
+  await page.getByRole('button', { name: 'Amend' }).click();
+  await page.getByLabel('English name').fill('Field operations');
+  await submitManagement(page, 'Amend');
+  await expect(page.getByRole('heading', { name: 'OPS — Field operations' })).toBeVisible();
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await page.getByLabel('Code', { exact: true }).fill('OPS');
+  await page.getByLabel('English name').fill('Field operations');
+  await page.getByLabel('Parent unit', { exact: true }).selectOption('1');
+  await page.getByLabel('Unit type', { exact: true }).selectOption('2');
+  await page.getByLabel('Status', { exact: true }).selectOption('1');
+  await submitManagement(page, 'Create');
+  await expect(page.getByRole('heading', { name: 'OPS — Field operations' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Employees', exact: true }).click();
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await page.getByLabel('Employee number').fill('E-1');
+  await page.getByLabel('Latin given name').fill('Fixture');
+  await page.getByLabel('Latin surname').fill('Employee');
+  await page.getByLabel('Employee type').selectOption('6');
+  await page.getByLabel('Organization unit', { exact: true }).selectOption('1');
+  await page.getByLabel('Position', { exact: true }).selectOption('3');
+  await page.getByLabel('Assignment type').selectOption('7');
+  await submitManagement(page, 'Create');
+  await expect(page.getByRole('heading', { name: 'Assignment history' })).toBeVisible();
+  await page.getByRole('button', { name: 'Amend' }).click();
+  await page.getByLabel('Latin given name').fill('Updated');
+  await submitManagement(page, 'Amend');
+  await expect(page.getByRole('heading', { name: 'E-1 — Updated Employee' })).toBeVisible();
+  await page.getByRole('button', { name: 'Transfer assignment' }).click();
+  await page.getByLabel('Organization unit', { exact: true }).selectOption('1');
+  await page.getByLabel('Position', { exact: true }).selectOption('3');
+  await page.getByLabel('Assignment type').selectOption('7');
+  await submitManagement(page, 'Transfer assignment');
+  await expect(page.getByText(/#5 · ENDED/)).toBeVisible();
+  await page.getByRole('button', { name: 'Terminate employment' }).click();
+  await page.getByRole('form', { name: 'Terminate employment' }).getByRole('checkbox').check();
+  await submitManagement(page, 'Terminate employment');
+  await expect(page.getByRole('definition').getByText('TERMINATED')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Shared positions' }).click();
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await page.getByLabel('Code', { exact: true }).fill('ENG');
+  await page.getByLabel('English title').fill('Engineer');
+  await page.getByLabel('Position level').selectOption('5');
+  await submitManagement(page, 'Create');
+  await expect(page.getByRole('heading', { name: 'ENG — Engineer' })).toBeVisible();
+  await page.getByRole('button', { name: 'Amend' }).click();
+  await page.getByLabel('English title').fill('Engineer II');
+  await submitManagement(page, 'Amend');
+  await expect(page.getByRole('heading', { name: 'ENG — Engineer II' })).toBeVisible();
+  await page.getByRole('button', { name: 'Deactivate position' }).click();
+  await page.getByRole('form', { name: 'Deactivate position' }).getByRole('checkbox').check();
+  await submitManagement(page, 'Deactivate position');
+  await expect(page.getByRole('definition').getByText('INACTIVE')).toBeVisible();
+  expect(watchedLookupLocale).toBe('en');
+  expectedLanguage = 'fr';
+  await page.getByRole('combobox', { name: 'Language', exact: true }).selectOption('fr');
+  await page.getByRole('button', { name: 'Créer', exact: true }).click();
+  await expect(page.getByRole('combobox', { name: 'Niveau du poste' })).toBeVisible();
+  await expect.poll(() => watchedLookupLocale).toBe('fr');
+  expect(writes.map(({ path, method }) => method + ' ' + path)).toEqual([
+    'PUT /organization/units/2', 'POST /organization/units', 'POST /organization/employees',
+    'PUT /organization/employees/4', 'POST /organization/employees/4/assignments/transfer',
+    'POST /organization/employees/4/terminate', 'POST /platform/positions', 'PUT /platform/positions/3',
+    'POST /platform/positions/3/deactivate',
+  ]);
+  expect(writes[3].body).toEqual({ firstNameAr: null, lastNameAr: null, firstNameLt: 'Updated', lastNameLt: 'Employee',
+    email: 'fixture@example.invalid', phone: '555', employeeTypeId: 6, reason: 'Synthetic correction' });
+});
+
+test('organization admission and appointments clear protected state and never replay commands @p10603', async ({ page }) => {
+  let userType = 'HUMAN';
+  await mockManagementIdentity(page, () => userType);
+  let latestCompany = '';
+  let platformStatus = 403;
+  let directoryRead = 0;
+  const commands: string[] = [];
+  let releaseForeign!: () => void;
+  const foreign = new Promise<void>(resolve => { releaseForeign = resolve; });
+  await page.route(/\/hyflo\/api\/v1\/(?:me\/permissions|organization\/|platform\/|identity\/users)/, async route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const path = url.pathname.split('/v1')[1];
+    const company = url.searchParams.get('companyId');
+    if (path === '/me/permissions') {
+      latestCompany = company ?? '';
+      if (company === '7') {
+        await foreign;
+        return route.fulfill({ json: { companyId: 7, permissionCodes: ['organization.read', 'organization.manage'] } }).catch(() => undefined);
+      }
+      if (company !== '1') return route.fulfill({ status: 403 });
+      return route.fulfill({ json: { companyId: 1, permissionCodes: ['organization.read', 'organization.manager'] } });
+    }
+    if (path.startsWith('/organization/')) {
+      expect(company).toBe('1');
+      directoryRead++;
+      return route.fulfill({ json: path === '/organization/units/1' ? managementCompany : orgPage([managementUnit]) });
+    }
+    if (path === '/identity/users') {
+      expect(company).toBe('1');
+      expect(url.searchParams.get('userTypeCode')).toBe('HUMAN');
+      const candidate = { username: 'named.employee', companyId: 1, userTypeCode: 'HUMAN', userStatusCode: 'ACTIVE' };
+      return route.fulfill({ json: [
+        { ...candidate, id: 8, username: 'qa.operator' },
+        { ...candidate, id: 9, username: 'service.account', userTypeCode: 'SERVICE' },
+        { ...candidate, id: 10 },
+      ] });
+    }
+    if (path === '/platform/roles') return route.fulfill({ json: [
+      { id: 20, code: 'EXTRA_PERMISSION', displayName: 'Unprepared role', enabled: true, platformRole: false },
+      { id: 21, code: 'ORG_ROLE', displayName: 'Organization manager', enabled: true, platformRole: false },
+      { id: 22, code: 'POS_ROLE', displayName: 'Position manager', enabled: true, platformRole: true },
+    ] });
+    if (/^\/platform\/roles\/\d+\/permissions$/.test(path)) {
+      const prefix = path.includes('/22/') ? 'platform-position' : 'organization';
+      const bundle = [{ id: 1, code: prefix + '.read' }, { id: 2, code: prefix + '.manage' }];
+      if (path.includes('/20/')) bundle.push({ id: 3, code: 'other.read' });
+      return route.fulfill({ json: bundle });
+    }
+    if (path.endsWith('-manager-initialize')) {
+      commands.push(path);
+      const platform = path.includes('position-manager');
+      const roleId = platform ? 22 : 21;
+      expect(company).toBe(platform ? null : '1');
+      expect(request.postDataJSON()).toEqual({ roleId, reason: 'Synthetic correction' });
+      return route.fulfill({ status: 201, json: {
+        id: 50 + roleId, userId: 10, roleId, roleCode: platform ? 'POS_ROLE' : 'ORG_ROLE',
+        companyId: 1, scopeType: 'GLOBAL', grantedBy: 8, reason: 'Synthetic correction',
+        validFrom: '2024-06-01T00:00:00Z', validTo: null, revokedAt: null, revokedBy: null,
+      } });
+    }
+    if (path.endsWith('/deactivate')) {
+      commands.push(path);
+      if (platformStatus === 503) return route.abort('timedout');
+      return route.fulfill({ status: platformStatus });
+    }
+    if (path === '/platform/positions/3') return route.fulfill({ json: managementPosition });
+    return route.fulfill({ json: orgPage([managementPosition]) });
+  });
+
+  await page.goto('/management');
+  await signIn(page);
+  await expect(page).toHaveURL(/\/management$/);
+  await expect(page.getByRole('button', { name: 'OPS — Operations' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Create', exact: true })).toHaveCount(0);
+  const companyId = page.getByLabel('Company ID');
+  await companyId.fill('7');
+  await page.getByRole('button', { name: 'Open company' }).click();
+  await expect.poll(() => latestCompany).toBe('7');
+  await companyId.fill('8');
+  await page.getByRole('button', { name: 'Open company' }).click();
+  await expect(page.getByText('This data is unavailable to your account.')).toBeVisible();
+  releaseForeign();
+  await expect(page.getByRole('button', { name: 'OPS — Operations' })).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'First manager appointments' }).click();
+  await expect(page.getByRole('option', { name: 'service.account' })).toHaveCount(0);
+  const appointmentForm = page.getByRole('form', { name: 'First manager appointments' });
+  await appointmentForm.getByLabel('Named account').selectOption('10');
+  await appointmentForm.getByLabel('Prepared role').selectOption('20');
+  await expect(page.getByText('A prepared role with the exact permissions is required.')).toBeVisible();
+  await expect(appointmentForm.getByRole('button', { name: 'Submit' })).toHaveCount(0);
+  await appointmentForm.getByLabel('Prepared role').selectOption('21');
+  await appointmentForm.getByRole('checkbox', { name: /named.employee/ }).check();
+  await submitManagement(page, 'First manager appointments');
+  await expect(page.getByText('Server confirmed the action. ORG_ROLE · #71')).toBeVisible();
+  await page.getByRole('button', { name: 'First shared position manager' }).click();
+  await appointmentForm.getByLabel('Named account').selectOption('10');
+  await appointmentForm.getByLabel('Prepared role').selectOption('22');
+  await appointmentForm.getByRole('checkbox', { name: /named.employee/ }).check();
+  await submitManagement(page, 'First manager appointments');
+  await expect(page.getByText('Server confirmed the action. POS_ROLE · #72')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Shared positions' }).click();
+  for (const [status, message] of [
+    [403, 'This data is unavailable to your account.'],
+    [401, /The server rejected the session/],
+    [503, /The outcome is unknown/],
+  ] as const) {
+    platformStatus = status;
+    await page.getByRole('button', { name: 'ENG — Engineer' }).click();
+    await page.getByRole('button', { name: 'Deactivate position' }).click();
+    await page.getByRole('form', { name: 'Deactivate position' }).getByRole('checkbox').check();
+    await submitManagement(page, 'Deactivate position');
+    await expect(page.getByRole('alert').filter({ hasText: message })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'ENG — Engineer' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Create', exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Refresh access and records' }).click();
+  }
+  expect(commands).toEqual([
+    '/identity/users/10/role-grants/organization-manager-initialize',
+    '/identity/users/10/platform-role-grants/position-manager-initialize',
+    '/platform/positions/3/deactivate', '/platform/positions/3/deactivate', '/platform/positions/3/deactivate',
+  ]);
+  const admittedReads = directoryRead;
+  await page.getByRole('button', { name: 'Account' }).click();
+  await page.getByRole('menuitem', { name: 'Sign out' }).click();
+  userType = 'SERVICE';
+  await page.goto('/management');
+  await signIn(page);
+  await expect(page.getByText('Management requires a human account.')).toBeVisible();
+  expect(directoryRead).toBe(admittedReads);
+});

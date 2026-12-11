@@ -1,3 +1,5 @@
+import type { Language } from './i18n';
+
 // Wire fields used by HyFloWEB from HyFloAPI at 8c50c6822bfe331f45db37f63cd7c2eb771fdd3d.
 export interface AccountProfile {
   username: string;
@@ -25,13 +27,14 @@ export class IdentityApiError extends Error {
   }
 }
 
-async function request(path: string, options: { access?: string; body?: object; logout?: true; signal?: AbortSignal } = {}) {
+async function request(path: string, options: { access?: string; body?: object; logout?: true; signal?: AbortSignal; language?: Language; method?: 'POST' | 'PUT' } = {}) {
   const headers = new Headers({ Accept: 'application/json' });
   if (options.access) headers.set('Authorization', 'Bearer ' + options.access);
   if (options.body) headers.set('Content-Type', 'application/json');
+  if (options.language) headers.set('Accept-Language', options.language);
   const timeout = AbortSignal.timeout(10_000);
   const response = await fetch('/hyflo/api/v1' + path, {
-    method: options.body || options.logout ? 'POST' : 'GET',
+    method: options.method ?? (options.body || options.logout ? 'POST' : 'GET'),
     headers,
     body: options.body ? JSON.stringify(options.body) : undefined,
     cache: 'no-store',
@@ -43,8 +46,8 @@ async function request(path: string, options: { access?: string; body?: object; 
   return response;
 }
 
-export async function readApiJson(path: string, access: string, signal: AbortSignal): Promise<unknown> {
-  return (await request(path, { access, signal })).json();
+export async function readApiJson(path: string, access: string, signal: AbortSignal, language?: Language): Promise<unknown> {
+  return (await request(path, { access, signal, language })).json();
 }
 
 async function issue(path: '/auth/login' | '/auth/refresh', body: object): Promise<Tokens> {
@@ -107,3 +110,16 @@ export const identityApi = {
     return { username: value.username, email: value.email };
   },
 };
+
+export interface ApiCommand {
+  path: string;
+  method: 'POST' | 'PUT';
+  body: object;
+  expectedStatus: 200 | 201;
+}
+
+export async function sendApiCommand(command: ApiCommand, access: string, signal: AbortSignal, language: Language): Promise<unknown> {
+  const response = await request(command.path, { ...command, access, signal, language });
+  if (response.status !== command.expectedStatus) throw new Error('Unexpected command response status');
+  return response.json();
+}

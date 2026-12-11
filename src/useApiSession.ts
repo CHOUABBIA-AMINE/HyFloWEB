@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import type { Message } from './i18n';
-import { identityApi, IdentityApiError, readApiJson, type AccountProfile, type Tokens } from './identityApi';
+import type { Language, Message } from './i18n';
+import { identityApi, IdentityApiError, readApiJson, sendApiCommand, type ApiCommand, type AccountProfile, type Tokens } from './identityApi';
 
 export function useApiSession() {
   const tokens = useRef<Tokens | null>(null);
@@ -128,8 +128,30 @@ export function useApiSession() {
   const readCompanyOperatingScopes = useCallback((afterId: string | null, signal: AbortSignal) =>
     authenticatedRead((access) => identityApi.companyOperatingScopes(access, afterId, signal), signal), [authenticatedRead]);
 
-  const readWorkspace = useCallback((path: string, signal: AbortSignal) =>
-    authenticatedRead((access) => readApiJson(path, access, signal), signal), [authenticatedRead]);
+  const readWorkspace = useCallback((path: string, signal: AbortSignal, language?: Language) =>
+    authenticatedRead((access) => readApiJson(path, access, signal, language), signal), [authenticatedRead]);
 
-  return { profile, signIn, signOut, notice, closing, readOperatingScopes, readCompanyOperatingScopes, readWorkspace };
+  const commandWorkspace = useCallback(async (command: ApiCommand, signal: AbortSignal, language: Language) => {
+    const generation = session.current;
+    const current = tokens.current;
+    if (!current || current.sessionExpiresAt <= Date.now()) throw new IdentityApiError(401);
+
+    function ensureCurrent() {
+      signal.throwIfAborted();
+      if (session.current !== generation) throw new DOMException('Session changed', 'AbortError');
+    }
+
+    ensureCurrent();
+    const usable = rotation.current
+      ? await rotation.current
+      : current.accessExpiresAt <= Date.now() ? await rotate(current) : current;
+    ensureCurrent();
+    try {
+      return await sendApiCommand(command, usable.accessToken, signal, language);
+    } finally {
+      ensureCurrent();
+    }
+  }, [rotate]);
+
+  return { profile, signIn, signOut, notice, closing, readOperatingScopes, readCompanyOperatingScopes, readWorkspace, commandWorkspace };
 }

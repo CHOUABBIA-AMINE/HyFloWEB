@@ -48,7 +48,8 @@ cleanup() {
   if [[ -n $mysql_id ]]; then docker rm -fv "$mysql_id" >/dev/null 2>&1 || true; fi
   rm -f -- "$scratch_dir/api.log" "$scratch_dir/revocation.request" "$scratch_dir/revocation.done" "$scratch_dir/gis-revocation.request" "$scratch_dir/gis-revocation.done" \
     "$scratch_dir/p104-revocation.request" "$scratch_dir/p104-revocation.done" \
-    "$scratch_dir/p105-revocation.request" "$scratch_dir/p105-revocation.done"
+    "$scratch_dir/p105-revocation.request" "$scratch_dir/p105-revocation.done" \
+    "$scratch_dir/p10603-revocation.request" "$scratch_dir/p10603-revocation.done"
   rmdir -- "$scratch_dir"
 }
 trap cleanup EXIT
@@ -89,29 +90,33 @@ for (( attempt=1; attempt<=60; attempt++ )); do
 done
 if [[ $db_ready != true ]]; then echo 'MySQL did not become ready.' >&2; exit 1; fi
 
-echo 'Starting pinned HyFloAPI on loopback.'
-HYFLO_DB_URL="jdbc:mysql://$mysql_address/hyflo_r02?allowPublicKeyRetrieval=true&sslMode=DISABLED" \
-HYFLO_DB_USERNAME=hyflo_r02 HYFLO_DB_PASSWORD="$db_password" HYFLO_JWT_KEY="$jwt_key" \
-HYFLO_SETUP_SECRET="$setup_secret" HYFLO_SETUP_OPERATOR=r02-ci \
-HYFLO_ACCESS_SECONDS=10 HYFLO_SESSION_SECONDS=30 \
-HYFLO_LOGIN_WINDOW_SECONDS="$auth_window_seconds" HYFLO_LOGIN_GLOBAL_LIMIT=120 \
-HYFLO_LOGIN_IP_LIMIT=20 HYFLO_LOGIN_USERNAME_LIMIT=10 \
-java -jar "${jars[0]}" --spring.profiles.active=dev --server.address=127.0.0.1 --server.port=18080 \
-  --spring.jpa.show-sql=false >"$scratch_dir/api.log" 2>&1 &
-api_pid=$!
+start_api() {
+  echo 'Starting pinned HyFloAPI on loopback.'
+  HYFLO_DB_URL="jdbc:mysql://$mysql_address/hyflo_r02?allowPublicKeyRetrieval=true&sslMode=DISABLED" \
+  HYFLO_DB_USERNAME=hyflo_r02 HYFLO_DB_PASSWORD="$db_password" HYFLO_JWT_KEY="$jwt_key" \
+  HYFLO_SETUP_SECRET="$setup_secret" HYFLO_SETUP_OPERATOR=r02-ci \
+  HYFLO_ACCESS_SECONDS="$1" HYFLO_SESSION_SECONDS="$2" \
+  HYFLO_LOGIN_WINDOW_SECONDS="$auth_window_seconds" HYFLO_LOGIN_GLOBAL_LIMIT=120 \
+  HYFLO_LOGIN_IP_LIMIT=20 HYFLO_LOGIN_USERNAME_LIMIT=10 \
+  java -jar "${jars[0]}" --spring.profiles.active=dev --server.address=127.0.0.1 --server.port=18080 \
+    --spring.jpa.show-sql=false >"$scratch_dir/api.log" 2>&1 &
+  api_pid=$!
 
-api_ready=false
-for (( attempt=1; attempt<=60; attempt++ )); do
-  if curl --noproxy '*' --fail --silent --max-time 2 http://127.0.0.1:18080/hyflo/api/actuator/health |
-      node -e 'const s = require("node:fs").readFileSync(0, "utf8"); process.exit(s && JSON.parse(s).status === "UP" ? 0 : 1);' \
-      >/dev/null 2>&1; then
-    api_ready=true
-    break
-  fi
-  if ! kill -0 "$api_pid" 2>/dev/null; then break; fi
-  sleep 2
-done
-if [[ $api_ready != true ]]; then echo 'HyFloAPI health did not reach UP.' >&2; exit 1; fi
+  api_ready=false
+  for (( attempt=1; attempt<=60; attempt++ )); do
+    if curl --noproxy '*' --fail --silent --max-time 2 http://127.0.0.1:18080/hyflo/api/actuator/health |
+        node -e 'const s = require("node:fs").readFileSync(0, "utf8"); process.exit(s && JSON.parse(s).status === "UP" ? 0 : 1);' \
+        >/dev/null 2>&1; then
+      api_ready=true
+      break
+    fi
+    if ! kill -0 "$api_pid" 2>/dev/null; then break; fi
+    sleep 2
+  done
+  if [[ $api_ready != true ]]; then echo 'HyFloAPI health did not reach UP.' >&2; exit 1; fi
+
+}
+start_api 10 30
 
 echo 'Provisioning the synthetic browser account through first-use setup.'
 HYFLO_R02_SETUP_SECRET="$setup_secret" node --input-type=module <<'NODE'
@@ -145,7 +150,7 @@ fresh_auth_window() {
   sleep "$delay"
 }
 
-npx --no-install playwright test --config playwright.live.config.ts --grep-invert '@r07|@company|@giscompany|@p101|@p104|@p105'
+npx --no-install playwright test --config playwright.live.config.ts --grep-invert '@r07|@company|@giscompany|@p101|@p104|@p105|@p10603'
 fresh_auth_window 'shared map and system GIS'
 npx --no-install playwright test --config playwright.live.config.ts --grep '@p101-empty'
 
@@ -533,5 +538,144 @@ if HYFLO_R745_MODE=revoke HYFLO_R745_SIGNAL="$scratch_dir/gis-revocation" \
 else
   kill "$revocation_pid" 2>/dev/null || true
   wait "$revocation_pid" 2>/dev/null || true
+  exit 1
+fi
+
+echo 'Loading Organization management fixtures in disposable MySQL.'
+organization_sql() {
+  MYSQL_PWD="$db_password" docker exec -i --env MYSQL_PWD "$mysql_id" \
+    mysql --protocol=tcp --host=127.0.0.1 --user=hyflo_r02 --database=hyflo_r02 "$@"
+}
+organization_sql < .github/ci/p10603-live-organization-fixture.sql
+kill "$api_pid"
+wait "$api_pid" || true
+api_pid=''
+start_api 60 300
+
+p10603_password=$(openssl rand -hex 24)
+if [[ ${GITHUB_ACTIONS:-} == true ]]; then printf '::add-mask::%s\n' "$p10603_password"; fi
+HYFLO_P10603_PASSWORD="$p10603_password" HYFLO_P10603_SIGNAL="$scratch_dir/p10603-revocation" node --input-type=module <<'NODE'
+import { spawn } from 'node:child_process';
+import { access, readFile, writeFile } from 'node:fs/promises';
+import { setTimeout as sleep } from 'node:timers/promises';
+const origin = 'http://127.0.0.1:18080/hyflo/api';
+const reason = 'Synthetic Organization browser setup';
+const signal = process.env.HYFLO_P10603_SIGNAL;
+async function api(path, expected, method = 'GET', body, token) {
+  const response = await fetch(origin + path, {
+    method, headers: {
+      ...(token ? { Authorization: 'Bearer ' + token } : {}),
+      ...(body ? { 'Content-Type': 'application/json' } : {}),
+    },
+    body: body && JSON.stringify(body), signal: AbortSignal.timeout(15_000),
+  });
+  if (response.status !== expected) throw new Error(method + ' ' + path + ' returned ' + response.status + ', expected ' + expected);
+  return expected === 204 ? undefined : response.json();
+}
+const login = () => api('/v1/auth/login', 200, 'POST', { username: 'r02-smoke', password: process.env.HYFLO_R02_PASSWORD });
+let tokens = await login();
+const admin = async (path, status, method, body) => {
+  if (Date.parse(tokens.accessExpiresAt) - Date.now() < 8000) {
+    tokens = await api('/v1/auth/refresh', 200, 'POST', { refreshToken: tokens.refreshToken });
+  }
+  return api(path, status, method, body, tokens.accessToken);
+};
+const { companyId } = await admin('/v1/me/profile', 200);
+if (!Number.isSafeInteger(companyId) || companyId <= 0) throw new Error('Missing setup company');
+const scope = '?companyId=' + companyId;
+await admin('/v1/platform/capabilities/reconcile', 200, 'POST', { reason });
+const catalog = [];
+for (let after = 0;;) {
+  const rows = await admin('/v1/platform/permissions?afterId=' + after, 200);
+  if (!Array.isArray(rows) || rows.length > 100 || rows.some((row, index) => row.id <= (index ? rows[index - 1].id : after))) {
+    throw new Error('Invalid permission catalog page');
+  }
+  catalog.push(...rows);
+  if (rows.length < 100) break;
+  after = rows.at(-1).id;
+}
+const selections = [];
+for (const [actor, roleCode, displayName, prefix, platformRole] of [
+  ['p10603-organization', 'P10603_ORGANIZATION', 'P10603 Organization Manager', 'organization', false],
+  ['p10603-positions', 'P10603_POSITIONS', 'P10603 Shared Position Manager', 'platform-position', true],
+]) {
+  const account = await admin('/v1/identity/users' + scope, 201, 'POST', {
+    username: actor, email: actor + '@example.invalid', userTypeCode: 'HUMAN', reason,
+  });
+  const user = '/v1/identity/users/' + account.id;
+  await admin(user + '/credential/initialize' + scope, 204, 'POST', { password: process.env.HYFLO_P10603_PASSWORD, reason });
+  const active = await admin(user + '/activate' + scope, 200, 'POST', { reason });
+  if (active.id !== account.id || active.userStatusCode !== 'ACTIVE' || active.userTypeCode !== 'HUMAN') throw new Error('Invalid fixture account');
+  const role = await admin('/v1/platform/roles', 201, 'POST', { code: roleCode, displayName, platformRole, reason });
+  for (const action of ['read', 'manage']) {
+    const permission = catalog.find(row => row.code === prefix + '.' + action && row.platformPermission === platformRole && row.supported);
+    if (!permission) throw new Error('Missing fixture permission ' + prefix + '.' + action);
+    await admin('/v1/platform/roles/' + role.id + '/permissions/' + permission.id + '/associate', 204, 'POST', { reason });
+  }
+  selections.push({ userId: account.id, roleId: role.id });
+}
+
+const docs = await admin('/api-docs', 200);
+for (const [path, method, code, request, response, keys] of [
+  ['/v1/organization/units', 'post', '201', 'UnitCreate', 'Unit', ['id', 'parentId', 'validFrom']],
+  ['/v1/organization/employees', 'post', '201', 'EmployeeCreate', 'EmployeeRecord', ['id', 'employeeNumber', 'statusCode']],
+  ['/v1/organization/employees/{employeeId}/assignments/transfer', 'post', '201', 'AssignmentTransfer', 'Assignment', ['id', 'employeeId', 'validFrom']],
+  ['/v1/platform/positions', 'post', '201', 'PositionCreate', 'PositionRecord', ['id', 'code', 'levelId']],
+  ['/v1/platform/positions/{positionId}/deactivate', 'post', '200', 'PositionDeactivate', 'PositionRecord', ['id', 'statusCode']],
+]) {
+  const operation = docs.paths[path]?.[method];
+  const content = operation?.responses?.[code]?.content ?? {};
+  if (!operation?.requestBody?.content?.['application/json']?.schema?.$ref.endsWith('/' + request) ||
+      !Object.values(content).some(value => value.schema?.$ref?.endsWith('/' + response)) ||
+      !keys.every(key => Object.hasOwn(docs.components.schemas[response]?.properties ?? {}, key))) {
+    throw new Error('Organization OpenAPI mismatch at ' + path);
+  }
+}
+
+const child = spawn('npx', ['--no-install', 'playwright', 'test', '--config', 'playwright.live.config.ts', '--grep', '@p10603'], {
+  stdio: 'inherit', env: { ...process.env, HYFLO_P10603_SELECTIONS: JSON.stringify(selections), HYFLO_P10603_COMPANY: String(companyId) },
+});
+let finished = false;
+const browser = new Promise((resolve, reject) => {
+  child.once('error', reject);
+  child.once('exit', code => {
+    finished = true;
+    if (code === 0) resolve();
+    else reject(new Error('P1-06.03 live Chromium failed'));
+  });
+});
+try {
+  await Promise.all([browser, (async () => {
+    for (let attempt = 0; attempt < 600 && !finished; attempt++) {
+      if (await access(signal + '.request').then(() => true, () => false)) {
+        const grantId = Number(await readFile(signal + '.request', 'utf8'));
+        if (!Number.isSafeInteger(grantId) || grantId <= 0) throw new Error('Invalid fixture grant ID');
+        await admin('/v1/identity/users/' + selections[0].userId + '/role-grants/' + grantId + '/revoke' + scope, 204, 'POST');
+        await writeFile(signal + '.done', 'revoked', { flag: 'wx' });
+        return;
+      }
+      await sleep(100);
+    }
+    throw new Error('The P1-06.03 browser did not request grant revocation');
+  })()]);
+} finally {
+  if (!finished) child.kill('SIGTERM');
+}
+NODE
+unset p10603_password
+
+if [[ $(organization_sql --skip-column-names --batch --execute="
+  SELECT COUNT(DISTINCT F_02) FROM T_20_02_01 WHERE F_02 IN
+    ('organization-manager.initialize','position-manager.initialize','unit.create','unit.rename',
+     'position.create','position.amend','position.deactivate','employee.create','assignment.transfer','employee.terminate');
+") != 10 ]]; then
+  echo 'Missing persisted Organization audit operations.' >&2
+  exit 1
+fi
+if [[ $(organization_sql --skip-column-names --batch --execute="
+  SELECT COUNT(*) FROM T_10_02_12 a JOIN T_10_02_09 e ON e.F_00=a.F_05
+  WHERE (e.F_01='P106-TRANSFER' AND a.F_02 IS NULL) OR (e.F_01='P106-TERMINATE' AND a.F_02=UTC_DATE());
+") != 2 ]]; then
+  echo 'Missing persisted assignment readback.' >&2
   exit 1
 fi

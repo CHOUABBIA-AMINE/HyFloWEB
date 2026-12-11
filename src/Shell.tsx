@@ -5,7 +5,7 @@ import { NavLink, Outlet, useLocation } from 'react-router';
 
 import type { LandingCamera } from './NetworkGisMap';
 import type { GeographicLayers } from './companyMapLayerRules';
-import type { AccountProfile } from './identityApi';
+import type { AccountProfile, ApiCommand } from './identityApi';
 import { Dialog } from './Dialog';
 import { languages, type Language, type Translate } from './i18n';
 
@@ -21,7 +21,8 @@ export interface WorkspaceContext {
   saveMapPresentation?: (value: MapPresentation) => void;
   clearMapPresentation?: () => void;
   profile?: AccountProfile;
-  readWorkspace?: (path: string, signal: AbortSignal) => Promise<unknown>;
+  readWorkspace?: (path: string, signal: AbortSignal, language?: Language) => Promise<unknown>;
+  commandWorkspace?: (command: ApiCommand, signal: AbortSignal, language: Language) => Promise<unknown>;
   readScopes: ReadScopes;
   readCompanyScopes: ReadScopes;
   t: Translate;
@@ -51,7 +52,7 @@ export function LanguagePicker({ language, onChange, t }: {
   );
 }
 
-export function Shell({ language, onLanguage, onSignOut, demoMode, readScopes, readCompanyScopes, readWorkspace, profile, t }: WorkspaceContext & {
+export function Shell({ language, onLanguage, onSignOut, demoMode, readScopes, readCompanyScopes, readWorkspace, commandWorkspace, profile, t }: WorkspaceContext & {
   onLanguage: (value: Language) => void;
   onSignOut: () => void;
 }) {
@@ -67,7 +68,7 @@ export function Shell({ language, onLanguage, onSignOut, demoMode, readScopes, r
     if (mapPresentation.current?.profile !== profile) clearMapPresentation();
   }, [profile, clearMapPresentation]);
   const sessionRead = useMemo(() => profile && readWorkspace
-    ? (path: string, signal: AbortSignal) => readWorkspace(path, signal) : undefined, [profile, readWorkspace]);
+    ? (path: string, signal: AbortSignal, locale?: Language) => readWorkspace(path, signal, locale) : undefined, [profile, readWorkspace]);
   const [mobile, setMobile] = useState(() => matchMedia('(max-width: 760px)').matches);
   const [collapsed, setCollapsed] = useState(false);
   const [navigationOpen, setNavigationOpen] = useState(false);
@@ -126,7 +127,7 @@ export function Shell({ language, onLanguage, onSignOut, demoMode, readScopes, r
       </header>
       <aside className="sidebar" id="desktop-nav"><Navigation demoMode={demoMode} t={t} expanded={collapsed ? undefined : expanded} onToggle={toggleGroup} /></aside>
       <main id="workspace" tabIndex={-1} className="workspace">
-        <Outlet context={{ demoMode, profile, readScopes, readCompanyScopes, readWorkspace: sessionRead, readMapPresentation, saveMapPresentation, clearMapPresentation, t, language } satisfies WorkspaceContext} />
+        <Outlet context={{ demoMode, profile, readScopes, readCompanyScopes, readWorkspace: sessionRead, commandWorkspace, readMapPresentation, saveMapPresentation, clearMapPresentation, t, language } satisfies WorkspaceContext} />
       </main>
       {navigationOpen && mobile && (
         <Dialog title={t('workspace')} onClose={() => setNavigationOpen(false)} placement="start" t={t}>
