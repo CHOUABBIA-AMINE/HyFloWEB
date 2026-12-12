@@ -598,3 +598,230 @@ test('organization admission and appointments clear protected state and never re
   await expect(page.getByText('Management requires a human account.')).toBeVisible();
   expect(directoryRead).toBe(admittedReads);
 });
+
+const identityUser = { id: 11, username: 'worker', email: 'worker@example.invalid', companyId: 1, userTypeCode: 'HUMAN', userStatusCode: 'PENDING' };
+const identityRole = { id: 22, code: 'EDITOR', displayName: 'Editor', enabled: true, platformRole: true };
+const identityDate = '2026-01-01T00:00:00Z';
+const identityInterval = { validFrom: identityDate, validTo: null, revokedAt: null, grantedBy: 8, revokedBy: null };
+const identityGrant = { ...identityInterval, id: 44, roleId: 22, roleCode: 'EDITOR', reason: 'Operations' };
+
+function identityControls(page: Page) {
+  const root = page.locator('.identity');
+  const click = (name: string | RegExp) => root.getByRole('button', { name, exact: true }).click();
+  const view = (value: string) => root.getByRole('combobox', { name: 'View', exact: true }).selectOption(value);
+  async function submit(name: string, fields: Record<string, string> = {}, success = true) {
+    await click(name);
+    const form = root.getByRole('form', { name, exact: true });
+    for (const [key, value] of Object.entries(fields)) {
+      const input = form.locator('[name=' + key + ']');
+      if (await input.evaluate(element => element.tagName === 'SELECT')) await input.selectOption(value);
+      else await input.fill(value);
+    }
+    if (await form.locator('[name=reason]').count()) await form.locator('[name=reason]').fill('Operations');
+    await form.getByRole('checkbox').check();
+    await form.getByRole('button', { name: 'Submit' }).click();
+    if (success) {
+      await expect(form).toHaveCount(0);
+      await expect(root.getByText('Server confirmed the action.')).toBeVisible();
+    }
+  }
+  return { root, click, view, submit };
+}
+
+test('Identity company admission, credentials, employee links and scoped grants @p10604', async ({ page }) => {
+  await mockManagementIdentity(page);
+  const { root, click, submit } = identityControls(page);
+  const codes = ['user.read','user.create','user.activate','user.suspend','user.reactivate','credential.initialize',
+    'credential.reset','login-session.revoke','user-employee.read','user-employee.associate','user-role-grant.read',
+    'user-role-grant.assign','user-role-grant.revoke'];
+  const user = { ...identityUser };
+  const password = 'synthetic-credential-only';
+  const writes: string[] = [];
+  let linked: number | null = null;
+  let grant: object | undefined;
+  let reads = 0;
+  await page.route(api + '/me/permissions*', route => route.fulfill({ json: { companyId: 1, permissionCodes: codes } }));
+  await page.route(api + '/identity/users**', async route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const path = url.pathname.split('/identity/users')[1];
+    expect(url.searchParams.get('companyId')).toBe('1');
+    const system = url.searchParams.get('pipelineSystemId');
+    if (request.method() === 'GET') {
+      reads++;
+      if (!path) {
+        if (url.searchParams.get('usernamePrefix') === 'wo' || url.searchParams.get('afterId') === '100')
+          return route.fulfill({ json: [{ ...user, id: 111 }] });
+        return route.fulfill({ json: Array.from({ length: 100 }, (_, index) => ({ ...user, id: index + 1 })) });
+      }
+      if (path === '/11/employee') return route.fulfill({ json: { userId: 11, employeeId: linked } });
+      if (path === '/11/role-grants') return route.fulfill({ json: grant ? [grant] : [] });
+      return route.fulfill({ json: user });
+    }
+    writes.push(path);
+    const body = request.postData() ? request.postDataJSON() : null;
+    if (!path) {
+      expect(body).toEqual({ username: 'worker', email: user.email, userTypeCode: 'HUMAN', reason: 'Operations' });
+      return route.fulfill({ status: 201, json: user });
+    }
+    if (path.endsWith('/activate')) {
+      user.userStatusCode = 'ACTIVE';
+      return route.fulfill({ json: user });
+    }
+    if (path.includes('/credential/')) expect(body).toEqual({ password, reason: 'Operations' });
+    if (path.endsWith('/link')) { expect(body.employeeId).toBe(9); linked = 9; }
+    if (path.endsWith('/unlink')) linked = null;
+    if (path === '/11/role-grants') {
+      expect(body).toEqual({ roleId: 22, validTo: '2099-01-01T10:30:00Z', reason: 'Operations' });
+      grant = { ...identityGrant, userId: 11, companyId: 1, validTo: body.validTo,
+        scopeType: system ? 'PIPELINE_SYSTEM' : 'GLOBAL', pipelineSystemId: system ?? undefined };
+      return route.fulfill({ status: 201, json: grant });
+    }
+    if (path.endsWith('/44/revoke')) { expect(body).toBeNull(); grant = undefined; }
+    return route.fulfill({ status: 204 });
+  });
+  await page.goto('/management');
+  await signIn(page);
+  await page.getByRole('link', { name: 'Identity administration' }).click();
+  await click('Next page');
+  await expect(root.getByText('#111 · worker')).toBeVisible();
+  await root.locator('[name=usernamePrefix]').fill('wo');
+  await click('Search');
+  await expect(root.getByText('#111 · worker')).toBeVisible();
+  await submit('Create account', { username: user.username, email: user.email });
+  await submit('Initialize password', { password, repeat: password });
+  await expect(root.locator('input[type=password]')).toHaveCount(0);
+  await submit('Activate');
+  await expect(root.getByRole('button', { name: 'Disable' })).toHaveCount(0);
+  await submit('Reset password', { password, repeat: password });
+  await submit('Revoke sessions');
+  await click('Employee link');
+  await submit('Link employee', { employeeId: '9' });
+  await expect(root.getByText('Employee ID 9')).toBeVisible();
+  await submit('Unlink employee');
+  await click('Company grants');
+  for (const system of ['', '9223372036854775807']) {
+    if (system) { await root.locator('[name=system]').fill(system); await click('Open'); }
+    await submit('Assign finite grant', { roleId: '22', validTo: '2099-01-01T10:30' });
+    await expect(root.getByText(system || 'GLOBAL', { exact: true }).last()).toBeVisible();
+    await submit('Revoke');
+  }
+  expect(writes).toHaveLength(11);
+  expect(reads).toBeGreaterThan(11);
+  await root.locator('[name=company]').fill('2');
+  await click('Open company');
+  await expect(root.getByRole('alert')).toContainText('could not be loaded');
+  await expect(root.getByText(/worker/)).toHaveCount(0);
+  expect(await page.evaluate(() => JSON.stringify(sessionStorage) + JSON.stringify(localStorage))).not.toContain(password);
+});
+
+test('Identity platform commands, groups and protected history @p10604', async ({ page }) => {
+  await mockManagementIdentity(page);
+  const { root, click, submit, view } = identityControls(page);
+  const group = { id: 33, code: 'CREW', enabled: true, displayName: 'Crew' };
+  const role = { ...identityRole };
+  const permission = { id: 1, code: 'platform-role.read', displayName: 'View roles', actionCode: 'read',
+    resourceTypeCode: 'role', platformPermission: true, supported: true };
+  const records = new Map<string, object[]>();
+  const grants = '/identity/users/11/platform-role-grants';
+  const memberships = '/platform/groups/33/memberships';
+  const groupGrants = '/platform/groups/33/role-grants';
+  const changes: string[] = [];
+  let fail = false;
+  await page.route(api + '/me/permissions*', route => route.fulfill({ status: 403 }));
+  await page.route(/\/hyflo\/api\/v1\/(platform|identity)\//, async route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const path = url.pathname.split('/v1')[1];
+    expect(url.searchParams.get('companyId')).toBe(path.startsWith(groupGrants) ? '1' : null);
+    if (request.method() === 'GET') {
+      if (path === '/platform/roles') return route.fulfill({ json: [role] });
+      if (path === '/platform/groups') return route.fulfill({ json: [group] });
+      if (path === '/platform/groups/33') return route.fulfill({ json: group });
+      if (path === '/platform/permissions') return route.fulfill({ json: [permission,
+        { ...permission, id: 2, code: 'unsupported', supported: false }, { ...permission, id: 3, code: 'company', platformPermission: false }] });
+      if (path.endsWith('/role-definitions')) return route.fulfill({ json: [{
+        id: 1, occurredAt: identityDate, eventCode: 'ROLE_CREATED', roleId: 22, roleCode: role.code, displayName: role.displayName,
+        platformRole: true, performedByUserId: 8, permissionId: null, correlationId: 'ref', privateData: 'hidden-value',
+      }] });
+      if (path.endsWith('/group-definitions')) return route.fulfill({ json: [{ id: 9007199254740992 }] });
+      return route.fulfill({ json: records.get(path) ?? [] });
+    }
+    changes.push(path);
+    const body = request.postData() && request.postDataJSON();
+    if (fail) return route.abort('timedout');
+    if (path === '/platform/roles' || path === '/platform/groups') {
+      expect(body.reason).toBe('Operations');
+      return route.fulfill({ status: 201, json: path.endsWith('roles') ? role : group });
+    }
+    if (path.endsWith('/rename') || path.endsWith('/retire')) {
+      const entry = path.includes('/roles/') ? role : group;
+      if (body.displayName) entry.displayName = body.displayName;
+      else entry.enabled = false;
+      return route.fulfill({ json: entry });
+    }
+    if (path.includes('/permissions/1/')) {
+      expect(body).toEqual({ reason: 'Operations' });
+      records.set('/platform/roles/22/permissions', path.endsWith('/associate') ? [permission] : []);
+    }
+    if (path === grants || path === memberships || path === groupGrants) {
+      const row = path === memberships ? { ...identityInterval, id: 44, groupId: 33, userId: 11, active: true } :
+        path === grants ? { ...identityGrant, userId: 11, correlationId: 'ref', revocationReason: null, revocationCorrelationId: null } :
+          { ...identityGrant, companyId: 1, groupId: 33, roleId: body.roleId, validTo: body.validTo, scopeType: 'GLOBAL' };
+      if (path === memberships) expect(body).toEqual({ userId: 11 });
+      if (path === grants) expect(body).toEqual({ roleId: 22, reason: 'Operations' });
+      records.set(path, [row]);
+      return route.fulfill({ status: 201, json: row });
+    }
+    if (path.endsWith('/44/revoke')) {
+      if (!path.startsWith(grants)) expect(request.postData()).toBeNull();
+      records.set(path.split('/44/')[0], []);
+    }
+    if (path.endsWith('/suspend')) return route.fulfill({ json: { ...identityUser, id: 12 } });
+    return route.fulfill({ status: 204 });
+  });
+  await page.goto('/management/identity');
+  await signIn(page);
+  await expect(root.getByRole('alert')).toBeVisible();
+  await click('Roles & permissions');
+  await view('platformRoles');
+  await submit('Create role', { code: 'EDITOR', displayName: 'Editor', kind: 'platform' });
+  await submit('Rename', { displayName: 'Reviewer' });
+  await click('Available permissions');
+  await submit('Associate permission');
+  await click('Assigned permissions');
+  await submit('Remove permission');
+  await submit('Retire');
+  await click('Groups');
+  await submit('Create group', { code: 'CREW', displayName: 'Crew' });
+  await submit('Rename', { displayName: 'Shift' });
+  await click('Memberships');
+  await submit('Add member', { userId: '11' });
+  await submit('Revoke');
+  await click('Company group grants');
+  await submit('Assign finite grant', { roleId: '55', validTo: '2099-01-01T10:30' });
+  await expect(root.getByText('55', { exact: true })).toBeVisible();
+  await submit('Revoke');
+  await submit('Retire');
+  await click('Users');
+  await view('platformAccounts');
+  await root.locator('[name=userId]').fill('11');
+  await click('Open');
+  role.enabled = true;
+  await submit('Grant permanent platform access', { roleId: '22' });
+  await submit('Revoke platform grant');
+  await submit('Revoke sessions');
+  await submit('Suspend', {}, false);
+  await expect(root.getByRole('alert')).toContainText('outcome is unknown');
+  await click('Security history');
+  await view('definitions');
+  await expect(root.getByText('ROLE_CREATED')).toBeVisible();
+  await expect(root.getByText('hidden-value')).toHaveCount(0);
+  await view('groupEvents');
+  await expect(root.getByRole('alert')).toContainText('could not be loaded');
+  await click('Groups');
+  fail = true;
+  await submit('Create group', { code: 'EXTRA', displayName: 'Extra' }, false);
+  await expect(root.getByRole('alert')).toContainText('outcome is unknown');
+  expect(changes.filter(path => path === '/platform/groups')).toHaveLength(2);
+});

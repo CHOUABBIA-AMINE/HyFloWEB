@@ -150,7 +150,7 @@ fresh_auth_window() {
   sleep "$delay"
 }
 
-npx --no-install playwright test --config playwright.live.config.ts --grep-invert '@r07|@company|@giscompany|@p101|@p104|@p105|@p10603'
+npx --no-install playwright test --config playwright.live.config.ts --grep-invert '@r07|@company|@giscompany|@p101|@p104|@p105|@p10603|@p10604'
 fresh_auth_window 'shared map and system GIS'
 npx --no-install playwright test --config playwright.live.config.ts --grep '@p101-empty'
 
@@ -679,3 +679,12 @@ if [[ $(organization_sql --skip-column-names --batch --execute="
   echo 'Missing persisted assignment readback.' >&2
   exit 1
 fi
+
+# Reuse the final Organization session settings and the employee created through its browser form.
+export HYFLO_ID_EMPLOYEE HYFLO_ID_PASSWORD
+HYFLO_ID_EMPLOYEE=$(organization_sql --skip-column-names --batch --execute="SELECT F_00 FROM T_10_02_09 WHERE F_01='P106-LIVE-HIRE'")
+[[ $HYFLO_ID_EMPLOYEE =~ ^[1-9][0-9]*$ ]]
+HYFLO_ID_PASSWORD=$(openssl rand -hex 24)
+if [[ ${GITHUB_ACTIONS:-} == true ]]; then printf '::add-mask::%s\n' "$HYFLO_ID_PASSWORD"; fi
+npx --no-install playwright test --config playwright.live.config.ts --grep '@p10604'
+unset HYFLO_ID_EMPLOYEE HYFLO_ID_PASSWORD

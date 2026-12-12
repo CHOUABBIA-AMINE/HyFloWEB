@@ -1267,3 +1267,153 @@ test('pinned API supports the authorized Organization and position management jo
     await positionContext.close();
   }
 });
+
+test('Identity administration delegates and revokes real access @p10604', async ({ page }) => {
+  const password = process.env.HYFLO_ID_PASSWORD;
+  const employee = process.env.HYFLO_ID_EMPLOYEE;
+  if (!password || !employee) throw new Error('Use the disposable identity runner');
+  const root = page.locator('.identity');
+  const button = (name: string | RegExp) => root.getByRole('button', { name, exact: true });
+  const view = (value: string) => root.getByRole('combobox', { name: 'View', exact: true }).selectOption(value);
+  const expiry = new Date(Date.now() + 3600_000).toISOString().slice(0, 16);
+  async function execute(name: string, path: string, status: number, fill?: (form: Locator) => Promise<unknown>, trigger = button(name)) {
+    await trigger.click();
+    const form = root.getByRole('form', { name, exact: true });
+    await fill?.(form);
+    if (await form.locator('[name=reason]').count()) await form.locator('[name=reason]').fill('Identity browser verification');
+    await form.getByRole('checkbox').check();
+    const result = responseFor(page, path);
+    await form.getByRole('button', { name: 'Submit' }).click();
+    const response = await result;
+    expect(response.status(), path).toBe(status);
+    await expect(form).toHaveCount(0);
+    await expect(root.getByRole('status').filter({ hasText: 'Server confirmed' })).toBeVisible();
+    if (status === 204) {
+      expect(Number(response.headers()['content-length'] ?? 0)).toBe(0);
+      return null;
+    }
+    return response.json();
+  }
+  await page.goto('/management/identity');
+  const profile = responseFor(page, '/me/profile', 'GET');
+  await signIn(page, smokePassword());
+  const actor = await (await profile).json();
+  const directory = '/identity/users';
+  const scope = '?companyId=' + actor.companyId;
+  const auth = (await (await profile).request().allHeaders()).authorization;
+  const headers = { Authorization: auth };
+  const docsResponse = await page.request.get('/hyflo/api/api-docs', { headers });
+  expect(docsResponse.status()).toBe(200);
+  const docs = await docsResponse.json();
+  for (const [path, schema] of [
+    ['/identity/users','CreateUserRequest'], ['/identity/users/{userId}/credential/initialize','LocalCredentialRequest'],
+    ['/identity/users/{userId}/role-grants','AssignUserRoleGrantRequest'], ['/platform/roles','CreatePlatformRoleRequest'],
+    ['/platform/roles/{roleId}/permissions/{permissionId}/associate','RolePermissionChangeRequest'],
+    ['/platform/groups','CreateGroupRequest'], ['/platform/groups/{groupId}/memberships','AddGroupMemberRequest'],
+  ]) {
+    const post = docs.paths['/v1' + path]?.post;
+    expect(post?.requestBody?.content?.['application/json']?.schema?.$ref, path).toBe('#/components/schemas/' + schema);
+    expect(Object.keys(post.responses).some(code => /^20[014]$/.test(code))).toBe(true);
+    if (post.responses['204']) expect(post.responses['204'].content).toBeUndefined();
+  }
+  expect(JSON.stringify(docs.paths['/v1/identity/security-history/account-lifecycle'].get.responses['200'])).toContain('SecurityHistoryAccountLifecycle');
+  const source = await page.request.get(identityPath + directory + '/' + actor.userId + '/role-grants' + scope, { headers });
+  expect(source.status()).toBe(200);
+  const grants = await source.json();
+  const held = grants.find((item: { roleCode: string }) => item.roleCode === 'IDENTITY_ADMIN');
+  expect(held).toBeTruthy();
+  async function accountSetup(username: string) {
+    const created = await execute('Create account', directory, 201, async form => {
+      await form.locator('[name=username]').fill(username);
+      await form.locator('[name=email]').fill(username + '@example.invalid');
+    });
+    const path = directory + '/' + created.id;
+    await execute('Initialize password', path + '/credential/initialize', 204, async form => {
+      try {
+        await form.locator('[name=password]').fill(password!);
+        await form.locator('[name=repeat]').fill(password!);
+      } catch { throw new Error('Unable to enter disposable credential'); }
+    });
+    await execute('Activate', path + '/activate', 200);
+    await expect(root.getByRole('definition').filter({ hasText: /^ACTIVE$/ })).toBeVisible();
+    return created.id as number;
+  }
+  const user = await accountSetup('id-company');
+  const path = directory + '/' + user;
+  await button('Employee link').click();
+  await execute('Link employee', path + '/employee/link', 204, form => form.locator('[name=employeeId]').fill(employee));
+  await expect(root.getByText('Employee ID ' + employee, { exact: true })).toBeVisible();
+  await execute('Unlink employee', path + '/employee/unlink', 204);
+  await expect(root.getByText('Employee ID —')).toBeVisible();
+  await execute('Suspend', path + '/suspend', 200);
+  await execute('Reactivate', path + '/reactivate', 200);
+  await button('Company grants').click();
+  const direct = await execute('Assign finite grant', path + '/role-grants', 201, async form => {
+    await form.locator('[name=roleId]').selectOption(String(held.roleId));
+    await form.locator('[name=validTo]').fill(expiry);
+  });
+  expect(direct).toMatchObject({ grantedBy: actor.userId, userId: user, scopeType: 'GLOBAL', validTo: expiry + ':00Z' });
+  const login = await page.request.post(identityPath + '/auth/login', { data: { username: 'id-company', password } });
+  expect(login.status()).toBe(200);
+  const token = (await login.json()).accessToken;
+  const check = () => page.request.get(identityPath + directory + scope, { headers: { Authorization: 'Bearer ' + token } });
+  expect((await check()).status()).toBe(200);
+  await execute('Revoke', path + '/role-grants/' + direct.id + '/revoke', 204);
+  expect((await check()).status()).toBe(403);
+  const other = await accountSetup('id-platform');
+  await button('Groups').click();
+  const group = await execute('Create group', '/platform/groups', 201, async form => {
+    await form.locator('[name=code]').fill('ID_TEST_GROUP');
+    await form.locator('[name=displayName]').fill('Identity test group');
+  });
+  const groupPath = '/platform/groups/' + group.id;
+  await button('Memberships').click();
+  const membership = await execute('Add member', groupPath + '/memberships', 201, form => form.locator('[name=userId]').fill(String(user)));
+  expect(membership).toMatchObject({ active: true, userId: user, grantedBy: actor.userId });
+  await button('Company group grants').click();
+  const grant = await execute('Assign finite grant', groupPath + '/role-grants', 201, async form => {
+    await form.locator('[name=roleId]').fill(String(held.roleId));
+    await form.locator('[name=validTo]').fill(expiry);
+  });
+  expect(grant.grantedBy).toBe(actor.userId);
+  expect((await check()).status()).toBe(200);
+  await execute('Revoke', groupPath + '/role-grants/' + grant.id + '/revoke', 204);
+  expect((await check()).status()).toBe(403);
+  await button('Memberships').click();
+  await execute('Revoke', groupPath + '/memberships/' + membership.id + '/revoke', 204);
+  await button('Roles & permissions').click();
+  await view('platformRoles');
+  const role = await execute('Create role', '/platform/roles', 201, async form => {
+    await form.locator('[name=code]').fill('ID_ROLE_TEST');
+    await form.locator('[name=displayName]').fill('Identity test role');
+    await form.locator('[name=kind]').selectOption('platform');
+  });
+  const rolePath = '/platform/roles/' + role.id;
+  await button('Available permissions').click();
+  const item = root.locator('li').filter({ has: page.getByText('platform-role.read', { exact: true }) }).last();
+  const permission = await item.locator('dd').first().innerText();
+  await execute('Associate permission', rolePath + '/permissions/' + permission + '/associate', 204, undefined,
+    item.getByRole('button', { name: 'Associate permission' }));
+  await button('Users').click();
+  await view('platformAccounts');
+  await root.locator('[name=userId]').fill(String(other));
+  await button('Open').click();
+  const collection = directory + '/' + other + '/platform-role-grants';
+  const durable = await execute('Grant permanent platform access', collection, 201,
+    form => form.locator('[name=roleId]').selectOption(String(role.id)));
+  expect(durable).toMatchObject({ userId: other, roleId: role.id, validTo: null });
+  await execute('Revoke platform grant', collection + '/' + durable.id + '/revoke', 204);
+  await button('Roles & permissions').click();
+  await view('platformRoles');
+  await button(/ID_ROLE_TEST/).click();
+  await button('Assigned permissions').click();
+  await execute('Remove permission', rolePath + '/permissions/' + permission + '/remove', 204);
+  await execute('Retire', rolePath + '/retire', 200);
+  await button('Security history').click();
+  await view('lifecycle');
+  await expect(root.locator('dd').filter({ hasText: /^ACTIVE$/ }).first()).toBeVisible();
+  await root.locator('[name=company]').fill(String(actor.companyId + 10000));
+  await button('Open company').click();
+  await expect(root.getByRole('alert')).toContainText('unavailable to your account');
+  await expect(root.locator('dd')).toHaveCount(0);
+});

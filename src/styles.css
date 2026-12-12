@@ -650,3 +650,11 @@ tbody th { font-weight: 600; }
 .org-fields, .org-values { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr)); gap: 0.75rem; }
 .org-values dd { margin-inline-start: 0; overflow-wrap: anywhere; }
 .org-values dt { font-weight: 600; }
+
+.identity :is(.org-detail, .org-command, .org-values) { inline-size: 100%; min-inline-size: 0; }
+.identity .org-records > li { border-block-end: 1px solid #889baa55; padding-block: .65rem; }
+.identity button { padding: .45rem .75rem; border-radius: .4rem; background: #e7f1f5; color: #133e53; }
+.identity button[aria-pressed="true"], .identity button:hover { background: #114d64; color: white; }
+.identity :is(input, select) { padding: .45rem; border: 1px solid #8296a2; border-radius: .35rem; }
+.identity .org-actions { margin-block: .55rem; }
+.identity h4, .identity button { overflow-wrap: anywhere; }

@@ -1,3 +1,4 @@
+import { IdentityManagement } from './IdentityManagement';
 import { Component, useEffect, useState, type ReactNode } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router';
 
@@ -121,6 +122,7 @@ export function App() {
           <Route path="network" element={demoMode ? <Network /> : <ApiNetwork />} />
           {!demoMode && <>
             <Route path="management" element={<OrganizationManagement />} />
+            <Route path="management/identity" element={<IdentityManagement />} />
             <Route path="network/pipelines/:pipelineId" element={<ApiPipelineInformation />} />
             <Route path="network/pipelines/:pipelineId/alarms" element={<ApiPipelineInformation tab="alarms" />} />
             <Route path="network/pipelines/:pipelineId/elevation" element={<ApiPipelineInformation tab="elevation" />} />

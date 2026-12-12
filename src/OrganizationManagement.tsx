@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { useOutletContext } from 'react-router';
+import { Link, useOutletContext } from 'react-router';
 
 import type { Language, Message, Translate } from './i18n';
 import { IdentityApiError, type ApiCommand } from './identityApi';
@@ -62,6 +62,7 @@ export function OrganizationManagement() {
   const profile = useScopedRead(readWorkspace, 'organization-profile', '/me/profile', profileDecoder);
   return <section className="org-management">
     <h1>{t('management')}</h1>
+    <Link to="/management/identity">{t("idIdentity")}</Link>
     <Status state={profile} t={t} />
     {profile.failure && <button onClick={profile.retry}>{t('retry')}</button>}
     {profile.value && (profile.value.userTypeCode === 'HUMAN' && read && send
