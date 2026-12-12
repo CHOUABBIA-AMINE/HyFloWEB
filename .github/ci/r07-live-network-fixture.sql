@@ -40,14 +40,14 @@ INSERT INTO T_10_03_07 (F_03, F_04, F_05) VALUES ('R07 station point', 34.015, 2
 SET @station_location = LAST_INSERT_ID();
 INSERT INTO T_10_03_07 (F_03, F_04, F_05) VALUES ('R07 outlet point', 34.05, 2.077);
 SET @outlet_location = LAST_INSERT_ID();
-INSERT INTO T_30_02_04 (F_01, F_02, F_08, F_09, F_12, F_13)
-    VALUES ('R07_STATION', 'R07 station', @station_location, @company, @station_type, @asset_status);
+INSERT INTO T_30_02_04 (F_01, F_02, F_08, F_09, F_12, F_13, A_01)
+    VALUES ('R07_STATION', 'R07 station', @station_location, @company, @station_type, @asset_status, 0);
 SET @station = LAST_INSERT_ID();
-INSERT INTO T_30_02_04 (F_01, F_02, F_08, F_09, F_12, F_13)
-    VALUES ('R07_OUTLET', 'R07 outlet', @outlet_location, @company, @terminal_type, @asset_status);
+INSERT INTO T_30_02_04 (F_01, F_02, F_08, F_09, F_12, F_13, A_01)
+    VALUES ('R07_OUTLET', 'R07 outlet', @outlet_location, @company, @terminal_type, @asset_status, 0);
 SET @outlet = LAST_INSERT_ID();
-INSERT INTO T_30_02_04 (F_01, F_02, F_09, F_12, F_13)
-    VALUES ('R07_NO_LOCATION', 'R07 terminal without location', @company, @terminal_type, @asset_status);
+INSERT INTO T_30_02_04 (F_01, F_02, F_09, F_12, F_13, A_01)
+    VALUES ('R07_NO_LOCATION', 'R07 terminal without location', @company, @terminal_type, @asset_status, 0);
 SET @unlocated = LAST_INSERT_ID();
 
 INSERT INTO T_30_01_07 (F_01, F_02, F_03, F_05, F_18, F_19, F_20, F_21, F_22, F_23)

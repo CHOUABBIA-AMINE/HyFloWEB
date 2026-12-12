@@ -667,3 +667,8 @@ tbody th { font-weight: 600; }
 .parties .org-fields :is(select, input:not([type=checkbox])) { inline-size: 100%; min-inline-size: 0; }
 .parties form:has([aria-busy=true]) button:not([type=button]) { opacity: .55; pointer-events: none; }
 .parties h2 { overflow-wrap: anywhere; }
+
+/* Facility forms reuse the existing management layout. */
+.facility-management .org-values dd { overflow-wrap: anywhere; }
+.facility-management .org-selector { min-width: 0; }
+.facility-management .org-selector select { max-width: 100%; }

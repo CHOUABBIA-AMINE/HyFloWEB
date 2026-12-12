@@ -1,3 +1,4 @@
+import { FacilityManagement } from './FacilityManagement';
 import { PartyManagement } from './PartyManagement';
 import { IdentityManagement } from './IdentityManagement';
 import { Component, useEffect, useState, type ReactNode } from 'react';
@@ -124,6 +125,7 @@ export function App() {
           {!demoMode && <>
             <Route path="management" element={<OrganizationManagement />} />
             <Route path="management/parties" element={<PartyManagement />} />
+            <Route path="management/facilities" element={<FacilityManagement />} />
             <Route path="management/identity" element={<IdentityManagement />} />
             <Route path="network/pipelines/:pipelineId" element={<ApiPipelineInformation />} />
             <Route path="network/pipelines/:pipelineId/alarms" element={<ApiPipelineInformation tab="alarms" />} />

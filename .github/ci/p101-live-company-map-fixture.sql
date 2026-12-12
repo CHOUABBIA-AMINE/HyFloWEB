@@ -2,8 +2,8 @@
 START TRANSACTION;
 SET @alpha = (SELECT F_00 FROM T_30_01_06 WHERE F_01 = 'R07_ALPHA');
 -- Reuse the station's owner, location, type and status for a system-only facility.
-INSERT INTO T_30_02_04 (F_01, F_02, F_08, F_09, F_12, F_13)
-    SELECT 'P101_SYSTEM_ONLY', 'P101 system-only facility', F_08, F_09, F_12, F_13
+INSERT INTO T_30_02_04 (F_01, F_02, F_08, F_09, F_12, F_13, A_01)
+    SELECT 'P101_SYSTEM_ONLY', 'P101 system-only facility', F_08, F_09, F_12, F_13, 0
     FROM T_30_02_04 WHERE F_01 = 'R07_STATION';
 SET @system_only = LAST_INSERT_ID();
 INSERT INTO T_30_01_13 (F_01, F_02) VALUES (@system_only, @alpha);
@@ -31,14 +31,14 @@ SET @district = LAST_INSERT_ID();
 INSERT INTO T_10_03_06 (F_01, F_03, F_04, F_05, F_07) VALUES
     ('P104D_CITY', 'Ville synthétique', 'Synthetic city', TRUE, @district);
 -- Two additional connected facilities without locations: exercise grouping without altering map fit.
-INSERT INTO T_30_02_04 (F_01, F_02, F_09, F_12, F_13)
+INSERT INTO T_30_02_04 (F_01, F_02, F_09, F_12, F_13, A_01)
     SELECT 'P104D_PRODUCTION', 'Synthetic production site', F_09,
-        (SELECT F_00 FROM T_30_02_01 WHERE F_01 = 'P104D_PROD'), F_13
+        (SELECT F_00 FROM T_30_02_01 WHERE F_01 = 'P104D_PROD'), F_13, 0
     FROM T_30_02_04 WHERE F_01 = 'R07_STATION';
 SET @production = LAST_INSERT_ID();
-INSERT INTO T_30_02_04 (F_01, F_02, F_09, F_12, F_13)
+INSERT INTO T_30_02_04 (F_01, F_02, F_09, F_12, F_13, A_01)
     SELECT 'P104D_STATION', 'Synthetic other station', F_09,
-        (SELECT F_00 FROM T_30_02_01 WHERE F_01 = 'P104D_OTHER_STATION'), F_13
+        (SELECT F_00 FROM T_30_02_01 WHERE F_01 = 'P104D_OTHER_STATION'), F_13, 0
     FROM T_30_02_04 WHERE F_01 = 'R07_STATION';
 SET @other_station = LAST_INSERT_ID();
 INSERT INTO T_30_01_10 (F_01, F_02, F_03) VALUES ('P104D_PROD_NODE', 'Synthetic production node', @production);

@@ -1125,3 +1125,285 @@ test('Party appointment is independent and denied or uncertain commands never re
   await expect(page.getByText(/Example works/)).toHaveCount(0);
   expect(writes).toBe(4);
 });
+
+
+const facilityRef = (id: string, code = 'CAT' + id, label = 'Facility choice ' + id) => ({
+  id, code, label, active: true, countryId: null, categoryId: null, categoryCode: null, categoryLabel: null, station: null, markerKind: null,
+});
+const facilityId = '9007199254740993';
+const facilitySourceId = '9007199254740994';
+const facilityPoint = {
+  locationId: '31', nameAr: null, nameFr: null, nameEn: 'Recorded point', latitudeDeg: 34.125, longitudeDeg: 2.125,
+  elevationM: 125, localityId: null,
+};
+const facilityRecord = {
+  facilityId, code: 'FAC_ONE', name: 'Synthetic facility', version: '9007199254740993',
+  facilityType: facilityRef('1'), assetStatus: facilityRef('1'), locationId: null as string | null,
+  decommissioningDate: null as string | null, retirementDate: null as string | null,
+  nominalCapacity: null as string | null, capacityUnitCode: 'CUBIC_METRE_PER_HOUR',
+  installationDate: null as string | null, commissioningDate: null as string | null,
+  ownerOrganizationUnitId: '1', ownerLabel: 'Owner one', managerOrganizationUnitId: null as string | null,
+  managerLabel: null, supplierPartyId: null as string | null, supplierLabel: null,
+  parentFacilityId: null as string | null, parentLabel: null, location: null as typeof facilityPoint | null,
+};
+const facilityPage = (items: unknown[], nextAfterId: string | null = null) => ({ items, nextAfterId });
+
+test('Core facilities use lossless scoped records and explicit versioned commands @p10606', async ({ page }) => {
+  await mockManagementIdentity(page);
+  await page.route(api + '/me/permissions*', route => route.fulfill({ json: { companyId: 1, permissionCodes: ['facility.read', 'facility.manage'] } }));
+  let row = { ...facilityRecord };
+  const other = { ...facilityRecord, facilityId: facilitySourceId, code: 'FAC_SOURCE', name: 'Source facility', locationId: '31', location: facilityPoint };
+  let product: Record<string, unknown> | null = null;
+  let party: Record<string, unknown> | null = null;
+  const writes: { method: string; path: string; body: Record<string, unknown> }[] = [];
+  let bad = '';
+  let locale = 'en';
+  await page.route(api + '/facilities**', async route => {
+    const req = route.request();
+    const url = new URL(req.url());
+    expect(url.searchParams.get('companyId')).toBe('1');
+    const path = url.pathname.split('/facilities')[1];
+    const method = req.method();
+    const reply = (json: unknown, status = 200) => route.fulfill({ json, status });
+    if (method !== 'GET') {
+      const body = req.postDataJSON();
+      expect(body.reason).toBe('Synthetic correction');
+      if (path) expect(body.expectedVersion).toBe(row.version);
+      writes.push({ method, path, body });
+      const { reason, expectedVersion, ...change } = body;
+      if (path.endsWith('/products') || path.endsWith('/parties')) {
+        const association = { associationId: '51', facilityId, ...(path.endsWith('/products')
+          ? { product: facilityRef(body.productId) } : { party: facilityRef(body.partyId), partyRole: facilityRef(body.partyRoleId) }) };
+        if (path.endsWith('/products')) product = association; else party = association;
+      } else if (path.endsWith('/unlink')) {
+        if (path.includes('/products/')) product = null; else party = null;
+      } else if (path.endsWith('/location')) {
+        const replacement = body.mode === 'CLEAR' ? null : body.mode === 'ASSIGN' ? facilityPoint :
+          { ...facilityPoint, ...body.replacement, locationId: '32' };
+        row = { ...row, location: replacement, locationId: replacement?.locationId ?? null };
+      } else {
+        row = { ...row, ...change, ...(change.facilityTypeId ? { facilityType: facilityRef(change.facilityTypeId) } : {}),
+          ...(change.assetStatusId ? { assetStatus: facilityRef(change.assetStatusId) } : {}) };
+      }
+      row.version = path ? String(BigInt(row.version) + 1n) : '0';
+      // Deliberately keep a large version for the first recorded edit below.
+      if (!path) row.version = '9007199254740993';
+      const link = /\/(products|parties)(\/51\/unlink)?$/.test(path);
+      return reply({ facilityId, version: row.version, associationId: link ? '51' : null },
+        method === 'PUT' || path.endsWith('/unlink') ? 200 : 201);
+    }
+    if (path.startsWith('/lookups/')) {
+      const kind = path.split('/')[2];
+      expect(req.headers()['accept-language']).toBe(locale);
+      return reply(facilityPage(['1', '2'].map(id => ({ ...facilityRef(id), countryId: kind === 'localities' ? '1' : null }))));
+    }
+    if (path === '') {
+      if (bad === 'numeric') return reply(facilityPage([{ ...row, facilityId: 9007199254740992 }]));
+      if (bad === 'cursor') return reply(facilityPage([row], facilitySourceId));
+      if (url.searchParams.get('afterId') === facilityId) {
+        expect(url.searchParams.get('search')).toBe('FAC_%');
+        return reply(facilityPage([other]));
+      }
+      if (url.searchParams.has('search')) return reply(facilityPage([row], facilityId));
+      return reply(facilityPage([row, other]));
+    }
+    if (path === '/' + facilitySourceId) return reply(other);
+    if (path === '/' + facilityId) return reply(row);
+    const association = path.endsWith('/products') ? product : party;
+    return reply(facilityPage(association ? [bad === 'parent' ? { ...association, facilityId: facilitySourceId } : association] : []));
+  });
+  await page.goto('/management/facilities');
+  await signIn(page);
+  const click = (name: string) => page.getByRole('button', { name, exact: true }).click();
+  await page.getByLabel('Search', { exact: true }).fill(' FAC_% ');
+  await click('Search');
+  await click('Next page');
+  await expect(page.getByRole('button', { name: /FAC_SOURCE/ })).toBeVisible();
+  await click('First page');
+  async function save(title: string, method: string, path: string, fields: Record<string, string>, expected: object) {
+    const form = page.getByRole('form', { name: title, exact: true });
+    for (const [key, value] of Object.entries(fields)) {
+      const control = form.locator('[name=' + key + ']');
+      if (await control.evaluate(el => el.tagName === 'SELECT')) {
+        await expect(control.locator('option[value="' + value + '"]')).toHaveCount(1);
+        await control.selectOption(value);
+      } else await control.fill(value);
+    }
+    await expect(form.locator('[aria-busy=true]')).toHaveCount(0);
+    await form.getByLabel('Confirm this change').check();
+    const version = row.version;
+    await submitManagement(page, title);
+    await expect(form).toHaveCount(0);
+    await expect(page.getByText('Server confirmed the action.')).toBeVisible();
+    expect(writes.at(-1)).toEqual({ method, path, body: { ...expected, reason: 'Synthetic correction',
+      ...(path ? { expectedVersion: version } : {}) } });
+  }
+  locale = 'fr';
+  await page.getByRole('combobox', { name: 'Language', exact: true }).selectOption('fr');
+  await expect(page.getByRole('heading', { name: 'Installations principales' })).toBeVisible();
+  locale = 'en';
+  await page.locator('.language-picker select').selectOption('en');
+  await click('Create');
+  const initialProfile = { name: 'Created facility', nominalCapacity: '123.456', installationDate: null, commissioningDate: null,
+    managerOrganizationUnitId: null, supplierPartyId: '2', facilityTypeId: '1' };
+  await save('Create', 'POST', '', { code: 'FAC_CREATED', name: 'Created facility', nominalCapacity: '123.456',
+    ownerOrganizationUnitId: '1', assetStatusId: '1', facilityTypeId: '1', supplierPartyId: '2' },
+    { ...initialProfile, code: 'FAC_CREATED', ownerOrganizationUnitId: '1', assetStatusId: '1', parentFacilityId: null });
+  const base = '/' + facilityId;
+  await click('Amend');
+  await save('Amend', 'PUT', base + '/profile', { name: 'Revised facility', facilityTypeId: '2' },
+    { ...initialProfile, name: 'Revised facility', facilityTypeId: '2' });
+  await click('Correct ownership');
+  await save('Correct ownership', 'PUT', base + '/ownership', { ownerOrganizationUnitId: '2' }, { ownerOrganizationUnitId: '2' });
+  await click('Change status');
+  await save('Change status', 'PUT', base + '/status', { assetStatusId: '2' }, { assetStatusId: '2' });
+  await click('Change parent facility');
+  await save('Change parent facility', 'PUT', base + '/parent', { parentFacilityId: facilitySourceId }, { parentFacilityId: facilitySourceId });
+  await click('Change location');
+  await save('Change location', 'PUT', base + '/location', { mode: 'ASSIGN', sourceFacilityId: facilitySourceId },
+    { mode: 'ASSIGN', sourceFacilityId: facilitySourceId, locationId: '31' });
+  await click('Change location');
+  await save('Change location', 'PUT', base + '/location', { latitudeDeg: '35.125', longitudeDeg: '3.125', nameEn: 'New point' },
+    { mode: 'REPLACE', replacement: { nameAr: null, nameFr: null, nameEn: 'New point', latitudeDeg: 35.125, longitudeDeg: 3.125, elevationM: 125, localityId: null } });
+  await click('Change location');
+  await save('Change location', 'PUT', base + '/location', { mode: 'CLEAR' }, { mode: 'CLEAR' });
+  await click('Products');
+  await click('Link product');
+  await save('Link product', 'POST', base + '/products', { productId: '1' }, { productId: '1' });
+  await click('Unlink');
+  await save('Unlink', 'POST', base + '/products/51/unlink', {}, {});
+  await click('External counterparties');
+  await click('Link counterparty');
+  await save('Link counterparty', 'POST', base + '/parties', { partyId: '1', partyRoleId: '2' }, { partyId: '1', partyRoleId: '2' });
+  await click('Unlink');
+  await save('Unlink', 'POST', base + '/parties/51/unlink', {}, {});
+  expect(row.supplierPartyId).toBe('2');
+  await click('Record lifecycle dates');
+  await save('Record lifecycle dates', 'PUT', base + '/lifecycle', { decommissioningDate: '2025-01-01', retirementDate: '2025-02-01' },
+    { decommissioningDate: '2025-01-01', retirementDate: '2025-02-01' });
+  await expect(page.getByRole('button', { name: /delete/i })).toHaveCount(0);
+  product = { associationId: '51', facilityId, product: facilityRef('1') };
+  bad = 'parent';
+  await click('Products');
+  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Revised facility/ })).toHaveCount(0);
+  for (const variant of ['numeric', 'cursor']) {
+    bad = variant;
+    await click('Refresh access and records');
+    await expect(page.getByRole('alert')).toBeVisible();
+    await expect(page.getByRole('button', { name: /FAC_CREATED/ })).toHaveCount(0);
+  }
+});
+
+test('Facility appointment and independent permissions fail closed without replay @p10606', async ({ page }) => {
+  await mockManagementIdentity(page);
+  let permissions = ['facility.manage'];
+  let facilityReads = 0;
+  let writes = 0;
+  let appointmentCount = 0;
+  let fail = 409;
+  let revoked = false;
+  let delayProduct = false;
+  let releaseProduct!: () => void;
+  const late = new Promise<void>(resolve => { releaseProduct = resolve; });
+  const grant = (id: number, roleId: number, roleCode: string) => ({
+    id, roleId, userId: 10, roleCode, companyId: 1, scopeType: 'GLOBAL', validFrom: '2026-01-01T00:00:00Z',
+    validTo: null, revokedAt: null, revokedBy: null, grantedBy: 8, reason: 'Synthetic correction',
+  });
+  const pair = { readGrant: grant(21, 4, 'FAC_READ'), manageGrant: grant(22, 5, 'FAC_MANAGE') };
+  await page.route(/\/hyflo\/api\/v1\/(?:me\/permissions|platform\/roles|identity\/users|facilities)/, async route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const path = url.pathname.split('/v1')[1];
+    if (path === '/me/permissions') return route.fulfill({ json: { companyId: 1, permissionCodes: permissions } });
+    if (path === '/identity/users') return route.fulfill({ json: [
+      { id: 10, companyId: 1, username: 'facility.target', userTypeCode: 'HUMAN', userStatusCode: 'ACTIVE' },
+    ] });
+    if (path === '/platform/roles') return route.fulfill({ json: [3, 4, 5].map(id => ({
+      id, code: id === 4 ? 'FAC_READ' : id === 5 ? 'FAC_MANAGE' : 'MIXED', displayName: 'Role ' + id, enabled: true, platformRole: false,
+    })) });
+    if (path.endsWith('/permissions')) {
+      const codes = path.includes('/3/') ? ['facility.read', 'facility.manage'] : path.includes('/4/') ? ['facility.read'] : ['facility.manage'];
+      return route.fulfill({ json: codes.map((code, index) => ({ id: index + 1, code, supported: true, platformPermission: false })) });
+    }
+    if (path.endsWith('/facility-manager-initialize')) {
+      appointmentCount++;
+      expect(url.searchParams.get('companyId')).toBe('1');
+      expect(request.postDataJSON()).toEqual({ readRoleId: 4, manageRoleId: 5, reason: 'Synthetic correction' });
+      return route.fulfill({ status: 201, json: pair });
+    }
+    if (path.endsWith('/role-grants')) return route.fulfill({ json: url.searchParams.get('afterId') === '20' ? [pair.readGrant, pair.manageGrant] : [pair.manageGrant] });
+    if (path.startsWith('/facilities')) {
+      expect(url.searchParams.get('companyId')).toBe('1');
+      if (request.method() !== 'GET') {
+        writes++;
+        return route.fulfill({ status: fail, json: { facilityId: '1', private: 'Protected response' } });
+      }
+      facilityReads++;
+      if (revoked) return route.fulfill({ status: 403, json: { private: 'Protected response' } });
+      if (path.includes('/lookups/')) return route.fulfill({ json: facilityPage([facilityRef('1'), facilityRef('2')]) });
+      if (path.endsWith('/products') && delayProduct) {
+        await late;
+        return route.fulfill({ status: 403 }).catch(() => undefined);
+      }
+      if (path.endsWith('/products') || path.endsWith('/parties')) return route.fulfill({ json: facilityPage([]) });
+      return route.fulfill({ json: path === '/facilities' ? facilityPage([facilityRecord]) : facilityRecord });
+    }
+    return route.fulfill({ status: 403 });
+  });
+  await page.goto('/management');
+  await signIn(page);
+  const click = (name: string) => page.getByRole('button', { name, exact: true }).click();
+  await click('First manager appointments');
+  await click('First facility manager');
+  await page.getByLabel('Named account').selectOption('10');
+  await page.getByLabel('Prepared read role').selectOption('3');
+  await page.getByLabel('Prepared manage role').selectOption('5');
+  await expect(page.getByRole('checkbox')).toHaveCount(0);
+  await page.getByLabel('Prepared read role').selectOption('5');
+  await expect(page.getByRole('checkbox')).toHaveCount(0);
+  await page.getByLabel('Prepared read role').selectOption('4');
+  await page.getByRole('checkbox', { name: /facility.target.*FAC_READ.*FAC_MANAGE/ }).check();
+  await submitManagement(page, 'First manager appointments');
+  await expect(page.getByText(/FAC_READ · #21 \/ FAC_MANAGE · #22/)).toBeVisible();
+  expect(appointmentCount).toBe(1);
+  await page.getByRole('link', { name: 'Core facilities' }).click();
+  await expect(page.getByRole('alert')).toContainText('This data is unavailable to your account.');
+  expect(facilityReads).toBe(0);
+  permissions = ['facility.read'];
+  await click('Refresh access and records');
+  await click('FAC_ONE · Synthetic facility');
+  await expect(page.getByRole('button', { name: 'Amend', exact: true })).toHaveCount(0);
+  permissions.push('facility.manage');
+  for (const [index, status] of [409, 503, 200, 403].entries()) {
+    fail = status;
+    await click('Refresh access and records');
+    await click('FAC_ONE · Synthetic facility');
+    await click('Change status');
+    const form = page.getByRole('form', { name: 'Change status' });
+    await form.locator('[name=assetStatusId]').selectOption('2');
+    await expect(form.locator('[aria-busy=true]')).toHaveCount(0);
+    await form.getByLabel('Confirm this change').check();
+    await submitManagement(page, 'Change status');
+    await expect(page.getByRole('alert')).toBeVisible();
+    expect(writes).toBe(index + 1);
+    await expect(page.getByText('Protected response')).toHaveCount(0);
+    if (status !== 409) await expect(page.getByRole('heading', { name: /Synthetic facility/ })).toHaveCount(0);
+  }
+  await click('Refresh access and records');
+  await click('FAC_ONE · Synthetic facility');
+  delayProduct = true;
+  const pending = page.waitForRequest(request => request.url().includes('/facilities/' + facilityId + '/products'));
+  await click('Products');
+  await pending;
+  await click('External counterparties');
+  await expect(page.getByText('No records on this page.')).toBeVisible();
+  releaseProduct();
+  await expect(page.getByRole('heading', { name: /Synthetic facility/ })).toBeVisible();
+  delayProduct = false;
+  revoked = true;
+  await click('Products');
+  await expect(page.getByText('This data is unavailable to your account.')).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Synthetic facility/ })).toHaveCount(0);
+  expect(writes).toBe(4);
+});

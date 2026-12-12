@@ -1628,3 +1628,275 @@ test('Shared party appointment, maintenance and same-session revocation @p10605'
     await context.close();
   }
 });
+
+
+test('Core facility management with independent grants and recorded map readback @p10606', async ({ page, browser, baseURL }) => {
+  const password = process.env.HYFLO_FACILITY_PASSWORD;
+  if (!password) throw new Error('Use the isolated Facility runner');
+  const root = '/facilities';
+  const reason = 'Synthetic Facility verification';
+  await page.goto('/management');
+  const profile = responseFor(page, '/me/profile', 'GET');
+  await signIn(page, smokePassword());
+  const actor = await profile;
+  const { companyId, userId } = await actor.json();
+  const admin = (await actor.request().allHeaders()).authorization;
+  const scope = '?companyId=' + companyId;
+  const scoped = (path: string) => path + scope;
+  async function call(path: string, status: number, data?: object, auth = admin, method = data ? 'POST' : 'GET') {
+    const response = await page.request.fetch(identityPath + path, { headers: { Authorization: auth }, method, data });
+    expect(response.status(), path).toBe(status);
+    if (status < 300 && status !== 204) return response.json();
+  }
+  const docs = await (await page.request.get('/hyflo/api/api-docs', { headers: { Authorization: admin } })).json();
+  expect(JSON.stringify(docs.paths['/v1/facilities'].get.responses['200'])).toContain('FacilityPage');
+  for (const [path, method, status, request, response] of [
+    [root, 'post', '201', 'FacilityCreate', 'CommandResult'],
+    [root + '/{facilityId}/profile', 'put', '200', 'FacilityProfile', 'CommandResult'],
+    [root + '/{facilityId}/ownership', 'put', '200', 'FacilityOwnership', 'CommandResult'],
+    [root + '/{facilityId}/status', 'put', '200', 'FacilityStatus', 'CommandResult'],
+    [root + '/{facilityId}/location', 'put', '200', 'FacilityLocation', 'CommandResult'],
+    [root + '/{facilityId}/products/{associationId}/unlink', 'post', '200', 'FacilityUnlink', 'CommandResult'],
+    ['/identity/users/{userId}/role-grants/facility-manager-initialize', 'post', '201', 'InitializeFacilityManagerRequest', 'FacilityManagerAppointmentResponse'],
+  ]) {
+    const operation = docs.paths['/v1' + path][method];
+    expect(operation.requestBody.content['application/json'].schema.$ref).toBe('#/components/schemas/' + request);
+    expect(JSON.stringify(operation.responses[status].content)).toContain('#/components/schemas/' + response + '"');
+  }
+  await call(scoped(root), 403);
+  async function prepare(username: string) {
+    const user = await call(scoped('/identity/users'), 201, { username, email: username + '@example.invalid', userTypeCode: 'HUMAN', reason });
+    const base = '/identity/users/' + user.id;
+    await call(scoped(base + '/credential/initialize'), 204, { password, reason });
+    await call(scoped(base + '/activate'), 200, { reason });
+    return base;
+  }
+  const manager = await prepare('facility-manager');
+  const reader = await prepare('facility-reader');
+  const writer = await prepare('facility-writer');
+  const catalog = await call('/platform/permissions', 200);
+  async function role(code: string, key: string) {
+    const created = await call('/platform/roles', 201, { code, displayName: code, platformRole: false, reason });
+    const permission = catalog.find((p: { code: string }) => p.code === key);
+    expect(permission).toMatchObject({ supported: true, platformPermission: false });
+    await call('/platform/roles/' + created.id + '/permissions/' + permission.id + '/associate', 204, { reason });
+    return created.id;
+  }
+  const readRole = await role('P10606_READ', 'facility.read');
+  const manageRole = await role('P10606_MANAGE', 'facility.manage');
+  const held = await call(scoped('/identity/users/' + userId + '/role-grants'), 200);
+  const identity = held.find((g: { roleCode: string }) => g.roleCode === 'IDENTITY_ADMIN');
+  expect(identity).toBeDefined();
+  const expiry = new Date(Date.now() + 3600000).toISOString().slice(0, 19) + 'Z';
+  const end = new Date(Date.now() + 1800000).toISOString().slice(0, 19) + 'Z';
+  const button = (target: Page, name: string) => target.getByRole('button', { name, exact: true });
+  await button(page, 'First manager appointments').click();
+  await button(page, 'First facility manager').click();
+  const appointment = page.getByRole('form', { name: 'First manager appointments' });
+  await appointment.getByLabel('Named account').selectOption(manager.split('/').at(-1)!);
+  await appointment.getByLabel('Prepared read role').selectOption(String(readRole));
+  await appointment.getByLabel('Prepared manage role').selectOption(String(manageRole));
+  await appointment.getByRole('checkbox', { name: /facility-manager.*P10606_READ.*P10606_MANAGE/ }).check();
+  await appointment.getByLabel('Reason').fill(reason);
+  const appointed = responseFor(page, manager + '/role-grants/facility-manager-initialize');
+  await button(page, 'Submit').click();
+  const response = await appointed;
+  expect(response.status()).toBe(201);
+  const grants = await response.json();
+  expect(grants.readGrant).toMatchObject({ roleId: readRole, companyId, scopeType: 'GLOBAL', validTo: null, revokedAt: null });
+  expect(grants.manageGrant).toMatchObject({ roleId: manageRole, companyId, scopeType: 'GLOBAL', validTo: null, revokedAt: null });
+  expect(grants.readGrant.id).not.toBe(grants.manageGrant.id);
+  await expect(page.getByText('Server confirmed the action.', { exact: false })).toBeVisible();
+
+  const temporary = await call(scoped(manager + '/role-grants'), 201, { roleId: identity.roleId, validTo: expiry, reason });
+  const context = await browser.newContext({ baseURL });
+  try {
+    const target = await context.newPage();
+    await target.goto('/management/facilities');
+    await target.getByLabel('Username').fill('facility-manager');
+    try { await target.getByLabel('Password', { exact: true }).fill(password); }
+    catch { throw new Error('Could not enter the disposable manager credential'); }
+    const admitted = responseFor(target, root, 'GET');
+    await button(target, 'Sign in').click();
+    const list = await admitted;
+    expect(list.status()).toBe(200);
+    const bearer = (await list.request().allHeaders()).authorization;
+    async function login(username: string) {
+      const result = await page.request.post(identityPath + '/auth/login', { data: { username, password } });
+      expect(result.status()).toBe(200);
+      return 'Bearer ' + (await result.json()).accessToken;
+    }
+    const readerAuth = await login('facility-reader');
+    const writerAuth = await login('facility-writer');
+    await call(scoped(root), 403, undefined, readerAuth);
+    const readerGrant = await call(scoped(reader + '/role-grants'), 201, { roleId: readRole, validTo: end, reason }, bearer);
+    await call(scoped(writer + '/role-grants'), 201, { roleId: manageRole, validTo: end, reason }, bearer);
+    await call(scoped(manager + '/role-grants/' + temporary.id + '/revoke'), 204, { reason });
+    await call(scoped(root), 200, undefined, readerAuth);
+    await call(scoped(root), 403, undefined, writerAuth);
+    async function lookup(kind: string, code: string) {
+      const rows = await call(scoped(root + '/lookups/' + kind), 200, undefined, bearer);
+      const row = rows.items.find((item: { code: string }) => item.code === code);
+      expect(row, kind + ':' + code).toBeDefined();
+      return String(row.id);
+    }
+    const type = await lookup('facility-types', 'STATION');
+    const terminal = await lookup('facility-types', 'TERMINAL');
+    const status = await lookup('asset-statuses', 'R07_IN_SERVICE');
+    const reviewed = await lookup('asset-statuses', 'P10606_REVIEWED');
+    const unit = await lookup('owners', 'P106_LIVE_UNIT');
+    const product = await lookup('products', 'P10606_PRODUCT');
+    const supplier = await lookup('parties', 'P10605_SAMPLE');
+    const partyRole = await lookup('party-roles', 'P10605_BUY');
+    const records = await call(scoped(root) + '&search=R07_', 200, undefined, bearer);
+    const station = records.items.find((item: { code: string }) => item.code === 'R07_STATION');
+    const outlet = records.items.find((item: { code: string }) => item.code === 'R07_OUTLET');
+    expect(station).toBeDefined(); expect(outlet).toBeDefined();
+    const stationPath = root + '/' + station.facilityId;
+    const stationBefore = await call(scoped(stationPath), 200, undefined, bearer);
+    expect(stationBefore.locationId).not.toBeNull();
+    const click = (name: string) => button(target, name).click();
+    const form = target.locator('form.org-command');
+    const fill = (name: string, value: string) => form.locator('[name=' + name + ']').fill(value);
+    const choose = (name: string, value: string) => form.locator('[name=' + name + ']').selectOption(value);
+    async function save(path: string, status = 200, method = 'PUT') {
+      await expect(form.locator('[aria-busy=true]')).toHaveCount(0);
+      await fill('reason', reason);
+      await form.getByLabel('Confirm this change').check();
+      const result = responseFor(target, path, method);
+      await click('Submit');
+      const reply = await result;
+      expect(reply.status(), path).toBe(status);
+      await expect(form).toHaveCount(0);
+      await expect(target.getByText('Server confirmed the action.')).toBeVisible();
+      return reply.json();
+    }
+    const select = async (code: string, label: string) => {
+      await target.getByLabel('Search', { exact: true }).fill(code);
+      await click('Search');
+      await click(code + ' · ' + label);
+    };
+    await click('Create');
+    await fill('code', 'P10606_SAMPLE');
+    await fill('name', 'Synthetic isolated facility');
+    await fill('nominalCapacity', '123.456');
+    await choose('ownerOrganizationUnitId', String(companyId));
+    await choose('facilityTypeId', type);
+    await choose('assetStatusId', status);
+    await choose('supplierPartyId', supplier);
+    const created = await save(root, 201, 'POST');
+    const row = root + '/' + created.facilityId;
+    await expect(target.getByRole('heading', { name: /Synthetic isolated facility/ })).toBeVisible();
+    const forbiddenCreate = { code: 'P10606_DENIED', name: 'Denied', ownerOrganizationUnitId: String(companyId),
+      facilityTypeId: type, assetStatusId: status, reason };
+    await call(scoped(root), 403, forbiddenCreate, readerAuth);
+    await click('Amend');
+    await fill('name', 'Revised isolated facility');
+    await choose('facilityTypeId', terminal);
+    await save(row + '/profile');
+    await click('Correct ownership');
+    await choose('ownerOrganizationUnitId', unit);
+    await save(row + '/ownership');
+    await click('Change status');
+    await choose('assetStatusId', reviewed);
+    await save(row + '/status');
+    await click('Change parent facility');
+    await choose('parentFacilityId', outlet.facilityId);
+    await save(row + '/parent');
+    await click('Change location');
+    await choose('mode', 'ASSIGN');
+    await choose('sourceFacilityId', station.facilityId);
+    await save(row + '/location');
+    const assigned = await call(scoped(row), 200, undefined, bearer);
+    expect(assigned.locationId).toBe(stationBefore.locationId);
+    expect(assigned).toMatchObject({ ownerOrganizationUnitId: unit, assetStatus: { id: reviewed }, parentFacilityId: outlet.facilityId });
+    await click('Change location');
+    await fill('latitudeDeg', '35.125');
+    await fill('longitudeDeg', '3.125');
+    await fill('nameEn', 'Replacement point');
+    await save(row + '/location');
+    const replaced = await call(scoped(row), 200, undefined, bearer);
+    expect(replaced.locationId).not.toBe(assigned.locationId);
+    expect(replaced.location).toMatchObject({ latitudeDeg: 35.125, longitudeDeg: 3.125 });
+    expect((await call(scoped(stationPath), 200, undefined, bearer)).location).toEqual(stationBefore.location);
+    await call(scoped(row + '/location'), 409, { mode: 'CLEAR', expectedVersion: assigned.version, reason }, bearer, 'PUT');
+    await click('Change location');
+    await choose('mode', 'CLEAR');
+    await save(row + '/location');
+    expect((await call(scoped(row), 200, undefined, bearer)).locationId).toBeNull();
+    await click('External counterparties');
+    await click('Link counterparty');
+    await choose('partyId', supplier);
+    await choose('partyRoleId', partyRole);
+    const association = await save(row + '/parties', 201, 'POST');
+    await expect(target.locator('.org-records')).toContainText('P10605_SAMPLE');
+    await click('Unlink');
+    await save(row + '/parties/' + association.associationId + '/unlink', 200, 'POST');
+    expect((await call(scoped(row), 200, undefined, bearer)).supplierPartyId).toBe(supplier);
+    await click('All facilities');
+    await select('R07_STATION', station.name);
+    await click('Amend');
+    await fill('name', 'P10606 revised station');
+    await choose('facilityTypeId', terminal);
+    await save(stationPath + '/profile');
+    await click('Change location');
+    await fill('latitudeDeg', '34.125');
+    await fill('longitudeDeg', '2.125');
+    await save(stationPath + '/location');
+    await click('Products');
+    await click('Link product');
+    await choose('productId', product);
+    const linked = await save(stationPath + '/products', 201, 'POST');
+    await expect(target.locator('.org-records')).toContainText('P10606_PRODUCT');
+    const map = await call('/network/map/facilities?language=en', 200);
+    expect(map.items.find((item: { assetId: string }) => item.assetId === 'facility:' + station.facilityId)).toMatchObject({
+      label: 'P10606 revised station', facilityTypeCode: 'TERMINAL', productCodes: expect.arrayContaining(['P10606_PRODUCT']),
+      location: { latitudeDeg: 34.125, longitudeDeg: 2.125 },
+    });
+    expect(map.items.some((item: { assetId: string }) => item.assetId === 'facility:' + created.facilityId)).toBe(false);
+    // The preceding GIS revocation case intentionally leaves IDENTITY_ADMIN map-only.
+    // Restore its earlier synthetic network.read association through an independent
+    // authorized catalog actor, not an SQL grant or a Facility authority shortcut.
+    const catalogRole = await call('/platform/roles', 201, {
+      code: 'P10606_NETWORK_CATALOG', displayName: 'Synthetic network catalog restoration', platformRole: true, reason,
+    });
+    for (const key of ['platform-role-permission.associate', 'platform-role-permission.remove']) {
+      const permission = catalog.find((p: { code: string }) => p.code === key);
+      expect(permission).toMatchObject({ supported: true, platformPermission: true });
+      await call('/platform/roles/' + catalogRole.id + '/permissions/' + permission.id + '/associate', 204, { reason });
+    }
+    const catalogGrant = await call(writer + '/platform-role-grants', 201, { roleId: catalogRole.id, reason });
+    const curator = await login('facility-writer');
+    const network = catalog.find((p: { code: string }) => p.code === 'network.read');
+    expect(network).toMatchObject({ supported: true, platformPermission: false });
+    const permissionPath = '/platform/roles/' + identity.roleId + '/permissions/' + network.id;
+    await call(permissionPath + '/associate', 204, { reason }, curator);
+    try {
+      await openPath(page, '/network/assets/facility:' + station.facilityId);
+      await expect(page.getByRole('heading', { name: 'P10606 revised station', exact: true })).toBeVisible();
+      await call('/workspace/network/assets/facility:' + station.facilityId + '?language=en', 200);
+      await call('/workspace/network/assets/facility:' + created.facilityId + '?language=en', 403);
+    } finally {
+      await call(permissionPath + '/remove', 204, { reason }, curator);
+      await call(writer + '/platform-role-grants/' + catalogGrant.id + '/revoke', 204, { reason });
+    }
+    await target.locator('.org-records').getByRole('button', { name: 'Unlink', exact: true }).click();
+    await save(stationPath + '/products/' + linked.associationId + '/unlink', 200, 'POST');
+    await click('Record lifecycle dates');
+    await fill('decommissioningDate', '2025-01-01');
+    await fill('retirementDate', '2025-02-01');
+    await save(stationPath + '/lifecycle');
+    const retiredMap = await call('/network/map/facilities?language=en', 200);
+    expect(retiredMap.items.some((item: { assetId: string }) => item.assetId === 'facility:' + station.facilityId)).toBe(false);
+    await expect(target.getByRole('button', { name: /delete/i })).toHaveCount(0);
+    await call(scoped(reader + '/role-grants/' + readerGrant.id + '/revoke'), 204, { reason });
+    await call(scoped(row), 403, undefined, readerAuth);
+    await call(scoped(manager + '/role-grants/' + grants.readGrant.id + '/revoke'), 204, { reason });
+    await call(scoped(stationPath), 403, undefined, bearer);
+    await click('Refresh access and records');
+    await expect(target.getByText('This data is unavailable to your account.')).toBeVisible();
+    await expect(target.getByRole('heading', { name: /P10606 revised station/ })).toHaveCount(0);
+  } finally {
+    await context.close();
+  }
+});

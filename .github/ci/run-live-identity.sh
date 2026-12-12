@@ -150,7 +150,7 @@ fresh_auth_window() {
   sleep "$delay"
 }
 
-npx --no-install playwright test --config playwright.live.config.ts --grep-invert '@r07|@company|@giscompany|@p101|@p104|@p105|@p10603|@p10604|@p10605'
+npx --no-install playwright test --config playwright.live.config.ts --grep-invert '@r07|@company|@giscompany|@p101|@p104|@p105|@p10603|@p10604|@p10605|@p10606'
 fresh_auth_window 'shared map and system GIS'
 npx --no-install playwright test --config playwright.live.config.ts --grep '@p101-empty'
 
@@ -696,3 +696,16 @@ HYFLO_PARTY_PASSWORD=$(openssl rand -hex 24)
 if [[ ${GITHUB_ACTIONS:-} == true ]]; then printf '::add-mask::%s\n' "$HYFLO_PARTY_PASSWORD"; fi
 npx --no-install playwright test --config playwright.live.config.ts --grep '@p10605'
 unset HYFLO_PARTY_PASSWORD
+
+fresh_auth_window 'P1-06.06 core facilities'
+# Previous isolated map tests remove their temporary products. Add only the
+# synthetic selector rows needed for the final positive status/product changes.
+organization_sql <<'SQL'
+INSERT INTO T_30_02_03 (F_01,F_04,F_05) VALUES ('P10606_REVIEWED','Synthetic reviewed',TRUE);
+INSERT INTO T_10_03_09 (F_01,F_04,F_10) VALUES ('P10606_PRODUCT','Synthetic gas product',TRUE);
+SQL
+export HYFLO_FACILITY_PASSWORD
+HYFLO_FACILITY_PASSWORD=$(openssl rand -hex 24)
+if [[ ${GITHUB_ACTIONS:-} == true ]]; then printf '::add-mask::%s\n' "$HYFLO_FACILITY_PASSWORD"; fi
+npx --no-install playwright test --config playwright.live.config.ts --grep '@p10606'
+unset HYFLO_FACILITY_PASSWORD

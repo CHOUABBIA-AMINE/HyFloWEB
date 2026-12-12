@@ -12,8 +12,8 @@ SET @facility_type = (SELECT F_12 FROM T_30_02_04 WHERE F_00=@station);
 SET @revision = (SELECT F_00 FROM T_30_01_14 WHERE F_07=@system AND F_01=2 AND F_03 IS NOT NULL);
 SET @raised = GREATEST(UTC_TIMESTAMP(6), (SELECT F_03 FROM T_30_01_14 WHERE F_00=@revision));
 
-INSERT INTO T_30_02_04 (F_01,F_02,F_04,F_09,F_12,F_13,F_14)
-VALUES ('P105_CHILD','P1-05 test child',UTC_DATE(),@company,@facility_type,@asset_status,@station);
+INSERT INTO T_30_02_04 (F_01,F_02,F_04,F_09,F_12,F_13,F_14, A_01)
+VALUES ('P105_CHILD','P1-05 test child',UTC_DATE(),@company,@facility_type,@asset_status,@station, 0);
 INSERT INTO T_30_03_01 (F_01,F_04,F_05) VALUES ('P105_PARTY_TYPE','Manufacturer',TRUE);
 SET @party_type = LAST_INSERT_ID();
 INSERT INTO T_30_03_02 (F_01,F_04,F_05) VALUES ('P105_PARTY_STATUS','Active',TRUE);
