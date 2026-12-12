@@ -734,7 +734,7 @@ test('Identity company admission, credentials, employee links and scoped grants 
   catalogAllowed = false;
   const previousCatalogReads = catalogReads;
   await click('Refresh access and records');
-  await expect(root.getByText('Authorized company catalog or directory unavailable.')).toBeVisible();
+  await expect(root.getByRole('paragraph').filter({ hasText: /^Authorized company catalog or directory unavailable\.$/ })).toBeVisible();
   await expect(root.locator('[name=userStatusCode]')).toBeDisabled();
   await expect(root.getByRole('button', { name: '#11 · worker', exact: true })).toBeVisible();
   expect(catalogReads).toBe(previousCatalogReads);
