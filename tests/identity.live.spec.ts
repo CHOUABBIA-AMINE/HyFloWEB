@@ -1296,10 +1296,18 @@ test('Identity administration delegates and revokes real access @p10604', async 
   }
   await page.goto('/management/identity');
   const profile = responseFor(page, '/me/profile', 'GET');
+  const statusCatalog = responseFor(page, '/identity/user-statuses', 'GET');
   await signIn(page, smokePassword());
   const actor = await (await profile).json();
   const directory = '/identity/users';
   const scope = '?companyId=' + actor.companyId;
+  const catalog = await statusCatalog;
+  expect(catalog.status()).toBe(200);
+  expect(new URL(catalog.url()).searchParams.get('companyId')).toBe(String(actor.companyId));
+  const statuses = await catalog.json();
+  const active = statuses.find((row: { code: string }) => row.code === 'ACTIVE');
+  expect(active).toBeTruthy();
+  await expect(root.locator('[name=userStatusCode] option[value=ACTIVE]')).toHaveText(active.displayName);
   const auth = (await (await profile).request().allHeaders()).authorization;
   const headers = { Authorization: auth };
   const docsResponse = await page.request.get('/hyflo/api/api-docs', { headers });
@@ -1368,11 +1376,25 @@ test('Identity administration delegates and revokes real access @p10604', async 
   });
   const groupPath = '/platform/groups/' + group.id;
   await button('Memberships').click();
-  const membership = await execute('Add member', groupPath + '/memberships', 201, form => form.locator('[name=userId]').fill(String(user)));
+  const memberDirectory = responseFor(page, '/identity/users', 'GET');
+  const membership = await execute('Add member', groupPath + '/memberships', 201, async form => {
+    const response = await memberDirectory;
+    expect(response.status()).toBe(200);
+    const query = new URL(response.url()).searchParams;
+    expect(query.get('companyId')).toBe(String(actor.companyId));
+    expect(query.get('userStatusCode')).toBe('ACTIVE');
+    expect(query.get('userTypeCode')).toBe('HUMAN');
+    await form.locator('[name=userId]').selectOption(String(user));
+    await expect(form.getByRole('checkbox')).toHaveAccessibleName(/id-company/);
+  });
   expect(membership).toMatchObject({ active: true, userId: user, grantedBy: actor.userId });
   await button('Company group grants').click();
+  const roleDirectory = responseFor(page, '/identity/roles', 'GET');
   const grant = await execute('Assign finite grant', groupPath + '/role-grants', 201, async form => {
-    await form.locator('[name=roleId]').fill(String(held.roleId));
+    const response = await roleDirectory;
+    expect(response.status()).toBe(200);
+    expect(new URL(response.url()).searchParams.get('companyId')).toBe(String(actor.companyId));
+    await form.locator('[name=roleId]').selectOption(String(held.roleId));
     await form.locator('[name=validTo]').fill(expiry);
   });
   expect(grant.grantedBy).toBe(actor.userId);
@@ -1396,7 +1418,14 @@ test('Identity administration delegates and revokes real access @p10604', async 
     item.getByRole('button', { name: 'Associate permission' }));
   await button('Users').click();
   await view('platformAccounts');
-  await root.locator('[name=userId]').fill(String(other));
+  const platformDirectory = page.waitForResponse(response => response.request().method() === 'GET' &&
+    new URL(response.url()).pathname.endsWith('/v1/identity/users') &&
+    new URL(response.url()).searchParams.get('usernamePrefix') === 'id-platform');
+  await root.getByRole('searchbox', { name: 'Username prefix' }).fill('id-platform');
+  const pickedDirectory = await platformDirectory;
+  expect(pickedDirectory.status()).toBe(200);
+  expect(new URL(pickedDirectory.url()).searchParams.get('companyId')).toBe(String(actor.companyId));
+  await root.locator('[name=userId]').selectOption(String(other));
   await button('Open').click();
   const collection = directory + '/' + other + '/platform-role-grants';
   const durable = await execute('Grant permanent platform access', collection, 201,

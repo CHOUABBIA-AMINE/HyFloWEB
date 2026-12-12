@@ -633,14 +633,28 @@ test('Identity company admission, credentials, employee links and scoped grants 
   const { root, click, submit } = identityControls(page);
   const codes = ['user.read','user.create','user.activate','user.suspend','user.reactivate','credential.initialize',
     'credential.reset','login-session.revoke','user-employee.read','user-employee.associate','user-role-grant.read',
-    'user-role-grant.assign','user-role-grant.revoke'];
+    'user-role-grant.assign','user-role-grant.revoke','identity-catalog.read'];
   const user = { ...identityUser };
   const password = 'synthetic-credential-only';
   const writes: string[] = [];
   let linked: number | null = null;
   let grant: object | undefined;
   let reads = 0;
-  await page.route(api + '/me/permissions*', route => route.fulfill({ json: { companyId: 1, permissionCodes: codes } }));
+  let catalogReads = 0;
+  let catalogMode: 'valid' | 'malformed' | 'denied' = 'valid';
+  let catalogAllowed = true;
+  let statusFilter: string | null = null;
+  await page.route(api + '/me/permissions*', route => route.fulfill({ json: { companyId: 1,
+    permissionCodes: catalogAllowed ? codes : codes.filter(code => code !== 'identity-catalog.read') } }));
+  await page.route(api + '/identity/user-statuses*', route => {
+    catalogReads++;
+    expect(new URL(route.request().url()).searchParams.get('companyId')).toBe('1');
+    if (catalogMode === 'denied') return route.fulfill({ status: 403 });
+    return route.fulfill({ json: catalogMode === 'malformed' ? [{ id: 1, code: 'ACTIVE' }] : [
+      { id: 1, code: 'PENDING', displayName: 'Awaiting activation' },
+      { id: 2, code: 'ACTIVE', displayName: 'Enabled account' },
+    ] });
+  });
   await page.route(api + '/identity/users**', async route => {
     const request = route.request();
     const url = new URL(request.url());
@@ -650,6 +664,7 @@ test('Identity company admission, credentials, employee links and scoped grants 
     if (request.method() === 'GET') {
       reads++;
       if (!path) {
+        statusFilter = url.searchParams.get('userStatusCode');
         if (url.searchParams.get('usernamePrefix') === 'wo' || url.searchParams.get('afterId') === '100')
           return route.fulfill({ json: [{ ...user, id: 111 }] });
         return route.fulfill({ json: Array.from({ length: 100 }, (_, index) => ({ ...user, id: index + 1 })) });
@@ -683,6 +698,14 @@ test('Identity company admission, credentials, employee links and scoped grants 
   await page.goto('/management');
   await signIn(page);
   await page.getByRole('link', { name: 'Identity administration' }).click();
+  const status = root.locator('[name=userStatusCode]');
+  await expect(status.locator('option[value=ACTIVE]')).toHaveText('Enabled account');
+  await expect(status.locator('option[value=SUSPENDED]')).toHaveCount(0);
+  await status.selectOption('ACTIVE');
+  await click('Search');
+  await expect.poll(() => statusFilter).toBe('ACTIVE');
+  await click('Clear filters');
+  await expect.poll(() => statusFilter).toBeNull();
   await click('Next page');
   await expect(root.getByText('#111 · worker')).toBeVisible();
   await root.locator('[name=usernamePrefix]').fill('wo');
@@ -708,6 +731,25 @@ test('Identity company admission, credentials, employee links and scoped grants 
   }
   expect(writes).toHaveLength(11);
   expect(reads).toBeGreaterThan(11);
+  catalogAllowed = false;
+  const previousCatalogReads = catalogReads;
+  await click('Refresh access and records');
+  await expect(root.getByText('Authorized company catalog or directory unavailable.')).toBeVisible();
+  await expect(root.locator('[name=userStatusCode]')).toBeDisabled();
+  await expect(root.getByRole('button', { name: '#11 · worker', exact: true })).toBeVisible();
+  expect(catalogReads).toBe(previousCatalogReads);
+  catalogAllowed = true;
+  catalogMode = 'malformed';
+  await click('Refresh access and records');
+  await expect(root.getByRole('alert')).toContainText('could not be loaded');
+  await expect(root.locator('[name=userStatusCode]')).toBeDisabled();
+  catalogMode = 'denied';
+  await click('Refresh access and records');
+  await expect(root.getByRole('alert')).toContainText('unavailable to your account');
+  await expect(root.getByText(/worker/)).toHaveCount(0);
+  catalogMode = 'valid';
+  await click('Refresh access and records');
+  await expect(root.locator('[name=userStatusCode]').locator('option[value=ACTIVE]')).toHaveText('Enabled account');
   await root.locator('[name=company]').fill('2');
   await click('Open company');
   await expect(root.getByRole('alert')).toContainText('could not be loaded');
@@ -728,13 +770,35 @@ test('Identity platform commands, groups and protected history @p10604', async (
   const groupGrants = '/platform/groups/33/role-grants';
   const changes: string[] = [];
   let fail = false;
-  await page.route(api + '/me/permissions*', route => route.fulfill({ status: 403 }));
+  let admitted = false;
+  let namedPage = 0;
+  let roleReads = 0;
+  await page.route(api + '/me/permissions*', route => admitted
+    ? route.fulfill({ json: { companyId: 1, permissionCodes: ['user.read','role.read'] } })
+    : route.fulfill({ status: 403 }));
   await page.route(/\/hyflo\/api\/v1\/(platform|identity)\//, async route => {
     const request = route.request();
     const url = new URL(request.url());
     const path = url.pathname.split('/v1')[1];
-    expect(url.searchParams.get('companyId')).toBe(path.startsWith(groupGrants) ? '1' : null);
+    expect(url.searchParams.get('companyId')).toBe(path.startsWith(groupGrants) || path === '/identity/users' || path === '/identity/roles' ? '1' : null);
     if (request.method() === 'GET') {
+      if (path === '/identity/users') {
+        expect(admitted).toBe(true);
+        expect(url.searchParams.get('userTypeCode')).toBe('HUMAN');
+        expect(url.searchParams.get('userStatusCode')).toBe('ACTIVE');
+        if (url.searchParams.get('afterId') === '100') {
+          namedPage++;
+          return route.fulfill({ json: [{ ...identityUser, id: 111, username: 'named-worker', userStatusCode: 'ACTIVE' }] });
+        }
+        return route.fulfill({ json: Array.from({ length: 100 }, (_, index) => ({
+          ...identityUser, id: index + 1, userStatusCode: 'ACTIVE',
+        })) });
+      }
+      if (path === '/identity/roles') {
+        expect(admitted).toBe(true);
+        roleReads++;
+        return route.fulfill({ json: [{ id: 55, code: 'CREW_READER', displayName: 'Crew reader', enabled: true }] });
+      }
       if (path === '/platform/roles') return route.fulfill({ json: [role] });
       if (path === '/platform/groups') return route.fulfill({ json: [group] });
       if (path === '/platform/groups/33') return route.fulfill({ json: group });
@@ -765,10 +829,10 @@ test('Identity platform commands, groups and protected history @p10604', async (
       records.set('/platform/roles/22/permissions', path.endsWith('/associate') ? [permission] : []);
     }
     if (path === grants || path === memberships || path === groupGrants) {
-      const row = path === memberships ? { ...identityInterval, id: 44, groupId: 33, userId: 11, active: true } :
+      const row = path === memberships ? { ...identityInterval, id: 44, groupId: 33, userId: body.userId, active: true } :
         path === grants ? { ...identityGrant, userId: 11, correlationId: 'ref', revocationReason: null, revocationCorrelationId: null } :
           { ...identityGrant, companyId: 1, groupId: 33, roleId: body.roleId, validTo: body.validTo, scopeType: 'GLOBAL' };
-      if (path === memberships) expect(body).toEqual({ userId: 11 });
+      if (path === memberships) expect(body).toEqual({ userId: admitted ? 111 : 11 });
       if (path === grants) expect(body).toEqual({ roleId: 22, reason: 'Operations' });
       records.set(path, [row]);
       return route.fulfill({ status: 201, json: row });
@@ -802,7 +866,35 @@ test('Identity platform commands, groups and protected history @p10604', async (
   await submit('Assign finite grant', { roleId: '55', validTo: '2099-01-01T10:30' });
   await expect(root.getByText('55', { exact: true })).toBeVisible();
   await submit('Revoke');
+  // A platform-only operator has already exercised the deliberate known-ID path.
+  // The same platform workflow now uses the independently admitted company directory.
+  admitted = true;
+  await click('Memberships');
+  await click('Add member');
+  const memberForm = root.getByRole('form', { name: 'Add member', exact: true });
+  await memberForm.getByRole('button', { name: 'Next page' }).click();
+  await memberForm.locator('[name=userId]').selectOption('111');
+  await expect(memberForm.getByRole('checkbox')).toHaveAccessibleName(/#111 · named-worker/);
+  await memberForm.getByRole('checkbox').check();
+  await memberForm.getByRole('button', { name: 'Submit' }).click();
+  await expect(memberForm).toHaveCount(0);
+  await expect(root.getByRole('definition').filter({ hasText: /^111$/ })).toBeVisible();
+  expect(namedPage).toBeGreaterThan(0);
+  await submit('Revoke');
+  await click('Company group grants');
+  await click('Assign finite grant');
+  const grantForm = root.getByRole('form', { name: 'Assign finite grant', exact: true });
+  await grantForm.locator('[name=roleId]').selectOption('55');
+  await grantForm.locator('[name=validTo]').fill('2099-01-01T10:30');
+  await grantForm.locator('[name=reason]').fill('Operations');
+  await expect(grantForm.getByRole('checkbox')).toHaveAccessibleName(/#55 · CREW_READER · Crew reader/);
+  await grantForm.getByRole('checkbox').check();
+  await grantForm.getByRole('button', { name: 'Submit' }).click();
+  await expect(grantForm).toHaveCount(0);
+  expect(roleReads).toBeGreaterThan(0);
+  await submit('Revoke');
   await submit('Retire');
+  admitted = false;
   await click('Users');
   await view('platformAccounts');
   await root.locator('[name=userId]').fill('11');

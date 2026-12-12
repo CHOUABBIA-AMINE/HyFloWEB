@@ -9,7 +9,7 @@ import type { WorkspaceContext } from './Shell';
 import { useScopedRead } from './useScopedRead';
 
 type Screen = {
-  view: View; company: number; id?: number; target?: number; system?: string;
+  view: View; company: number; id?: number; target?: number; targetNamed?: boolean; system?: string;
   section?: 'association' | 'direct' | 'memberships' | 'groupGrants' | 'assigned' | 'available';
   filters?: Query; after?: number;
 };
@@ -17,6 +17,7 @@ type Session = Required<Pick<WorkspaceContext, 'readWorkspace' | 'commandWorkspa
 type Workspace = Session & {
   screen: Screen; go: (changes: Partial<Screen>, message?: Message) => void;
   can: (permission: string) => boolean; label: (key: string) => string;
+  readDiscovery: Session['readWorkspace'];
 };
 type Action = { op: Operation; base: string; target: string; kind?: Kind; query?: Query; context?: Context };
 const tabs: View[][] = [
@@ -58,7 +59,7 @@ function Admin({ own, ...session }: Session & { own: number }) {
   const { t, language } = session;
   const label = (key: string) => identityText(language, key);
   const go = useCallback((changes: Partial<Screen>, note?: Message) => {
-    setScreen(previous => changes.view ? { company: changes.company ?? previous.company, view: changes.view, target: changes.target } : { ...previous, ...changes });
+    setScreen(previous => changes.view ? { company: changes.company ?? previous.company, view: changes.view, target: changes.target, targetNamed: changes.targetNamed } : { ...previous, ...changes });
     setRevision(value => value + 1);
     setMessage(note);
   }, []);
@@ -73,7 +74,7 @@ function Admin({ own, ...session }: Session & { own: number }) {
         {current.map(view => <option key={view} value={view}>{label(view)}</option>)}
       </select></label>}
     <div className="org-actions">
-      {(required[screen.view] || screen.view === 'groups') && <form className="org-actions" key={screen.company} onSubmit={event => {
+      {(required[screen.view] || screen.view === 'groups' || screen.view === 'platformAccounts') && <form className="org-actions" key={screen.company} onSubmit={event => {
         event.preventDefault();
         go({ view: screen.view, company: positiveId(Number(new FormData(event.currentTarget).get('company'))) });
       }}>
@@ -94,8 +95,8 @@ function Numeric({ name, initial }: { name: string; initial?: number }) {
       input.setCustomValidity(Number.isSafeInteger(Number(input.value)) ? '' : '1–9007199254740991');
     }} />;
 }
-function Admission(props: Omit<Workspace, 'can'>) {
-  const { screen, t, language, readWorkspace, label, go } = props;
+function Admission(props: Omit<Workspace, 'can' | 'readDiscovery'>) {
+  const { screen, t, language, readWorkspace } = props;
   const { view, company } = screen;
   const permission = required[view];
   const [denied, setDenied] = useState(false);
@@ -106,26 +107,53 @@ function Admission(props: Omit<Workspace, 'can'>) {
       throw error;
     }
   }, [language, readWorkspace]);
-  const permissions = useScopedRead(readWorkspace, String(company), permission ? '/me/permissions?companyId=' + company : undefined,
-    useCallback((value: unknown) => companyPermissions(value, company), [company]));
+  // Optional company discovery must not deny an independently authorized platform workflow.
+  const readDiscovery = useCallback(async (path: string, signal: AbortSignal) => {
+    try { return await readWorkspace(path, signal, language); }
+    catch (error) {
+      if (!signal.aborted && error instanceof IdentityApiError && error.status === 401) setDenied(true);
+      throw error;
+    }
+  }, [language, readWorkspace]);
+  const permissions = useCompanyAccess(readDiscovery, company, Boolean(permission) || view === 'platformAccounts');
   const can = (code: string) => Boolean(permissions.value?.includes(code));
   useLayoutEffect(() => {
     if (denied && permission) permissions.retry();
   }, [denied]);
   if (denied || (permission && permissions.value && !can(permission))) return <p role="alert">{t('workspaceReadDenied')}</p>;
   if (permission && !permissions.value) return <State {...permissions} t={t} />;
-  const workspace = { ...props, can, readWorkspace: read };
-  if (view === 'direct' || view === 'platformAccounts') return <>
+  const workspace = { ...props, can, readWorkspace: read, readDiscovery };
+  if (view === 'direct' || view === 'platformAccounts') return <TargetAccounts w={workspace} access={permissions} />;
+  return <Directory {...workspace} kind={view} />;
+}
+
+function useCompanyAccess(read: Session['readWorkspace'], company: number, enabled: boolean) {
+  return useScopedRead(read, String(company), enabled ? '/me/permissions?companyId=' + company : undefined,
+    useCallback((value: unknown) => companyPermissions(value, company), [company]));
+}
+type CompanyAccess = ReturnType<typeof useCompanyAccess>;
+
+function TargetAccounts({ w, access }: { w: Workspace; access: CompanyAccess }) {
+  const { screen, label, go } = w;
+  const company = screen.company;
+  const named = useScopedRead(w.readWorkspace, String(screen.target),
+    screen.targetNamed && screen.target && w.can('user.read')
+      ? withQuery(paths.users + '/' + screen.target, { companyId: company }) : undefined,
+    useCallback((raw: unknown) => decode('users', raw, { company, selected: screen.target }), [company, screen.target]));
+  return <>
     <form className="org-actions" onSubmit={event => {
       event.preventDefault();
-      go({ target: positiveId(Number(new FormData(event.currentTarget).get('userId'))), system: undefined });
+      const field = event.currentTarget.elements.namedItem('userId');
+      go({ target: positiveId(Number(new FormData(event.currentTarget).get('userId'))),
+        targetNamed: field instanceof HTMLSelectElement, system: undefined });
     }}>
-      <label>{label('userId')} <Numeric name="userId" initial={screen.target} /></label>
-      <button>{label('open')}</button>
+      <TargetChoice w={w} name="userId" access={access} initial={screen.target} />
+      <button disabled={access.loading}>{label('open')}</button>
     </form>
-    {screen.target && <Grants {...workspace} id={screen.target} kind={view === 'direct' ? 'direct' : 'platformGrants'} />}
+    <State {...named} t={w.t} />
+    {screen.target && !named.loading && <Grants {...w} id={screen.target} kind={screen.view === 'direct' ? 'direct' : 'platformGrants'}
+      targetLabel={named.value ? title(named.value) : undefined} />}
   </>;
-  return <Directory {...workspace} kind={view} />;
 }
 
 function useRows(w: Workspace, kind: Kind, path: string, query: Query, context: Context, after: number) {
@@ -159,7 +187,13 @@ function Values({ w, row }: { w: Workspace; row: Row }) {
   return <dl className="org-values">{Object.entries(row).map(([key, value]) =>
     <div key={key}><dt>{w.label(key)}</dt><dd>{typeof value === 'boolean' ? w.label(String(value)) : value ?? '—'}</dd></div>)}</dl>;
 }
-function Filters({ w }: { w: Workspace }) {
+function useStatusChoices(w: Workspace, enabled: boolean) {
+  return useScopedRead(w.readWorkspace, String(w.screen.company),
+    enabled && w.can('identity-catalog.read') ? withQuery(paths.statuses, { companyId: w.screen.company }) : undefined,
+    useCallback((raw: unknown) => list('statuses', raw, {}, 0), []));
+}
+
+function Filters({ w, statuses }: { w: Workspace; statuses: ReturnType<typeof useStatusChoices> }) {
   const filters = w.screen.filters ?? {};
   return <form className="org-actions" onSubmit={event => {
     event.preventDefault();
@@ -170,9 +204,16 @@ function Filters({ w }: { w: Workspace }) {
       <input name={key} defaultValue={filters[key]} type={key === 'email' ? 'email' : 'text'} maxLength={key === 'usernamePrefix' ? 20 : key === 'email' ? 100 : 64}
         pattern={key === 'usernamePrefix' ? '[a-zA-Z0-9._\\-]{1,20}' : undefined} />
     </label>)}
-    <label>{w.label('userStatusCode')}<select name="userStatusCode" defaultValue={filters.userStatusCode}>
-      <option value="">—</option><option>PENDING</option><option>ACTIVE</option><option>SUSPENDED</option><option>DISABLED</option>
-    </select></label>
+    <label>{w.label('userStatusCode')}{statuses.value
+      ? <select name="userStatusCode" defaultValue={String(filters.userStatusCode ?? '')}>
+        <option value="">—</option>
+        {statuses.value.items.map(row => <option key={row.id} value={String(row.code)}>{row.displayName}</option>)}
+      </select>
+      : <select name="userStatusCode" disabled><option>{w.label('catalogUnavailable')}</option></select>}
+    </label>
+    {statuses.loading && <State {...statuses} t={w.t} />}
+    {statuses.failure && <State {...statuses} t={w.t} />}
+    {!w.can('identity-catalog.read') && <p>{w.label('catalogUnavailable')}</p>}
     <label>{w.label('userTypeCode')}<select name="userTypeCode" defaultValue={filters.userTypeCode}>
       <option value="">—</option><option>HUMAN</option><option>SERVICE</option>
     </select></label>
@@ -185,13 +226,16 @@ function Directory(w: Workspace & { kind: keyof typeof paths }) {
   const { screen, kind, go } = w;
   const base = paths[kind];
   const company = required[kind] ? screen.company : undefined;
-  const query = { companyId: company, ...screen.filters };
+  const statuses = useStatusChoices(w, kind === 'users');
+  const { userStatusCode, ...filters } = screen.filters ?? {};
+  const query = { companyId: company, ...filters,
+    userStatusCode: statuses.value?.items.some(row => row.code === userStatusCode) ? userStatusCode : undefined };
   const selectable = ['users','roles','platformRoles','groups'].includes(kind);
   const create = kind === 'users' && w.can('user.create') ? 'createUser' :
     kind === 'groups' ? 'createGroup' : kind === 'platformRoles' ? 'createRole' : undefined;
   return <>
-    {kind === 'users' && <Filters w={w} />}
-    <Records w={w} kind={kind} path={base} query={query} context={{ company }} after={screen.after}
+    {kind === 'users' && <Filters w={w} statuses={statuses} />}
+    {!(kind === 'users' && userStatusCode && statuses.loading) && <Records w={w} kind={kind} path={base} query={query} context={{ company }} after={screen.after}
       change={after => go({ after, id: undefined, section: undefined })}
       render={row => selectable ? <>
         <button aria-pressed={screen.id === row.id} onClick={() => go({ id: row.id, section: undefined, system: undefined })}>{title(row)}</button>
@@ -199,7 +243,7 @@ function Directory(w: Workspace & { kind: keyof typeof paths }) {
         {row.id === screen.id && (kind === 'roles' || kind === 'platformRoles') && <Definition w={w} row={row} kind={kind} />}
       </> : <Values w={w} row={row} />}>
       {create && <Command w={w} action={{ op: create, base, kind, target: w.label(kind), query: { companyId: company }, context: { company } }} />}
-    </Records>
+    </Records>}
     {screen.id && (kind === 'users' || kind === 'groups') && <Detail w={w} kind={kind} id={screen.id} />}
   </>;
 }
@@ -217,13 +261,13 @@ function Detail({ w, kind, id }: { w: Workspace; kind: 'users' | 'groups'; id: n
     <div className="org-actions">
       {w.can('user-employee.read') && <button onClick={() => w.go({ section: 'association' })}>{w.label('association')}</button>}
       {w.can('user-role-grant.read') && <button onClick={() => w.go({ section: 'direct', system: undefined })}>{w.label('direct')}</button>}
-      <button onClick={() => w.go({ view: 'platformAccounts' , target: id })}>{w.label('platformAccounts')}</button>
+      <button onClick={() => w.go({ view: 'platformAccounts', target: id, targetNamed: true })}>{w.label('platformAccounts')}</button>
     </div>
     {w.screen.section === 'association' && w.can('user-employee.read') && <Association w={w} row={row} />}
     {w.screen.section === 'direct' && w.can('user-role-grant.read') && <Grants {...w} id={id} kind="direct" />}
   </section>;
 }
-function AccountActions({ w, id, row }: { w: Workspace; id: number; row?: Row }) {
+function AccountActions({ w, id, row, targetLabel }: { w: Workspace; id: number; row?: Row; targetLabel?: string }) {
   const company = row ? w.screen.company : undefined;
   const base = paths.users + '/' + id + (row ? '' : '/platform-account');
   const actions: [Operation, string, string[]][] = [
@@ -234,7 +278,7 @@ function AccountActions({ w, id, row }: { w: Workspace; id: number; row?: Row })
   ];
   return <div className="org-actions">{actions.map(([op, permission, states]) => {
     if (row ? !w.can(permission) || !states.includes(String(row.userStatusCode)) : op === 'initialize' || op === 'activate') return null;
-    return <Command key={op} w={w} action={{ op, base, target: row ? title(row) : '#' + id,
+    return <Command key={op} w={w} action={{ op, base, target: row ? title(row) : targetLabel ?? '#' + id,
       kind: 'users', context: { company, selected: id }, query: { companyId: company } }} />;
   })}</div>;
 }
@@ -285,7 +329,7 @@ function Definition({ w, row, kind }: { w: Workspace; row: Row; kind: 'roles' | 
   </section>;
 }
 
-function Grants(w: Workspace & { kind: 'direct' | 'memberships' | 'platformGrants' | 'groupGrants'; id: number }) {
+function Grants(w: Workspace & { kind: 'direct' | 'memberships' | 'platformGrants' | 'groupGrants'; id: number; targetLabel?: string }) {
   const { kind, id, screen, label } = w;
   const direct = kind === 'direct';
   const membership = kind === 'memberships';
@@ -297,7 +341,7 @@ function Grants(w: Workspace & { kind: 'direct' | 'memberships' | 'platformGrant
   const system = direct ? screen.system : undefined;
   const query = { companyId: company, pipelineSystemId: system };
   const context = { company, system, group: group ? id : undefined, user: group ? undefined : id };
-  const target = label(group ? 'groupId' : 'userId') + ' #' + id + (company ? ' · ' + label('companyId') + ' #' + company : '') +
+  const target = (w.targetLabel ?? label(group ? 'groupId' : 'userId') + ' #' + id) + (company ? ' · ' + label('companyId') + ' #' + company : '') +
     (company ? ' · ' + (system ? 'PIPELINE_SYSTEM ' + system : 'GLOBAL') : '');
   return <section>
     <h3>{target}</h3>
@@ -319,7 +363,7 @@ function Grants(w: Workspace & { kind: 'direct' | 'memberships' | 'platformGrant
       {(!direct || w.can('user-role-grant.assign')) && <Command w={w} action={{
         op: membership ? 'membership' : platform ? 'permanent' : 'assign', base, query, kind, context, target,
       }} />}
-      {platform && <AccountActions w={w} id={id} />}
+      {platform && <AccountActions w={w} id={id} targetLabel={w.targetLabel} />}
     </Records>
   </section>;
 }
@@ -351,12 +395,56 @@ function RoleChoice({ w, platform }: { w: Workspace; platform: boolean }) {
     <label>{w.label('roleId')}<select key={after} required defaultValue="" name="roleId">
       <option value="">—</option>
       {data.value?.items.filter(item => item.enabled && (!platform || item.platformRole)).map(item =>
-        <option value={item.id} key={item.id}>{title(item)}</option>)}
+        <option value={item.id} key={item.id}>{title(item)} · {item.displayName}</option>)}
     </select></label>
     {after > 0 && <button type="button" onClick={() => setAfter(0)}>{w.t('orgFirst')}</button>}
     {data.value?.nextAfterId && <button type="button" onClick={() => setAfter(data.value!.nextAfterId!)}>{w.t('orgNext')}</button>}
   </>;
 }
+function UserChoice({ w, membership, initial }: { w: Workspace; membership?: boolean; initial?: number }) {
+  const [prefix, setPrefix] = useState('');
+  const [after, setAfter] = useState(0);
+  const valid = !prefix || /^[A-Za-z0-9._-]{1,20}$/.test(prefix);
+  const company = w.screen.company;
+  const query = { companyId: company, usernamePrefix: prefix || undefined,
+    userTypeCode: membership ? 'HUMAN' : undefined, userStatusCode: membership ? 'ACTIVE' : undefined };
+  const parse = useCallback((raw: unknown) => list('users', raw, { company }, after), [company, after]);
+  const data = useScopedRead(w.readWorkspace, 'identity-target', valid
+    ? withQuery(paths.users, { ...query, afterId: after }) : undefined, parse);
+  const items = data.value?.items.filter(row => !membership || (row.userTypeCode === 'HUMAN' && row.userStatusCode === 'ACTIVE'));
+  return <>
+    <label>{w.label('usernamePrefix')}<input type="search" maxLength={20} value={prefix}
+      onChange={event => { setPrefix(event.target.value); setAfter(0); }} /></label>
+    {!valid && <p role="alert">{w.t('orgInvalid')}</p>}
+    <State {...data} t={w.t} />
+    <label>{w.label('userId')}<select name="userId" required key={prefix + ':' + after + ':' + Boolean(data.value)}
+      defaultValue={items?.some(row => row.id === initial) ? String(initial) : ''}>
+      <option value="">—</option>
+      {items?.map(row => <option key={row.id} value={row.id}>{title(row)}</option>)}
+    </select></label>
+    {after > 0 && <button type="button" onClick={() => setAfter(0)}>{w.t('orgFirst')}</button>}
+    {data.value?.nextAfterId && <button type="button" onClick={() => setAfter(data.value!.nextAfterId!)}>{w.t('orgNext')}</button>}
+  </>;
+}
+
+function TargetChoice({ w, name, access, membership, initial }: {
+  w: Workspace; name: 'userId' | 'roleId'; access: CompanyAccess; membership?: boolean; initial?: number;
+}) {
+  const [known, setKnown] = useState(false);
+  const admitted = Boolean(access.value?.includes(name === 'userId' ? 'user.read' : 'role.read'));
+  if (access.loading) return <State {...access} t={w.t} />;
+  return <>
+    {admitted && <label>{w.label('selectionMode')}<select value={known ? 'known' : 'named'} onChange={e => setKnown(e.target.value === 'known')}>
+      <option value="named">{w.label('namedSelection')}</option>
+      <option value="known">{w.label('knownSelection')}</option>
+    </select></label>}
+    {!admitted && <p>{access.failure === 'workspaceReadUnavailable' ? w.label('discoveryUnavailable') : w.label('catalogUnavailable')}</p>}
+    {!admitted || known
+      ? <label>{w.label(name)}<Numeric name={name} initial={initial} /></label>
+      : name === 'userId' ? <UserChoice {...{ w, membership, initial }} /> : <RoleChoice w={w} platform={false} />}
+  </>;
+}
+
 function Command({ w, action }: { w: Workspace; action: Action }) {
   const [open, setOpen] = useState(false);
   return open ? <Editor {...{ w, action }} close={() => setOpen(false)} /> :
@@ -370,6 +458,7 @@ function Editor({ w, action, close }: { w: Workspace; action: Action; close: () 
   const [busy, setBusy] = useState(false);
   const [confirmation, setConfirmation] = useState('');
   const pending = useRef<AbortController | null>(null);
+  const optionalAccess = useCompanyAccess(w.readDiscovery, w.screen.company, op === 'membership' || op === 'assign');
   useLayoutEffect(() => () => pending.current?.abort(), []);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -399,7 +488,7 @@ function Editor({ w, action, close }: { w: Workspace; action: Action; close: () 
       if (controller.signal.aborted) return;
       const status = error instanceof IdentityApiError ? error.status : 0;
       if (status === 400 || status === 409) setError(status === 400 ? 'orgInvalid' : 'orgConflict');
-      else w.go({ id: undefined, target: undefined, section: undefined, filters: undefined },
+      else w.go({ id: undefined, target: undefined, targetNamed: undefined, section: undefined, filters: undefined },
         status === 403 ? 'workspaceReadDenied' : status === 401 ? 'orgCommandSession' : 'orgCommandUnknown');
     } finally {
       pending.current = null;
@@ -416,7 +505,12 @@ function Editor({ w, action, close }: { w: Workspace; action: Action; close: () 
       const values = new FormData(event.currentTarget.form!);
       const details = ['username', 'userId', 'roleId', 'employeeId', 'code', 'displayName', 'validTo']
         .filter(key => values.get(key))
-        .map(key => (key === 'validTo' ? label('expiry') : label(key)) + ' ' + values.get(key));
+        .map(key => {
+          const field = event.currentTarget.form!.elements.namedItem(key);
+          const chosen = (key === 'userId' || key === 'roleId') && field instanceof HTMLSelectElement
+            ? field.selectedOptions[0]?.textContent : undefined;
+          return (key === 'validTo' ? label('expiry') : label(key)) + ' ' + (chosen ?? values.get(key));
+        });
       setConfirmation(details.join(' · '));
     }}>
       {op === 'createUser' && <>
@@ -433,13 +527,13 @@ function Editor({ w, action, close }: { w: Workspace; action: Action; close: () 
       {(op === 'createRole' || op === 'createGroup') && <label>{t('orgCode')}<input name="code" pattern="[A-Za-z0-9_\-]{1,64}" required /></label>}
       {op === 'createRole' && <label>{label('kind')}<select name="kind"><option value="company">{t('companyScope')}</option><option value="platform">{label('platformRole')}</option></select></label>}
       {(op === 'createRole' || op === 'createGroup' || op === 'rename') && <label>{label('displayName')}<input name="displayName" required maxLength={120} /></label>}
-      {op === 'membership' && <label>{label('userId')}<Numeric name="userId" /></label>}
-      {(op === 'assign' || op === 'permanent') && (op === 'permanent' || w.can('role.read')
-        ? <RoleChoice w={w} platform={op === 'permanent'} /> : <label>{label('roleId')}<Numeric name="roleId" /></label>)}
+      {op === 'membership' && <TargetChoice w={w} name="userId" access={optionalAccess} membership />}
+      {op === 'assign' && <TargetChoice w={w} name="roleId" access={optionalAccess} />}
+      {op === 'permanent' && <RoleChoice w={w} platform />}
       {op === 'assign' && <label>{label('expiry')}<input type="datetime-local" name="validTo" required /></label>}
       {op !== 'membership' && op !== 'revoke' && <label>{t('orgReason')}<input name="reason" required maxLength={255} /></label>}
       <label><input type="checkbox" required />{label('confirm')} {label(op)} · {target} {confirmation}</label>
-      <div className="org-actions"><button>{t('orgSubmit')}</button><button type="button" onClick={close}>{t('orgCancel')}</button></div>
+      <div className="org-actions"><button disabled={optionalAccess.loading}>{t('orgSubmit')}</button><button type="button" onClick={close}>{t('orgCancel')}</button></div>
     </fieldset>
     {error && <p role="alert">{t(error)}</p>}
   </form>;
