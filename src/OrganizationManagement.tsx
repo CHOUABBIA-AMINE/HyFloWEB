@@ -1,3 +1,4 @@
+import { appointmentPath, partyPermission, verifyAppointment } from './partyManagementApi';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link, useOutletContext } from 'react-router';
 
@@ -62,7 +63,10 @@ export function OrganizationManagement() {
   const profile = useScopedRead(readWorkspace, 'organization-profile', '/me/profile', profileDecoder);
   return <section className="org-management">
     <h1>{t('management')}</h1>
-    <Link to="/management/identity">{t("idIdentity")}</Link>
+    <div className="org-actions">
+      <Link to="/management/identity">{t("idIdentity")}</Link>
+      <Link to="/management/parties">{t('partyParties')}</Link>
+    </div>
     <Status state={profile} t={t} />
     {profile.failure && <button onClick={profile.retry}>{t('retry')}</button>}
     {profile.value && (profile.value.userTypeCode === 'HUMAN' && read && send
@@ -277,7 +281,9 @@ function useSubmission(send: Send, refresh: Refresh) {
       if (!controller.signal.aborted) done(decode(raw));
     } catch (error) {
       if (controller.signal.aborted) return;
-      if (denied(error)) {
+      if (error instanceof IdentityApiError && error.status === 503 && request.path.endsWith('/party-manager-initialize')) {
+        refresh(undefined, 'partyUnavailable', true);
+      } else if (denied(error)) {
         refresh(undefined, (error as IdentityApiError).status === 401 ? 'orgCommandSession' : 'workspaceReadDenied', true);
       } else if (error instanceof IdentityApiError && [400, 409].includes(error.status)) {
         setFailure(error.status === 400 ? 'orgInvalid' : 'orgConflict');
@@ -520,7 +526,7 @@ function RecordCommand({ read, send, t, company, view, refresh, row, action, clo
 function Appointments({ read, send, t, company, profile, refresh, blocked }: Scope & {
   profile: api.Profile; refresh: Refresh; blocked: boolean;
 }) {
-  const [kind, setKind] = useState<'company' | 'platform'>('company');
+  const [kind, setKind] = useState<'company' | 'platform' | 'party'>('company');
   const [userSearch, setUserSearch] = useState('');
   return <section>
     <h2>{t('orgAppointments')}</h2>
@@ -528,30 +534,39 @@ function Appointments({ read, send, t, company, profile, refresh, blocked }: Sco
     <div className="org-actions">
       <button aria-pressed={kind === 'company'} onClick={() => setKind('company')}>{t('orgCompanyManager')}</button>
       <button aria-pressed={kind === 'platform'} onClick={() => setKind('platform')}>{t('orgPlatformManager')}</button>
+      <button aria-pressed={kind === 'party'} onClick={() => setKind('party')}>{t('partyManager')}</button>
     </div>
     <Search t={t} onSearch={setUserSearch} />
-    <AppointmentForm key={kind + ':' + userSearch} {...{ read, send, t, company, profile, refresh, blocked, userSearch }} platform={kind === 'platform'} />
+    <AppointmentForm key={kind + ':' + userSearch} {...{ read, send, t, company, profile, refresh, blocked, userSearch }} platform={kind !== 'company'} party={kind === 'party'} />
   </section>;
 }
 
-function AppointmentForm({ read, send, t, company, profile, refresh, blocked, platform, userSearch }: Scope & {
-  profile: api.Profile; refresh: Refresh; blocked: boolean; platform: boolean; userSearch: string;
+function AppointmentForm({ read, send, t, company, profile, refresh, blocked, platform, party, userSearch }: Scope & {
+  profile: api.Profile; refresh: Refresh; blocked: boolean; platform: boolean; party: boolean; userSearch: string;
 }) {
-  const [user, setUser] = useState<ReturnType<typeof api.namedUser>>();
+  const [user, setUser] = useState<{ id: number; username: string }>();
   const [role, setRole] = useState<api.Role>();
-  const write = useSubmission(send, refresh);
+  const write = useSubmission(async (command, signal) => {
+    const raw = await send(command, signal);
+    if (party && user && role && !signal.aborted) await verifyAppointment(raw, user.id, role, read, signal);
+    return raw;
+  }, refresh);
   const users = usePage(read, '/identity/users', api.namedUser, { companyId: company, usernamePrefix: userSearch,
     userTypeCode: 'HUMAN', userStatusCode: 'ACTIVE' }, true);
   const roles = usePage(read, '/platform/roles', api.role, {}, true);
-  const bundle = usePage(read, role && '/platform/roles/' + role.id + '/permissions', api.permission, {}, true);
-  const prefix = platform ? 'platform-position' : 'organization';
+  const bundle = usePage(read, role && '/platform/roles/' + role.id + '/permissions', party ? partyPermission : api.permission, {}, true);
+  const prefix = party ? 'platform-party' : platform ? 'platform-position' : 'organization';
   const codes = bundle.value?.items.map(row => row.code);
   const exact = codes?.length === 2 && bundle.value?.nextAfterId === null &&
     codes.includes(prefix + '.read') && codes.includes(prefix + '.manage');
   const named = users.value?.items.filter(candidate => candidate.id !== profile.userId && candidate.companyId === company &&
     candidate.userTypeCode === 'HUMAN' && candidate.userStatusCode === 'ACTIVE') ?? [];
   const eligible = roles.value?.items.filter(candidate => candidate.enabled && candidate.platformRole === platform) ?? [];
-  const failure = [users.failure, roles.failure, bundle.failure].includes('workspaceReadDenied');
+  const fallback = party && Boolean(users.failure);
+  useLayoutEffect(() => {
+    if (fallback) setUser(undefined);
+  }, [fallback]);
+  const failure = [fallback ? undefined : users.failure, roles.failure, bundle.failure].includes('workspaceReadDenied');
   useLayoutEffect(() => {
     if (failure && !blocked) refresh(undefined, 'workspaceReadDenied', true);
   }, [failure, blocked, refresh]);
@@ -560,12 +575,12 @@ function AppointmentForm({ read, send, t, company, profile, refresh, blocked, pl
   function appoint(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const reason = String(new FormData(event.currentTarget).get('reason') ?? '').trim();
-    if (!user || !role || !exact || blocked || !reason || reason.length > 255) {
+    if (!user || user.id === profile.userId || !Number.isSafeInteger(user.id) || user.id <= 0 || !role || !exact || blocked || !reason || reason.length > 255) {
       write.setFailure('orgInvalid');
       return;
     }
     const suffix = platform ? '/platform-role-grants/position-manager-initialize' : '/role-grants/organization-manager-initialize';
-    const path = api.withQuery('/identity/users/' + user.id + suffix, { companyId: platform ? undefined : company });
+    const path = party ? appointmentPath(user.id) : api.withQuery('/identity/users/' + user.id + suffix, { companyId: platform ? undefined : company });
     void write.submit(api.command('appoint', path, { roleId: role.id, reason }),
       raw => api.appointment(raw, user.id, role.id, platform ? undefined : company),
       grant => refresh(undefined, 'orgSaved', false, grant.roleCode + ' · #' + grant.id));
@@ -577,12 +592,18 @@ function AppointmentForm({ read, send, t, company, profile, refresh, blocked, pl
     <Status state={bundle} t={t} />
     <form onSubmit={appoint} className="org-command" aria-label={t('orgAppointments')}>
       <fieldset disabled={write.busy} className="org-fields">
+        {fallback ? <label>{t('partyKnown')} <input required type="number" min={1} max={Number.MAX_SAFE_INTEGER}
+          onChange={event => {
+            const id = Number(event.target.value);
+            setUser(Number.isSafeInteger(id) && id > 0 && id !== profile.userId
+              ? { id, username: t('partyKnown') } : undefined);
+          }} /></label> : <>
         <label>{t('orgNamedUser')} <select value={user?.id ?? ''} onChange={event => setUser(named.find(item => item.id === Number(event.target.value)))} required>
           <option value="" disabled>{t('orgChoose')}</option>
           {user && !named.some(item => item.id === user.id) && <option value={user.id}>{user.username}</option>}
           {named.map(item => <option key={item.id} value={item.id}>{item.username}</option>)}
         </select></label>
-        <Paging data={users} t={t} />
+        <Paging data={users} t={t} /></>}
         <label>{t('orgPreparedRole')} <select value={role?.id ?? ''} onChange={event => setRole(eligible.find(item => item.id === Number(event.target.value)))} required>
           <option value="" disabled>{t('orgChoose')}</option>
           {role && !eligible.some(item => item.id === role.id) && <option value={role.id}>{role.displayName}</option>}
@@ -592,7 +613,7 @@ function AppointmentForm({ read, send, t, company, profile, refresh, blocked, pl
         {((roles.value && !eligible.length && !roles.next && !role) || (bundle.value && !exact)) && <p>{t('orgMissingBundle')}</p>}
         {users.value && !named.length && !users.next && !user && <p>{t('orgMissingUser')}</p>}
         {user && role && exact && !blocked && <>
-          <label key={user.id + ':' + role.id}><input type="checkbox" required /> {t('orgConfirmAppointment')} <strong>{user.username}</strong></label>
+          <label key={user.id + ':' + role.id}><input type="checkbox" required /> {t('orgConfirmAppointment')} <strong>{user.username}{party && ' · #' + user.id + ' · ' + role.code + ' #' + role.id}</strong></label>
           <label>{t('orgReason')} <input name="reason" maxLength={255} required /></label>
           <button>{t('orgSubmit')}</button>
         </>}

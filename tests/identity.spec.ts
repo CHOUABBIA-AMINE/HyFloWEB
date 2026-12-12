@@ -917,3 +917,211 @@ test('Identity platform commands, groups and protected history @p10604', async (
   await expect(root.getByRole('alert')).toContainText('outcome is unknown');
   expect(changes.filter(path => path === '/platform/groups')).toHaveLength(2);
 });
+
+const partyExample = {
+  id: 7, code: 'LAB_1', legalName: 'Example works', tradeName: null, shortName: null, registrationNumber: null,
+  taxIdentifier: null, countryId: null, partyTypeId: 1, partyTypeCode: 'TYPE', partyTypeLabel: 'Industrial',
+  partyStatusId: 1, partyStatusCode: 'INITIAL', partyStatusLabel: 'Initial',
+};
+
+test('External counterparties use bounded records and explicit lifecycle commands @p10605', async ({ page }) => {
+  await mockManagementIdentity(page);
+  let current = { ...partyExample };
+  const children = new Map<string, Record<string, unknown>>();
+  const writes: unknown[] = [];
+  const root = '/platform/parties';
+  let malformed = '';
+  await page.route(api + root + '**', async route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    expect(url.searchParams.has('companyId')).toBe(false);
+    const path = url.pathname.split(root)[1];
+    const section = path.split('/')[2];
+    const reply = (json: unknown, status = 200) => route.fulfill({ json, status });
+    if (request.method() !== 'GET') {
+      const { reason, ...body } = request.postDataJSON();
+      expect(reason).toBe('Synthetic correction');
+      writes.push([request.method(), path, body]);
+      const status = request.method() === 'PUT' || path.endsWith('/end') || section === 'status' ? 200 : 201;
+      if (!section || section === 'status') {
+        current = { ...current, ...body, ...(section ? { partyStatusLabel: 'Reviewed' } : {}) };
+        return reply(current, status);
+      }
+      const row = { id: 16, partyId: 7, partyRoleLabel: 'Buyer', partyRoleCode: 'BUY', ...children.get(section), ...body };
+      children.set(section, row);
+      return reply(row, status);
+    }
+    if (path.startsWith('/lookups/')) {
+      expect(request.headers()['accept-language']).toContain('en');
+      const countryId = section === 'localities' ? 1 : null;
+      if (countryId && url.searchParams.has('countryId')) expect(url.searchParams.get('countryId')).toBe('1');
+      return reply(orgPage([1, 2].map(id => ({ id, code: 'CAT' + id, label: 'Localized ' + id, active: true, countryId }))));
+    }
+    if (!path) {
+      if (malformed === 'cursor') return reply(orgPage([current], 8));
+      if (malformed === 'unsafe') return reply(orgPage([{ ...current, id: Number.MAX_SAFE_INTEGER + 1 }]));
+      if (url.searchParams.get('afterId') === '7') {
+        expect(url.searchParams.get('search')).toBe('LAB_%');
+        return reply(orgPage([{ ...current, id: 19, code: 'PAGE2' }]));
+      }
+      return reply(orgPage([current], 7));
+    }
+    if (path === '/7') return reply(current);
+    const item = children.get(section);
+    return reply(orgPage(item ? [malformed === 'parent' ? { ...item, partyId: 8 } : item] : []));
+  });
+  await page.goto('/management/parties');
+  await signIn(page);
+  const click = (name: string) => page.getByRole('button', { name, exact: true }).click();
+  await page.getByLabel('Search', { exact: true }).fill(' LAB_% ');
+  await click('Search');
+  await click('Next page');
+  await expect(page.getByText(/PAGE2/)).toBeVisible();
+  await click('First page');
+  async function command(name: string, method: string, path: string, fields: Record<string, string | number | boolean | null>,
+    expected: object) {
+    const form = page.getByRole('form', { name, exact: true });
+    for (const [key, value] of Object.entries(fields)) {
+      const input = form.locator('[name=' + key + ']');
+      if (typeof value === 'number') {
+        await expect(input.locator('option[value="' + value + '"]')).toHaveText(/Localized/);
+        await input.selectOption(String(value));
+      } else if (typeof value === 'boolean') await input.setChecked(value);
+      else await input.fill(value ?? '');
+    }
+    await form.getByLabel('Confirm this change').check();
+    await submitManagement(page, name);
+    await expect(form).toHaveCount(0);
+    await expect(page.getByText('Server confirmed the action.')).toBeVisible();
+    expect(writes.at(-1)).toEqual([method, path, expected]);
+  }
+  await click('Create');
+  const profile = { legalName: 'Example works', partyTypeId: 1, countryId: null, tradeName: null,
+    registrationNumber: null, taxIdentifier: null, shortName: null };
+  const create = { legalName: profile.legalName, code: 'LAB_1', partyTypeId: 1, partyStatusId: 1 };
+  await command('Create', 'POST', '', create, { ...profile, ...create });
+  await click('Amend');
+  await command('Amend', 'PUT', '/7', { legalName: 'Changed' }, { ...profile, legalName: 'Changed' });
+  await expect(page.getByRole('heading', { name: /Changed/ })).toBeVisible();
+  await click('Change status');
+  await command('Change status', 'POST', '/7/status', { partyStatusId: 2 }, { partyStatusId: 2 });
+  await expect(page.getByText(/Reviewed/)).toBeVisible();
+  const address = { countryId: 1, localityId: 1, address: 'Test street', postalCode: '00123', primaryAddress: true };
+  const contact = { contactTypeCode: 'DESK', value: 'Office', primaryContact: false };
+  for (const [tab, section, payload, change] of [
+    ['Addresses', 'addresses', address, { address: 'New street' }],
+    ['Contacts', 'contact-points', contact, { value: 'New desk' }],
+  ] as const) {
+    await click(tab);
+    await click('Create');
+    await command('Create', 'POST', '/7/' + section, payload, payload);
+    await page.locator('.org-records button').click();
+    await command('Amend', 'PUT', '/7/' + section + '/16', change, { ...payload, ...change });
+    await expect(page.locator('.org-records')).toContainText(Object.values(change)[0]);
+  }
+  await click('Role history');
+  await click('Create');
+  const role = { partyRoleId: 1, validFrom: '2099-01-01' };
+  await command('Create', 'POST', '/7/role-assignments', role, { ...role, validTo: null });
+  await click('Shorten interval');
+  const end = { validTo: '2099-01-03' };
+  await command('Shorten interval', 'POST', '/7/role-assignments/16/end', end, end);
+  await expect(page.locator('.org-records')).toContainText(end.validTo);
+  await expect(page.getByRole('button', { name: /delete/i })).toHaveCount(0);
+  malformed = 'parent';
+  await click('Addresses');
+  await expect(page.getByText('Workspace data could not be loaded.')).toBeVisible();
+  for (malformed of ['unsafe', 'cursor']) {
+    const result = page.waitForResponse(r => r.url().includes(root));
+    await click('Refresh access and records');
+    await result;
+    await expect(page.getByText('Workspace data could not be loaded.')).toBeVisible();
+  }
+  expect(writes).toHaveLength(9);
+});
+
+test('Party appointment is independent and denied or uncertain commands never replay @p10605', async ({ page }) => {
+  await mockManagementIdentity(page);
+  const grant = { id: 11, roleId: 4, userId: 10, roleCode: 'CUSTOM', validFrom: '2026-01-01T00:00:00Z',
+    validTo: null, revokedAt: null, revokedBy: null, grantedBy: 8, reason: 'Synthetic correction' };
+  let reads = 0;
+  let writes = 0;
+  let denied = false;
+  let release!: () => void;
+  const late = new Promise<void>(resolve => { release = resolve; });
+  await page.route(/\/hyflo\/api\/v1\/(?:me\/permissions|platform\/|identity\/users)/, async route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const path = url.pathname.split('/v1')[1];
+    if (path === '/me/permissions') return route.fulfill({ status: 403 });
+    if (path === '/identity/users') return route.fulfill({ json: [
+      { id: 10, companyId: 1, username: 'operator.test', userTypeCode: 'HUMAN', userStatusCode: 'ACTIVE' },
+    ] });
+    expect(url.searchParams.has('companyId')).toBe(false);
+    if (path === '/platform/roles') return route.fulfill({ json: [3, 4].map(id =>
+      ({ id, displayName: 'Candidate ' + id, enabled: true, platformRole: true, code: 'CUSTOM' })) });
+    if (path.endsWith('/permissions')) return route.fulfill({ json: ['read', 'manage'].map((verb, index) =>
+      ({ id: index + 1, code: (index && path.includes('/3/') ? 'platform-position.' : 'platform-party.') + verb,
+        supported: true, platformPermission: true })) });
+    if (path.endsWith('/party-manager-initialize')) {
+      expect(path).toBe('/identity/users/10/platform-role-grants/party-manager-initialize');
+      expect(request.postDataJSON()).toEqual({ roleId: 4, reason: grant.reason });
+      return route.fulfill({ status: 201, json: grant });
+    }
+    if (path.endsWith('/platform-role-grants')) return route.fulfill({ json: [grant] });
+    if (request.method() === 'PUT') {
+      writes++;
+      return route.fulfill({ status: [409, 503, 200, 403][writes - 1], json: { private: 'Hidden payload' } });
+    }
+    reads++;
+    if (denied) return route.fulfill({ status: 403 });
+    if (path.endsWith('/addresses')) {
+      await late;
+      return route.fulfill({ status: 403 }).catch(() => undefined);
+    }
+    if (path.endsWith('/contact-points')) return route.fulfill({ json: orgPage([]) });
+    if (path.includes('/lookups/')) return route.fulfill({ json: orgPage([]) });
+    return route.fulfill({ json: path.endsWith('/7') ? partyExample : orgPage([partyExample]) });
+  });
+  await page.goto('/management');
+  await signIn(page);
+  const click = (name: string) => page.getByRole('button', { name, exact: true }).click();
+  await click('First manager appointments');
+  await click('First shared party manager');
+  await page.getByLabel('Named account').selectOption('10');
+  await page.getByLabel('Prepared role').selectOption('3');
+  await expect(page.getByRole('checkbox')).toHaveCount(0);
+  await page.getByLabel('Prepared role').selectOption('4');
+  await page.getByRole('checkbox', { name: /operator.test.*10.*CUSTOM.*4/ }).check();
+  await submitManagement(page, 'First manager appointments');
+  await expect(page.getByText(/CUSTOM · #11/)).toBeVisible();
+  expect(reads).toBe(0);
+  await page.getByRole('link', { name: 'External counterparties' }).click();
+  await click('LAB_1 · Example works');
+  const pending = page.waitForRequest(r => r.url().includes('/addresses'));
+  await click('Addresses');
+  await pending;
+  await click('Contacts');
+  await expect(page.getByText('No records on this page.')).toBeVisible();
+  release();
+  for (const [index, message] of [/conflicts with current/, /Service unavailable/, /outcome is unknown/, /unavailable to your account/].entries()) {
+    if (index > 1) {
+      await click('Refresh access and records');
+      await click('LAB_1 · Example works');
+    }
+    if (index !== 1) await click('Amend');
+    await expect(page.locator('[aria-busy=true]')).toHaveCount(0);
+    await page.getByLabel('Confirm this change').check();
+    await submitManagement(page, 'Amend');
+    await expect(page.getByRole('alert').filter({ hasText: message })).toBeVisible();
+    expect(writes).toBe(index + 1);
+    if (index) await expect(page.getByText(/Example works|Hidden payload/)).toHaveCount(0);
+  }
+  await click('Refresh access and records');
+  await click('LAB_1 · Example works');
+  denied = true;
+  await click('Contacts');
+  await expect(page.getByText('This data is unavailable to your account.')).toBeVisible();
+  await expect(page.getByText(/Example works/)).toHaveCount(0);
+  expect(writes).toBe(4);
+});

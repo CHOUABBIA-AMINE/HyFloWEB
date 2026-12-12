@@ -1446,3 +1446,185 @@ test('Identity administration delegates and revokes real access @p10604', async 
   await expect(root.getByRole('alert')).toContainText('unavailable to your account');
   await expect(root.locator('dd')).toHaveCount(0);
 });
+
+test('Shared party appointment, maintenance and same-session revocation @p10605', async ({ page, browser, baseURL }) => {
+  const password = process.env.HYFLO_PARTY_PASSWORD;
+  if (!password) throw new Error('Use the disposable Party runner');
+  const root = '/platform/parties';
+  const reason = 'Synthetic Party verification';
+  await page.goto('/management');
+  const profile = responseFor(page, '/me/profile', 'GET');
+  await signIn(page, smokePassword());
+  const actor = await profile;
+  const { companyId, userId } = await actor.json();
+  const admin = (await actor.request().allHeaders()).authorization;
+  const scope = '?companyId=' + companyId;
+  async function call(path: string, status: number, data?: object, auth = admin) {
+    const response = await page.request.fetch(identityPath + path, {
+      headers: { Authorization: auth }, method: data ? 'POST' : 'GET', data,
+    });
+    expect(response.status(), path).toBe(status);
+    if (status < 300 && status !== 204) return response.json();
+  }
+  const docs = await (await page.request.get('/hyflo/api/api-docs', { headers: { Authorization: admin } })).json();
+  for (const [path, method, status, request, response] of [
+    [root, 'post', '201', 'PartyCreate', 'PartyRecord'],
+    [root + '/{partyId}/status', 'post', '200', 'PartyStatusChange', 'PartyRecord'],
+    [root + '/{partyId}/addresses/{addressId}', 'put', '200', 'AddressChange', 'AddressRecord'],
+    [root + '/{partyId}/contact-points/{contactId}', 'put', '200', 'ContactChange', 'ContactRecord'],
+    [root + '/{partyId}/role-assignments/{assignmentId}/end', 'post', '200', 'RoleAssignmentEnd', 'RoleAssignmentRecord'],
+    ['/identity/users/{userId}/platform-role-grants/party-manager-initialize', 'post', '201',
+      'AssignPlatformRoleGrantRequest', 'PlatformRoleGrantResponse'],
+  ]) {
+    const operation = docs.paths['/v1' + path][method];
+    expect(operation.requestBody.content['application/json'].schema.$ref).toBe('#/components/schemas/' + request);
+    expect(JSON.stringify(operation.responses[status].content)).toContain('#/components/schemas/' + response + '"');
+  }
+  await call(root, 403);
+  async function prepare(username: string) {
+    const user = await call('/identity/users' + scope, 201, { username, email: username + '@example.invalid', userTypeCode: 'HUMAN', reason });
+    const base = '/identity/users/' + user.id;
+    await call(base + '/credential/initialize' + scope, 204, { password, reason });
+    await call(base + '/activate' + scope, 200, { reason });
+    return base;
+  }
+  const manager = await prepare('party-manager');
+  const reader = await prepare('party-reader');
+  const catalog = await call('/platform/permissions', 200);
+  async function role(code: string, permissions: string[]) {
+    const created = await call('/platform/roles', 201, { code, displayName: code, platformRole: true, reason });
+    for (const key of permissions) {
+      const permission = catalog.find((p: { code: string }) => p.code === key);
+      expect(permission).toMatchObject({ supported: true, platformPermission: true });
+      await call('/platform/roles/' + created.id + '/permissions/' + permission.id + '/associate', 204, { reason });
+    }
+    return created.id;
+  }
+  const bundle = await role('P10605_MANAGER', ['platform-party.read', 'platform-party.manage']);
+  const readRole = await role('P10605_READER', ['platform-party.read']);
+  const assign = await role('P10605_DELEGATE', ['platform-user-role-grant.assign']);
+  const held = await call('/identity/users/' + userId + '/role-grants' + scope, 200);
+  const companyRole = held.find((r: { roleCode: string }) => r.roleCode === 'IDENTITY_ADMIN');
+  await call(reader + '/role-grants' + scope, 201, { roleId: companyRole.roleId, reason,
+    validTo: new Date(Date.now() + 3600000).toISOString().slice(0, 19) + 'Z' });
+  const login = await page.request.post(identityPath + '/auth/login', { data: { username: 'party-reader', password } });
+  expect(login.status()).toBe(200);
+  const readerAuth = 'Bearer ' + (await login.json()).accessToken;
+  await call(root, 403, undefined, readerAuth);
+  const button = (target: Page, name: string) => target.getByRole('button', { name, exact: true });
+  await button(page, 'First manager appointments').click();
+  await button(page, 'First shared party manager').click();
+  const appointment = page.getByRole('form', { name: 'First manager appointments' });
+  await appointment.getByLabel('Named account').selectOption(manager.split('/').at(-1)!);
+  await appointment.getByLabel('Prepared role').selectOption(String(bundle));
+  await appointment.getByRole('checkbox', { name: /party-manager.*P10605_MANAGER/ }).check();
+  await appointment.getByLabel('Reason').fill(reason);
+  const appointed = responseFor(page, manager + '/platform-role-grants/party-manager-initialize');
+  await button(page, 'Submit').click();
+  const response = await appointed;
+  expect(response.status()).toBe(201);
+  const grant = await response.json();
+  expect(grant).toMatchObject({ roleId: bundle, validTo: null, revokedAt: null });
+  await expect(page.getByText('Server confirmed the action.', { exact: false })).toBeVisible();
+  const delegation = await call(manager + '/platform-role-grants', 201, { roleId: assign, reason });
+  const context = await browser.newContext({ baseURL });
+  try {
+    const target = await context.newPage();
+    await target.goto('/management/parties');
+    await target.getByLabel('Username').fill('party-manager');
+    try { await target.getByLabel('Password', { exact: true }).fill(password); }
+    catch { throw new Error('Could not enter the disposable manager credential'); }
+    const admitted = responseFor(target, root, 'GET');
+    await button(target, 'Sign in').click();
+    const list = await admitted;
+    expect(list.status()).toBe(200);
+    const bearer = (await list.request().allHeaders()).authorization;
+    await call(reader + '/platform-role-grants', 201, { roleId: readRole, reason }, bearer);
+    await call(manager + '/platform-role-grants/' + delegation.id + '/revoke', 204, { reason });
+    await call(root, 200, undefined, readerAuth);
+    const click = (name: string) => button(target, name).click();
+    const form = target.locator('form.org-command');
+    const fill = (name: string, value: string) => form.locator('[name=' + name + ']').fill(value);
+    const choose = (name: string, label: string) => form.locator('[name=' + name + ']').selectOption({ label });
+    async function save(path: string, status: number, method = 'POST') {
+      await fill('reason', reason);
+      await form.getByLabel('Confirm this change').check();
+      const result = responseFor(target, path, method);
+      await click('Submit');
+      const response = await result;
+      expect(response.status(), path).toBe(status);
+      if (status === 409) {
+        await expect(form.getByRole('alert')).toBeVisible();
+        await click('Cancel');
+        return;
+      }
+      await expect(form).toHaveCount(0);
+      await expect(target.getByText('Server confirmed the action.')).toBeVisible();
+      return response.json();
+    }
+    await click('Create');
+    await fill('code', 'P10605_SAMPLE');
+    await fill('legalName', 'Synthetic works');
+    await choose('partyTypeId', 'Test industry · P10605_TYPE');
+    await choose('partyStatusId', 'New record · P10605_NEW');
+    await choose('countryId', 'Test country · XQP');
+    const created = await save(root, 201);
+    const row = root + '/' + created.id;
+    await expect(target.getByRole('heading', { name: /Synthetic works/ })).toBeVisible();
+    await call(root, 403, { code: 'P10605_DENIED', legalName: 'Synthetic', reason,
+      partyTypeId: created.partyTypeId, partyStatusId: created.partyStatusId }, readerAuth);
+    await click('Amend');
+    await fill('legalName', 'Revised works');
+    await save(row, 200, 'PUT');
+    await expect(target.getByRole('heading', { name: /Revised works/ })).toBeVisible();
+    await click('Change status');
+    await choose('partyStatusId', 'Reviewed · P10605_CHECK');
+    await save(row + '/status', 200);
+    await expect(target.locator('.org-detail')).toContainText('Reviewed');
+    for (const [tab, section, key, before, after] of [
+      ['Addresses', 'addresses', 'address', 'Test street', 'Updated street'],
+      ['Contacts', 'contact-points', 'value', 'Test desk', 'Updated desk'],
+    ]) {
+      await click(tab);
+      await click('Create');
+      if (key === 'address') {
+        await choose('countryId', 'Test country · XQP');
+        await choose('localityId', 'Test town · P10605_TOWN');
+        await fill('postalCode', '00123');
+      } else await fill('contactTypeCode', 'DESK');
+      await fill(key, before);
+      const child = await save(row + '/' + section, 201);
+      await expect(target.locator('.org-records')).toContainText(before);
+      await target.locator('.org-records button').click();
+      await fill(key, after);
+      await save(row + '/' + section + '/' + child.id, 200, 'PUT');
+      await expect(target.locator('.org-records')).toContainText(after);
+    }
+    await click('Role history');
+    const dates = [1, 3, 6].map(days => new Date(Date.now() + days * 86400000).toISOString().slice(0, 10));
+    const roles = row + '/role-assignments';
+    for (const status of [201, 409]) {
+      await click('Create');
+      await choose('partyRoleId', 'Test buyer · P10605_BUY');
+      await fill('validFrom', dates[0]);
+      await fill('validTo', dates[2]);
+      const interval = await save(roles, status);
+      if (status === 201) {
+        await click('Shorten interval');
+        await fill('validTo', dates[1]);
+        await save(roles + '/' + interval.id + '/end', 200);
+      }
+    }
+    await expect(target.locator('.org-records')).toContainText(dates[1]);
+    await expect(target.getByRole('button', { name: /delete/i })).toHaveCount(0);
+    await call(manager + '/platform-role-grants/' + grant.id + '/revoke', 204, { reason });
+    await call(row, 403, undefined, bearer);
+    const revoked = responseFor(target, root, 'GET');
+    await click('Refresh access and records');
+    expect((await revoked).status()).toBe(403);
+    await expect(target.getByText('This data is unavailable to your account.')).toBeVisible();
+    await expect(target.getByText(/Revised works|Test buyer/)).toHaveCount(0);
+  } finally {
+    await context.close();
+  }
+});
