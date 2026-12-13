@@ -2594,16 +2594,28 @@ test('restores a later-page schematic selection and facility focus after keyboar
 const sharedMapApi = api + '/network/map';
 const sharedMapRegion = (page: Page) => page.getByRole('region', { name: 'Geographic company network' });
 
+async function ensureMapPanel(page: Page, name: string) {
+  const trigger = page.getByRole('button', { name, exact: true });
+  if (await trigger.getAttribute('aria-expanded') !== 'true') await trigger.click();
+  return trigger;
+}
+
+async function retryCompanyMap(page: Page) {
+  await ensureMapPanel(page, 'Filters');
+  await page.getByRole('region', { name: 'Filters', exact: true }).getByRole('button', { name: 'Retry map', exact: true }).click();
+}
+
 async function expectMapFeedback(page: Page, message: string) {
-  const feedback = page.locator('.company-map-feedback');
-  await expect(feedback.getByText(message, { exact: false })).toBeVisible();
-  await expect(page.locator('.company-map-notices')).toHaveCount(0);
-  await expect(page.locator('.company-map-frame').locator('.company-map-status, .gis-imagery-status, [role="alert"], [role="status"]')).toHaveCount(0);
-  await expect(feedback).toHaveCSS('position', 'static');
-  await expect.poll(async () => {
-    const [frame, status] = await Promise.all([page.locator('.company-map-frame').boundingBox(), feedback.boundingBox()]);
-    return !!frame && !!status && status.y >= frame.y + frame.height - 1;
-  }).toBe(true);
+  const tool = /satellite|imagery|coverage is incomplete/i.test(message) ? 'Basemap' :
+    /asset access|unavailable to your account/i.test(message) ? 'Find map assets' : 'Filters';
+  const trigger = page.getByRole('button', { name: tool, exact: true });
+  const wasOpen = await trigger.getAttribute('aria-expanded') === 'true';
+  await ensureMapPanel(page, tool);
+  const panel = page.locator('[id="' + await trigger.getAttribute('aria-controls') + '"]');
+  await expect(panel.getByText(message, { exact: false })).toBeVisible();
+  await expect(page.locator('.company-map-notices, .company-map-feedback')).toHaveCount(0);
+  await expect(page.locator('.company-map-attribution')).toBeVisible();
+  if (!wasOpen) await trigger.press('Escape');
 }
 
 const sharedPipeline = (pipelineId: string) => ({ pipelineId, code: 'PIPE_' + pipelineId, label: 'Shared pipeline ' + pipelineId, pipelineTypeCode: null, productCode: null });
@@ -2696,6 +2708,15 @@ test('renders an empty company map after direct sign-in and preserves explicit d
   await expect(page).toHaveURL(/\/network\/map$/);
   await expect(page.getByRole('status')).toContainText('No routes or facilities to show in this region.');
   await expectMapFeedback(page, 'No routes or facilities to show in this region.');
+  const filters = await ensureMapPanel(page, 'Filters');
+  const transport = page.getByRole('checkbox', { name: 'Transport', exact: true });
+  const stations = page.getByRole('checkbox', { name: 'Stations', exact: true });
+  for (const group of [transport, stations]) {
+    await expect(group).toBeDisabled();
+    await expect(group).not.toBeChecked();
+    await expect(group).toHaveJSProperty('indeterminate', false);
+  }
+  await filters.press('Escape');
   await expect(page.getByRole('status')).not.toContainText('Some assets have no displayable location or route.');
   await expect(sharedMapRegion(page)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Fit network' })).toBeDisabled();
@@ -2718,6 +2739,10 @@ test('reports missing geography when the company has records but nothing drawabl
   await expect(status).toContainText('Some assets have no displayable location or route.');
   await expect(status).not.toContainText('No routes or facilities to show in this region.');
   await expect(sharedMapRegion(page).locator('.gis-route-label, .gis-facility')).toHaveCount(0);
+  const filters = await ensureMapPanel(page, 'Filters');
+  await expect(page.getByRole('checkbox', { name: 'Stations', exact: true })).toBeDisabled();
+  await expect(page.getByRole('checkbox', { name: /Facility: Unclassified/ })).toBeChecked();
+  await filters.press('Escape');
   await expect(page.getByRole('button', { name: 'Fit network' })).toBeDisabled();
 });
 
@@ -2812,7 +2837,7 @@ test('reports a partial map read and clears the whole batch on denial during a r
     mode = 'denied';
     const aborted = page.waitForEvent('requestfailed', request =>
       new URL(request.url()).pathname === sharedMapApi + '/pipelines/1/geometry');
-    await page.getByRole('status').getByRole('button', { name: 'Retry map', exact: true }).click();
+    await retryCompanyMap(page);
     await expect(page.getByRole('status')).toContainText('Company map data is unavailable.');
     await expectMapFeedback(page, 'Company map data is unavailable.');
     await aborted;
@@ -2875,8 +2900,8 @@ test('filters the authorized company map by recorded products and namespaced typ
   const map = sharedMapRegion(page);
   await expect(map.locator('.gis-route-label')).toHaveCount(6);
   await expect(map.locator('.gis-facility')).toHaveCount(4);
-  const trigger = page.getByRole('button', { name: 'Map layers', exact: true });
-  const panel = page.getByRole('region', { name: 'Map layers', exact: true });
+  const trigger = page.getByRole('button', { name: 'Filters', exact: true });
+  const panel = page.getByRole('region', { name: 'Filters', exact: true });
   await trigger.hover();
   await expect(panel).toBeHidden();
   await trigger.click();
@@ -2903,7 +2928,21 @@ test('filters the authorized company map by recorded products and namespaced typ
   await expect(map.locator('.gis-route-label[data-pipeline-id="2"]')).toHaveAttribute('data-route-width', '2');
   await expect(map.locator('.gis-route-label[data-pipeline-id="1"]')).toHaveAttribute('data-route-width', '2');
   await expect(panel.getByText('Dashed outer casing:', { exact: false })).toHaveCount(0);
-  await expect(panel.locator('.company-status-key')).toHaveCount(6);
+  await expect(panel.locator('.company-status-key')).toHaveCount(0);
+  const legendTrigger = page.getByRole('button', { name: 'Legend', exact: true });
+  const legend = page.getByRole('region', { name: 'Legend', exact: true });
+  await legendTrigger.click();
+  await expect(panel).toBeHidden();
+  await expect(legend.getByRole('checkbox')).toHaveCount(0);
+  await expect(legend.locator('.company-status-key')).toHaveCount(6);
+  await expect(legend.locator('.company-status-key[data-status-pattern="short"] line')).toHaveAttribute('stroke-dasharray', '4 4');
+  await expect(legend.getByText('Natural gas (GN)', { exact: true }).locator('..').locator('.company-layer-swatch')).toHaveCSS('background-color', 'rgb(255, 0, 0)');
+  await expect(legend.locator('[data-symbol="compressor"]')).toContainText('C');
+  await expect(legend.getByText('National capitals')).toBeVisible();
+  await expect(legend.locator('[data-capital="true"]')).toHaveText('★');
+  await legendTrigger.press('Escape');
+  await expect(legendTrigger).toBeFocused();
+  await trigger.click();
   await expect(product('UNLOCATED_PRODUCT')).toBeChecked();
   await expect(panel.getByRole('checkbox', { name: 'Pipeline: UNDRAWABLE', exact: true })).toBeChecked();
   const multi = map.getByRole('button', { name: /Multi product.*Compression station.*Condensate.*Crude oil/ });
@@ -2960,7 +2999,7 @@ test('filters the authorized company map by recorded products and namespaced typ
   await page.getByRole('button', { name: 'Fit network' }).click();
   await page.getByRole('combobox', { name: 'Language' }).hover();
   await page.getByRole('combobox', { name: 'Language' }).selectOption('fr');
-  const frenchTrigger = page.getByRole('button', { name: 'Couches de la carte', exact: true });
+  const frenchTrigger = page.getByRole('button', { name: 'Filtres', exact: true });
   await expect(frenchTrigger).toHaveAttribute('aria-expanded', 'false');
   await frenchTrigger.click();
   await expect(page.getByRole('group', { name: 'Produits', exact: true })).toBeVisible();
@@ -2977,7 +3016,7 @@ test('filters the authorized company map by recorded products and namespaced typ
   await expect(frenchTrigger).toHaveAttribute('aria-expanded', 'true');
   await page.getByRole('combobox', { name: 'Langue' }).selectOption('ar');
   await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
-  const arabicTrigger = page.getByRole('button', { name: 'طبقات الخريطة', exact: true });
+  const arabicTrigger = page.getByRole('button', { name: 'عوامل التصفية', exact: true });
   await expect(arabicTrigger).toHaveAttribute('aria-expanded', 'false');
   await arabicTrigger.click();
   await expect(page.getByRole('group', { name: 'المنتجات', exact: true })).toBeVisible();
@@ -3087,10 +3126,10 @@ test('renders classified line colors, widths and geometry gaps and fits only vis
   }, { timeout: 15_000 }).toEqual({ solidLeft: true, solidRight: true, gap: true, dashed: true, thinEqual: true });
   const frame = (await canvas.boundingBox())!;
   await page.mouse.move(frame.x + red.left + .15 * (red.right - red.left), frame.y + red.y);
-  await expect(map.locator('.company-map-hover-label')).toContainText('IN_SERVICE');
+  await expect(map.locator('.company-map-hover-label')).toHaveText('PIPE_1');
   await page.mouse.move(frame.x + (red.left + red.right) / 2, frame.y + red.y);
   await expect(map.locator('.company-map-hover-label')).toHaveCount(0);
-  const trigger = page.getByRole('button', { name: 'Map layers', exact: true });
+  const trigger = page.getByRole('button', { name: 'Filters', exact: true });
   await trigger.click();
   await page.getByRole('checkbox', { name: 'Crude oil (PB)', exact: true }).uncheck();
   await trigger.press('Escape');
@@ -3114,8 +3153,8 @@ test('retains same-context filter choices on retry and rejects malformed classif
   const map = sharedMapRegion(page);
   await expect(map.locator('.gis-route-label')).toHaveCount(6);
   await expect(page.getByRole('status')).toContainText('Some map data could not be loaded.');
-  const trigger = page.getByRole('button', { name: 'Map layers', exact: true });
-  const panel = page.getByRole('region', { name: 'Map layers', exact: true });
+  const trigger = page.getByRole('button', { name: 'Filters', exact: true });
+  const panel = page.getByRole('region', { name: 'Filters', exact: true });
   const search = page.getByRole('button', { name: 'Find map assets', exact: true });
   await expect(trigger).toHaveCount(1);
   await expect(search).toHaveCount(1);
@@ -3123,7 +3162,7 @@ test('retains same-context filter choices on retry and rejects malformed classif
   await panel.getByRole('checkbox', { name: 'Natural gas (GN)', exact: true }).uncheck();
   await expect(map.locator('[data-pipeline-id="1"]')).toHaveCount(0);
   await trigger.press('Escape');
-  await page.getByRole('status').getByRole('button', { name: 'Retry map' }).click();
+  await retryCompanyMap(page);
   await expect(map.locator('.gis-route-label')).toHaveCount(5);
   await expect(trigger).toHaveCount(1);
   await expect(search).toHaveCount(1);
@@ -3131,13 +3170,13 @@ test('retains same-context filter choices on retry and rejects malformed classif
   await expect(panel.getByRole('checkbox', { name: 'Natural gas (GN)', exact: true })).not.toBeChecked();
   await trigger.press('Escape');
   fixture.setDenied(true);
-  await page.getByRole('status').getByRole('button', { name: 'Retry map' }).click();
+  await retryCompanyMap(page);
   await expect(page.getByRole('status')).toContainText('Company map data is unavailable.');
   await expect(map.locator('.gis-route-label, .gis-endpoint, .gis-facility')).toHaveCount(0);
-  await expect(trigger).toHaveCount(0);
+  await expect(trigger).toHaveCount(1);
   await expect(search).toHaveCount(0);
   fixture.setDenied(false);
-  await page.getByRole('status').getByRole('button', { name: 'Retry map' }).click();
+  await retryCompanyMap(page);
   await expect(map.locator('.gis-route-label')).toHaveCount(6);
   await expect(trigger).toHaveCount(1);
   await expect(search).toHaveCount(1);
@@ -3145,7 +3184,7 @@ test('retains same-context filter choices on retry and rejects malformed classif
   await expect(panel.getByRole('checkbox', { name: 'Natural gas (GN)', exact: true })).toBeChecked();
   await trigger.press('Escape');
   fixture.setMalformed(true);
-  await page.getByRole('status').getByRole('button', { name: 'Retry map' }).click();
+  await retryCompanyMap(page);
   await expect(page.getByRole('status')).toContainText('Some map data could not be loaded.');
   await expect(map.locator('.gis-route-label, .gis-endpoint')).toHaveCount(0);
   await expect(map.locator('.gis-facility')).toHaveCount(4);
@@ -3158,9 +3197,9 @@ test.describe('touch company map layers', () => {
     await signIn(page, '/login');
     const map = sharedMapRegion(page);
     await expect(map.locator('.gis-route-label')).toHaveCount(6);
-    const trigger = page.getByRole('button', { name: 'Map layers', exact: true });
+    const trigger = page.getByRole('button', { name: 'Filters', exact: true });
     await trigger.tap();
-    const panel = page.getByRole('region', { name: 'Map layers', exact: true });
+    const panel = page.getByRole('region', { name: 'Filters', exact: true });
     await expect(panel).toBeVisible();
     await panel.getByRole('checkbox', { name: 'Natural gas (GN)', exact: true }).tap();
     await expect(map.locator('[data-pipeline-id="1"]')).toHaveCount(0);
@@ -3168,6 +3207,21 @@ test.describe('touch company map layers', () => {
     await expect(map.locator('.gis-route-label')).toHaveCount(6);
     await trigger.tap();
     await expect(panel).toBeHidden();
+    const legend = page.getByRole('button', { name: 'Legend', exact: true });
+    await legend.tap();
+    const key = page.getByRole('region', { name: 'Legend', exact: true });
+    const bounds = await key.boundingBox();
+    expect(bounds?.x).toBeGreaterThanOrEqual(0);
+    expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(390);
+    await expect(key.getByRole('checkbox')).toHaveCount(0);
+    await page.getByRole('combobox', { name: 'Language', exact: true }).selectOption('ar');
+    const arabicLegend = page.getByRole('button', { name: 'مفتاح الخريطة', exact: true });
+    await expect(arabicLegend).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
+    await expect(sharedMapRegion(page)).toHaveCount(0);
+    await expect(page.getByRole('region', { name: 'الشبكة الجغرافية للشركة' }).locator('.gis-route-label')).toHaveCount(6);
+    await arabicLegend.tap();
+    await expect(page.getByRole('region', { name: 'مفتاح الخريطة', exact: true })).toBeVisible();
   });
   test('P1-04A selects a physical route and facility by touch without a hover label', async ({ page }) => {
     await page.route('**' + sharedMapApi + '/pipelines', route => route.fulfill({ json: {
@@ -3207,8 +3261,8 @@ test('clears company map filter exclusions on sign out and a new account session
   await signIn(page, '/login');
   const map = sharedMapRegion(page);
   await expect(map.locator('.gis-route-label')).toHaveCount(6);
-  const trigger = page.getByRole('button', { name: 'Map layers', exact: true });
-  const panel = page.getByRole('region', { name: 'Map layers', exact: true });
+  const trigger = page.getByRole('button', { name: 'Filters', exact: true });
+  const panel = page.getByRole('region', { name: 'Filters', exact: true });
   await trigger.click();
   await panel.getByRole('checkbox', { name: 'Natural gas (GN)', exact: true }).uncheck();
   await expect(map.locator('[data-pipeline-id="1"]')).toHaveCount(0);
@@ -3259,7 +3313,7 @@ test('switches the landing basemap after explicit selection while preserving the
   await signIn(page, '/login');
   const map = sharedMapRegion(page);
   await expect(map.locator('.gis-route-label')).toHaveCount(6);
-  const layers = page.getByRole('button', { name: 'Map layers', exact: true });
+  const layers = page.getByRole('button', { name: 'Filters', exact: true });
   const product = page.getByRole('checkbox', { name: 'Natural gas (GN)', exact: true });
   await layers.click();
   await product.uncheck();
@@ -3360,14 +3414,14 @@ test('cancels delayed landing imagery on Standard, map denial and sign out', asy
     fixture.setDenied(true);
     const denied = cancelled();
     await trigger.press('Escape');
-    await page.locator('.company-map-status').getByRole('button', { name: 'Retry map' }).click();
+    await retryCompanyMap(page);
     await denied;
     release();
-    await expect(page.locator('.company-map-status')).toContainText('Company map data is unavailable.');
+    await expect(page.getByRole('status').filter({ hasText: 'Company map data is unavailable.' })).toBeVisible();
     await expect(trigger).toHaveCount(0);
 
     fixture.setDenied(false);
-    await page.locator('.company-map-status').getByRole('button', { name: 'Retry map' }).click();
+    await retryCompanyMap(page);
     await trigger.click();
     await expect(standard).toHaveAttribute('aria-pressed', 'true');
     await local.click();
@@ -3528,9 +3582,9 @@ test('chooses overlapping rendered lines without duplicating segments or admitti
   expect(reads).toEqual([]);
   await page.keyboard.press('Escape');
   await expect(chooser).toBeHidden();
-  await page.getByRole('button', { name: 'Map layers', exact: true }).click();
+  await page.getByRole('button', { name: 'Filters', exact: true }).click();
   await page.getByRole('checkbox', { name: 'Natural gas (GN)', exact: true }).uncheck();
-  await page.getByRole('button', { name: 'Map layers', exact: true }).press('Escape');
+  await page.getByRole('button', { name: 'Filters', exact: true }).press('Escape');
   await expect(map.locator('.gis-route-label[data-pipeline-id="1"]')).toHaveCount(0);
   await page.mouse.click(x, y);
   await expect(page.getByRole('alert')).toHaveText('This data is unavailable to your account.');
@@ -3553,7 +3607,7 @@ test('does not navigate when a pending protected asset is filtered out', async (
     await started;
     await expectMapFeedback(page, 'Checking asset access');
     const aborted = page.waitForEvent('requestfailed', request => new URL(request.url()).pathname === workspaceNetwork + '/pipelines/1/geometry');
-    await page.getByRole('button', { name: 'Map layers', exact: true }).click();
+    await page.getByRole('button', { name: 'Filters', exact: true }).click();
     await page.getByRole('checkbox', { name: 'Natural gas (GN)', exact: true }).uncheck();
     await aborted;
     release();
@@ -3597,31 +3651,38 @@ test('limits local search results without numeric coercion of persistent identit
 
 
 test('P1-04A click-only exclusive toolbar and transient asset labels', async ({ page }) => {
-  await classifiedMapFixture(page);
+  const fixture = await classifiedMapFixture(page);
   await signIn(page, '/login');
   const map = sharedMapRegion(page);
   await expect(map.locator('.gis-route-label')).toHaveCount(6);
-  const layers = page.getByRole('button', { name: 'Map layers', exact: true });
+  const layers = page.getByRole('button', { name: 'Filters', exact: true });
   const basemap = page.getByRole('button', { name: 'Basemap', exact: true });
   const search = page.getByRole('button', { name: 'Find map assets', exact: true });
   const target = map.locator('.gis-route-label[data-pipeline-id="1"]');
+  const beforeReads = [...fixture.requests];
+  const beforeCamera = await target.boundingBox();
   await expect(map.locator('.company-map-hover-label')).toHaveCount(0);
   await target.focus();
-  await expect(map.locator('.company-map-hover-label')).toContainText('IN_SERVICE');
+  await expect(map.locator('.company-map-hover-label')).toHaveText('PIPE_1');
   await target.blur();
   await expect(map.locator('.company-map-hover-label')).toHaveCount(0);
   const facility = map.locator('.gis-facility[data-asset-id="facility:31"]');
   await facility.hover();
-  await expect(map.locator('.company-map-hover-label')).toContainText('Multi product');
+  await expect(map.locator('.company-map-hover-label')).toHaveText('FAC_31');
   await layers.hover();
   await expect(map.locator('.company-map-hover-label')).toHaveCount(0);
-  for (const trigger of [layers, basemap, search]) {
+  const legend = page.getByRole('button', { name: 'Legend', exact: true });
+  for (const trigger of [layers, legend, basemap, search]) {
     await trigger.hover();
     await expect(trigger).toHaveAttribute('aria-expanded', 'false');
   }
   await layers.click();
   await expect(layers).toHaveAttribute('aria-expanded', 'true');
+  await legend.click();
+  await expect(layers).toHaveAttribute('aria-expanded', 'false');
+  await expect(legend).toHaveAttribute('aria-expanded', 'true');
   await basemap.click();
+  await expect(legend).toHaveAttribute('aria-expanded', 'false');
   await expect(layers).toHaveAttribute('aria-expanded', 'false');
   await expect(basemap).toHaveAttribute('aria-expanded', 'true');
   await search.click();
@@ -3629,6 +3690,10 @@ test('P1-04A click-only exclusive toolbar and transient asset labels', async ({ 
   await expect(search).toHaveAttribute('aria-expanded', 'true');
   await search.click();
   await expect(search).toHaveAttribute('aria-expanded', 'false');
+  expect(fixture.requests).toEqual(beforeReads);
+  const afterCamera = await target.boundingBox();
+  expect(afterCamera?.x).toBeCloseTo(beforeCamera!.x, 0);
+  expect(afterCamera?.y).toBeCloseTo(beforeCamera!.y, 0);
   await layers.click();
   await page.keyboard.press('Escape');
   await expect(layers).toBeFocused();
@@ -3645,6 +3710,10 @@ test('P1-04A click-only exclusive toolbar and transient asset labels', async ({ 
   await map.locator('.maplibregl-canvas').click({ position: { x: 15, y: 15 } });
   await expect(layers).toHaveAttribute('aria-expanded', 'false');
   await expect(basemap).not.toHaveAttribute('title', /.+/);
+  await target.focus();
+  await expect(map.locator('.company-map-hover-label')).toHaveText('PIPE_1');
+  await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
+  await expect(map.locator('.company-map-hover-label')).toHaveCount(0);
 });
 
 test('P1-04A retains unknown and null status, rejects malformed status', async ({ page }) => {
@@ -3665,7 +3734,7 @@ test('P1-04A retains unknown and null status, rejects malformed status', async (
   for (const id of ['1', '2', '3']) await expect(map.locator('.gis-route-label[data-pipeline-id="' + id + '"]')).toHaveAttribute('data-status-pattern', 'fallback');
   await expect(map.locator('.gis-route-label[data-pipeline-id="1"]')).toHaveAccessibleName(/NEW_STATUS/);
   malformed = true;
-  await page.getByRole('status').getByRole('button', { name: 'Retry map' }).click();
+  await retryCompanyMap(page);
   await expect(page.getByRole('status')).toContainText('Some map data could not be loaded.');
   await expect(map.locator('.gis-route-label')).toHaveCount(0);
   await expect(map.locator('.gis-facility')).toHaveCount(4);
@@ -3690,7 +3759,7 @@ test('P1-04A draws every recorded status pattern in the actual route renderer', 
   const map = sharedMapRegion(page);
   const canvas = map.locator('.maplibregl-canvas');
   await expect(map.locator('.gis-route-label')).toHaveCount(codes.length);
-  await expect(page.locator('.company-map-feedback')).toBeHidden();
+  await expect(page.locator('.company-map-feedback')).toHaveCount(0);
   await expect(map.locator('.gis-route-label[data-pipeline-id="1"]')).toHaveAttribute('data-approximate', 'false');
   await expect(map.locator('.gis-route-label[data-pipeline-id="10"]')).toHaveAttribute('data-approximate', 'true');
   await page.getByRole('button', { name: 'Fit network' }).click();
@@ -3946,9 +4015,9 @@ test('P1-04D displays curated geographic context without asset admission or dupl
   await expect(zone).toHaveText('◆Synthetic interest zone');
   await expect(map.locator('.gis-place[data-point-id="2"]')).toBeVisible();
   await expect(zone).toHaveCSS('pointer-events', 'none');
-  const trigger = page.getByRole('button', { name: 'Map layers', exact: true });
+  const trigger = page.getByRole('button', { name: 'Filters', exact: true });
   await trigger.click();
-  const panel = page.getByRole('region', { name: 'Map layers', exact: true });
+  const panel = page.getByRole('region', { name: 'Filters', exact: true });
   await panel.getByRole('checkbox', { name: 'Cities/localities', exact: true }).uncheck();
   await expect(map.locator('.gis-place[data-place-kind="CITY"]')).toHaveCount(0);
   await expect(zone).toBeVisible();
@@ -3999,7 +4068,7 @@ test('P1-04D isolates geographic paging failures, discards superseded locales an
     const status = page.getByRole('status');
     await expect(status).toContainText('Geographic reference coverage is limited.');
     expect(cursors).toEqual([null, ...Array.from({ length: 19 }, (_, i) => String(i + 1))]);
-    const retry = () => status.getByRole('button', { name: 'Retry map', exact: true }).click();
+    const retry = () => retryCompanyMap(page);
     mode = 'partial'; await retry();
     await expect(status).toContainText('Some geographic reference data could not be loaded.');
     await expect(map.locator('.gis-route-label')).toHaveCount(1);
@@ -4025,6 +4094,77 @@ test('P1-04D isolates geographic paging failures, discards superseded locales an
     await expect(status).toContainText('Company map data is unavailable.');
     await expect(map.locator('.gis-route-label, .gis-facility, .gis-place[data-point-id]')).toHaveCount(0);
   } finally { release(); }
+});
+
+
+test('W1 retains disabled Stations for a nonstation Transport category and other admitted types', async ({ page }) => {
+  const requests: string[] = [];
+  await page.route('**' + sharedMapApi + '/pipelines', route => {
+    requests.push('pipelines');
+    return route.fulfill({ json: { items: [], nextAfterId: null } });
+  });
+  await page.route('**' + sharedMapApi + '/facilities?*', route => {
+    requests.push('facilities');
+    return route.fulfill({ json: { items: [
+      { assetId: 'facility:31', code: 'T31', label: 'Transport terminal', facilityTypeCode: 'TRM',
+        facilityTypeLabel: 'Transport terminal', facilityCategory: { code: 'TRANSPORT', label: 'Transport' },
+        station: false, markerKind: 'terminal', productCodes: ['GN'], location: { latitudeDeg: 34, longitudeDeg: 2 } },
+      { assetId: 'facility:32', code: 'P32', label: 'Production facility', facilityTypeCode: 'PROD',
+        facilityTypeLabel: 'Production facility', facilityCategory: { code: 'PRODUCTION', label: 'Production' },
+        station: false, markerKind: 'other', productCodes: ['GN'], location: { latitudeDeg: 34.1, longitudeDeg: 2.3 } },
+    ], nextAfterId: null } });
+  });
+  await signIn(page, '/login');
+  const map = sharedMapRegion(page);
+  await expect(map.locator('.gis-facility')).toHaveCount(2);
+  const before = [...requests];
+  await ensureMapPanel(page, 'Filters');
+  const panel = page.getByRole('region', { name: 'Filters', exact: true });
+  const stations = panel.getByRole('checkbox', { name: 'Stations', exact: true });
+  await expect(stations).toBeDisabled();
+  await expect(stations).not.toBeChecked();
+  await expect(stations).toHaveJSProperty('indeterminate', false);
+  const transport = panel.getByRole('checkbox', { name: 'Transport', exact: true });
+  await expect(transport).toBeEnabled();
+  await expect(transport).toBeChecked();
+  await transport.uncheck();
+  await expect(map.locator('.gis-facility[data-asset-id="facility:31"]')).toHaveCount(0);
+  await expect(map.locator('.gis-facility[data-asset-id="facility:32"]')).toHaveCount(1);
+  await transport.check();
+  await expect(map.locator('.gis-facility')).toHaveCount(2);
+  expect(requests).toEqual(before);
+});
+
+test('W1 exposes renderer recovery in the Basemap panel even without camera controls', async ({ page }) => {
+  await classifiedMapFixture(page);
+  await page.addInitScript(() => {
+    const original = HTMLCanvasElement.prototype.getContext;
+    Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
+      value(this: HTMLCanvasElement, type: string, options?: unknown) {
+        return type.startsWith('webgl') ? null : Reflect.apply(original, this, [type, options]);
+      },
+    });
+  });
+  await signIn(page, '/login');
+  await expect(page.getByRole('status')).toContainText('Some assets have no displayable location or route.');
+  await expect(page.getByRole('alert')).toContainText('Geographic rendering unavailable');
+  const basemap = page.getByRole('button', { name: 'Basemap', exact: true });
+  await expect(basemap).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Zoom in', exact: true })).toBeDisabled();
+  await expect(basemap).toHaveAttribute('aria-expanded', 'false');
+  await basemap.press('Enter');
+  const panel = page.getByRole('group', { name: 'Basemap', exact: true });
+  await expect(panel.getByRole('alert')).toContainText('Geographic rendering unavailable');
+  await expect(panel.getByRole('button', { name: 'Standard', exact: true })).toBeDisabled();
+  await panel.getByRole('button', { name: 'Retry map', exact: true }).click();
+  // The unavailable WebGL fixture remains unavailable; retry must not remove the recovery entry.
+  await expect(basemap).toBeEnabled();
+  await ensureMapPanel(page, 'Basemap');
+  await expect(panel.getByRole('alert')).toContainText('Geographic rendering unavailable');
+  await expect(panel.getByRole('button', { name: 'Retry map', exact: true })).toBeEnabled();
+  await expect(page.locator('.company-map-attribution')).toBeVisible();
+  await basemap.press('Escape');
+  await expect(basemap).toBeFocused();
 });
 
 test('P1-05 opens authorized asset tabs, restores map layers, and clears data on live denial', async ({ page }) => {
@@ -4077,7 +4217,7 @@ test('P1-05 opens authorized asset tabs, restores map layers, and clears data on
   const map = sharedMapRegion(page);
   const route = map.locator('button.gis-route-label[data-pipeline-id="1"]');
   await expect(route).toHaveCount(1);
-  const layers = () => page.getByRole('button', { name: 'Map layers', exact: true });
+  const layers = () => page.getByRole('button', { name: 'Filters', exact: true });
   await layers().click();
   const cities = page.getByRole('checkbox', { name: 'Cities/localities', exact: true });
   await cities.uncheck();

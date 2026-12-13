@@ -1,4 +1,4 @@
-import { useId, useRef } from 'react';
+import { useId, useRef, type ReactNode } from 'react';
 import MapOutlined from '@mui/icons-material/MapOutlined';
 
 import type { Translate } from './i18n';
@@ -11,7 +11,7 @@ const choices = [
 
 type Mode = typeof choices[number]['mode'];
 
-export function CompanyMapBasemap({ active, pending, disabled, onChoose, open, onToggle, onClose, t }: {
+export function CompanyMapBasemap({ active, pending, disabled, onChoose, open, onToggle, onClose, feedback, feedbackId, t }: {
   active: Mode;
   pending?: Mode;
   disabled: boolean;
@@ -19,6 +19,8 @@ export function CompanyMapBasemap({ active, pending, disabled, onChoose, open, o
   open: boolean;
   onToggle: () => void;
   onClose: () => void;
+  feedback?: ReactNode;
+  feedbackId?: string;
   t: Translate;
 }) {
   const panelId = useId();
@@ -33,20 +35,21 @@ export function CompanyMapBasemap({ active, pending, disabled, onChoose, open, o
       onClose();
       trigger.current?.focus();
     }}>
-      <button ref={trigger} type="button" aria-label={t('gisBasemap')}
-        aria-expanded={open} aria-controls={panelId} disabled={disabled} onClick={onToggle}>
+      <button ref={trigger} data-map-tool="basemap" type="button" aria-label={t('gisBasemap')}
+        aria-expanded={open} aria-controls={panelId} aria-describedby={feedbackId} data-feedback={feedbackId ? "true" : undefined} onClick={onToggle}>
         <MapOutlined fontSize="small" aria-hidden="true" />
       </button>
-      <fieldset id={panelId} className="company-basemap-panel" hidden={!open} disabled={disabled}>
+      <fieldset id={panelId} className="company-basemap-panel" hidden={!open}>
         <legend className="sr-only">{t('gisBasemap')}</legend>
         {choices.map(({ mode, label }) => (
-          <button key={mode} type="button" aria-pressed={mode === active}
+          <button key={mode} type="button" disabled={disabled} aria-pressed={mode === active}
             aria-describedby={mode === 'online' ? noticeId : undefined}
             onClick={() => {
               if (mode !== pending && (mode !== active || pending)) onChoose(mode);
             }}>{t(label)}</button>
         ))}
         <p id={noticeId}>{t('gisOnlineNotice')}</p>
+        {feedback}
       </fieldset>
     </div>
   );

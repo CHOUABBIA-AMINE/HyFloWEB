@@ -4,7 +4,7 @@ import Search from '@mui/icons-material/Search';
 import type { Translate } from './i18n';
 import type { MapCandidate } from './useCompanyMapSelection';
 
-export function CompanyMapAssetSearch({ candidates, overlap, dismiss, onOpen, onCenter, ready, expanded, onToggle, onClose, t }: {
+export function CompanyMapAssetSearch({ candidates, overlap, dismiss, onOpen, onCenter, ready, expanded, onToggle, onClose, feedback, feedbackId, t }: {
   candidates: readonly MapCandidate[];
   overlap: readonly string[];
   dismiss: () => void;
@@ -14,6 +14,8 @@ export function CompanyMapAssetSearch({ candidates, overlap, dismiss, onOpen, on
   expanded: boolean;
   onToggle: () => void;
   onClose: () => void;
+  feedback?: string;
+  feedbackId?: string;
   t: Translate;
 }) {
   const [query, setQuery] = useState('');
@@ -43,12 +45,13 @@ export function CompanyMapAssetSearch({ candidates, overlap, dismiss, onOpen, on
   return <div className="company-map-search" onKeyDown={event => {
     if (event.key === 'Escape' && (choosing || expanded)) { event.stopPropagation(); close(); }
   }}>
-    <button type="button" ref={trigger} aria-label={t('mapAssetSearch')} aria-expanded={expanded || choosing}
-      aria-controls={id} onClick={onToggle}>
+    <button type="button" ref={trigger} data-map-tool="search" aria-label={t('mapAssetSearch')} aria-describedby={feedbackId} aria-expanded={expanded || choosing}
+      aria-controls={id} data-feedback={feedbackId ? "true" : undefined} onClick={onToggle}>
       <Search fontSize="small" />
     </button>
     <div id={id} hidden={!expanded && !choosing} className="company-search-panel" role="region"
       aria-label={t(choosing ? 'mapAssetChooser' : 'mapAssetSearch')}>
+      {feedback && <p className="company-control-feedback">{feedback}</p>}
       {choosing ? <div ref={chooser}>
         <strong>{t('mapAssetChooser')}</strong>
         <button type="button" onClick={close}>{t('mapAssetClose')}</button>

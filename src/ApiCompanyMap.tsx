@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useOutletContext } from 'react-router';
 
 import { CompanyMapAssetSearch } from './CompanyMapAssetSearch';
@@ -20,8 +20,10 @@ export function ApiCompanyMap({ profile }: { profile: AccountProfile }) {
   const camera = useRef<LandingCamera | undefined>(undefined);
   const [filters, setFilters] = useState<{ profile: AccountProfile; excluded: ReadonlySet<string>; geographic: GeographicLayers }>();
   const [panel, setPanel] = useState<MapToolbarPanel | null>(null);
+  const feedbackId = useId();
+  const admissionId = useId();
   useEffect(() => { setPanel(null); }, [language, profile, data]);
-  const choices = useMemo(() => layerChoices(data?.pipelines ?? [], data?.assets ?? []), [data]);
+  const choices = useMemo(() => layerChoices(data?.unavailable ? [] : data?.pipelines ?? [], data?.unavailable ? [] : data?.assets ?? []), [data]);
   const authorized = !!data && !data.unavailable;
   const localFilters = filters?.profile === profile && !data?.denied ? filters : undefined;
   const savedExclusions = useMemo(() => restore && authorized
@@ -117,9 +119,18 @@ export function ApiCompanyMap({ profile }: { profile: AccountProfile }) {
       !hasFeatures && !data.missing && !data.partial && !data.limited ? t('sharedMapEmpty') : '',
       hasFeatures && !hasVisible ? t('mapFilteredEmpty') : '',
     ].filter(Boolean).join(' ');
-  // A locale change closes the transient layers panel without resetting its parent-owned filters.
+  const admissionMessage = authorized && admission.status ? t(admission.status) : undefined;
+  const canRetry = !!data && (data.unavailable || data.partial || data.placeStatus !== 'ready');
+  // A locale change closes the transient panel without resetting its parent-owned filters.
   return (
-    <section className="company-map-landing" aria-label={t('sharedMapTitle')}>
+    <section className="company-map-landing" aria-label={t('sharedMapTitle')} onKeyDown={event => {
+      if (event.key !== 'Escape' || (!panel && !overlap.length)) return;
+      event.preventDefault();
+      if (overlap.length) { setPanel(null); dismiss(); return; }
+      const trigger = event.currentTarget.querySelector<HTMLElement>(`[data-map-tool="${panel}"]`);
+      closePanel();
+      trigger?.focus();
+    }}>
       <h1 className="sr-only">{t('sharedMapTitle')}</h1>
       <NetworkGisMap route={route} facilities={facilities} landing t={t}
         places={data?.places} geographic={geographic}
@@ -130,17 +141,15 @@ export function ApiCompanyMap({ profile }: { profile: AccountProfile }) {
         landingSearch={(center, ready) => data && !data.unavailable && <CompanyMapAssetSearch key={`asset-search:${language}`}
           candidates={candidates} overlap={overlap} dismiss={dismiss} onOpen={key => void admission.open(key)}
           expanded={panel === 'search'} onToggle={() => togglePanel('search')} onClose={() => setPanel(null)}
-          onCenter={center} ready={ready} t={t} />}
-        landingControls={data && !data.unavailable && <CompanyMapLayers key={`layers:${language}`} choices={choices} excluded={excluded} open={panel === 'layers'}
-          onTogglePanel={() => togglePanel('layers')} onClose={() => setPanel(null)}
+          onCenter={center} ready={ready} feedback={admissionMessage} feedbackId={admissionMessage ? admissionId : undefined} t={t} />}
+        landingControls={<CompanyMapLayers key={`layers:${language}`} choices={choices} excluded={excluded} open={panel === 'filters'}
+          legendOpen={panel === 'legend'} available={authorized} feedbackId={status ? feedbackId : undefined}
+          feedback={status && <div className="company-control-feedback"><p>{status}</p>{canRetry && <button type="button" onClick={retry}>{t('gisRetry')}</button>}</div>}
+          onTogglePanel={() => togglePanel('filters')} onToggleLegend={() => togglePanel('legend')} onClose={() => setPanel(null)}
           geographic={geographic} onGeographic={toggleGeographic}
           onToggle={toggle} onReset={() => setFilters({ profile, excluded: emptyExclusions, geographic: defaultGeographicLayers })} t={t} />}>
-        {admission.status && data && !data.unavailable && <div className="company-map-status"
-          role={admission.status === 'mapAdmissionPending' ? 'status' : 'alert'}>{t(admission.status)}</div>}
-        {status && <div className="company-map-status" role="status">
-          {status}
-          {(data?.unavailable || data?.partial || (data && data.placeStatus !== 'ready')) && <button type="button" onClick={retry}>{t('gisRetry')}</button>}
-        </div>}
+        {admissionMessage && <div id={admissionId} className="sr-only" role={admission.status === 'mapAdmissionPending' ? 'status' : 'alert'}>{admissionMessage}</div>}
+        {status && <div id={feedbackId} className="sr-only" role="status">{status}</div>}
       </NetworkGisMap>
     </section>
   );

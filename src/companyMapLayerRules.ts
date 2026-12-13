@@ -78,9 +78,10 @@ export function facilityGroups(choices: readonly LayerChoice[]) {
     const category = choice.facility.facilityCategory;
     const code = category?.code ?? null;
     const group = groups.get(code) ?? { code, label: category?.label ?? null, types: [], stations: [] };
-    (choice.facility.station ? group.stations : group.types).push(choice);
+    (choice.facility.station && code === 'TRANSPORT' ? group.stations : group.types).push(choice);
     groups.set(code, group);
   }
+  if (!groups.has('TRANSPORT')) groups.set('TRANSPORT', { code: 'TRANSPORT', label: null, types: [], stations: [] });
   return [...groups.values()].sort((a, b) => a.code === b.code ? 0 : a.code === null ? 1 : b.code === null ? -1 : a.code.localeCompare(b.code));
 }
 export function facilityTypeLabel(row: FacilityClassification) {
@@ -104,7 +105,12 @@ export function facilityProductBorder(codes: readonly string[]): string {
 }
 
 // The recorded status is a presentation input, not live telemetry or authorization.
-export type MapToolbarPanel = 'layers' | 'basemap' | 'search';
+export type MapToolbarPanel = 'filters' | 'legend' | 'basemap' | 'search';
+
+// Existing geographic presentation, shared by the renderer and the read-only key.
+export function geographicSymbol(capital: boolean, kind?: GeographicPoint['kind']) {
+  return capital ? '★' : kind === 'INTEREST_ZONE' ? '◆' : '●';
+}
 export const statusPatterns = [
   { key: 'solid', dash: undefined, codes: ['IN_SERVICE'] },
   { key: 'long', dash: [6, 2], codes: ['REDUCED'] },

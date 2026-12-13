@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import type { FeatureCollection, LineString, Point, Position } from 'geojson';
 import type { ExpressionSpecification, Map as MapLibreMap, Marker as MapMarker } from 'maplibre-gl';
@@ -10,7 +10,7 @@ import Remove from '@mui/icons-material/Remove';
 import FitScreen from '@mui/icons-material/FitScreen';
 import { CompanyMapBasemap } from './CompanyMapBasemap';
 import type { Translate } from './i18n';
-import { facilityProductBorder, facilityProductLabels, facilitySymbol, facilityTypeLabel, defaultGeographicLayers, type GeographicLayers, type GeographicPoint, productLabel, typeLabel,
+import { geographicSymbol, facilityProductBorder, facilityProductLabels, facilitySymbol, facilityTypeLabel, defaultGeographicLayers, type GeographicLayers, type GeographicPoint, productLabel, typeLabel,
   statusPatterns, statusLabel, type MapToolbarPanel, type FacilityClassification } from './companyMapLayerRules';
 import { inMapRegion, mapRegionInvalid, regionalBounds, regionalCenter, regionalLinePositions,
   regionalMaxZoom, regionalMinimumZoom } from './regionalMapCamera';
@@ -210,6 +210,7 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
   t: Translate;
 }) {
   const navigate = useNavigate();
+  const recoveryId = useId();
   const presentation = useRef({ restoreCamera, captureCamera });
   presentation.current = { restoreCamera, captureCamera };
   const interactions = useRef({ onSelect, onInspectFacility, onLandingHit, onLandingDismiss });
@@ -442,7 +443,7 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
               }
               const symbol = document.createElement('span');
               symbol.className = 'company-place-symbol';
-              symbol.textContent = capital ? '★' : candidate.point?.kind === 'INTEREST_ZONE' ? '◆' : '●';
+              symbol.textContent = geographicSymbol(capital, candidate.point?.kind);
               symbol.setAttribute('aria-hidden', 'true');
               const name = document.createElement('bdi');
               name.textContent = label;
@@ -551,7 +552,8 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
           hoverLabel = undefined;
           instance.getCanvas().style.cursor = '';
         };
-        const showAssetLabel = (label: string, at: [number, number] | import('maplibre-gl').LngLat) => {
+        const showAssetLabel = (label: string | undefined, at: [number, number] | import('maplibre-gl').LngLat) => {
+          if (!label || instance.isMoving()) { hideHover(); return; }
           if (!hoverLabel) {
             const element = document.createElement('bdi');
             element.className = 'company-map-hover-label';
@@ -585,7 +587,7 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
               feature.properties.pipelineId === features[0]?.properties.pipelineId)?.properties;
             if (!properties) { hideHover(); return; }
             instance.getCanvas().style.cursor = 'pointer';
-            showAssetLabel(pipelineLabel(properties), instance.unproject(point));
+            showAssetLabel(properties.code, instance.unproject(point));
           }, { signal: lifetime.signal });
           instance.getCanvas().addEventListener('pointerleave', hideHover, { signal: lifetime.signal });
           instance.on('movestart', hideHover);
@@ -703,7 +705,7 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
                 element.append(name);
                 activate(element, 'pipeline:' + properties.pipelineId);
                 element.setAttribute('aria-label', pipelineLabel(properties));
-                element.addEventListener('focus', () => showAssetLabel(pipelineLabel(properties), [lon, lat]));
+                element.addEventListener('focus', () => showAssetLabel(properties.code, [lon, lat]));
                 element.addEventListener('blur', hideHover);
                 element.dataset.classification = classification + ' · ' + statusLabel(properties.operationalStatusCode, tr);
                 element.dataset.statusPattern = properties.statusPattern ?? 'fallback';
@@ -752,7 +754,7 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
               }
               if (landing) {
                 element.setAttribute('aria-label', (element.getAttribute('aria-label') ?? facility.label) + (facility.code ? ' · ' + facility.code : ''));
-                const showFacilityLabel = () => showAssetLabel(element.getAttribute('aria-label')!, facility.coordinates);
+                const showFacilityLabel = () => showAssetLabel(facility.code, facility.coordinates);
                 element.addEventListener('pointerenter', event => {
                   if (event.pointerType === 'mouse') showFacilityLabel();
                 });
@@ -873,38 +875,6 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
   ] as const;
   const hiddenLayers = layers.filter(({ key }) => !visibility[key]).map(({ key }) => key).join(' ');
 
-  const controls = (
-      <div className="gis-controls">
-        <button type="button" className={landing ? 'company-camera-control' : undefined} aria-label={t('gisZoomIn')}
-          disabled={!ready || rendererError} onClick={() => { if (landing) onLandingDismiss?.(); mapRef.current?.zoomIn({ duration: 0 }); }}>
-          {landing ? <Add fontSize="small" aria-hidden="true" /> : t('gisZoomIn')}</button>
-        <button type="button" className={landing ? 'company-camera-control' : undefined} aria-label={t('gisZoomOut')}
-          disabled={!ready || rendererError} onClick={() => { if (landing) onLandingDismiss?.(); mapRef.current?.zoomOut({ duration: 0 }); }}>
-          {landing ? <Remove fontSize="small" aria-hidden="true" /> : t('gisZoomOut')}</button>
-        <button type="button" className={landing ? 'company-camera-control' : undefined}
-          aria-label={t(landing ? 'sharedMapFit' : company ? 'companyFitRoutes' : 'gisFitSystem')} disabled={mapUnavailable || (!showPipelines && !showFacilities)}
-          onClick={() => { if (landing) onLandingDismiss?.(); fitPositions.current?.(visiblePositions(route, facilities, visibility)); }}>
-          {landing ? <FitScreen fontSize="small" aria-hidden="true" /> : t(company ? 'companyFitRoutes' : 'gisFitSystem')}</button>
-        {landing && landingControls}
-        {landing && landingBasemapAvailable && <CompanyMapBasemap t={t} disabled={mapUnavailable}
-          active={satelliteActive ? imageryMode : 'standard'} pending={basemap === 'loading' ? imageryMode : undefined}
-          open={landingPanel === 'basemap'} onToggle={() => onLandingPanelToggle?.('basemap')} onClose={() => onLandingDismiss?.()}
-          onChoose={mode => switchBasemap.current?.(mode)} />}
-        {landing && landingSearch?.(key => {
-          const positions = key.startsWith('pipeline:') ? route.features
-            .filter(feature => 'pipeline:' + feature.properties.pipelineId === key)
-            .flatMap(feature => regionalLinePositions(feature.geometry.coordinates))
-            : facilities.filter(facility => facility.id === key).map(facility => facility.coordinates);
-          if (!mapUnavailable && positions.length) fitPositions.current?.(positions);
-        }, !mapUnavailable)}
-        {!landing && <button type="button" disabled={mapUnavailable || !showPipelines || !selectedFit.length}
-          onClick={() => fitPositions.current?.(selectedFit)}>
-          {t('gisFit')}
-        </button>}
-      </div>
-  );
-  const mapHost = <div ref={host} className="gis-map" data-hidden-layers={hiddenLayers} dir="ltr" role="region"
-    aria-label={t(landing ? 'sharedMapCanvas' : route.features.length ? 'gisView' : 'gisFacilityView')} hidden={rendererError} />;
   const mapError = rendererError ? (
     <p role="alert">{t('gisRendererError')} <button type="button" onClick={() => retry(n => n + 1)}>{t('gisRetry')}</button></p>
   ) : basemapError ? (
@@ -928,6 +898,47 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
     </>
   );
 
+
+  const recoveryMessage = rendererError ? t('gisRendererError') : basemapError ? t('gisBasemapError') :
+    basemap === 'loading' ? t(imageryMode === 'online' ? 'gisOnlineLoading' : 'gisSatelliteLoading') :
+    basemap === 'unavailable' ? t(imageryMode === 'online' ? 'gisOnlineUnavailable' : 'gisSatelliteUnavailable') :
+    basemap === 'partial' ? t(imageryMode === 'online' ? 'gisOnlinePartial' : 'gisSatellitePartial') :
+    mapRegionInvalid ? t('gisRegionFallback') : '';
+  const controls = (
+      <div className="gis-controls">
+        <button type="button" className={landing ? 'company-camera-control' : undefined} aria-label={t('gisZoomIn')}
+          disabled={!ready || rendererError} onClick={() => { if (landing) onLandingDismiss?.(); mapRef.current?.zoomIn({ duration: 0 }); }}>
+          {landing ? <Add fontSize="small" aria-hidden="true" /> : t('gisZoomIn')}</button>
+        <button type="button" className={landing ? 'company-camera-control' : undefined} aria-label={t('gisZoomOut')}
+          disabled={!ready || rendererError} onClick={() => { if (landing) onLandingDismiss?.(); mapRef.current?.zoomOut({ duration: 0 }); }}>
+          {landing ? <Remove fontSize="small" aria-hidden="true" /> : t('gisZoomOut')}</button>
+        <button type="button" className={landing ? 'company-camera-control' : undefined}
+          aria-label={t(landing ? 'sharedMapFit' : company ? 'companyFitRoutes' : 'gisFitSystem')} disabled={mapUnavailable || (!showPipelines && !showFacilities)}
+          onClick={() => { if (landing) onLandingDismiss?.(); fitPositions.current?.(visiblePositions(route, facilities, visibility)); }}>
+          {landing ? <FitScreen fontSize="small" aria-hidden="true" /> : t(company ? 'companyFitRoutes' : 'gisFitSystem')}</button>
+        {landing && landingControls}
+        {landing && (landingBasemapAvailable || rendererError || basemapError || mapRegionInvalid) && <CompanyMapBasemap t={t} disabled={mapUnavailable || !landingBasemapAvailable}
+          feedbackId={recoveryMessage && landingPanel !== 'basemap' ? recoveryId : undefined}
+          feedback={<>{landingBasemapAvailable && imageryStatus}{mapError}{mapRegionInvalid && <p>{t('gisRegionFallback')}</p>}</>}
+          active={satelliteActive ? imageryMode : 'standard'} pending={basemap === 'loading' ? imageryMode : undefined}
+          open={landingPanel === 'basemap'} onToggle={() => onLandingPanelToggle?.('basemap')} onClose={() => onLandingDismiss?.()}
+          onChoose={mode => switchBasemap.current?.(mode)} />}
+        {landing && landingSearch?.(key => {
+          const positions = key.startsWith('pipeline:') ? route.features
+            .filter(feature => 'pipeline:' + feature.properties.pipelineId === key)
+            .flatMap(feature => regionalLinePositions(feature.geometry.coordinates))
+            : facilities.filter(facility => facility.id === key).map(facility => facility.coordinates);
+          if (!mapUnavailable && positions.length) fitPositions.current?.(positions);
+        }, !mapUnavailable)}
+        {!landing && <button type="button" disabled={mapUnavailable || !showPipelines || !selectedFit.length}
+          onClick={() => fitPositions.current?.(selectedFit)}>
+          {t('gisFit')}
+        </button>}
+      </div>
+  );
+  const mapHost = <div ref={host} className="gis-map" data-hidden-layers={hiddenLayers} dir="ltr" role="region"
+    aria-label={t(landing ? 'sharedMapCanvas' : route.features.length ? 'gisView' : 'gisFacilityView')} hidden={rendererError} />;
+
   if (landing) return (
     <>
       <div className="company-map-frame">
@@ -935,12 +946,9 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
         {controls}
         <small className="company-map-attribution">{attribution}</small>
       </div>
-      <div className="company-map-feedback">
-        {children}
-        {mapRegionInvalid && <small>{t('gisRegionFallback')}</small>}
-        {landingBasemapAvailable && imageryStatus}
-        {mapError}
-      </div>
+      {children}
+      {recoveryMessage && landingPanel !== 'basemap' && (landingBasemapAvailable || rendererError || basemapError || mapRegionInvalid) &&
+        <div id={recoveryId} className="sr-only" role={basemap === 'loading' && !rendererError && !basemapError ? 'status' : 'alert'}>{recoveryMessage}</div>}
     </>
   );
 

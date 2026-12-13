@@ -793,6 +793,19 @@ test('@p101-empty opens the company map before any network records are loaded', 
   await expect(map).toBeVisible();
   await expect(map.locator('.gis-route-label, .gis-facility')).toHaveCount(0);
   expect(geometryRequests).toEqual([]);
+  const filters = page.getByRole('button', { name: 'Filters', exact: true });
+  await filters.click();
+  for (const name of ['Transport', 'Stations']) {
+    const group = page.getByRole('checkbox', { name, exact: true });
+    await expect(group).toBeDisabled();
+    await expect(group).not.toBeChecked();
+  }
+  const legend = page.getByRole('button', { name: 'Legend', exact: true });
+  await legend.click();
+  await expect(filters).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByRole('region', { name: 'Legend', exact: true }).getByRole('checkbox')).toHaveCount(0);
+  await legend.press('Escape');
+  await expect(legend).toBeFocused();
 });
 
 test('@p101-records draws the company network from recorded pipeline connections for an ordinary member', async ({ page }) => {
@@ -879,7 +892,7 @@ test('@p101-records draws the company network from recorded pipeline connections
   await expect(branchTarget).toHaveAttribute('data-status-pattern', 'short');
   await expect(map.locator('.company-map-hover-label')).toHaveCount(0);
   await branchTarget.focus();
-  await expect(map.locator('.company-map-hover-label')).toContainText('MAINTENANCE');
+  await expect(map.locator('.company-map-hover-label')).toHaveText('R07_BRANCH');
   await branchTarget.blur();
   await expect(map.locator('.company-map-hover-label')).toHaveCount(0);
   const station = map.getByRole('button', { name: /Facility: R07 station.*Compression station.*Condensate.*Crude oil/ });
@@ -897,6 +910,10 @@ test('@p101-records draws the company network from recorded pipeline connections
   page.on('request', request => {
     if (new URL(request.url()).pathname.includes('/network/map/')) layerReads.push(request.url());
   });
+  await branchTarget.focus();
+  await expect(map.locator('.company-map-hover-label')).toHaveText('R07_BRANCH');
+  await branchTarget.blur();
+  await expect(map.locator('.company-map-hover-label')).toHaveCount(0);
   const basemap = page.getByRole('button', { name: 'Basemap', exact: true });
   await basemap.click();
   await expect(page.getByRole('button', { name: 'Standard', exact: true })).toHaveAttribute('aria-pressed', 'true');
@@ -904,8 +921,8 @@ test('@p101-records draws the company network from recorded pipeline connections
     .toHaveAccessibleDescription(/NASA GIBS receives the tile indices/);
   await basemap.press('Escape');
   await expect(basemap).toBeFocused();
-  await page.getByRole('button', { name: 'Map layers', exact: true }).click();
-  const panel = page.getByRole('region', { name: 'Map layers', exact: true });
+  await page.getByRole('button', { name: 'Filters', exact: true }).click();
+  const panel = page.getByRole('region', { name: 'Filters', exact: true });
   await expect(panel.getByRole('checkbox', { name: 'Natural gas (GN)', exact: true })).toBeChecked();
   await expect(panel.getByRole('group', { name: 'Products', exact: true }).getByRole('checkbox', { name: 'Unclassified', exact: true })).toBeChecked();
   await expect(panel.getByRole('checkbox', { name: 'Transport', exact: true })).toBeChecked();
@@ -938,8 +955,15 @@ test('@p101-records draws the company network from recorded pipeline connections
   await panel.getByRole('button', { name: 'Reset filters' }).click();
   await expect(city).toBeVisible();
   await expect(zone).toBeVisible();
+  const legend = page.getByRole('button', { name: 'Legend', exact: true });
+  await legend.click();
+  await expect(panel).toBeHidden();
+  const key = page.getByRole('region', { name: 'Legend', exact: true });
+  await expect(key.getByRole('checkbox')).toHaveCount(0);
+  await expect(key.locator('.company-status-key')).toHaveCount(6);
+  await expect(key.locator('[data-symbol="compressor"]')).toContainText('C');
+  await legend.press('Escape');
   expect(layerReads).toEqual([]);
-  await page.getByRole('button', { name: 'Map layers', exact: true }).press('Escape');
   const frenchPlaces = responseFor(page, '/network/map/places', 'GET');
   await page.getByRole('combobox', { name: 'Language' }).selectOption('fr');
   expect(new URL((await frenchPlaces).url()).search).toBe('?language=fr');
@@ -1001,7 +1025,7 @@ test('@p104-selection verifies protected company-map admission', async ({ page }
     if (!signal) throw new Error('Missing P1-04 revocation signal');
     await writeFile(signal + '.request', 'revoke', { flag: 'wx' });
     await expect.poll(async () => { try { await access(signal + '.done'); return true; } catch { return false; } }, { timeout: 5000 }).toBe(true);
-    const layers = page.getByRole('button', { name: 'Map layers', exact: true });
+    const layers = page.getByRole('button', { name: 'Filters', exact: true });
     await layers.click();
     await page.getByRole('checkbox', { name: /Pipeline: Liquid transmission/ }).uncheck();
     await layers.press('Escape');
@@ -1009,6 +1033,7 @@ test('@p104-selection verifies protected company-map admission', async ({ page }
     await search('R07_PIPE');
     await page.getByRole('button', { name: 'Open asset', exact: true }).click();
     await expect(page.getByRole('alert')).toHaveText('This data is unavailable to your account.');
+    await expect(page.getByRole('region', { name: 'Find map assets', exact: true }).getByText('This data is unavailable to your account.', { exact: true })).toBeVisible();
     await expect(page).toHaveURL(/\/network\/map$/);
     await expect(map.locator('.gis-route-label')).toHaveCount(1);
     expect(protectedReads).toEqual([{ path: identityPath + '/workspace/network/pipelines/' + mainId + '/geometry', scope: null, status: 403 }]);
