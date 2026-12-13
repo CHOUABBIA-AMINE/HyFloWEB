@@ -1965,8 +1965,8 @@ test('Equipment appointment, independent admission and stale responses fail clos
   await page.route(/\/hyflo\/api\/v1\/(?:me\/permissions|platform\/roles|identity\/users|equipment)/, async route => {
     const req = route.request(), url = new URL(req.url()), path = url.pathname.split('/v1')[1];
     if (path === '/me/permissions') return route.fulfill({ json: { companyId: 1, permissionCodes: permissions } });
-    if (path === '/identity/users') return route.fulfill({ json: [{ id: 10, companyId: 1, username: 'equipment.target', userTypeCode: 'HUMAN', userStatusCode: 'ACTIVE' },
-      { id: 8, companyId: 1, username: 'qa.operator', userTypeCode: 'HUMAN', userStatusCode: 'ACTIVE' }] });
+    if (path === '/identity/users') return route.fulfill({ json: [{ id: 8, companyId: 1, username: 'qa.operator', userTypeCode: 'HUMAN', userStatusCode: 'ACTIVE' },
+      { id: 10, companyId: 1, username: 'equipment.target', userTypeCode: 'HUMAN', userStatusCode: 'ACTIVE' }] });
     if (path === '/platform/roles') return route.fulfill({ json: [3,4,5].map(id => ({ id, code: id === 4 ? 'EQ_READ' : id === 5 ? 'EQ_MANAGE' : 'MIXED',
       displayName: 'Role ' + id, enabled: true, platformRole: false })) });
     if (path.endsWith('/permissions')) return route.fulfill({ json: (path.includes('/3/') ? ['equipment.read','equipment.manage'] :
@@ -1995,8 +1995,8 @@ test('Equipment appointment, independent admission and stale responses fail clos
   await page.goto('/management'); await signIn(page);
   const click = (name: string) => page.getByRole('button', { name, exact: true }).click();
   await click('First manager appointments'); await click('First equipment manager');
-  await expect(page.getByLabel('Named account').locator('option[value="8"]')).toHaveCount(0);
   await page.getByLabel('Named account').selectOption('10');
+  await expect(page.getByLabel('Named account').locator('option[value="8"]')).toHaveCount(0);
   await page.getByLabel('Prepared read role').selectOption('3');
   await page.getByLabel('Prepared manage role').selectOption('5');
   await expect(page.getByRole('checkbox')).toHaveCount(0);
