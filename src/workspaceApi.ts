@@ -570,14 +570,53 @@ export function decodeWorkspaceAsset(value: unknown, expectedId: string) {
   return { asOfDate, asset: selected, information: facilityInformation(item.information), systemContexts: workspaceSystemContexts(item, selected.systemScopeIds) };
 }
 
+function engineeringDecimal(value: unknown) {
+  return text(value, /^[0-9]{1,13}(?:\.[0-9]{1,6})?$/);
+}
+
+// Only call with validated DECIMAL(19,6) strings. Retain the original for display.
+export function scaledChainage(value: string) {
+  const [whole, fraction = ''] = value.split('.');
+  return BigInt(whole + fraction.padEnd(6, '0'));
+}
+
+function segmentFacility(value: unknown) {
+  const row = object(value);
+  return { assetId: longId(row.assetId, 'facility:'), ...catalog(row) };
+}
+
+function segmentDetail(value: unknown, segment: ReturnType<typeof routeSegments>[number]) {
+  const row = object(value);
+  const segmentId = longId(row.segmentId);
+  const startChainageKm = engineeringDecimal(row.startChainageKm);
+  const endChainageKm = engineeringDecimal(row.endChainageKm);
+  // The older geometry carries JSON numbers. Compare projections only.
+  if (segmentId !== segment.segmentId || scaledChainage(startChainageKm) > scaledChainage(endChainageKm)
+    || Number(startChainageKm) !== segment.startChainageKm || Number(endChainageKm) !== segment.endChainageKm) invalid();
+  return {
+    segmentId, startChainageKm, endChainageKm, lengthKm: engineeringDecimal(row.lengthKm),
+    outsideDiameterMm: engineeringDecimal(row.outsideDiameterMm), wallThicknessMm: engineeringDecimal(row.wallThicknessMm),
+    roughnessMm: nullable(row.roughnessMm, engineeringDecimal), operationalStatus: catalog(row.operationalStatus),
+    terrainType: nullable(row.terrainType, text), ...assetDates(row),
+    departureFacility: nullable(row.departureFacility, segmentFacility),
+    arrivalFacility: nullable(row.arrivalFacility, segmentFacility),
+  };
+}
+
+export type WorkspaceSegmentDetail = ReturnType<typeof segmentDetail>;
+export type WorkspaceRouteGeometry = ReturnType<typeof decodeWorkspaceGeometry>;
+
 export function decodeWorkspaceGeometry(value: unknown, expectedId: string) {
   longId(expectedId);
   const { item, asOfDate } = workspaceResource(value);
   const selected = pipeline(item.pipeline, true);
   if (item.source !== 'CURRENT_RECORDS' || selected.pipelineId !== expectedId || !selected.systemScopeId) invalid();
+  const segments = routeSegments(item, true);
+  const details = array(item.segmentDetails, segments.length);
+  if (details.length !== segments.length) invalid();
   return {
     asOfDate, pipeline: selected, latestPublishedRevision: null, information: pipelineInformation(item.information),
-    segments: routeSegments(item, true),
+    segments, segmentDetails: details.map((value, index) => segmentDetail(value, segments[index])),
     systemContexts: workspaceSystemContexts(item, [selected.systemScopeId]),
     horizontalReference: item.horizontalReference === null ? null : text(item.horizontalReference),
     elevationReference: item.elevationReference === null ? null : text(item.elevationReference),

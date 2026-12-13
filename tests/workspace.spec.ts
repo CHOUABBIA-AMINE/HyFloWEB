@@ -111,7 +111,12 @@ const responsePage = <T>(items: T[], nextAfterId: string | null = null) => ({ it
 
 function resourceGeometry(scopeId: string, selected: Parameters<typeof routeGeometry>[1], points: Parameters<typeof routeGeometry>[2]) {
   const { scopeId: _, latestPublishedRevision, ...geometry } = routeGeometry(scopeId, selected, points);
-  return { ...geometry, information: pipelineInfo, pipeline: { ...geometry.pipeline, systemScopeId: scopeId },
+  const segmentDetails = points.map(segment => ({ segmentId: segment.segmentId, lengthKm: '3.000000',
+    startChainageKm: String(segment.startChainageKm), endChainageKm: String(segment.endChainageKm),
+    outsideDiameterMm: '508.000000', wallThicknessMm: '10.000000', roughnessMm: null,
+    operationalStatus: pipelineInfo.operationalStatus, terrainType: null, installationDate: null, commissioningDate: null,
+    departureFacility: null, arrivalFacility: null }));
+  return { ...geometry, segmentDetails, information: pipelineInfo, pipeline: { ...geometry.pipeline, systemScopeId: scopeId },
     systemContexts: [{ scopeId, label: scopeId, latestPublishedRevision }] };
 }
 
@@ -147,6 +152,10 @@ test('shows authorized inventory blocks and follows an independently read schema
   await expect(schematic.getByText('Not to scale')).toBeVisible();
   await schematic.getByRole('link', { name: /Alpha station node/ }).press('Enter');
   await expect(page.getByRole('heading', { name: 'Alpha station' })).toBeVisible();
+  for (const name of ['Summary', 'Products and capacity', 'Lifecycle and location', 'Systems and revisions']) {
+    await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
+  }
+  await expect(page.getByRole('region', { name: 'Summary' })).toContainText(facility.code);
   await expect(page.getByText('Latest published system revision', { exact: false })).toBeVisible();
   await openResource(page, beta, '/network?view=schematic');
   await expect(page.getByText('Alpha station', { exact: false })).toHaveCount(0);
@@ -2182,6 +2191,7 @@ test('validates direct pipeline information against resource identity and author
   await expect(page.getByRole('heading', { name: 'East pipeline' })).toBeVisible();
   await expect(page.getByText('No drawable route for this pipeline.')).toBeVisible();
   await expect(page.getByText('Unspecified elevation reference')).toBeVisible();
+  await expect(page.getByText('Segment count · 0')).toBeVisible();
   expect(reads).toEqual(Array(5).fill(null));
   await page.getByRole('combobox', { name: 'Language' }).selectOption('fr');
   await expect(page.getByRole('heading', { name: 'Informations sur la conduite' })).toBeVisible();
@@ -4429,4 +4439,91 @@ test('P1-05 opens authorized asset tabs, restores map layers, and clears data on
   await expect(page.getByText(/CHILD-151/)).toBeVisible();
   await expect(page.getByText(/TEST-PUMP/)).toBeVisible();
   await expect(page.getByText(/CHILD-101/)).toHaveCount(0);
+});
+
+test('W3 groups facts and selects physical intervals locally across languages', async ({ page }) => {
+  const interval = (id: string, start: number, end: number) => ({
+    ...mapSegment(id, 'Section ' + id, []), startChainageKm: start, endChainageKm: end,
+  });
+  const data = resourceGeometry(alpha, eastPipeline, [
+    interval('3', 7, 10), interval('9007199254740993', 0, 4), interval('2', 3, 5), interval('4', 10, 10),
+  ]);
+  const reads: string[] = [];
+  await page.route('**' + workspaceNetwork + '/pipelines/*/geometry*', route => {
+    reads.push('geometry');
+    return route.fulfill({ json: { ...data, segmentDetails: data.segmentDetails.map((row, i) => i !== 1 ? row : {
+      ...row, lengthKm: '9999999999999.123456', endChainageKm: '4.000000', roughnessMm: '0.000000',
+      departureFacility: { assetId: 'facility:51', code: 'INLET', label: 'Station A' },
+    }) } });
+  });
+  await page.route('**' + workspaceNetwork + '/assets/*', route => {
+    reads.push(decodeURIComponent(new URL(route.request().url()).pathname));
+    return route.fulfill({ status: 403 });
+  });
+  await signIn(page, '/network/pipelines/' + eastPipeline.pipelineId);
+  for (const name of ['Summary', 'Physical properties', 'Design', 'Operating limits', 'Lifecycle', 'Composition']) {
+    await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
+  }
+  for (const fact of ['DN500', '70 bar absolute (bar(a))', '65 m³/h', '10 km', 'Overlapping intervals']) {
+    await expect(page.getByText(fact, { exact: fact !== 'Overlapping intervals' })).toBeVisible();
+  }
+  await expect(page.getByText('Gap in chainage · 5 – 7 km')).toBeVisible();
+  const selected = page.locator('[data-segment-id]');
+  await expect(selected).toHaveAttribute('data-segment-id', '9007199254740993');
+  for (const value of ['9999999999999.123456 km', '4.000000 km', '508.000000 mm', '0.000000 mm', 'Unknown', 'No recorded points']) {
+    await expect(selected.getByText(value, { exact: true })).toBeVisible();
+  }
+  const buttons = page.locator('.segment-axis button');
+  await expect(buttons).toHaveCount(4);
+  await expect(page.locator('.segment-scale')).toBeVisible();
+  await buttons.nth(1).press('Enter');
+  await expect(selected).toHaveAttribute('data-segment-id', '2');
+  await expect(selected.locator('div').filter({ hasText: /^Roughness/ })).toContainText('Not recorded');
+  await buttons.last().click();
+  await expect(selected).toHaveAttribute('data-segment-id', '4');
+  expect(reads).toEqual(['geometry']);
+  await page.setViewportSize({ width: 390, height: 820 });
+  await page.getByRole('combobox', { name: 'Language' }).selectOption('ar');
+  await expect(selected).toHaveAttribute('data-segment-id', '9007199254740993');
+  await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
+  await expect(page.locator('.segment-axis')).toHaveCSS('direction', 'ltr');
+  await expect(page.locator('.segment-scale')).toBeVisible();
+  expect((await buttons.first().boundingBox())!.x).toBeLessThan((await buttons.last().boundingBox())!.x);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await selected.getByRole('link', { name: /INLET/ }).click();
+  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(selected).toHaveCount(0);
+  expect(reads).toEqual(['geometry', 'geometry', workspaceNetwork + '/assets/facility:51']);
+});
+
+test('W3 rejects inconsistent segment reads and clears evidence on denial', async ({ page }) => {
+  const data = resourceGeometry(alpha, eastPipeline, [mapSegment('1', 'Private reach', []), mapSegment('2', 'Next', [])]);
+  const [a, b] = data.segmentDetails;
+  const invalid = [undefined, [a], [a, b, b], [b, a], [a, a], ...[
+    { segmentId: '3' }, { lengthKm: '1e2' }, { wallThicknessMm: 1 }, { outsideDiameterMm: '1.0000001' },
+    { endChainageKm: '2' }, { roughnessMm: undefined }, { installationDate: '2026-02-29' },
+    { arrivalFacility: { assetId: 'pipeline:1', code: 'BAD', label: 'Wrong' } },
+  ].map(change => [{ ...a, ...change }, b])];
+  let reads = 0;
+  await page.route('**' + workspaceNetwork + '/pipelines/*/geometry*', route => {
+    const index = reads++;
+    if (index < invalid.length) return route.fulfill({ json: { ...data, segmentDetails: invalid[index] } });
+    if (index === invalid.length) return route.fulfill({ json: { ...data,
+      segments: [{ ...data.segments[0], endChainageKm: 0 }], segmentDetails: [{ ...a, endChainageKm: '0' }] } });
+    return route.fulfill({ status: 403 });
+  });
+  await signIn(page, '/network/pipelines/' + eastPipeline.pipelineId);
+  for (let index = 0; index < invalid.length; index++) {
+    await expect(page.getByRole('alert')).toBeVisible();
+    await expect(page.locator('.segment-inspector')).toHaveCount(0);
+    const next = page.waitForResponse(response => response.url().includes('/geometry?'));
+    await page.getByRole('button', { name: 'Retry', exact: true }).click();
+    await next;
+  }
+  await expect(page.getByText('Not to scale', { exact: false })).toBeVisible();
+  await expect(page.locator('[data-segment-id]')).toHaveAttribute('data-segment-id', '1');
+  await page.getByRole('combobox', { name: 'Language' }).selectOption('fr');
+  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(page.getByText(/Private reach/)).toHaveCount(0);
+  await expect(page.locator('.segment-inspector')).toHaveCount(0);
 });

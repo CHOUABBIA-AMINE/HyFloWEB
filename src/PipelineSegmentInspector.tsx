@@ -1,0 +1,115 @@
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Link } from 'react-router';
+import type { Language, Message, Translate } from './i18n';
+import { scaledChainage, type WorkspaceRouteGeometry, type WorkspaceSegmentDetail } from './workspaceApi';
+
+/** Supply one complete decoded read. Selection is local to that read and language. */
+export interface PipelineSegmentInspectorProps {
+  route: Pick<WorkspaceRouteGeometry, 'segments' | 'segmentDetails'>;
+  language: Language;
+  t: Translate;
+  assetLink: (id: string) => string;
+}
+
+function intervals({ segments, segmentDetails }: PipelineSegmentInspectorProps['route']) {
+  const sorted = segmentDetails.map((detail, index) => ({
+    detail, segment: segments[index], start: scaledChainage(detail.startChainageKm), end: scaledChainage(detail.endChainageKm),
+  })).sort((a, b) => a.start < b.start ? -1 : a.start > b.start ? 1 : 0);
+  const first = sorted[0]?.start ?? 0n;
+  let frontier = first;
+  let overlap = false;
+  const gaps = new Map<string, string>();
+  let previousEnd = '';
+  const lanes: (bigint | null)[] = [];
+  const rows = sorted.map(row => {
+    const { detail, start, end } = row;
+    if (start > frontier) gaps.set(detail.segmentId, previousEnd + ' – ' + detail.startChainageKm + ' km');
+    if (end > start && start < frontier) overlap = true;
+    if (end >= frontier) {
+      frontier = end;
+      previousEnd = detail.endChainageKm;
+    }
+    // Point markers get their own track so coincident markers remain selectable.
+    const available = end === start ? -1 : lanes.findIndex(limit => limit !== null && limit <= start);
+    const lane = available < 0 ? lanes.length : available;
+    lanes[lane] = end === start ? null : end;
+    return { ...row, lane };
+  });
+  const span = frontier - first;
+  const ratio = (delta: bigint) => span ? Number(delta * 1000000000n / span) / 1000000000 : 0;
+  return { rows, lanes: lanes.length, gaps, overlap, first, span, ratio };
+}
+
+export function PipelineSegmentInspector({ route, language, t, assetLink }: PipelineSegmentInspectorProps) {
+  const layout = useMemo(() => intervals(route), [route]);
+  const { rows, lanes, gaps, overlap, first, span, ratio } = layout;
+  const [selection, setSelection] = useState<{ route: typeof route; language: Language; id: string }>();
+  const active = (selection?.route === route && selection.language === language
+    ? rows.find(row => row.detail.segmentId === selection.id) : undefined) ?? rows[0];
+  const track = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    if (!track.current) return;
+    const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width));
+    observer.observe(track.current);
+    return () => observer.disconnect();
+  }, [route]);
+  const discrete = !width || !span || lanes > 8 || rows.some(({ start, end }) =>
+    end > start && ratio(end - start) * width < 36);
+  const count = new Intl.NumberFormat(language);
+  const select = (id: string) => ({
+    'aria-pressed': id === active.detail.segmentId,
+    onClick: () => setSelection({ route, language, id }),
+  });
+  const endpoint = (ref: WorkspaceSegmentDetail['arrivalFacility']) => ref
+    ? <Link to={assetLink(ref.assetId)}><bdi>{ref.label} · {ref.code}</bdi></Link> : t('segmentUnknown');
+  const d = active?.detail;
+  const facts: [Message, ReactNode][] = d ? [
+    ['assetLength', d.lengthKm + ' km'], ['segmentStart', d.startChainageKm + ' km'],
+    ['segmentEnd', d.endChainageKm + ' km'], ['segmentOutside', d.outsideDiameterMm + ' mm'],
+    ['segmentWall', d.wallThicknessMm + ' mm'], ['segmentRoughness', d.roughnessMm === null ? null : d.roughnessMm + ' mm'],
+    ['assetStatus', d.operationalStatus.label + ' · ' + d.operationalStatus.code], ['segmentTerrain', d.terrainType],
+    ['assetInstalled', d.installationDate], ['assetCommissioned', d.commissioningDate],
+    ['segmentDeparture', endpoint(d.departureFacility)], ['segmentArrival', endpoint(d.arrivalFacility)],
+    ['mapPoints', active.segment.points.length ? count.format(active.segment.points.length) : t('segmentNoPoints')],
+  ] : [];
+  return <section className="panel segment-inspector" aria-label={t('assetComposition')}>
+    <h2>{t('assetComposition')}</h2>
+    <p>{t('segmentCount')} · {count.format(rows.length)}</p>
+    {!active ? <p>{t('segmentEmpty')}</p> : <>
+      <p><bdi dir="ltr">{t('segmentAxis')}</bdi>{discrete && <> · {t('segmentDiscrete')}</>}
+        {overlap && <> · {t('segmentOverlap')}</>}</p>
+      <div className="segment-axis" dir="ltr" ref={track} role="group" aria-label={t('segmentSelect')}>
+        <div className={discrete ? 'segment-tiles' : 'segment-scale'} style={discrete ? undefined : { height: lanes * 44 }}>
+          {rows.map(({ detail, segment, lane, start, end }, index) =>
+            <button key={detail.segmentId} type="button" {...select(detail.segmentId)}
+              aria-label={t('segmentSelect') + ' ' + (index + 1) + ' · ' + segment.label + ' · ' + segment.code}
+              title={segment.label + ' · ' + segment.code}
+              className={start === end ? 'segment-point' : undefined}
+              style={discrete ? undefined : { left: ratio(start - first) * 100 + '%', top: lane * 44,
+                width: start === end ? 36 : ratio(end - start) * 100 + '%' }}>{index + 1}</button>)}
+        </div>
+      </div>
+      <div className="segment-body">
+        <ul aria-label={t('mapSegments')}>
+          {rows.map(({ detail, segment }, index) => <li key={detail.segmentId}>
+            {gaps.has(detail.segmentId) && <p>{t('segmentGap')} · <bdi dir="ltr">{gaps.get(detail.segmentId)}</bdi></p>}
+            <button type="button" {...select(detail.segmentId)}>
+              <strong>{index + 1} · <bdi>{segment.label} · {segment.code}</bdi></strong>
+              <bdi dir="ltr">{detail.startChainageKm} – {detail.endChainageKm} km</bdi>
+              <span>{segment.points.some(point => point.latitudeDeg !== segment.points[0].latitudeDeg ||
+                (point.longitudeDeg - segment.points[0].longitudeDeg) % 360 !== 0) ? t('mapDrawn') : t('mapGap')}
+                {' · '}{count.format(segment.points.length)} {t('mapPoints')}</span>
+            </button>
+          </li>)}
+        </ul>
+        <section aria-label={t('segmentSelected')} data-segment-id={d.segmentId}>
+          <h3 aria-live="polite"><bdi>{active.segment.label} · {active.segment.code}</bdi></h3>
+          <dl className="record-fields">{facts.map(([key, value]) => <div key={key}>
+            <dt>{t(key)}</dt><dd><bdi>{value ?? t('assetNotRecorded')}</bdi></dd>
+          </div>)}</dl>
+        </section>
+      </div>
+    </>}
+  </section>;
+}

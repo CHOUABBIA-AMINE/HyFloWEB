@@ -1104,12 +1104,47 @@ test('@p105 reads exact asset pages and clears recorded alarms after server revo
       const url = new URL(request.url());
       if (url.pathname.startsWith(identityPath + '/workspace/network/')) selectedReads.push(url.pathname);
     });
+    const geometryResponse = responseFor(reader, '/workspace' + pipeline + '/geometry', 'GET');
     await reader.goto(pipeline);
     await reader.getByLabel('Username').fill('p105-reader');
     await reader.getByLabel('Password', { exact: true }).fill(password);
     await reader.getByRole('button', { name: 'Sign in' }).click();
     await expect(reader.getByText('DN500', { exact: true })).toBeVisible();
     await expect(reader.getByRole('button', { name: 'Telemetry', exact: true })).toBeDisabled();
+    const response = await geometryResponse;
+    expect(response.status()).toBe(200);
+    const geometry = await response.json();
+    const idsOf = (rows: { segmentId: string }[]) => rows.map(row => row.segmentId);
+    expect(geometry.segments).toHaveLength(3);
+    expect(idsOf(geometry.segmentDetails)).toEqual(idsOf(geometry.segments));
+    const west = geometry.segmentDetails[0];
+    expect(west.departureFacility).toMatchObject({ assetId: 'facility:' + stationId, code: 'R07_STATION' });
+    expect(west.arrivalFacility).toBeNull();
+    expect(west.roughnessMm).toMatch(/^0(?:\.0+)?$/);
+    const selected = reader.getByRole('region', { name: 'Selected segment' });
+    await expect(selected.getByRole('link', { name: /R07_STATION/ })).toHaveAttribute('href', facility);
+    await expect(selected.getByText('Unknown', { exact: true })).toBeVisible();
+    await expect(selected.getByText(west.roughnessMm + ' mm', { exact: true })).toBeVisible();
+    const choices = reader.getByRole('list', { name: 'Route segments' }).getByRole('button');
+    await expect(choices).toHaveCount(3);
+    for (const [index, detail] of geometry.segmentDetails.entries()) {
+      await choices.nth(index).click();
+      await expect(selected).toHaveAttribute('data-segment-id', detail.segmentId);
+      for (const [label, value, unit] of [
+        ['Length', detail.lengthKm, 'km'], ['Start PK', detail.startChainageKm, 'km'],
+        ['End PK', detail.endChainageKm, 'km'], ['Outside diameter', detail.outsideDiameterMm, 'mm'],
+        ['Wall thickness', detail.wallThicknessMm, 'mm'],
+      ]) {
+        expect(typeof value).toBe('string');
+        await expect(selected.locator('div').filter({ has: reader.getByText(label, { exact: true }) })
+          .locator('dd')).toHaveText(value + ' ' + unit);
+      }
+      if (index === 1) {
+        expect(geometry.segments[index].points).toEqual([]);
+        await expect(selected.getByText('No recorded points')).toBeVisible();
+      }
+    }
+    expect(selectedReads).toEqual([identityPath + '/workspace' + pipeline + '/geometry']);
     expect(selectedReads.every(path => path.endsWith('/geometry'))).toBe(true);
     const tabs = reader.getByRole('navigation', { name: 'Views', exact: true });
     await tabs.getByRole('link', { name: 'Elevation profile' }).click();
@@ -1117,6 +1152,11 @@ test('@p105 reads exact asset pages and clears recorded alarms after server revo
     await tabs.getByRole('link', { name: '1D schematic' }).click();
     await expect(reader.getByRole('region', { name: 'Network schematic' })).toBeVisible();
     await expect(reader.getByText('R07 unlocated node', { exact: true })).toHaveCount(0);
+    await openPath(reader, facility);
+    for (const name of ['Summary', 'Products and capacity', 'Lifecycle and location', 'Systems and revisions']) {
+      await expect(reader.getByRole('heading', { name, exact: true })).toBeVisible();
+    }
+    await expect(reader.getByRole('region', { name: 'Summary' })).toContainText('R07_STATION');
     await openPath(reader, facility + '/composition');
     await expect(reader.getByText(/P1-05 test child/)).toBeVisible();
     await expect(reader.getByText(/P1-05 installed pump/)).toBeVisible();

@@ -1,3 +1,4 @@
+import { PipelineSegmentInspector } from './PipelineSegmentInspector';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 
@@ -432,6 +433,17 @@ function AssetFields({ fields, language, t }: {
   </div>)}</dl>;
 }
 
+function FactGroup({ title, fields, children }: {
+  title: Message; fields?: Parameters<typeof AssetFields>[0]['fields']; children?: ReactNode;
+}) {
+  const { language, t } = useWorkspace();
+  return <section className="panel asset-detail" aria-label={t(title)}>
+    <h2>{t(title)}</h2>
+    {children}
+    {fields && <AssetFields language={language} t={t} fields={fields} />}
+  </section>;
+}
+
 function useAssetDenial(base: ReturnType<typeof useScopedRead>, readKey: string) {
   const { clearMapPresentation } = useWorkspace();
   const [denied, setDenied] = useState<string>();
@@ -564,25 +576,37 @@ export function ApiPipelineInformation({ tab = 'information' }: { tab?: typeof p
     {info && pipelineId && <>
       <AssetTabs base={pipelineLink(pipelineId)} tab={tab} tabs={pipelineTabs} state={returnContext} t={t} />
       {tab === 'information' && recorded && <>
-        <section className="panel asset-detail">
-          <p>{t('currentTopology')}</p>
-          <AssetFields language={language} t={t} fields={[
+        <div className="asset-groups">
+          <FactGroup title="factSummary" fields={[
             ['reference', info.pipeline.code], ['kind', catalogText(recorded.pipelineType)],
             ['assetStatus', catalogText(recorded.operationalStatus)], ['product', recorded.productCode],
+          ]}>
+            <h3><bdi>{info.pipeline.label}</bdi></h3>
+            <p>{t('currentTopology')}</p>
+            <ContextReferences contexts={info.systemContexts} />
+          </FactGroup>
+          <FactGroup title="factPhysical" fields={[
             ['assetLength', recorded.lengthKm, 'km'], ['assetDiameter', recorded.nominalDiameter],
             ['assetThickness', recorded.nominalThickness], ['assetRoughness', recorded.nominalRoughness],
             ['assetMaterial', recorded.nominalConstructionMaterial],
+          ]} />
+          <FactGroup title="factDesign" fields={[
             ['assetDesignMaxPressure', recorded.designMaxPressureBarAbsolute, t('assetBarAbsolute')],
             ['assetDesignMinPressure', recorded.designMinPressureBarAbsolute, t('assetBarAbsolute')],
+            ['assetDesignCapacity', recorded.designCapacity, 'm³/h'],
+          ]} />
+          <FactGroup title="factOperating" fields={[
             ['assetOperatingMaxPressure', recorded.operatingMaxPressureBarAbsolute, t('assetBarAbsolute')],
             ['assetOperatingMinPressure', recorded.operatingMinPressureBarAbsolute, t('assetBarAbsolute')],
-            ['assetDesignCapacity', recorded.designCapacity, 'm³/h'], ['assetOperatingCapacity', recorded.operatingCapacity, 'm³/h'],
-            ['assetInstalled', recorded.installationDate], ['assetCommissioned', recorded.commissioningDate],
-            ['elevationReference', info.elevationReference ?? t('elevationUnknownReference')],
+            ['assetOperatingCapacity', recorded.operatingCapacity, 'm³/h'],
           ]} />
-          <ContextReferences contexts={info.systemContexts} />
-        </section>
-        <GeographicRouteDetails route={info} language={language} t={t} />
+          <FactGroup title="factLifecycle" fields={[
+            ['assetInstalled', recorded.installationDate], ['assetCommissioned', recorded.commissioningDate],
+            ['factDate', info.asOfDate], ['elevationReference', info.elevationReference ?? t('elevationUnknownReference')],
+          ]} />
+          <GeographicRouteDetails route={info} language={language} t={t} compact />
+        </div>
+        <PipelineSegmentInspector key={location.key + language + pipelineId} route={info} language={language} t={t} assetLink={assetLink} />
       </>}
       {tab === 'elevation' && <NetworkElevationProfile route={info} language={language} t={t} />}
       {tab === 'schematic' && system && <SelectedSchematic id={pipelineId} system={system} onDenied={onDenied} />}
@@ -591,7 +615,8 @@ export function ApiPipelineInformation({ tab = 'information' }: { tab?: typeof p
   </WorkspacePage>;
 }
 
-function GeographicRouteDetails({ route, language, t }: {
+function GeographicRouteDetails({ route, language, t, compact }: {
+  compact?: boolean;
   route: RouteGeometry; language: string; t: Translate;
 }) {
   const reference = routeReference(route);
@@ -599,13 +624,13 @@ function GeographicRouteDetails({ route, language, t }: {
   const number = new Intl.NumberFormat(language);
   return (
     <section className="panel network-map" aria-label={t('mapRoute')}>
-      <h2><bdi>{route.pipeline.label}</bdi></h2>
+      <h2>{compact ? t('mapRoute') : <bdi>{route.pipeline.label}</bdi>}</h2>
       {route.asOfDate && route.pipeline.systemScopeId && <p className="network-reference">{t('currentTopology')} · <time dateTime={route.asOfDate}>{route.asOfDate}</time></p>}
       <p className="network-reference">{t('mapDatum')} <bdi>{route.horizontalReference ?? t('mapUnknownDatum')}</bdi></p>
       {reference === 'unsupported' || (!lines && route.segments.some(segment => segment.points.length > 1))
         ? <p role="status">{t('gisUnsupported')}</p>
         : !lines && <p role="status">{t('mapNoRoute')}</p>}
-      {route.segments.length > 0 && <ul className="map-segments" aria-label={t('mapSegments')}>
+      {!compact && route.segments.length > 0 && <ul className="map-segments" aria-label={t('mapSegments')}>
         {route.segments.map(segment => <li key={segment.segmentId}>
           <bdi>{segment.label}</bdi>
           <span>{segment.points.some(point => point.latitudeDeg !== segment.points[0]?.latitudeDeg ||
@@ -813,19 +838,23 @@ export function ApiAssetDetail({ tab = 'information' }: { tab?: typeof facilityT
     {detail && asset && id && <>
       <AssetTabs base={assetLink(id)} tab={tab} tabs={facilityTabs} state={returnContext} t={t} />
       {tab === 'information' && <>
-        <ContextReferences contexts={detail.systemContexts} />
-        <section className="panel asset-detail">
-          <AssetFields language={language} t={t} fields={[
+        <div className="asset-groups">
+          <FactGroup title="factSummary" fields={[
             ['reference', asset.code], ['kind', detail.information.facilityTypeLabel + ' · ' + asset.facilityTypeCode],
             ['assetCategory', catalogText(detail.information.facilityCategory)],
             ['assetStatus', catalogText(detail.information.assetStatus)],
             ['station', t(detail.information.station ? 'assetYes' : 'assetNo')], ['assetMarkerKind', detail.information.markerKind],
+          ]} />
+          <FactGroup title="factProducts" fields={[
             ['product', detail.information.productCodes.join(', ') || null],
             ['assetNominalCapacity', detail.information.nominalCapacity, 'm³/h'],
-            ['assetInstalled', detail.information.installationDate], ['assetCommissioned', detail.information.commissioningDate],
-            ['companyLocation', t(asset.location ? 'companyLocated' : 'companyUnlocated')],
           ]} />
-        </section>
+          <FactGroup title="factLocation" fields={[
+            ['assetInstalled', detail.information.installationDate], ['assetCommissioned', detail.information.commissioningDate],
+            ['factDate', detail.asOfDate], ['companyLocation', t(asset.location ? 'companyLocated' : 'companyUnlocated')],
+          ]} />
+          <FactGroup title="factSystems"><ContextReferences contexts={detail.systemContexts} /></FactGroup>
+        </div>
       </>}
       {tab === 'alarms' && <AssetAlarmTab key={id + language} id={id} facility onDenied={onDenied} />}
       {tab === 'composition' && <AssetCompositionTab key={id + language} id={id} onDenied={onDenied} />}
