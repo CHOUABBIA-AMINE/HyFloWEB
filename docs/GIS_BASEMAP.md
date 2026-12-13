@@ -145,3 +145,21 @@ The transfer bounding box [-17.003,21.421,-8.818,27.656] was compared against ea
 The renderer uses polygon-only land fill, ordinary boundary strokes excluding MAR/SAH polygon outlines, and a classified regional outline with the disputed shared chord omitted. A separate dashed disputed line has no solid ordinary-border underlay. Both boundary layers are above local/online imagery and below operational routes, regardless of layer load order. The three localized interface messages describe the generalized disputed limit without claiming sovereignty determination. Normal pipeline width is 2 CSS pixels, selected scoped pipeline width 3 CSS pixels; landing product colors/status patterns and scoped palette are retained. Approximation styling/notice removed; unverified datum metadata, invalid/unsupported geometry rejection and actual gaps remain. Satellite contrast casing is neutral for every route and reduced to 4 pixels (5 selected). Loading, failure, denial and retry feedback uses the normal-flow area outside the map frame; a healthy map has no persistent feedback strip. Existing attribution and functional hover/focus/toolbar controls remain.
 
 Controlled tests include the delivered asset hash and feature classification, pixel-level width, status/approximation equivalence, gap and dashed territorial-limit rendering across Standard and synthetic satellite modes, and non-floating feedback assertions. The existing live API pin and 17 live browser execution groups are preserved. Exact-SHA CI is required before development acceptance; no local full browser or live MySQL result, native Windows, real satellite imagery, operational or legal acceptance is claimed by this source change.
+
+## W2 · Geographic labels on the company landing map
+
+Standard, Satellite Online and Satellite Local use the same place layout. The local Natural Earth assets and the solid and disputed boundary layers retain their existing sources and styles. The only additional place source remains the admitted public map projection. The display never treats a facility location as a public locality.
+
+| Minimum zoom | Newly eligible labels |
+|---|---|
+| Regional minimum | National capitals at any rank and public cities of scale rank 3 or lower |
+| 4 | Remaining published CITY labels and static places through rank 5 |
+| 6 | Static places through rank 8 |
+| 7 | Published INTEREST_ZONE labels |
+| 8 | Remaining static places through rank 10 |
+
+A published city can use a nearby public feature’s capital status or rank. Matching uses the nearest normalized name within 5 km, including the existing Algiers and Oran aliases. The admitted label stays at its recorded position. Its public counterpart is suppressed only when the replacement fits. A distant namesake remains eligible. These presentation rules do not change geographic records.
+
+The order favors capitals, major cities, other published cities, zones, then remaining static places. Published ties use descending priority and ascending decimal ID. Static ties use scale rank, name and coordinates. Each layout measures the glyph and localized text together, reserves three CSS pixels on each side and skips boxes that cross the viewport or collide. Long labels use an ellipsis. The trial marker ceiling is the viewport area in CSS pixels divided by 6,000, rounded down and clamped to 12–120. The visible count can be lower. Labels have transparent backgrounds and do not intercept asset interactions.
+
+Only the public places list may follow up to 80 pages of 50 rows. A cursor remaining at the ceiling indicates limited coverage. A failed continuation preserves validated pages with partial feedback unless access was denied. Camera and layer controls reuse the loaded rows. Pipeline and facility lists retain their independent 20-page ceilings. These limits describe rendering and retrieval capacity. Actual coverage depends on published data. No wilaya-seat designation, verified national inventory or new imagery provider is included.

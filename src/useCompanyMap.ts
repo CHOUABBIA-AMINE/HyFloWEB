@@ -25,6 +25,7 @@ type MapData = {
 
 const mapBase = '/network/map';
 const maxPages = 20;
+const maxPlacePages = 80;
 const workers = 4;
 const pointLimit = 20_000;
 
@@ -33,10 +34,11 @@ async function loadPages<T>(
   request: (path: string) => Promise<unknown>,
   decode: (value: unknown, cursor: string | null) => Page<T>,
   language?: Language,
+  pageLimit = maxPages,
 ) {
   const items: T[] = [];
   let cursor: string | null = null;
-  for (let page = 0; page < maxPages; page++) {
+  for (let page = 0; page < pageLimit; page++) {
     try {
       const params = new URLSearchParams();
       if (cursor !== null) params.set('afterId', cursor);
@@ -84,7 +86,7 @@ export function useCompanyMap(read: Read | undefined, profile: AccountProfile, l
       const [pipelines, assets, places] = await Promise.all([
         loadPages(mapBase + '/pipelines', request, decodeMapPipelines),
         loadPages(mapBase + '/facilities', request, decodeMapFacilities, language),
-        loadPages(mapBase + '/places', request, decodeMapPlaces, language),
+        loadPages(mapBase + '/places', request, decodeMapPlaces, language, maxPlacePages),
       ]);
       if (signal.aborted) return;
       const metadata = new Map<string | null, string>();

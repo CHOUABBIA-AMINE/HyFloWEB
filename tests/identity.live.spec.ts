@@ -947,6 +947,12 @@ test('@p101-records draws the company network from recorded pipeline connections
   const zone = map.locator('.gis-place[data-place-kind="INTEREST_ZONE"]');
   await expect(city).toContainText('Synthetic city');
   await expect(zone).toContainText('Synthetic public zone');
+  for (const [index, marker] of [city, zone].entries()) {
+    await expect(marker).toHaveAttribute('data-point-id', placePage.items[index].pointId);
+    await expect(marker.locator('bdi')).toHaveText(placePage.items[index].label);
+    await expect(marker).toHaveCSS('pointer-events', 'none');
+    await expect(marker).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  }
   await panel.getByRole('checkbox', { name: 'Cities/localities', exact: true }).uncheck();
   await expect(city).toHaveCount(0);
   await expect(zone).toBeVisible();
@@ -963,6 +969,12 @@ test('@p101-records draws the company network from recorded pipeline connections
   await expect(key.locator('.company-status-key')).toHaveCount(6);
   await expect(key.locator('[data-symbol="compressor"]')).toContainText('C');
   await legend.press('Escape');
+  const zoomOut = page.getByRole('button', { name: 'Zoom out', exact: true });
+  for (let i = 0; i < 9; i++) await zoomOut.click();
+  await expect(zone).toHaveCount(0);
+  await page.getByRole('button', { name: 'Fit network', exact: true }).click();
+  await expect(city).toHaveAttribute('data-point-id', placePage.items[0].pointId);
+  await expect(zone).toHaveAttribute('data-point-id', placePage.items[1].pointId);
   expect(layerReads).toEqual([]);
   const frenchPlaces = responseFor(page, '/network/map/places', 'GET');
   await page.getByRole('combobox', { name: 'Language' }).selectOption('fr');

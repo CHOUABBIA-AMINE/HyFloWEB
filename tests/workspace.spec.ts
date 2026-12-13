@@ -2748,9 +2748,17 @@ test('reports missing geography when the company has records but nothing drawabl
 
 test('reports limited company map coverage when facility discovery reaches the page cap', async ({ page }) => {
   const cursors: (string | null)[] = [];
-  await page.route('**' + sharedMapApi + '/pipelines', route => route.fulfill({ json: {
-    items: [], nextAfterId: null,
-  } }));
+  const pipelineCursors: (string | null)[] = [];
+  await page.route('**' + sharedMapApi + '/pipelines*', route => {
+    const cursor = new URL(route.request().url()).searchParams.get('afterId');
+    pipelineCursors.push(cursor);
+    const id = String(Number(cursor) + 1);
+    return route.fulfill({ json: { items: [sharedPipeline(id)], nextAfterId: id } });
+  });
+  await page.route('**' + sharedMapApi + '/pipelines/*/geometry', route => {
+    const id = new URL(route.request().url()).pathname.split('/').at(-2)!;
+    return route.fulfill({ json: sharedGeometry(id) });
+  });
   await page.route('**' + sharedMapApi + '/facilities*', route => {
     const cursor = new URL(route.request().url()).searchParams.get('afterId');
     cursors.push(cursor);
@@ -2766,10 +2774,11 @@ test('reports limited company map coverage when facility discovery reaches the p
   });
   await signIn(page, '/login');
   const status = page.getByRole('status');
-  await expect(status).toContainText('Map coverage is limited.');
+  await expect(status).toContainText('Map coverage is limited.', { timeout: 15_000 });
   await expect(status).not.toContainText('No routes or facilities to show in this region.');
   await expect(sharedMapRegion(page).getByRole('button', { name: /^Facility: Shared facility 1 ·/ })).toBeVisible();
   expect(cursors).toEqual([null, ...Array.from({ length: 19 }, (_, index) => String(index + 1))]);
+  expect(pipelineCursors).toEqual(cursors);
 });
 
 test('reports limited company map coverage and admits only whole routes at the point budget', async ({ page }) => {
@@ -3841,6 +3850,7 @@ test('P1-04A draws every recorded status pattern in the actual route renderer', 
 });
 
 test('P1-04A retains country boundaries above satellite and prioritizes capital symbols', async ({ page }) => {
+  test.setTimeout(60_000);
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/login');
   const jpeg = await syntheticJpeg(page);
@@ -3866,7 +3876,8 @@ test('P1-04A retains country boundaries above satellite and prioritizes capital 
   await page.route('**/maps/natural-earth/places.geojson', route => route.fulfill({ json: {
     type: 'FeatureCollection', features: [
       town('Colliding city', 1, 0, [1, 34]), town('Capital', 10, 1, [1, 34]),
-      town('Major city', 2, 0, [6, 34]), town('Rank five', 5, 0, [-2, 34]), town('Rank ten', 10, 0, [4, 34]),
+      town('Major city', 2, 0, [6, 34]), town('Rank five', 5, 0, [-2, 34]), town('Rank ten', 10, 0, [2.25, 34]),
+      town('Rank eight', 8, 0, [2.35, 34.55]),
     ],
   } }));
   await page.route('**' + sharedMapApi + '/pipelines', route => route.fulfill({ json: {
@@ -3877,6 +3888,10 @@ test('P1-04A retains country boundaries above satellite and prioritizes capital 
     ...sharedGeometry('1'), horizontalReference: 'EPSG:4326',
     segments: [{ points: [{ latitudeDeg: 34, longitudeDeg: -4 }, { latitudeDeg: 34, longitudeDeg: 8 }] }],
   } }));
+  await page.route('**' + sharedMapApi + '/places?*', route => route.fulfill({ json: { items: [
+    { pointId: '1', label: 'Zone', kind: 'INTEREST_ZONE', priority: 90, location: { latitudeDeg: 33.52, longitudeDeg: 2 } },
+    { pointId: '2', label: 'Major city', kind: 'CITY', priority: 1, location: { latitudeDeg: 34, longitudeDeg: 6.01 } },
+  ], nextAfterId: null } }));
   await signIn(page, '/login');
   const map = sharedMapRegion(page);
   const canvas = map.locator('.maplibregl-canvas');
@@ -3925,10 +3940,16 @@ test('P1-04A retains country boundaries above satellite and prioritizes capital 
     }, { data: png.toString('base64'), x, disputedX, y });
   };
   await expect.poll(readBoundary).toEqual({ border: true, dashedDispute: true, raster: false, route: true });
+  const layout = () => map.locator('.gis-place').evaluateAll(nodes => nodes.map(node => {
+    const rect = node.getBoundingClientRect();
+    return [node.textContent, Math.round(rect.x), Math.round(rect.y)];
+  }));
+  const standard = await layout();
   await page.getByRole('button', { name: 'Basemap', exact: true }).click();
   for (const choice of ['Satellite (Local)', 'Satellite (Online)']) {
     await page.getByRole('button', { name: choice, exact: true }).click();
     await expect.poll(readBoundary, { timeout: 15_000 }).toEqual({ border: true, dashedDispute: true, raster: true, route: true });
+    expect(await layout()).toEqual(standard);
   }
   await page.getByRole('button', { name: 'Standard', exact: true }).click();
   await expect.poll(readBoundary).toEqual({ border: true, dashedDispute: true, raster: false, route: true });
@@ -3937,6 +3958,25 @@ test('P1-04A retains country boundaries above satellite and prioritizes capital 
   await page.getByRole('button', { name: 'Zoom out', exact: true }).click();
   await expect(map.locator('.gis-place[data-capital="true"]')).toContainText('Capital');
   await expect(map.locator('.gis-place[data-scale-rank="10"][data-capital="false"]')).toHaveCount(0);
+  // The two endpoints span 12 degrees on a 512 CSS pixel Mercator world at zoom zero.
+  const band = async () => Math.floor(Math.log2(await ends.evaluateAll(nodes =>
+    Math.abs(nodes[1].getBoundingClientRect().x - nodes[0].getBoundingClientRect().x)) * 360 / (12 * 512)));
+  const rank = (n: number) => map.locator('.gis-place[data-capital="false"][data-scale-rank="' + n + '"]');
+  await expect(map.locator('.gis-place[data-point-id="2"]')).toHaveText('●Major city');
+  if (await band() < 4) await expect(rank(5)).toHaveCount(0);
+  // Zooming to the regional minimum can shift the center. Refit the same route first.
+  await page.getByRole('button', { name: 'Fit network' }).click();
+  await page.getByRole('button', { name: 'Zoom out', exact: true }).click();
+  await expect(rank(5)).toHaveText('●Rank five');
+  for (let step = 0; step < 6; step++) {
+    const zoom = await band();
+    if (zoom <= 6) await expect(rank(8)).toHaveCount(zoom >= 6 ? 1 : 0);
+    await expect(map.locator('.gis-place[data-place-kind="INTEREST_ZONE"]')).toHaveCount(zoom >= 7 ? 1 : 0);
+    await expect(rank(10)).toHaveCount(zoom >= 8 ? 1 : 0);
+    if (zoom >= 8) break;
+    await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
+  }
+  await expect(rank(10)).toHaveText('●Rank ten');
 });
 
 test('P1-04C preserves the checked geographic asset and separates the disputed limit', () => {
@@ -4034,11 +4074,73 @@ test('P1-04D displays curated geographic context without asset admission or dupl
   expect(external).toEqual([]);
 });
 
+test('W2 fits dense multilingual place labels to the viewport without extra reads', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const base = 9007199254740992n;
+  const row = (index: number, label: string, longitudeDeg: number, latitudeDeg: number, priority: number) => ({
+    pointId: String(base + BigInt(index)), kind: 'CITY', label, priority, location: { latitudeDeg, longitudeDeg },
+  });
+  const items = [
+    row(0, 'Lower priority', 2, 34, 10),
+    row(1, 'مدينة تجريبية · Très longue appellation '.repeat(3), 2, 34, 100),
+    row(2, 'Larger identifier', 2, 34, 100),
+    row(3, 'Outside region', 72, 34, 100),
+    row(4, 'Outside viewport', 20, 20, 100),
+    ...Array.from({ length: 40 }, (_, i) => row(i + 5, 'C' + i, 1.65 + (i % 8) * 0.1, 33.86 + Math.floor(i / 8) * 0.07, 20)),
+  ];
+  const reads: string[] = [];
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (url.pathname.startsWith(sharedMapApi) || !['localhost', '127.0.0.1'].includes(url.hostname)) reads.push(url.href);
+  });
+  await page.route('**/maps/natural-earth/places.geojson', route => route.fulfill({ json: { type: 'FeatureCollection', features: [
+    { type: 'Feature', properties: { NAME: 'Outside', SCALERANK: 1, ADM0CAP: 1 }, geometry: { type: 'Point', coordinates: [72, 34] } },
+  ] } }));
+  await page.route('**' + sharedMapApi + '/places?*', route => route.fulfill({ json: { items, nextAfterId: null } }));
+  await page.route('**' + sharedMapApi + '/pipelines', route => route.fulfill({ json: { items: [sharedPipeline('1')], nextAfterId: null } }));
+  await page.route('**' + sharedMapApi + '/facilities?*', route => route.fulfill({ json: { items: [], nextAfterId: null } }));
+  await page.route('**' + sharedMapApi + '/pipelines/*/geometry', route => route.fulfill({ json: {
+    ...sharedGeometry('1'), segments: [{ points: [{ latitudeDeg: 34, longitudeDeg: 1.5 }, { latitudeDeg: 34, longitudeDeg: 2.5 }] }],
+  } }));
+  await signIn(page, '/login');
+  const map = sharedMapRegion(page);
+  const labels = map.locator('.gis-place');
+  const winner = labels.filter({ hasText: 'مدينة' });
+  await expect(winner).toHaveAttribute('data-point-id', items[1].pointId);
+  await expect(winner).toHaveCSS('pointer-events', 'none');
+  await expect(winner).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await expect(labels.filter({ hasText: /Lower priority|Larger identifier|Outside/ })).toHaveCount(0);
+  const fits = () => map.evaluate(container => {
+    const frame = container.getBoundingClientRect();
+    const boxes = Array.from(container.querySelectorAll('.gis-place'), node => node.getBoundingClientRect());
+    const cap = Math.max(12, Math.min(120, Math.floor(container.clientWidth * container.clientHeight / 6000)));
+    return boxes.length > 0 && boxes.length <= cap && boxes.every((r, i) =>
+      r.width > 0 && r.left >= frame.left && r.right <= frame.right && r.top >= frame.top && r.bottom <= frame.bottom &&
+      boxes.slice(0, i).every(b => b.right <= r.left || r.right <= b.left || b.bottom <= r.top || r.bottom <= b.top));
+  });
+  await expect.poll(fits).toBe(true);
+  const wide = await labels.count();
+  expect(wide).toBeGreaterThan(18);
+  const baseline = reads.slice();
+  await page.setViewportSize({ width: 390, height: 740 });
+  await expect.poll(() => labels.count()).toBeLessThan(wide);
+  await expect.poll(fits).toBe(true);
+  await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
+  await expect.poll(fits).toBe(true);
+  const canvas = map.locator('canvas');
+  await canvas.focus();
+  await canvas.press('ArrowRight');
+  await expect.poll(fits).toBe(true);
+  expect(reads).toEqual(baseline);
+});
+
 test('P1-04D isolates geographic paging failures, discards superseded locales and clears on denial', async ({ page }) => {
   await page.route('**' + sharedMapApi + '/pipelines', route => route.fulfill({ json: { items: [sharedPipeline('1')], nextAfterId: null } }));
   await page.route('**' + sharedMapApi + '/pipelines/*/geometry', route => route.fulfill({ json: sharedGeometry('1') }));
   await page.route('**' + sharedMapApi + '/facilities?*', route => route.fulfill({ json: { items: [], nextAfterId: null } }));
-  let mode: 'limited' | 'partial' | 'malformed' | 'unavailable' | 'empty' | 'locale' | 'denied' = 'limited';
+  // Two complete 4,000-row traversals plus retries and locale changes.
+  test.setTimeout(90_000);
+  let mode: 'limited' | 'terminal' | 'stalled' | 'partial' | 'malformed' | 'unavailable' | 'empty' | 'locale' | 'denied' = 'limited';
   const cursors: (string | null)[] = [];
   let release = () => {};
   const delayed = new Promise<void>(resolve => { release = resolve; });
@@ -4050,6 +4152,15 @@ test('P1-04D isolates geographic paging failures, discards superseded locales an
     cursors.push(cursor);
     const id = String(Number(cursor) + 1);
     const row = { pointId: id, kind: 'CITY', label: 'Place ' + id, location: { latitudeDeg: 34, longitudeDeg: 2 }, priority: 50 };
+    if (mode === 'limited' || mode === 'terminal') {
+      const items = Array.from({ length: 50 }, (_, i) => {
+        const pointId = String(Number(cursor) + i + 1);
+        return { ...row, pointId, label: 'Place ' + pointId, priority: pointId === '4000' ? 100 : 50 };
+      });
+      const last = items[49].pointId;
+      return route.fulfill({ json: { items, nextAfterId: mode === 'terminal' && last === '4000' ? null : last } });
+    }
+    if (mode === 'stalled' && cursor) return route.fulfill({ json: { items: [row], nextAfterId: cursor } });
     if (mode === 'denied') return route.fulfill({ status: 403 });
     if (mode === 'unavailable' || mode === 'partial' && cursor) return route.fulfill({ status: 503 });
     if (mode === 'malformed') return route.fulfill({ json: { items: [{ ...row, priority: 101 }], nextAfterId: null } });
@@ -4066,9 +4177,16 @@ test('P1-04D isolates geographic paging failures, discards superseded locales an
     await signIn(page, '/login');
     const map = sharedMapRegion(page);
     const status = page.getByRole('status');
-    await expect(status).toContainText('Geographic reference coverage is limited.');
-    expect(cursors).toEqual([null, ...Array.from({ length: 19 }, (_, i) => String(i + 1))]);
+    await expect(status).toContainText('Geographic reference coverage is limited.', { timeout: 30_000 });
+    const expected = [null, ...Array.from({ length: 79 }, (_, i) => String((i + 1) * 50))];
+    await expect(map.locator('.gis-place[data-point-id="4000"]')).toContainText('Place 4000', { timeout: 30_000 });
+    expect(cursors).toEqual(expected);
     const retry = () => retryCompanyMap(page);
+    cursors.length = 0;
+    mode = 'stalled'; await retry();
+    await expect(status).toContainText('Some geographic reference data could not be loaded.');
+    await expect(map.locator('.gis-place[data-point-id="1"]')).toContainText('Place 1');
+    expect(cursors).toEqual([null, '1']);
     mode = 'partial'; await retry();
     await expect(status).toContainText('Some geographic reference data could not be loaded.');
     await expect(map.locator('.gis-route-label')).toHaveCount(1);
@@ -4078,7 +4196,15 @@ test('P1-04D isolates geographic paging failures, discards superseded locales an
     mode = 'unavailable'; await retry();
     await expect(status).toContainText('Geographic reference data is unavailable.');
     await expect(map.locator('.gis-route-label')).toHaveCount(1);
-    mode = 'empty'; await retry();
+    cursors.length = 0;
+    mode = 'terminal'; await retry();
+    await expect(map.locator('.gis-place[data-point-id="4000"]')).toContainText('Place 4000', { timeout: 30_000 });
+    expect(cursors).toEqual(expected);
+    await expect(status).toHaveCount(0);
+    mode = 'empty';
+    await page.getByRole('combobox', { name: 'Language' }).selectOption('ar');
+    await expect(map.locator('.gis-place[data-point-id]')).toHaveCount(0);
+    await page.getByRole('combobox', { name: 'اللغة' }).selectOption('en');
     await expect(status).toHaveCount(0);
     await expect(map.locator('.gis-route-label')).toHaveCount(1);
     mode = 'locale';
@@ -4093,6 +4219,29 @@ test('P1-04D isolates geographic paging failures, discards superseded locales an
     await page.getByRole('combobox', { name: 'اللغة' }).selectOption('en');
     await expect(status).toContainText('Company map data is unavailable.');
     await expect(map.locator('.gis-route-label, .gis-facility, .gis-place[data-point-id]')).toHaveCount(0);
+
+    // Cancel a continuation while the first page is already decoded.
+    await page.route('**' + api + '/auth/logout', route => route.fulfill({ status: 204 }));
+    let resume = () => {};
+    const continuation = new Promise<void>(resolve => { resume = resolve; });
+    const isNextPage = (url: URL) => url.pathname.endsWith('/map/places') && url.searchParams.has('afterId');
+    await page.route('**' + sharedMapApi + '/places?*', async route => {
+      const next = isNextPage(new URL(route.request().url()));
+      if (next) await continuation;
+      return route.fulfill({ json: { items: [{ pointId: next ? '2' : '1', label: 'Previous session',
+        location: { latitudeDeg: 34, longitudeDeg: 2 }, kind: 'CITY', priority: 90 }], nextAfterId: next ? null : '1' } })
+        .catch(error => { if (!next) throw error; });
+    });
+    try {
+      const requested = page.waitForRequest(req => isNextPage(new URL(req.url())));
+      await retry();
+      await requested;
+      const cancelled = page.waitForEvent('requestfailed', req => isNextPage(new URL(req.url())));
+      await page.getByRole('button', { name: 'Account', exact: true }).click();
+      await page.getByRole('menuitem', { name: 'Sign out', exact: true }).click();
+      await cancelled;
+      await expect(map).toHaveCount(0);
+    } finally { resume(); }
   } finally { release(); }
 });
 

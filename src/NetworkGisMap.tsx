@@ -36,6 +36,139 @@ function visiblePositions(route: RouteLines, facilities: FacilityMarker[], visib
   ];
 }
 type Places = FeatureCollection<Point, { NAME: string; SCALERANK: number; ADM0CAP?: number }>;
+
+type PlaceCandidate = {
+  at: [number, number]; label: string; capital: boolean; rank: number;
+  point?: GeographicPoint; replaces?: PlaceCandidate;
+};
+
+function placeKey(name: string) {
+  const key = name.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+  if (['algiers', 'alger', 'الجزائر'].includes(key)) return 'algiers';
+  return key === 'وهران' ? 'oran' : key;
+}
+
+function distanceKm(a: PlaceCandidate['at'], b: PlaceCandidate['at']) {
+  const rad = Math.PI / 180;
+  const h = Math.sin((a[1] - b[1]) * rad / 2) ** 2 +
+    Math.cos(a[1] * rad) * Math.cos(b[1] * rad) * Math.sin((a[0] - b[0]) * rad / 2) ** 2;
+  return 12742 * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+function placeGroup(place: PlaceCandidate) {
+  if (place.capital) return 0;
+  if (place.rank <= 3) return 1;
+  if (place.point?.kind === 'CITY') return 2;
+  return place.point ? 3 : 4;
+}
+
+function comparePlaces(a: PlaceCandidate, b: PlaceCandidate) {
+  const group = placeGroup(a) - placeGroup(b);
+  if (group) return group;
+  if (a.point && b.point) {
+    const id = BigInt(a.point.pointId) - BigInt(b.point.pointId);
+    return b.point.priority - a.point.priority || (id < 0n ? -1 : id > 0n ? 1 : 0);
+  }
+  // Consider a localized replacement before its public counterpart.
+  return Number(!!b.point) - Number(!!a.point) || a.rank - b.rank ||
+    (a.label < b.label ? -1 : a.label > b.label ? 1 : 0) || a.at[0] - b.at[0] || a.at[1] - b.at[1];
+}
+
+function landingPlaces(map: MapLibreMap, towns: PlaceCandidate[], points: GeographicPoint[], layers: GeographicLayers) {
+  const zoom = map.getZoom();
+  const rankLimit = zoom < 4 ? 3 : zoom < 6 ? 5 : zoom < 8 ? 8 : 10;
+  const bounds = map.getBounds();
+  const candidates: PlaceCandidate[] = [];
+  const byName = new Map<string, PlaceCandidate[]>();
+  for (const town of layers.cities ? towns : []) {
+    if (!inMapRegion(town.at)) continue;
+    const key = placeKey(town.label);
+    if (key) {
+      const group = byName.get(key) ?? [];
+      group.push(town);
+      byName.set(key, group);
+    }
+    if ((town.capital || town.rank <= rankLimit) && bounds.contains(town.at)) candidates.push(town);
+  }
+  for (const point of points) {
+    const city = point.kind === 'CITY';
+    if (city ? !layers.cities : !layers.zones || zoom < 7) continue;
+    const at: PlaceCandidate['at'] = [point.location.longitudeDeg, point.location.latitudeDeg];
+    if (!inMapRegion(at) || !bounds.contains(at)) continue;
+    let replaces: PlaceCandidate | undefined;
+    let nearest = 5;
+    const matches = city ? byName.get(placeKey(point.label)) : undefined;
+    for (const town of matches ?? []) {
+      const distance = distanceKm(town.at, at);
+      if (distance < nearest || (distance === nearest && (!replaces || comparePlaces(town, replaces) < 0))) {
+        replaces = town;
+        nearest = distance;
+      }
+    }
+    const candidate = { at, point, label: point.label, capital: replaces?.capital ?? false, rank: replaces?.rank ?? Infinity, replaces };
+    if (zoom >= 4 || placeGroup(candidate) <= 1) candidates.push(candidate);
+  }
+  return candidates.sort(comparePlaces);
+}
+
+function placeLabel({ capital, rank, label, point }: PlaceCandidate) {
+  const element = document.createElement('span');
+  element.className = 'gis-place';
+  element.dataset.capital = String(capital);
+  if (Number.isFinite(rank)) element.dataset.scaleRank = String(rank);
+  if (point) {
+    element.dataset.pointId = point.pointId;
+    element.dataset.placeKind = point.kind;
+  }
+  const symbol = document.createElement('span');
+  symbol.className = 'company-place-symbol';
+  symbol.textContent = geographicSymbol(capital, point?.kind);
+  symbol.setAttribute('aria-hidden', 'true');
+  const name = document.createElement('bdi');
+  name.textContent = label;
+  element.append(symbol, name);
+  return element;
+}
+
+function layoutPlaces(map: MapLibreMap, candidates: PlaceCandidate[]) {
+  const container = map.getContainer();
+  const { clientWidth: width, clientHeight: height } = container;
+  const budget = Math.max(12, Math.min(120, Math.floor(width * height / 6000)));
+  const accepted: Array<{ at: PlaceCandidate['at']; element: HTMLElement; x: number; y: number; w: number; h: number }> = [];
+  const replaced = new Set<PlaceCandidate>();
+  // Batch text measurement in the same font and direction as the final markers.
+  const probe = document.createElement('div');
+  probe.className = 'company-place-measure';
+  container.append(probe);
+  try {
+    for (let i = 0; i < candidates.length && accepted.length < budget; i += 96) {
+      // A point already under an accepted label cannot fit, regardless of its text.
+      const batch = candidates.slice(i, i + 96).map(candidate => ({
+        candidate, center: map.project(candidate.at),
+      })).filter(({ center }) => !accepted.some(other =>
+        Math.abs(center.x - other.x) < other.w && Math.abs(center.y - other.y) < other.h));
+      if (!batch.length) continue;
+      const elements = batch.map(({ candidate }) => placeLabel(candidate));
+      probe.replaceChildren(...elements);
+      for (const [index, { candidate, center }] of batch.entries()) {
+        if (accepted.length >= budget) break;
+        if (replaced.has(candidate)) continue;
+        const { x, y } = center;
+        const element = elements[index];
+        const box = element.getBoundingClientRect();
+        const w = box.width / 2 + 3, h = box.height / 2 + 3;
+        if (x < w || x + w > width || y < h || y + h > height) continue;
+        if (accepted.some(other => Math.abs(x - other.x) < w + other.w && Math.abs(y - other.y) < h + other.h)) continue;
+        accepted.push({ at: candidate.at, element, x, y, w, h });
+        if (candidate.replaces) replaced.add(candidate.replaces);
+      }
+    }
+  } finally {
+    probe.remove();
+  }
+  return accepted;
+}
+
 const landingStrokeIds = statusPatterns.map(pattern => pattern.key === 'solid' ? 'pipeline' : 'pipeline-status-' + pattern.key);
 
 const basePath = import.meta.env.BASE_URL + 'maps/natural-earth/';
@@ -312,7 +445,7 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
           for (const [lon, lat] of positions) bounds.extend([lon, lat]);
           instance.fitBounds(bounds, { padding: 44, maxZoom: Math.max(14, instance.getMinZoom()), duration: 0 });
         };
-        let places: Places | undefined;
+        let towns: PlaceCandidate[] = [];
         let coverage: Pick<SatelliteManifest, 'minZoom' | 'maxZoom' | 'bounds'> | undefined;
         let activeSource: string | undefined;
         let tileFailure = false;
@@ -380,75 +513,28 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
           })();
         };
         const showPlaces = () => {
+          if (lifetime.signal.aborted) return;
           tidy();
+          if (landing) {
+            const { geographicPoints, geographic } = geographicRef.current;
+            const candidates = landingPlaces(instance, towns, geographicPoints, geographic);
+            for (const { element, at } of layoutPlaces(instance, candidates)) {
+              labels.push(new Marker({ element }).setLngLat(at).addTo(instance));
+            }
+            return;
+          }
           const viewport = instance.getBounds();
           const occupied: Array<{ x: number; y: number }> = [];
-          const towns = places?.features ?? [];
-          const zoom = instance.getZoom();
-          const { geographicPoints, geographic } = geographicRef.current;
-          const normalize = (name: string) => name.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
-          const aliases = (name: string) => {
-            const key = normalize(name);
-            if (['algiers', 'alger', 'الجزائر'].includes(key)) return 'algiers';
-            if (['oran', 'وهران'].includes(key)) return 'oran';
-            return key;
-          };
-          const near = (a: [number, number], b: [number, number]) => {
-            const rad = Math.PI / 180;
-            const h = Math.sin((a[1] - b[1]) * rad / 2) ** 2 +
-              Math.cos(a[1] * rad) * Math.cos(b[1] * rad) * Math.sin((a[0] - b[0]) * rad / 2) ** 2;
-            return 12742 * Math.asin(Math.min(1, Math.sqrt(h))) <= 5;
-          };
-          type Candidate = { at: [number, number]; label: string; capital: boolean; rank: number; point?: GeographicPoint };
-          const staticTowns: Candidate[] = towns.map(({ geometry, properties }) => ({
-            at: [geometry.coordinates[0], geometry.coordinates[1]], label: properties.NAME,
-            capital: properties.ADM0CAP === 1, rank: properties.SCALERANK,
-          }));
-          const recorded: Candidate[] = [];
-          const suppressed = new Set<Candidate>();
-          if (landing) for (const point of geographicPoints) {
-            const city = point.kind === 'CITY';
-            if (!(city ? geographic.cities : geographic.zones)) continue;
-            const at: [number, number] = [point.location.longitudeDeg, point.location.latitudeDeg];
-            if (!inMapRegion(at) || !viewport.contains(at)) continue;
-            const matches = city ? staticTowns.filter(town => aliases(town.label) === aliases(point.label) && near(town.at, at)) : [];
-            const capital = matches.some(town => town.capital);
-            if (!capital && zoom < (city ? 5 : 7)) continue;
-            matches.forEach(town => suppressed.add(town));
-            recorded.push({ at, label: point.label, capital, rank: 0, point });
-          }
-          const rankLimit = zoom < 5 ? 3 : landing && zoom < 7 ? 5 : 10;
-          const eligible = (!landing || geographic.cities ? staticTowns : []).filter(town =>
-            !suppressed.has(town) && ((landing && town.capital) || town.rank <= rankLimit));
-          const ordered = landing ? [...recorded, ...eligible].sort((a, b) =>
-            Number(b.capital) - Number(a.capital) || Number(!!b.point) - Number(!!a.point) ||
-            (a.point && b.point ? Number(a.point.kind === 'INTEREST_ZONE') - Number(b.point.kind === 'INTEREST_ZONE') ||
-              b.point.priority - a.point.priority || (BigInt(a.point.pointId) < BigInt(b.point.pointId) ? -1 : 1) :
-              a.rank - b.rank || a.label.localeCompare(b.label))) : eligible;
-          for (const candidate of ordered) {
+          const rankLimit = instance.getZoom() < 5 ? 3 : 10;
+          for (const { at, rank, label } of towns) {
             if (labels.length >= 18) break;
-            const { at, capital, rank, label } = candidate;
-            if (!viewport.contains(at)) continue;
+            if (rank > rankLimit || !viewport.contains(at)) continue;
             const point = instance.project(at);
             if (occupied.some(other => Math.abs(point.x - other.x) < 90 && Math.abs(point.y - other.y) < 24)) continue;
             occupied.push(point);
             const element = document.createElement('span');
             element.className = 'gis-place';
-            if (landing) {
-              element.dataset.capital = String(capital);
-              element.dataset.scaleRank = String(rank);
-              if (candidate.point) {
-                element.dataset.pointId = candidate.point.pointId;
-                element.dataset.placeKind = candidate.point.kind;
-              }
-              const symbol = document.createElement('span');
-              symbol.className = 'company-place-symbol';
-              symbol.textContent = geographicSymbol(capital, candidate.point?.kind);
-              symbol.setAttribute('aria-hidden', 'true');
-              const name = document.createElement('bdi');
-              name.textContent = label;
-              element.append(symbol, name);
-            } else element.textContent = label;
+            element.textContent = label;
             labels.push(new Marker({ element }).setLngLat(at).addTo(instance));
           }
         };
@@ -459,7 +545,7 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
           layers = request;
           setBasemapError(false);
           try {
-            const [countries, towns] = await Promise.all([
+            const [countries, places] = await Promise.all([
               readLayer<FeatureCollection>('countries', request.signal),
               readLayer<Places>('places', request.signal),
             ]);
@@ -479,7 +565,10 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
             if (!instance.getLayer('disputed-boundaries')) instance.addLayer({ id: 'disputed-boundaries', type: 'line', source: 'countries',
               filter: ['==', ['get', 'BOUNDARY_KIND'], 'DISPUTED_TERRITORIAL_LIMIT'],
               paint: { 'line-color': borderColor, 'line-width': borderWidth, 'line-dasharray': [4, 3] } }, 'pipeline-casing');
-            places = towns;
+            towns = places.features.map(({ geometry, properties }) => ({
+              at: [geometry.coordinates[0], geometry.coordinates[1]], label: properties.NAME,
+              capital: properties.ADM0CAP === 1, rank: properties.SCALERANK,
+            }));
             showPlaces();
           } catch {
             if (!request.signal.aborted) setBasemapError(true);
@@ -507,6 +596,7 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
           }
         });
         instance.on('webglcontextlost', failRenderer);
+        // ResizeObserver calls MapLibre.resize(), which also ends with moveend.
         instance.on('moveend', showPlaces);
         instance.on('moveend', updateCoverage);
         instance.on('moveend', capturePresentation);

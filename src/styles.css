@@ -583,11 +583,13 @@ tbody th { font-weight: 600; }
 .company-map-frame .company-camera-control:focus-visible { outline: 2px solid var(--accent-dark); outline-offset: 2px; }
 .company-status-key { display: flex; align-items: center; gap: .45rem; font-size: .8rem; }
 .company-status-key svg { flex: 0 0 auto; }
-.company-map-frame .gis-place { pointer-events: none; display: flex; align-items: center; gap: .2rem; background: transparent; color: #172c36; padding: 0; text-shadow: -1px -1px 0 #fff, 1px -1px 0 #fff, -1px 1px 0 #fff, 1px 1px 0 #fff; }
-.company-place-symbol { font-size: .75rem; }
+.company-map-frame .gis-place { width: max-content; max-width: min(16rem, 80%); line-height: 1.35; z-index: 0; pointer-events: none; display: flex; align-items: center; gap: .2rem; background: transparent; color: #172c36; padding: 0; text-shadow: -1px -1px 0 #fff, 1px -1px 0 #fff, -1px 1px 0 #fff, 1px 1px 0 #fff; }
+.company-map-frame .company-place-measure { position: absolute; inset: 0; visibility: hidden; overflow: hidden; pointer-events: none; }
+.company-map-frame .gis-place bdi { overflow: hidden; text-overflow: ellipsis; }
+.company-place-symbol { font-size: .75rem; flex: none; }
 .company-map-frame .gis-place[data-capital="true"] { font-weight: 700; }
 .company-map-frame .gis-place[data-capital="true"] .company-place-symbol { font-size: 1rem; }
-.company-map-frame button.gis-route-label { background: transparent; border: 0; padding: 0; width: 12px; height: 12px; overflow: visible; pointer-events: none; }
+.company-map-frame button.gis-route-label { z-index: 1; background: transparent; border: 0; padding: 0; width: 12px; height: 12px; overflow: visible; pointer-events: none; }
 .company-map-frame .company-pipeline-name { display: none; }
 .company-map-frame .gis-facility[data-facility-kind="facility"] { background: transparent; border: 0; padding: 0; }
 .company-map-frame .gis-facility > bdi { display: none; }
