@@ -1776,3 +1776,272 @@ test('Network appointment and independent permissions fail closed without replay
   await expect(page.getByText('This data is unavailable to your account.')).toBeVisible();
   expect(writes).toBe(4);
 });
+
+type EqRecord = Record<string, unknown>;
+const eqId = '9007199254740993', eqOwner = '9007199254740995', eqType = '9007199254740997', eqModel = '9007199254740999';
+const eqSystem = '9007199254741001', eqPipeline = '9007199254741003', eqSegment = '9007199254741005';
+const eqFacility = '9007199254741007', eqOther = '9007199254741009', eqDomain = '9007199254741011';
+const eqRef = (id: string, active: boolean | null = true) => ({ id, code: 'REF_' + id, label: 'Reference ' + id, active });
+const eqOption = (id: string, extra: EqRecord = {}) => ({ ...eqRef(id), equipmentTypeId: null, manufacturerPartyId: null,
+  modelNumber: null, valueType: null, required: null, measurementDomainId: null, measurementUnitSymbol: null,
+  systemId: null, pipelineId: null, departureFacilityId: null, arrivalFacilityId: null, revisionBlocked: null, ...extra });
+const eqMaster = (extra: EqRecord = {}): EqRecord => ({
+  equipmentId: eqId, version: '0', code: 'EQ_TEST', name: 'Synthetic equipment', serialNumber: null, batchNumber: null,
+  manufacturingDate: null, decommissioningDate: null, retirementDate: null, ownerOrganizationUnitId: '1',
+  equipmentModelId: eqModel, equipmentTypeId: eqType, manufacturerPartyId: '3', modelNumber: 'MODEL',
+  assetStatusId: '1', ownerOrganizationUnit: eqRef('1'), equipmentModel: eqRef(eqModel, null), equipmentType: eqRef(eqType),
+  manufacturer: eqRef('3', null), assetStatus: eqRef('1'), ...extra,
+});
+const eqOptions: Record<string, EqRecord[]> = {
+  owners: [eqOption('1'), eqOption(eqOwner)], 'equipment-types': [eqOption(eqType)],
+  models: [eqOption(eqModel, { active: null, equipmentTypeId: eqType, manufacturerPartyId: '3', modelNumber: 'MODEL' })],
+  'asset-statuses': [eqOption('1'),eqOption('2')],
+  definitions: ['NUMERIC','TEXT','BOOLEAN','DATE'].map((valueType,i) => eqOption(String(i+1), { equipmentTypeId: eqType, valueType,
+    required: i === 0, measurementDomainId: i === 0 ? eqDomain : null })),
+  units: [eqOption('4', { measurementDomainId: eqDomain, measurementUnitSymbol: 'bar' })],
+  facilities: [eqOption(eqFacility),eqOption(eqOther),eqOption('9007199254741021')],
+  systems: [eqOption(eqSystem, { revisionBlocked: true })],
+  pipelines: [eqOption(eqPipeline, { systemId: eqSystem, revisionBlocked: true })],
+  segments: [eqOption(eqSegment, { systemId: eqSystem, pipelineId: eqPipeline, departureFacilityId: eqFacility, arrivalFacilityId: eqOther, revisionBlocked: true })],
+  parties: [eqOption('3', { active: null })],
+};
+test('Equipment commands retain precision, typed values and placement history @p10608', async ({ page }) => {
+  test.setTimeout(90000);
+  await mockManagementIdentity(page);
+  let master: EqRecord | undefined;
+  const installs: EqRecord[] = [], attrs: EqRecord[] = [];
+  const writes: { path: string; method: string; body: EqRecord }[] = [];
+  const version = () => String(master?.version ?? '0');
+  const next = (rows: EqRecord[], key: string) => (BigInt('9007199254741100') + BigInt(rows.length + 1)).toString();
+  const reason = 'Synthetic correction';
+  const root = '/equipment', target = root + '/' + eqId;
+  await page.route(api + '/me/permissions**', route => route.fulfill({ json: { companyId: 1, permissionCodes: ['equipment.read','equipment.manage'] } }));
+  await page.route(api + '/equipment**', async route => {
+    const req = route.request(), url = new URL(req.url()), path = url.pathname.split('/v1')[1], method = req.method();
+    expect(url.searchParams.get('companyId')).toBe('1');
+    expect(req.headers()['accept-language']).toBe('en');
+    if (method === 'GET') {
+      if (path.startsWith(root + '/lookups/')) {
+        const catalog = path.split('/').at(-1)!;
+        if (['models','definitions'].includes(catalog)) expect(url.searchParams.get('equipmentTypeId')).toBe(eqType);
+        if (catalog === 'units') expect(url.searchParams.get('equipmentAttributeDefinitionId')).toBe('1');
+        if (['pipelines','segments'].includes(catalog)) expect(url.searchParams.get('systemId')).toBe(eqSystem);
+        if (catalog === 'segments') expect(url.searchParams.get('pipelineId')).toBe(eqPipeline);
+        return route.fulfill({ json: { items: eqOptions[catalog], nextAfterId: null } });
+      }
+      if (path === root) return route.fulfill({ json: { items: master ? [master] : [], nextAfterId: null } });
+      if (path === target) return route.fulfill({ json: master });
+      const rows = path.endsWith('/installations') ? installs : attrs;
+      const key = path.endsWith('/installations') ? 'installationId' : 'valueId';
+      const after = BigInt(url.searchParams.get('afterId') ?? '0');
+      const remaining = rows.filter(row => BigInt(String(row[key])) > after);
+      // Force real cursor continuation when verifying a later child.
+      const items: EqRecord[] = remaining.slice(0,1).map(row => ({ ...row, version: version() }));
+      return route.fulfill({ json: { equipmentId: eqId, version: version(), items, nextAfterId: remaining.length > 1 ? items[0][key] : null } });
+    }
+    const body = req.postDataJSON() as EqRecord;
+    writes.push({ path, method, body });
+    expect(body.reason).toBe(reason);
+    if (path !== root) expect(body.expectedVersion).toBe(version());
+    const { reason: _reason, expectedVersion: _version, ...data } = body;
+    let resourceId = eqId;
+    if (path === root) {
+      expect(method).toBe('POST');
+      expect(Object.keys(data).sort()).toEqual('code name serialNumber batchNumber manufacturingDate decommissioningDate retirementDate ownerOrganizationUnitId equipmentModelId assetStatusId'.split(' ').sort());
+      master = eqMaster(data);
+    } else {
+      if (!master) throw new Error('Missing synthetic master');
+      master.version = (BigInt(version()) + 1n).toString();
+      if (path.startsWith(target + '/installations')) {
+        if (path.endsWith('/installations')) {
+          expect(method).toBe('POST');
+          resourceId = next(installs,'installationId');
+          installs.push({ ...data, installationId: resourceId, equipmentId: eqId, version: version(), evidenceFileId: null,
+            facility: data.facilityId ? eqRef(String(data.facilityId)) : null,
+            system: data.systemId ? eqRef(String(data.systemId)) : null, pipeline: data.pipelineId ? eqRef(String(data.pipelineId)) : null,
+            segment: data.pipelineSegmentId ? eqRef(String(data.pipelineSegmentId)) : null, installerParty: data.installerPartyId ? eqRef(String(data.installerPartyId),null) : null,
+            revisionBlocked: data.pipelineSegmentId ? true : null });
+        } else {
+          expect(method).toBe('PUT');
+          resourceId = path.split('/').at(-2)!;
+          Object.assign(installs.find(row => row.installationId === resourceId)!, data);
+        }
+      } else if (path.startsWith(target + '/attributes')) {
+        if (path.endsWith('/end')) {
+          expect(method).toBe('PUT'); resourceId = path.split('/').at(-2)!;
+          Object.assign(attrs.find(row => row.valueId === resourceId)!, data);
+        } else {
+          expect(method).toBe('POST');
+          const old = path.endsWith('/supersede') ? attrs.find(row => row.valueId === path.split('/').at(-2)) : undefined;
+          if (old) old.effectiveTo = data.effectiveFrom;
+          const def = String(old?.equipmentAttributeDefinitionId ?? data.equipmentAttributeDefinitionId);
+          const metadata = eqOptions.definitions.find(option => option.id === def)!;
+          resourceId = next(attrs,'valueId');
+          attrs.push({ ...data, equipmentAttributeDefinitionId: def, valueId: resourceId, equipmentId: eqId, version: version(),
+            valueType: metadata.valueType, required: metadata.required, measurementDomainId: metadata.measurementDomainId,
+            equipmentAttributeDefinition: eqRef(def), measurementUnit: data.measurementUnitId ? eqRef(String(data.measurementUnitId)) : null });
+        }
+      } else {
+        expect(method).toBe('PUT');
+        Object.assign(master, data);
+        if (data.ownerOrganizationUnitId) master.ownerOrganizationUnit = eqRef(String(data.ownerOrganizationUnitId));
+        if (data.assetStatusId) master.assetStatus = eqRef(String(data.assetStatusId));
+      }
+    }
+    return route.fulfill({ status: method === 'POST' ? 201 : 200, json: { equipmentId: eqId, resourceId, version: version() } });
+  });
+  await page.goto('/management'); await signIn(page);
+  await page.getByRole('link', { name: 'Core equipment' }).click();
+  const area = page.locator('.equipment-management'), form = area.locator('.org-command');
+  async function save(action: string, values: Record<string,string>, child?: string) {
+    await (child ? area.locator('[data-record="' + child + '"]') : area).locator('[data-action="' + action + '"]').click();
+    for (const [name,value] of Object.entries(values)) {
+      const field = form.locator('[name="' + name + '"]');
+      if (name.endsWith('Id') || ['mode','booleanValue'].includes(name)) await field.selectOption(value);
+      else await field.fill(value);
+    }
+    await expect(form.locator('[aria-busy=true]')).toHaveCount(0);
+    await form.getByLabel('Reason').fill(reason);
+    await form.getByRole('checkbox').check();
+    await form.getByRole('button', { name: 'Submit' }).click();
+    await expect(area.getByText('Server confirmed the action.', { exact: true })).toBeVisible();
+    await expect(form).toHaveCount(0);
+  }
+  await save('create', { code: 'EQ_TEST', name: 'Synthetic equipment', equipmentTypeId: eqType, equipmentModelId: eqModel,
+    ownerOrganizationUnitId: '1', assetStatusId: '1', manufacturingDate: '2020-01-01' });
+  expect(writes[0].body).toMatchObject({ serialNumber: null, batchNumber: null, retirementDate: null, equipmentModelId: eqModel });
+  await save('profile', { name: 'Revised equipment', serialNumber: 'SERIAL', manufacturingDate: '2019-01-01' });
+  await save('ownership', { ownerOrganizationUnitId: eqOwner });
+  await save('status', { assetStatusId: '2' });
+  await save('lifecycle', { decommissioningDate: '2035-01-01', retirementDate: '2036-01-01' });
+  await area.locator('[data-section=attributes]').click();
+  const from = '2020-01-01T00:00:00.123456Z', boundary = '2023-01-01T00:00:00.123456Z';
+  await save('attribute', { equipmentAttributeDefinitionId: '1', numericValue: '1234567890123.123456', measurementUnitId: '4', effectiveFrom: from });
+  const number = String(attrs[0].valueId);
+  await save('attribute', { equipmentAttributeDefinitionId: '2', textValue: 'Recorded text', effectiveFrom: from });
+  await save('attribute', { equipmentAttributeDefinitionId: '3', booleanValue: 'false', effectiveFrom: from });
+  expect(writes.at(-1)?.body).toMatchObject({ booleanValue: false, numericValue: null, textValue: null, dateValue: null, measurementUnitId: null });
+  await save('attribute', { equipmentAttributeDefinitionId: '4', dateValue: '2020-02-29', effectiveFrom: from });
+  await save('supersede', { numericValue: '4.25', measurementUnitId: '4', effectiveFrom: boundary }, number);
+  expect(attrs[0].effectiveTo).toBe(boundary);
+  await expect(area.locator('[data-record="' + number + '"]')).toContainText('1234567890123.123456');
+  await area.getByRole('button', { name: 'Next page', exact: true }).click();
+  const textId = String(attrs[1].valueId);
+  await save('end', { effectiveTo: boundary }, textId);
+  await area.locator('[data-section=installations]').click();
+  await save('install', { installationDate: '2021-01-01', facilityId: eqFacility });
+  const installId = String(installs[0].installationId);
+  await save('commission', { commissioningDate: '2022-01-01' }, installId);
+  await save('remove', { removalDate: '2023-01-01' }, installId);
+  await save('install', { installationDate: '2023-01-01', removalDate: '2024-01-01', mode: 'segment', systemId: eqSystem,
+    pipelineId: eqPipeline, pipelineSegmentId: eqSegment });
+  expect(writes.at(-1)?.body).toMatchObject({ facilityId: null, systemId: eqSystem, pipelineId: eqPipeline, pipelineSegmentId: eqSegment });
+  await area.locator('[data-action=install]').click();
+  await form.locator('[name=mode]').selectOption('dual');
+  await form.locator('[name=systemId]').selectOption(eqSystem);
+  await form.locator('[name=pipelineId]').selectOption(eqPipeline);
+  await form.locator('[name=pipelineSegmentId]').selectOption(eqSegment);
+  await expect(form.locator('[name=facilityId] option[value="9007199254741021"]')).toHaveCount(0);
+  await expect(form.getByRole('note')).toContainText('Equipment placement only');
+  await form.getByRole('button', { name: 'Cancel' }).click();
+  await save('install', { installationDate: '2024-01-01', mode: 'dual', systemId: eqSystem, pipelineId: eqPipeline, pipelineSegmentId: eqSegment, facilityId: eqOther });
+  expect(writes.at(-1)?.body).toMatchObject({ facilityId: eqOther, pipelineSegmentId: eqSegment });
+  expect(writes.every(write => write.path.startsWith(root))).toBe(true);
+  expect(writes).toHaveLength(16);
+});
+
+test('Equipment appointment, independent admission and stale responses fail closed @p10608', async ({ page }) => {
+  await mockManagementIdentity(page);
+  let permissions = ['equipment.manage'], reads = 0, writes = 0, appointments = 0;
+  let status = 409, malformed = false, revoked = false, delay = false;
+  let release!: () => void;
+  const delayed = new Promise<void>(resolve => { release = resolve; });
+  const grant = (id: number, roleId: number, roleCode: string) => ({
+    id, roleId, userId: 10, roleCode, companyId: 1, scopeType: 'GLOBAL', validFrom: '2026-01-01T00:00:00Z',
+    validTo: null, revokedAt: null, revokedBy: null, grantedBy: 8, reason: 'Synthetic correction',
+  });
+  const pair = { readGrant: grant(21,4,'EQ_READ'), manageGrant: grant(22,5,'EQ_MANAGE') };
+  const master = eqMaster({ version: '9007199254741100' });
+  await page.route(/\/hyflo\/api\/v1\/(?:me\/permissions|platform\/roles|identity\/users|equipment)/, async route => {
+    const req = route.request(), url = new URL(req.url()), path = url.pathname.split('/v1')[1];
+    if (path === '/me/permissions') return route.fulfill({ json: { companyId: 1, permissionCodes: permissions } });
+    if (path === '/identity/users') return route.fulfill({ json: [{ id: 10, companyId: 1, username: 'equipment.target', userTypeCode: 'HUMAN', userStatusCode: 'ACTIVE' },
+      { id: 8, companyId: 1, username: 'qa.operator', userTypeCode: 'HUMAN', userStatusCode: 'ACTIVE' }] });
+    if (path === '/platform/roles') return route.fulfill({ json: [3,4,5].map(id => ({ id, code: id === 4 ? 'EQ_READ' : id === 5 ? 'EQ_MANAGE' : 'MIXED',
+      displayName: 'Role ' + id, enabled: true, platformRole: false })) });
+    if (path.endsWith('/permissions')) return route.fulfill({ json: (path.includes('/3/') ? ['equipment.read','equipment.manage'] :
+      path.includes('/4/') ? ['equipment.read'] : ['equipment.manage']).map((code,index) => ({ id: index+1, code, supported: true, platformPermission: false })) });
+    if (path.endsWith('/equipment-manager-initialize')) {
+      appointments++;
+      expect(req.postDataJSON()).toEqual({ readRoleId: 4, manageRoleId: 5, reason: 'Synthetic correction' });
+      expect(url.searchParams.get('companyId')).toBe('1');
+      return route.fulfill({ status: 201, json: pair });
+    }
+    if (path.endsWith('/role-grants')) return route.fulfill({ json: url.searchParams.get('afterId') === '20' ? [pair.readGrant,pair.manageGrant] : [pair.manageGrant] });
+    expect(url.searchParams.get('companyId')).toBe('1');
+    if (req.method() !== 'GET') {
+      writes++; expect(req.postDataJSON().expectedVersion).toBe(master.version);
+      return route.fulfill({ status, json: { private: 'Protected response' } });
+    }
+    reads++;
+    if (revoked) return route.fulfill({ status: 403, json: { private: 'Protected response' } });
+    if (path.includes('/lookups/')) return route.fulfill({ json: { items: eqOptions[path.split('/').at(-1)!], nextAfterId: null } });
+    if (path.endsWith('/installations')) {
+      if (delay) { await delayed; return route.fulfill({ status: 403 }).catch(() => undefined); }
+      return route.fulfill({ json: { equipmentId: '7', version: '0', items: [], nextAfterId: null } });
+    }
+    return route.fulfill({ json: path === '/equipment' ? { items: [master], nextAfterId: malformed ? '9' : null } : master });
+  });
+  await page.goto('/management'); await signIn(page);
+  const click = (name: string) => page.getByRole('button', { name, exact: true }).click();
+  await click('First manager appointments'); await click('First equipment manager');
+  await expect(page.getByLabel('Named account').locator('option[value="8"]')).toHaveCount(0);
+  await page.getByLabel('Named account').selectOption('10');
+  await page.getByLabel('Prepared read role').selectOption('3');
+  await page.getByLabel('Prepared manage role').selectOption('5');
+  await expect(page.getByRole('checkbox')).toHaveCount(0);
+  await page.getByLabel('Prepared read role').selectOption('5');
+  await expect(page.getByRole('checkbox')).toHaveCount(0);
+  await page.getByLabel('Prepared read role').selectOption('4');
+  await page.getByRole('checkbox', { name: /equipment.target.*EQ_READ.*EQ_MANAGE/ }).check();
+  await submitManagement(page,'First manager appointments');
+  await expect(page.getByText(/EQ_READ · #21 \/ EQ_MANAGE · #22/)).toBeVisible();
+  expect(appointments).toBe(1);
+  await page.getByRole('link', { name: 'Core equipment' }).click();
+  const area = page.locator('.equipment-management'), form = area.locator('.org-command');
+  await expect(area.getByRole('alert')).toContainText('This data is unavailable to your account.');
+  expect(reads).toBe(0);
+  permissions = ['equipment.read'];
+  await click('Refresh access and records'); await click('EQ_TEST · Synthetic equipment');
+  await expect(area.locator('[data-action]')).toHaveCount(0);
+  permissions.push('equipment.manage');
+  for (const [i, failure] of [409,503,200,403].entries()) {
+    status = failure;
+    await click('Refresh access and records'); await click('EQ_TEST · Synthetic equipment');
+    await area.locator('[data-action=status]').click();
+    await form.locator('[name=assetStatusId]').selectOption('2');
+    await expect(form.locator('[aria-busy=true]')).toHaveCount(0);
+    await form.getByRole('checkbox').check();
+    await submitManagement(page,'Change status');
+    await expect(area.getByRole('alert')).toBeVisible();
+    expect(writes).toBe(i+1);
+    await expect(page.getByText('Protected response')).toHaveCount(0);
+    await expect(form).toHaveCount(0);
+    if (failure !== 409) await expect(area.locator('.org-detail')).toHaveCount(0);
+  }
+  await click('Refresh access and records'); await click('EQ_TEST · Synthetic equipment');
+  await area.locator('[data-section=installations]').click();
+  await expect(area.getByRole('alert')).toBeVisible();
+  await expect(area.locator('.org-detail')).toHaveCount(0);
+  await click('Refresh access and records'); await click('EQ_TEST · Synthetic equipment');
+  delay = true;
+  const pending = page.waitForRequest(req => req.url().includes('/equipment/' + eqId + '/installations'));
+  await area.locator('[data-section=installations]').click(); await pending;
+  await click('All equipment'); await click('EQ_TEST · Synthetic equipment'); release();
+  await expect(area.locator('.org-detail')).toBeVisible();
+  malformed = true;
+  await click('Refresh access and records'); await expect(area.getByRole('alert')).toBeVisible();
+  malformed = false; revoked = true;
+  await click('Refresh access and records'); await expect(area.getByRole('alert')).toContainText('This data is unavailable to your account.');
+  expect(writes).toBe(4);
+});

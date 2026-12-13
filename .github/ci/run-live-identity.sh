@@ -150,7 +150,7 @@ fresh_auth_window() {
   sleep "$delay"
 }
 
-npx --no-install playwright test --config playwright.live.config.ts --grep-invert '@r07|@company|@giscompany|@p101|@p104|@p105|@p10603|@p10604|@p10605|@p10606|@p10607'
+npx --no-install playwright test --config playwright.live.config.ts --grep-invert '@r07|@company|@giscompany|@p101|@p104|@p105|@p10603|@p10604|@p10605|@p10606|@p10607|@p10608'
 fresh_auth_window 'shared map and system GIS'
 npx --no-install playwright test --config playwright.live.config.ts --grep '@p101-empty'
 
@@ -722,3 +722,25 @@ HYFLO_NETWORK_PASSWORD=$(openssl rand -hex 24)
 if [[ ${GITHUB_ACTIONS:-} == true ]]; then printf '::add-mask::%s\n' "$HYFLO_NETWORK_PASSWORD"; fi
 npx --no-install playwright test --config playwright.live.config.ts --grep '@p10607'
 unset HYFLO_NETWORK_PASSWORD
+
+fresh_auth_window 'P1-06.08 core equipment'
+# The P1-05 pump fixtures were removed. Add only synthetic selector catalog rows.
+organization_sql <<'SQL'
+SET @manufacturer = (SELECT F_00 FROM T_30_03_04 WHERE F_01='P10605_SAMPLE');
+INSERT INTO T_30_02_02 (F_01,F_04,F_05) VALUES ('P10608_PUMP','Synthetic equipment type',TRUE);
+SET @eq_type = LAST_INSERT_ID();
+INSERT INTO T_30_02_06 (F_01,F_02,F_03,F_05,F_06) VALUES ('P10608_MODEL','Synthetic equipment model','MODEL-10608',@manufacturer,@eq_type);
+INSERT INTO T_10_03_08 (F_01,F_04) VALUES ('P10608_DOMAIN','Synthetic pressure domain');
+SET @eq_domain = LAST_INSERT_ID();
+INSERT INTO T_10_03_03 (F_01,F_04,F_05,F_06,F_07) VALUES ('P10608_UNIT','Synthetic pressure unit','bar',TRUE,@eq_domain);
+INSERT INTO T_30_02_08 (F_01,F_04,F_05,F_06,F_07,F_08,F_09) VALUES
+  ('P10608_NUM','Synthetic pressure','NUMERIC',TRUE,TRUE,@eq_domain,@eq_type),
+  ('P10608_TEXT','Synthetic text','TEXT',FALSE,TRUE,NULL,@eq_type),
+  ('P10608_BOOL','Synthetic boolean','BOOLEAN',FALSE,TRUE,NULL,@eq_type),
+  ('P10608_DATE','Synthetic date','DATE',FALSE,TRUE,NULL,@eq_type);
+SQL
+export HYFLO_EQUIPMENT_PASSWORD
+HYFLO_EQUIPMENT_PASSWORD=$(openssl rand -hex 24)
+if [[ ${GITHUB_ACTIONS:-} == true ]]; then printf '::add-mask::%s\n' "$HYFLO_EQUIPMENT_PASSWORD"; fi
+npx --no-install playwright test --config playwright.live.config.ts --grep '@p10608'
+unset HYFLO_EQUIPMENT_PASSWORD

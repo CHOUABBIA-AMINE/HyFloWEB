@@ -26,11 +26,11 @@ SET @equipment_type = LAST_INSERT_ID();
 INSERT INTO T_30_02_06 (F_01,F_02,F_03,F_05,F_06)
 VALUES ('P105_MODEL','P1-05 pump model','MODEL-105',@manufacturer,@equipment_type);
 SET @model = LAST_INSERT_ID();
-INSERT INTO T_30_02_05 (F_01,F_02,F_08,F_09,F_10)
-VALUES ('P105_PUMP_CURRENT','P1-05 installed pump',@company,@model,@asset_status);
+INSERT INTO T_30_02_05 (F_01,F_02,F_08,F_09,F_10,A_01)
+VALUES ('P105_PUMP_CURRENT','P1-05 installed pump',@company,@model,@asset_status,0);
 INSERT INTO T_30_02_07 (F_01,F_07,F_08) VALUES (UTC_DATE(),LAST_INSERT_ID(),@station);
-INSERT INTO T_30_02_05 (F_01,F_02,F_08,F_09,F_10)
-VALUES ('P105_PUMP_REMOVED','P1-05 removed pump',@company,@model,@asset_status);
+INSERT INTO T_30_02_05 (F_01,F_02,F_08,F_09,F_10,A_01)
+VALUES ('P105_PUMP_REMOVED','P1-05 removed pump',@company,@model,@asset_status,0);
 INSERT INTO T_30_02_07 (F_01,F_03,F_07,F_08)
 VALUES (UTC_DATE() - INTERVAL 3 DAY,UTC_DATE() - INTERVAL 1 DAY,LAST_INSERT_ID(),@station);
 

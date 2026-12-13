@@ -2223,3 +2223,300 @@ test('Core network management with independent grants and recorded map readback 
     await context.close();
   }
 });
+
+test('Core equipment management with independent grants and retained composition @p10608', async ({ page, browser, baseURL }) => {
+  test.setTimeout(150000);
+  const password = process.env.HYFLO_EQUIPMENT_PASSWORD;
+  if (!password) throw new Error('Use the isolated Equipment runner');
+  const root = '/equipment', reason = 'Synthetic equipment verification';
+  await page.goto('/management');
+  const profile = responseFor(page,'/me/profile','GET');
+  await signIn(page,smokePassword());
+  const actor = await profile, { companyId, userId } = await actor.json();
+  const admin = (await actor.request().allHeaders()).authorization;
+  const scoped = (path: string) => path + (path.includes('?') ? '&' : '?') + 'companyId=' + companyId;
+  async function call(path: string, status: number, data?: object, auth = admin, method = data ? 'POST' : 'GET') {
+    const response = await page.request.fetch(identityPath + path,{ headers: { Authorization: auth }, method, data });
+    expect(response.status(), path).toBe(status);
+    if (status < 300 && status !== 204) return response.json();
+  }
+  const docs = await (await page.request.get('/hyflo/api/api-docs',{ headers: { Authorization: admin } })).json();
+  const masterPath = root + '/{equipmentId}';
+  expect(JSON.stringify(docs.paths['/v1/equipment'].get.responses['200'])).toContain('EquipmentPage');
+  for (const [path,method,status,request,response] of [
+    [root,'post','201','EquipmentCreate','EquipmentCommandResult'],
+    [masterPath+'/profile','put','200','EquipmentProfile','EquipmentCommandResult'],
+    [masterPath+'/ownership','put','200','EquipmentOwnership','EquipmentCommandResult'],
+    [masterPath+'/status','put','200','EquipmentStatus','EquipmentCommandResult'],
+    [masterPath+'/lifecycle','put','200','EquipmentLifecycle','EquipmentCommandResult'],
+    [masterPath+'/installations','post','201','InstallationCreate','EquipmentCommandResult'],
+    [masterPath+'/installations/{installationId}/commission','put','200','InstallationCommission','EquipmentCommandResult'],
+    [masterPath+'/installations/{installationId}/remove','put','200','InstallationRemove','EquipmentCommandResult'],
+    [masterPath+'/attributes','post','201','AttributeCreate','EquipmentCommandResult'],
+    [masterPath+'/attributes/{valueId}/supersede','post','201','AttributeSupersede','EquipmentCommandResult'],
+    [masterPath+'/attributes/{valueId}/end','put','200','AttributeEnd','EquipmentCommandResult'],
+    ['/identity/users/{userId}/role-grants/equipment-manager-initialize','post','201','InitializeEquipmentManagerRequest','EquipmentManagerAppointmentResponse'],
+  ]) {
+    const op = docs.paths['/v1'+path][method];
+    expect(op.requestBody.content['application/json'].schema.$ref).toBe('#/components/schemas/'+request);
+    expect(JSON.stringify(op.responses[status].content)).toContain('#/components/schemas/'+response+'"');
+  }
+  await call(scoped(root),403);
+  async function prepare(username: string) {
+    const user = await call(scoped('/identity/users'),201,{ username,email:username+'@example.invalid',userTypeCode:'HUMAN',reason });
+    const path = '/identity/users/'+user.id;
+    await call(scoped(path+'/credential/initialize'),204,{password,reason});
+    await call(scoped(path+'/activate'),200,{reason});
+    return path;
+  }
+  const manager = await prepare('equipment-manager'), reader = await prepare('equipment-reader'), writer = await prepare('equipment-writer');
+  const catalog = await call('/platform/permissions',200);
+  async function role(code: string, permissionCode: string) {
+    const created = await call('/platform/roles',201,{code,displayName:code,platformRole:false,reason});
+    const permission = catalog.find((p: {code:string}) => p.code===permissionCode);
+    expect(permission).toMatchObject({supported:true,platformPermission:false});
+    await call('/platform/roles/'+created.id+'/permissions/'+permission.id+'/associate',204,{reason});
+    return created.id;
+  }
+  const readRole = await role('P10608_READ','equipment.read'), manageRole = await role('P10608_MANAGE','equipment.manage');
+  const held = await call(scoped('/identity/users/'+userId+'/role-grants'),200);
+  const identity = held.find((g: {roleCode:string})=>g.roleCode==='IDENTITY_ADMIN');
+  expect(identity).toBeDefined();
+  const expiry = new Date(Date.now()+3600000).toISOString().slice(0,19)+'Z', end = new Date(Date.now()+1800000).toISOString().slice(0,19)+'Z';
+  const button = (target: Page,name: string) => target.getByRole('button',{name,exact:true});
+  await button(page,'First manager appointments').click();
+  await button(page,'First equipment manager').click();
+  const appointment = page.getByRole('form',{name:'First manager appointments'});
+  await appointment.getByLabel('Named account').selectOption(manager.split('/').at(-1)!);
+  await appointment.getByLabel('Prepared read role').selectOption(String(readRole));
+  await appointment.getByLabel('Prepared manage role').selectOption(String(manageRole));
+  await appointment.getByRole('checkbox',{name:/equipment-manager.*P10608_READ.*P10608_MANAGE/}).check();
+  await appointment.getByLabel('Reason').fill(reason);
+  const appointed = responseFor(page,manager+'/role-grants/equipment-manager-initialize');
+  await button(page,'Submit').click();
+  const response = await appointed;
+  expect(response.status()).toBe(201);
+  const grants = await response.json();
+  expect(grants.readGrant).toMatchObject({roleId:readRole,companyId,scopeType:'GLOBAL',validTo:null,revokedAt:null});
+  expect(grants.manageGrant).toMatchObject({roleId:manageRole,companyId,scopeType:'GLOBAL',validTo:null,revokedAt:null});
+  expect(grants.readGrant.id).not.toBe(grants.manageGrant.id);
+  await expect(page.getByText('Server confirmed the action.',{exact:false})).toBeVisible();
+
+  const temporary = await call(scoped(manager+'/role-grants'),201,{roleId:identity.roleId,validTo:expiry,reason});
+  const context = await browser.newContext({baseURL});
+  try {
+    const target = await context.newPage();
+    await target.goto('/management/equipment');
+    await target.getByLabel('Username').fill('equipment-manager');
+    try { await target.getByLabel('Password',{exact:true}).fill(password); }
+    catch { throw new Error('Could not enter the disposable manager credential'); }
+    const admitted = responseFor(target,root,'GET');
+    await button(target,'Sign in').click();
+    const list = await admitted;
+    expect(list.status()).toBe(200);
+    const bearer = (await list.request().allHeaders()).authorization;
+    async function login(username:string) {
+      const result = await page.request.post(identityPath+'/auth/login',{data:{username,password}});
+      expect(result.status()).toBe(200);
+      return 'Bearer '+(await result.json()).accessToken;
+    }
+    const readerAuth = await login('equipment-reader'), writerAuth = await login('equipment-writer');
+    await call(scoped(root),403,undefined,readerAuth);
+    const readerGrant = await call(scoped(reader+'/role-grants'),201,{roleId:readRole,validTo:end,reason},bearer);
+    await call(scoped(writer+'/role-grants'),201,{roleId:manageRole,validTo:end,reason},bearer);
+    await call(scoped(manager+'/role-grants/'+temporary.id+'/revoke'),204,{reason});
+    await call(scoped(root),200,undefined,readerAuth);
+    await call(scoped(root),403,undefined,writerAuth);
+    async function lookup(kind:string,code:string,args:Record<string,string>={},authority=bearer,prefix=root+'/lookups/') {
+      let cursor='0';
+      do {
+        const query = new URLSearchParams({...args,afterId:cursor});
+        const batch = await call(scoped(prefix+kind+'?'+query.toString()),200,undefined,authority);
+        const row = batch.items.find((item:{code:string})=>item.code===code);
+        if (row) return row;
+        cursor = batch.nextAfterId ?? '';
+      } while (cursor);
+      throw new Error('Missing eligible synthetic selector '+kind+':'+code);
+    }
+    const owner = String(companyId), unit = (await lookup('owners','P106_LIVE_UNIT')).id;
+    const type = (await lookup('equipment-types','P10608_PUMP')).id;
+    const model = (await lookup('models','P10608_MODEL',{equipmentTypeId:type})).id;
+    const status = (await lookup('asset-statuses','R07_IN_SERVICE')).id, reviewed = (await lookup('asset-statuses','P10606_REVIEWED')).id;
+    // P1-06.06 deliberately retired R07_STATION. Use current admitted hosts instead.
+    const outlet = (await lookup('facilities','R07_OUTLET')).id, other = (await lookup('facilities','R0745_FAC_1')).id;
+    const frozen = await lookup('systems','R07_ALPHA');
+    expect(frozen.revisionBlocked).toBe(true);
+    const branch = await lookup('pipelines','R07_BRANCH',{systemId:frozen.id});
+    const frozenSegment = await lookup('segments','R07_ROUTE_BRANCH',{systemId:frozen.id,pipelineId:branch.id});
+    expect(frozenSegment.revisionBlocked).toBe(true);
+    const numeric = (await lookup('definitions','P10608_NUM',{equipmentTypeId:type})).id;
+    const text = (await lookup('definitions','P10608_TEXT',{equipmentTypeId:type})).id;
+    const bool = (await lookup('definitions','P10608_BOOL',{equipmentTypeId:type})).id;
+    const date = (await lookup('definitions','P10608_DATE',{equipmentTypeId:type})).id;
+    const measure = (await lookup('units','P10608_UNIT',{equipmentAttributeDefinitionId:numeric})).id;
+    await call(scoped(root),403,{code:'P10608_DENIED',name:'Denied',ownerOrganizationUnitId:owner,equipmentModelId:model,assetStatusId:status,reason},readerAuth);
+
+    // Reuse the independent authorized catalog restoration from .06/.07.
+    // The frozen fixture lacks segment endpoints and the .07 test retires its new pipeline.
+    // Build a separate eligible synthetic host through the accepted topology API; never edit a frozen graph.
+    const catalogRole = await call('/platform/roles',201,{code:'P10608_CATALOG',displayName:'Synthetic host and composition access',platformRole:true,reason});
+    for (const key of ['platform-role-permission.associate','platform-role-permission.remove']) {
+      const permission = catalog.find((p:{code:string})=>p.code===key);
+      expect(permission).toMatchObject({supported:true,platformPermission:true});
+      await call('/platform/roles/'+catalogRole.id+'/permissions/'+permission.id+'/associate',204,{reason});
+    }
+    const catalogGrant = await call(writer+'/platform-role-grants',201,{roleId:catalogRole.id,reason});
+    const curator = await login('equipment-writer');
+    const restored:string[] = [];
+    try {
+      const existing = await call('/platform/roles/'+identity.roleId+'/permissions',200);
+      for (const key of ['network.read','topology.read','topology.manage']) {
+        if (existing.some((p:{code:string})=>p.code===key)) continue;
+        const permission = catalog.find((p:{code:string})=>p.code===key);
+        expect(permission).toMatchObject({supported:true,platformPermission:false});
+        const path = '/platform/roles/'+identity.roleId+'/permissions/'+permission.id;
+        await call(path+'/associate',204,{reason},curator);
+        restored.push(path);
+      }
+      const top = '/topology/systems', topLookup = '/topology/lookups/';
+      const systemType = (await lookup('system-types','R07_TRANSPORT',{},admin,topLookup)).id;
+      const pipelineType = (await lookup('pipeline-types','R07_GAS',{},admin,topLookup)).id;
+      const operating = (await lookup('operational-statuses','R07_OPERATING',{},admin,topLookup)).id;
+      const system = await call(scoped(top),201,{code:'P10608_HOST',nameEn:'Synthetic dual placement host',pipelineSystemTypeId:systemType,
+        ownerOrganizationUnitId:owner,operationalStatusId:operating,reason});
+      const host = top+'/'+system.systemId;
+      const pipe = await call(scoped(host+'/pipelines'),201,{code:'P10608_PIPE',name:'Synthetic dual line',pipelineTypeId:pipelineType,
+        nominalDiameter:'DN500',lengthKm:'5',ownerOrganizationUnitId:owner,operationalStatusId:operating,
+        departureFacilityId:outlet,arrivalFacilityId:other,expectedVersion:system.version,reason});
+      const segment = await call(scoped(host+'/pipelines/'+pipe.resourceId+'/segments'),201,{code:'P10608_SEG',name:'Synthetic dual segment',
+        outsideDiameterMm:'500',wallThicknessMm:'10',lengthKm:'5',startPointKm:'0',endPointKm:'5',departureFacilityId:outlet,
+        arrivalFacilityId:other,operationalStatusId:operating,expectedVersion:pipe.version,reason});
+      const dualSystem = await lookup('systems','P10608_HOST');
+      const dualPipe = await lookup('pipelines','P10608_PIPE',{systemId:dualSystem.id});
+      const dualSegment = await lookup('segments','P10608_SEG',{systemId:dualSystem.id,pipelineId:dualPipe.id});
+      expect(dualSegment).toMatchObject({id:segment.resourceId,departureFacilityId:outlet,arrivalFacilityId:other});
+      const frozenPath = top+'/'+frozen.id;
+      const frozenBefore = await call(scoped(frozenPath),200);
+      const geometryPath = '/workspace/network/pipelines/'+branch.id+'/geometry?language=en';
+      const geometryBefore = await call(geometryPath,200);
+      const schematicPath = '/workspace/network/pipelines/'+branch.id+'/schematic';
+      const schematicBefore = await call(schematicPath,200);
+      expect(schematicBefore.latestPublishedRevision).toBeTruthy();
+
+      const area = target.locator('.equipment-management'), form = area.locator('.org-command');
+      const section = (name:string)=>area.locator('[data-section="'+name+'"]').click();
+      const record = (id:string)=>area.locator('[data-record="'+id+'"]');
+      let version:string|undefined, equipmentId='', row='';
+      async function save(action:string,path:string,fields:Record<string,string>,child?:string,conflict=false) {
+        await (child?record(child):area).locator('[data-action="'+action+'"]').click();
+        for (const [name,value] of Object.entries(fields)) {
+          const field=form.locator('[name="'+name+'"]');
+          if (name.endsWith('Id')||['mode','booleanValue'].includes(name)) await field.selectOption(value);
+          else await field.fill(value);
+        }
+        await expect(form.locator('[aria-busy=true]')).toHaveCount(0);
+        await form.getByLabel('Reason').fill(reason);
+        await form.getByRole('checkbox').check();
+        const method=['create','install','attribute','supersede'].includes(action)?'POST':'PUT';
+        const pending=responseFor(target,path,method);
+        await form.getByRole('button',{name:'Submit'}).click();
+        const response=await pending;
+        expect(new URL(response.url()).searchParams.get('companyId')).toBe(String(companyId));
+        expect(response.request().postDataJSON()).toMatchObject({reason});
+        expect(response.request().postDataJSON().expectedVersion).toBe(version);
+        expect(response.status(),path).toBe(conflict?409:method==='POST'?201:200);
+        if(conflict){
+          await expect(area.getByRole('alert')).toBeVisible();
+          await expect(form).toHaveCount(0);
+          return '';
+        }
+        const result=await response.json();
+        version=result.version;
+        equipmentId=result.equipmentId;
+        row=root+'/'+equipmentId;
+        await expect(area.getByText('Server confirmed the action.',{exact:true})).toBeVisible();
+        await expect(form).toHaveCount(0);
+        expect((await call(scoped(row),200,undefined,bearer)).version).toBe(version);
+        return String(result.resourceId);
+      }
+      await save('create',root,{code:'P10608_EQUIPMENT',name:'Synthetic pump',equipmentTypeId:type,equipmentModelId:model,
+        ownerOrganizationUnitId:owner,assetStatusId:status,manufacturingDate:'2020-01-01'});
+      await save('profile',row+'/profile',{name:'P10608 revised pump',serialNumber:'SERIAL-08',manufacturingDate:'2019-01-01'});
+      await save('ownership',row+'/ownership',{ownerOrganizationUnitId:unit});
+      await save('status',row+'/status',{assetStatusId:reviewed});
+      expect(await call(scoped(row),200,undefined,bearer)).toMatchObject({equipmentModelId:model,code:'P10608_EQUIPMENT',
+        name:'P10608 revised pump',ownerOrganizationUnitId:unit,assetStatusId:reviewed});
+      await call(scoped(row+'/profile'),409,{name:'Stale',serialNumber:null,batchNumber:null,manufacturingDate:null,expectedVersion:'0',reason},bearer,'PUT');
+      await section('installations');
+      const placement=await save('install',row+'/installations',{installationDate:'2021-01-01',facilityId:outlet});
+      const composition='/network/assets/facility:'+outlet+'/composition';
+      await openPath(page,composition);
+      await expect(page.getByText(/P10608 revised pump/)).toBeVisible();
+      await save('commission',row+'/installations/'+placement+'/commission',{commissioningDate:'2022-01-01'},placement,true);
+      const from='2020-01-01T00:00:00.123456Z', boundary='2023-01-01T00:00:00.123456Z';
+      await section('attributes');
+      const value=await save('attribute',row+'/attributes',{equipmentAttributeDefinitionId:numeric,numericValue:'1234567890123.123456',measurementUnitId:measure,effectiveFrom:from});
+      const optional=await save('attribute',row+'/attributes',{equipmentAttributeDefinitionId:text,textValue:'Retained private value',effectiveFrom:from});
+      const flagId=await save('attribute',row+'/attributes',{equipmentAttributeDefinitionId:bool,booleanValue:'false',effectiveFrom:from});
+      await save('attribute',row+'/attributes',{equipmentAttributeDefinitionId:date,dateValue:'2020-02-29',effectiveFrom:from});
+      const attrs=async()=> (await call(scoped(row+'/attributes'),200,undefined,bearer)).items;
+      expect((await attrs()).find((v:{valueId:string})=>v.valueId===value)).toMatchObject({numericValue:'1234567890123.123456',effectiveFrom:from});
+      expect((await attrs()).find((v:{valueId:string})=>v.valueId===flagId)).toMatchObject({booleanValue:false,measurementUnitId:null});
+      const invalid={equipmentAttributeDefinitionId:numeric,numericValue:'1.25',textValue:null,booleanValue:null,dateValue:null,
+        measurementUnitId:measure,effectiveFrom:from,effectiveTo:null,expectedVersion:version,reason};
+      await call(scoped(row+'/attributes'),400,{...invalid,booleanValue:false},bearer);
+      await call(scoped(row+'/attributes'),400,{...invalid,measurementUnitId:null},bearer);
+      await call(scoped(row+'/attributes'),409,invalid,bearer);
+      await section('installations');
+      await save('commission',row+'/installations/'+placement+'/commission',{commissioningDate:'2022-01-01'},placement);
+      await section('attributes');
+      const successor=await save('supersede',row+'/attributes/'+value+'/supersede',{numericValue:'4.25',measurementUnitId:measure,effectiveFrom:boundary},value);
+      expect((await attrs()).find((v:{valueId:string})=>v.valueId===value)).toMatchObject({numericValue:'1234567890123.123456',effectiveTo:boundary});
+      await save('end',row+'/attributes/'+successor+'/end',{effectiveTo:'2023-06-01T00:00:00Z'},successor,true);
+      await save('end',row+'/attributes/'+optional+'/end',{effectiveTo:boundary},optional);
+      expect((await attrs()).find((v:{valueId:string})=>v.valueId===optional)).toMatchObject({textValue:'Retained private value',effectiveTo:boundary});
+      await section('installations');
+      await save('remove',row+'/installations/'+placement+'/remove',{removalDate:'2024-01-01'},placement);
+      await openPath(page,'/network/assets/facility:'+outlet);
+      await expect(page.getByRole('region',{name:'Composition',exact:true})).toHaveCount(0);
+      const afterRemoval = responseFor(page,'/workspace/network/assets/facility:'+outlet+'/composition','GET');
+      await openPath(page,composition);
+      expect((await afterRemoval).status()).toBe(200);
+      await expect(page.getByRole('region',{name:'Composition',exact:true}).getByRole('heading',{name:'Current equipment',exact:true})).toBeVisible();
+      await expect(page.getByText(/P10608 revised pump/)).toHaveCount(0);
+      const placed=await save('install',row+'/installations',{installationDate:'2024-01-01',removalDate:'2025-01-01',mode:'segment',
+        systemId:frozen.id,pipelineId:branch.id,pipelineSegmentId:frozenSegment.id});
+      expect(await call(scoped(frozenPath),200)).toEqual(frozenBefore);
+      expect(await call(geometryPath,200)).toEqual(geometryBefore);
+      expect((await call(schematicPath,200)).latestPublishedRevision).toEqual(schematicBefore.latestPublishedRevision);
+      const dual=await save('install',row+'/installations',{installationDate:'2025-01-01',commissioningDate:'2025-02-01',
+        removalDate:'2026-01-01',mode:'dual',systemId:dualSystem.id,pipelineId:dualPipe.id,pipelineSegmentId:dualSegment.id,facilityId:outlet});
+      const history=(await call(scoped(row+'/installations'),200,undefined,bearer)).items;
+      expect(history.find((v:{installationId:string})=>v.installationId===placed)).toMatchObject({facilityId:null,pipelineSegmentId:frozenSegment.id,revisionBlocked:true});
+      expect(history.find((v:{installationId:string})=>v.installationId===dual)).toMatchObject({facilityId:outlet,pipelineSegmentId:dualSegment.id,
+        installationDate:'2025-01-01',commissioningDate:'2025-02-01',removalDate:'2026-01-01'});
+      await call(scoped(row+'/installations/9223372036854775807/remove'),403,{removalDate:'2026-02-01',expectedVersion:version,reason},bearer,'PUT');
+      await call(scoped(root+'/9223372036854775807'),403,undefined,bearer);
+      const today=new Date().toISOString().slice(0,10);
+      await save('lifecycle',row+'/lifecycle',{decommissioningDate:today,retirementDate:today});
+      expect(await call(scoped(row),200,undefined,bearer)).toMatchObject({decommissioningDate:today,retirementDate:today});
+      await openPath(page,'/network/assets/facility:'+outlet);
+      await expect(page.getByRole('region',{name:'Composition',exact:true})).toHaveCount(0);
+      const afterRetirement = responseFor(page,'/workspace/network/assets/facility:'+outlet+'/composition','GET');
+      await openPath(page,composition);
+      expect((await afterRetirement).status()).toBe(200);
+      await expect(page.getByRole('region',{name:'Composition',exact:true}).getByRole('heading',{name:'Current equipment',exact:true})).toBeVisible();
+      await expect(page.getByText(/P10608 revised pump/)).toHaveCount(0);
+      await call(scoped(reader+'/role-grants/'+readerGrant.id+'/revoke'),204,{reason});
+      await call(scoped(row),403,undefined,readerAuth);
+      await call(scoped(manager+'/role-grants/'+grants.readGrant.id+'/revoke'),204,{reason});
+      await call(scoped(row),403,undefined,bearer);
+      await button(target,'Refresh access and records').click();
+      await expect(area.getByRole('alert')).toHaveText('This data is unavailable to your account.');
+      await expect(area.locator('.org-detail')).toHaveCount(0);
+    } finally {
+      for (const path of restored.reverse()) await call(path+'/remove',204,{reason},curator);
+      await call(writer+'/platform-role-grants/'+catalogGrant.id+'/revoke',204,{reason});
+    }
+  } finally { await context.close(); }
+});

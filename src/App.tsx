@@ -1,4 +1,5 @@
 import { TopologyManagement } from './TopologyManagement';
+import { EquipmentManagement } from './EquipmentManagement';
 import { FacilityManagement } from './FacilityManagement';
 import { PartyManagement } from './PartyManagement';
 import { IdentityManagement } from './IdentityManagement';
@@ -128,6 +129,7 @@ export function App() {
             <Route path="management/parties" element={<PartyManagement />} />
             <Route path="management/network" element={<TopologyManagement />} />
             <Route path="management/facilities" element={<FacilityManagement />} />
+            <Route path="management/equipment" element={<EquipmentManagement />} />
             <Route path="management/identity" element={<IdentityManagement />} />
             <Route path="network/pipelines/:pipelineId" element={<ApiPipelineInformation />} />
             <Route path="network/pipelines/:pipelineId/alarms" element={<ApiPipelineInformation tab="alarms" />} />

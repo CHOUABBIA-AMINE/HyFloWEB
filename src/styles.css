@@ -687,3 +687,10 @@ tbody th { font-weight: 600; }
 .net-management .net-choice .org-actions:empty { display: none; }
 .net-management fieldset, .net-management .org-fields > * { min-width: 0; }
 .net-management .org-records article { width: 100%; }
+
+/* Equipment retains history without expanding the operational map. */
+.equipment-management .org-values dd { overflow-wrap: anywhere; }
+.equipment-management .org-selector, .equipment-management .org-fields > * { min-inline-size: 0; }
+.equipment-management .org-selector select { max-inline-size: 100%; }
+.equipment-management .eq-history > li { display: block; padding-block: 1rem; }
+.equipment-management form:has([aria-busy=true]) button:not([type=button]) { opacity: .55; pointer-events: none; }

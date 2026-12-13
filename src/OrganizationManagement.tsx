@@ -1,4 +1,5 @@
 import * as topology from './topologyManagementApi';
+import * as equipment from './equipmentManagementApi';
 import * as facility from './facilityManagementApi';
 import { appointmentPath, partyPermission, verifyAppointment } from './partyManagementApi';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
@@ -70,6 +71,7 @@ export function OrganizationManagement() {
       <Link to="/management/parties">{t('partyParties')}</Link>
       <Link to="/management/network">{t('netTitle')}</Link>
       <Link to="/management/facilities">{t('facFacilities')}</Link>
+      <Link to="/management/equipment">{t('eqTitle')}</Link>
     </div>
     <Status state={profile} t={t} />
     {profile.failure && <button onClick={profile.retry}>{t('retry')}</button>}
@@ -530,7 +532,7 @@ function RecordCommand({ read, send, t, company, view, refresh, row, action, clo
 function Appointments({ read, send, t, company, profile, refresh, blocked }: Scope & {
   profile: api.Profile; refresh: Refresh; blocked: boolean;
 }) {
-  const [kind, setKind] = useState<'company' | 'platform' | 'party' | 'facility' | 'network'>('company');
+  const [kind, setKind] = useState<'company' | 'platform' | 'party' | 'facility' | 'network' | 'equipment'>('company');
   const [userSearch, setUserSearch] = useState('');
   return <section>
     <h2>{t('orgAppointments')}</h2>
@@ -541,10 +543,11 @@ function Appointments({ read, send, t, company, profile, refresh, blocked }: Sco
       <button aria-pressed={kind === 'party'} onClick={() => setKind('party')}>{t('partyManager')}</button>
       <button aria-pressed={kind === 'facility'} onClick={() => setKind('facility')}>{t('facAppointment')}</button>
       <button aria-pressed={kind === 'network'} onClick={() => setKind('network')}>{t('netAppointment')}</button>
+      <button aria-pressed={kind === 'equipment'} onClick={() => setKind('equipment')}>{t('eqAppointment')}</button>
     </div>
     <Search t={t} onSearch={setUserSearch} />
-    {kind === 'facility' || kind === 'network'
-      ? <PairAppointmentForm contract={kind === 'network' ? topology : facility} key={kind + ':' + userSearch} {...{ read, send, t, company, profile, refresh, blocked, userSearch }} />
+    {kind === 'facility' || kind === 'network' || kind === 'equipment'
+      ? <PairAppointmentForm contract={kind === 'equipment' ? equipment : kind === 'network' ? topology : facility} key={kind + ':' + userSearch} {...{ read, send, t, company, profile, refresh, blocked, userSearch }} />
       : <AppointmentForm key={kind + ':' + userSearch} {...{ read, send, t, company, profile, refresh, blocked, userSearch }} platform={kind !== 'company'} party={kind === 'party'} />}
   </section>;
 }
@@ -639,7 +642,7 @@ function facilityPermission(raw: unknown) {
 }
 
 function PairAppointmentForm({ contract, read, send, t, company, profile, refresh, blocked, userSearch }: Scope & {
-  contract: Pick<typeof facility | typeof topology, 'readPermission' | 'managePermission' | 'appointmentPair' | 'appointmentCommand'>;
+  contract: Pick<typeof facility | typeof topology | typeof equipment, 'readPermission' | 'managePermission' | 'appointmentPair' | 'appointmentCommand'>;
   profile: api.Profile; refresh: Refresh; blocked: boolean; userSearch: string;
 }) {
   const [user, setUser] = useState<ReturnType<typeof api.namedUser>>();
