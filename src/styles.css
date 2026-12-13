@@ -672,3 +672,18 @@ tbody th { font-weight: 600; }
 .facility-management .org-values dd { overflow-wrap: anywhere; }
 .facility-management .org-selector { min-width: 0; }
 .facility-management .org-selector select { max-width: 100%; }
+
+.net-management .net-tabs { margin-block: 1rem; }
+.net-management .net-version { font-variant-numeric: tabular-nums; }
+.net-management .net-values {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: .85rem;
+  margin-block: 1rem;
+}
+.net-values dt { font-size: .85rem; opacity: .8; }
+.net-values dd { margin: .25rem 0 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.net-management .net-choice { display: grid; align-content: end; min-width: 0; gap: .5rem; }
+.net-management .net-choice .org-actions:empty { display: none; }
+.net-management fieldset, .net-management .org-fields > * { min-width: 0; }
+.net-management .org-records article { width: 100%; }

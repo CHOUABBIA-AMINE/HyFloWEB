@@ -1,3 +1,4 @@
+import * as topology from './topologyManagementApi';
 import * as facility from './facilityManagementApi';
 import { appointmentPath, partyPermission, verifyAppointment } from './partyManagementApi';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
@@ -67,6 +68,7 @@ export function OrganizationManagement() {
     <div className="org-actions">
       <Link to="/management/identity">{t("idIdentity")}</Link>
       <Link to="/management/parties">{t('partyParties')}</Link>
+      <Link to="/management/network">{t('netTitle')}</Link>
       <Link to="/management/facilities">{t('facFacilities')}</Link>
     </div>
     <Status state={profile} t={t} />
@@ -528,7 +530,7 @@ function RecordCommand({ read, send, t, company, view, refresh, row, action, clo
 function Appointments({ read, send, t, company, profile, refresh, blocked }: Scope & {
   profile: api.Profile; refresh: Refresh; blocked: boolean;
 }) {
-  const [kind, setKind] = useState<'company' | 'platform' | 'party' | 'facility'>('company');
+  const [kind, setKind] = useState<'company' | 'platform' | 'party' | 'facility' | 'network'>('company');
   const [userSearch, setUserSearch] = useState('');
   return <section>
     <h2>{t('orgAppointments')}</h2>
@@ -538,10 +540,11 @@ function Appointments({ read, send, t, company, profile, refresh, blocked }: Sco
       <button aria-pressed={kind === 'platform'} onClick={() => setKind('platform')}>{t('orgPlatformManager')}</button>
       <button aria-pressed={kind === 'party'} onClick={() => setKind('party')}>{t('partyManager')}</button>
       <button aria-pressed={kind === 'facility'} onClick={() => setKind('facility')}>{t('facAppointment')}</button>
+      <button aria-pressed={kind === 'network'} onClick={() => setKind('network')}>{t('netAppointment')}</button>
     </div>
     <Search t={t} onSearch={setUserSearch} />
-    {kind === 'facility'
-      ? <FacilityAppointmentForm key={kind + ':' + userSearch} {...{ read, send, t, company, profile, refresh, blocked, userSearch }} />
+    {kind === 'facility' || kind === 'network'
+      ? <PairAppointmentForm contract={kind === 'network' ? topology : facility} key={kind + ':' + userSearch} {...{ read, send, t, company, profile, refresh, blocked, userSearch }} />
       : <AppointmentForm key={kind + ':' + userSearch} {...{ read, send, t, company, profile, refresh, blocked, userSearch }} platform={kind !== 'company'} party={kind === 'party'} />}
   </section>;
 }
@@ -635,7 +638,8 @@ function facilityPermission(raw: unknown) {
   return result;
 }
 
-function FacilityAppointmentForm({ read, send, t, company, profile, refresh, blocked, userSearch }: Scope & {
+function PairAppointmentForm({ contract, read, send, t, company, profile, refresh, blocked, userSearch }: Scope & {
+  contract: Pick<typeof facility | typeof topology, 'readPermission' | 'managePermission' | 'appointmentPair' | 'appointmentCommand'>;
   profile: api.Profile; refresh: Refresh; blocked: boolean; userSearch: string;
 }) {
   const [user, setUser] = useState<ReturnType<typeof api.namedUser>>();
@@ -649,7 +653,7 @@ function FacilityAppointmentForm({ read, send, t, company, profile, refresh, blo
   const singleton = (bundle: typeof readBundle, code: string) =>
     bundle.value?.nextAfterId === null && bundle.value.items.length === 1 && bundle.value.items[0].code === code;
   const exact = Boolean(readRole && manageRole && readRole.id !== manageRole.id &&
-    singleton(readBundle, facility.readPermission) && singleton(manageBundle, facility.managePermission));
+    singleton(readBundle, contract.readPermission) && singleton(manageBundle, contract.managePermission));
   const candidates = users.value?.items.filter(row => row.id !== profile.userId && row.companyId === company &&
     row.userTypeCode === 'HUMAN' && row.userStatusCode === 'ACTIVE') ?? [];
   const eligible = roles.value?.items.filter(row => row.enabled && !row.platformRole) ?? [];
@@ -658,7 +662,7 @@ function FacilityAppointmentForm({ read, send, t, company, profile, refresh, blo
   const write = useSubmission(async (request, signal) => {
     const raw = await send(request, signal);
     if (!user || !readRole || !manageRole || signal.aborted) throw new Error('Appointment context changed');
-    const pair = facility.appointmentPair(raw, user.id, company, readRole.id, manageRole.id);
+    const pair = contract.appointmentPair(raw, user.id, company, readRole.id, manageRole.id);
     for (const [grant, role] of [[pair.read, readRole], [pair.manage, manageRole]] as const) {
       if (grant.roleCode !== role.code) throw new Error('Unexpected appointed role');
       try {
@@ -680,8 +684,8 @@ function FacilityAppointmentForm({ read, send, t, company, profile, refresh, blo
     if (!user || !readRole || !manageRole || !exact || blocked || !reason || reason.length > 255) {
       write.setFailure('orgInvalid'); return;
     }
-    void write.submit(facility.appointmentCommand(user.id, company, readRole.id, manageRole.id, reason),
-      raw => facility.appointmentPair(raw, user.id, company, readRole.id, manageRole.id),
+    void write.submit(contract.appointmentCommand(user.id, company, readRole.id, manageRole.id, reason),
+      raw => contract.appointmentPair(raw, user.id, company, readRole.id, manageRole.id),
       pair => refresh(undefined, 'orgSaved', false, pair.read.roleCode + ' · #' + pair.read.id + ' / ' + pair.manage.roleCode + ' · #' + pair.manage.id));
   }
   const roleSelect = (label: Message, role: api.Role | undefined, choose: (value?: api.Role) => void) =>

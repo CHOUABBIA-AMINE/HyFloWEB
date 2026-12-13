@@ -1900,3 +1900,326 @@ test('Core facility management with independent grants and recorded map readback
     await context.close();
   }
 });
+
+test('Core network management with independent grants and recorded map readback @p10607', async ({ page, browser, baseURL }) => {
+  test.setTimeout(150000);
+  const password = process.env.HYFLO_NETWORK_PASSWORD;
+  if (!password) throw new Error('Use the isolated Network runner');
+  const root = '/topology/systems';
+  const reason = 'Synthetic Network verification';
+  await page.goto('/management');
+  const profile = responseFor(page, '/me/profile', 'GET');
+  await signIn(page, smokePassword());
+  const actor = await profile;
+  const { companyId, userId } = await actor.json();
+  const admin = (await actor.request().allHeaders()).authorization;
+  const scope = '?companyId=' + companyId;
+  const scoped = (path: string) => path + scope;
+  async function call(path: string, status: number, data?: object, auth = admin, method = data ? 'POST' : 'GET') {
+    const response = await page.request.fetch(identityPath + path, { headers: { Authorization: auth }, method, data });
+    expect(response.status(), path).toBe(status);
+    if (status < 300 && status !== 204) return response.json();
+  }
+  const docs = await (await page.request.get('/hyflo/api/api-docs', { headers: { Authorization: admin } })).json();
+  expect(JSON.stringify(docs.paths['/v1/topology/systems'].get.responses['200'])).toContain('SystemPage');
+  const systemPath = root + '/{systemId}';
+  const segmentPath = systemPath + '/pipelines/{pipelineId}/segments/{segmentId}';
+  for (const [path, method, status, request, response] of [
+    [root, 'post', '201', 'SystemCreate', 'TopologyCommandResult'],
+    [segmentPath + '/chainage', 'put', '200', 'SegmentChainage', 'TopologyCommandResult'],
+    [segmentPath + '/coordinates/{coordinateId}', 'put', '200', 'CoordinateCorrection', 'TopologyCommandResult'],
+    [systemPath + '/connections', 'post', '201', 'ConnectionCreate', 'TopologyCommandResult'],
+    [systemPath + '/facilities/{associationId}/unlink', 'post', '200', 'VersionedReason', 'TopologyCommandResult'],
+    ['/identity/users/{userId}/role-grants/network-manager-initialize', 'post', '201', 'InitializeNetworkManagerRequest', 'NetworkManagerAppointmentResponse'],
+  ]) {
+    const operation = docs.paths['/v1' + path][method];
+    expect(operation.requestBody.content['application/json'].schema.$ref).toBe('#/components/schemas/' + request);
+    expect(JSON.stringify(operation.responses[status].content)).toContain('#/components/schemas/' + response + '"');
+  }
+  await call(scoped(root), 403);
+  async function prepare(username: string) {
+    const user = await call(scoped('/identity/users'), 201, { username, email: username + '@example.invalid', userTypeCode: 'HUMAN', reason });
+    const base = '/identity/users/' + user.id;
+    await call(scoped(base + '/credential/initialize'), 204, { password, reason });
+    await call(scoped(base + '/activate'), 200, { reason });
+    return base;
+  }
+  const manager = await prepare('network-manager');
+  const reader = await prepare('network-reader');
+  const writer = await prepare('network-writer');
+  const catalog = await call('/platform/permissions', 200);
+  async function role(code: string, key: string) {
+    const created = await call('/platform/roles', 201, { code, displayName: code, platformRole: false, reason });
+    const permission = catalog.find((p: { code: string }) => p.code === key);
+    expect(permission).toMatchObject({ supported: true, platformPermission: false });
+    await call('/platform/roles/' + created.id + '/permissions/' + permission.id + '/associate', 204, { reason });
+    return created.id;
+  }
+  const readRole = await role('P10607_READ', 'topology.read');
+  const manageRole = await role('P10607_MANAGE', 'topology.manage');
+  const held = await call(scoped('/identity/users/' + userId + '/role-grants'), 200);
+  const identity = held.find((g: { roleCode: string }) => g.roleCode === 'IDENTITY_ADMIN');
+  expect(identity).toBeDefined();
+  const expiry = new Date(Date.now() + 3600000).toISOString().slice(0, 19) + 'Z';
+  const end = new Date(Date.now() + 1800000).toISOString().slice(0, 19) + 'Z';
+  const button = (target: Page, name: string) => target.getByRole('button', { name, exact: true });
+  await button(page, 'First manager appointments').click();
+  await button(page, 'First network manager').click();
+  const appointment = page.getByRole('form', { name: 'First manager appointments' });
+  await appointment.getByLabel('Named account').selectOption(manager.split('/').at(-1)!);
+  await appointment.getByLabel('Prepared read role').selectOption(String(readRole));
+  await appointment.getByLabel('Prepared manage role').selectOption(String(manageRole));
+  await appointment.getByRole('checkbox', { name: /network-manager.*P10607_READ.*P10607_MANAGE/ }).check();
+  await appointment.getByLabel('Reason').fill(reason);
+  const appointed = responseFor(page, manager + '/role-grants/network-manager-initialize');
+  await button(page, 'Submit').click();
+  const response = await appointed;
+  expect(response.status()).toBe(201);
+  const grants = await response.json();
+  expect(grants.readGrant).toMatchObject({ roleId: readRole, companyId, scopeType: 'GLOBAL', validTo: null, revokedAt: null });
+  expect(grants.manageGrant).toMatchObject({ roleId: manageRole, companyId, scopeType: 'GLOBAL', validTo: null, revokedAt: null });
+  expect(grants.readGrant.id).not.toBe(grants.manageGrant.id);
+  await expect(page.getByText('Server confirmed the action.', { exact: false })).toBeVisible();
+
+  const temporary = await call(scoped(manager + '/role-grants'), 201, { roleId: identity.roleId, validTo: expiry, reason });
+  const context = await browser.newContext({ baseURL });
+  try {
+    const target = await context.newPage();
+    await target.goto('/management/network');
+    await target.getByLabel('Username').fill('network-manager');
+    try { await target.getByLabel('Password', { exact: true }).fill(password); }
+    catch { throw new Error('Could not enter the disposable manager credential'); }
+    const admitted = responseFor(target, root, 'GET');
+    await button(target, 'Sign in').click();
+    const list = await admitted;
+    expect(list.status()).toBe(200);
+    const bearer = (await list.request().allHeaders()).authorization;
+    async function login(username: string) {
+      const result = await page.request.post(identityPath + '/auth/login', { data: { username, password } });
+      expect(result.status()).toBe(200);
+      return 'Bearer ' + (await result.json()).accessToken;
+    }
+    const readerAuth = await login('network-reader');
+    const writerAuth = await login('network-writer');
+    await call(scoped(root), 403, undefined, readerAuth);
+    const readerGrant = await call(scoped(reader + '/role-grants'), 201, { roleId: readRole, validTo: end, reason }, bearer);
+    await call(scoped(writer + '/role-grants'), 201, { roleId: manageRole, validTo: end, reason }, bearer);
+    await call(scoped(manager + '/role-grants/' + temporary.id + '/revoke'), 204, { reason });
+    await call(scoped(root), 200, undefined, readerAuth);
+    await call(scoped(root), 403, undefined, writerAuth);
+    async function lookup(kind: string, code: string) {
+      const rows = await call(scoped('/topology/lookups/' + kind), 200, undefined, bearer);
+      const row = rows.items.find((item: { code: string }) => item.code === code);
+      expect(row, kind + ':' + code).toBeDefined();
+      return String(row.id);
+    }
+    const owner = String(companyId), unit = await lookup('owners', 'P106_LIVE_UNIT');
+    const type = await lookup('system-types', 'R07_TRANSPORT'), alternateType = await lookup('system-types', 'P10607_SYSTEM');
+    const lineType = await lookup('pipeline-types', 'R07_GAS'), alternateLine = await lookup('pipeline-types', 'P10607_LINE');
+    const status = await lookup('operational-statuses', 'R07_OPERATING'), reviewed = await lookup('operational-statuses', 'P10607_STATUS');
+    const departure = await lookup('facilities', 'R07_OUTLET'), arrival = await lookup('facilities', 'R0745_FAC_1');
+    const unlocated = await lookup('facilities', 'P10606_SAMPLE');
+    const party = await lookup('parties', 'P10605_SAMPLE'), product = await lookup('products', 'P10606_PRODUCT');
+    const link = await lookup('connection-types', 'R07_LINK'), flow = await lookup('flow-directions', 'R07_FORWARD');
+    const directory = await list.json();
+    const frozen = directory.items.find((row: { code: string }) => row.code === 'R07_ALPHA');
+    expect(frozen.revisionBlocked).toBe(true);
+    await target.locator('[data-record="' + frozen.systemId + '"] button').click();
+    await expect(target.getByRole('note')).toContainText('Revision recorded');
+    await expect(target.locator('[data-action]')).toHaveCount(0);
+    await target.locator('.net-management nav button').first().click();
+    await call(scoped(root), 403, { code: 'P10607_DENIED', nameEn: 'Denied', pipelineSystemTypeId: type,
+      ownerOrganizationUnitId: owner, operationalStatusId: status, reason }, readerAuth);
+    const area = target.locator('.net-management');
+    const form = area.locator('.org-command');
+    const section = (name: string) => area.locator('[data-section="' + name + '"]').click();
+    const back = (level: number) => area.locator('nav button').nth(level).click();
+    const record = (id: string) => area.locator('[data-record="' + id + '"]');
+    const openRecord = (id: string) => record(id).getByRole('button').click();
+    let version = '';
+    async function save(path: string, action: string, fields: Record<string, string>, id?: string, conflict = false): Promise<string> {
+      await (id ? record(id) : area).locator('[data-action="' + action + '"]').click();
+      for (const [name, value] of Object.entries(fields)) {
+        const field = form.locator('[name="' + name + '"]');
+        if (name.endsWith('Id') || name === 'from' || name === 'to') await field.selectOption(value);
+        else await field.fill(value);
+      }
+      await expect(form.locator('[aria-busy=true]')).toHaveCount(0);
+      await form.locator('[name=reason]').fill(reason);
+      await form.getByRole('checkbox').check();
+      const method = action === 'create' || action === 'unlink' ? 'POST' : 'PUT';
+      const pending = target.waitForResponse(r => new URL(r.url()).pathname.endsWith('/v1' + path) && r.request().method() === method);
+      await form.getByRole('button', { name: 'Submit' }).click();
+      const response = await pending;
+      expect(new URL(response.url()).search).toBe('?companyId=' + companyId);
+      const body = response.request().postDataJSON();
+      expect(body.expectedVersion).toBe(version || undefined);
+      expect(body.reason).toBe(reason);
+      expect(response.status(), path).toBe(conflict ? 409 : action === 'create' ? 201 : 200);
+      if (conflict) {
+        await expect(area.getByRole('alert')).toBeVisible();
+        await expect(form).toHaveCount(0);
+        return '';
+      }
+      const result = await response.json();
+      version = result.version;
+      await expect(area.locator('[data-saved="' + result.resourceId + '"]')).toBeVisible();
+      await expect(area.locator('.net-version bdi')).toHaveText(version);
+      const detail = path;
+      const displayed = await area.locator('.org-detail').count() ? area : record(result.resourceId);
+      if (action !== 'unlink') for (const [key, value] of Object.entries(fields)) {
+        if (key.includes('.') || ['from', 'to', 'pipelineId'].includes(key)) continue;
+        const cell = displayed.locator('[data-value="' + key + '"]');
+        if (!value) await expect(cell, detail).toHaveText('Not recorded');
+        else if (key.endsWith('Id')) await expect(cell, detail).toContainText(value);
+        else if (/Km$|Mm$|Deg$|elevationM$|Capacity$/.test(key))
+          expect((await cell.innerText()).replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '')).toBe(value);
+        else await expect(cell, detail).toHaveText(value);
+      }
+      return result.resourceId;
+    }
+    const systemId = await save(root, 'create', { code: 'P10607_SYS', nameEn: 'Synthetic system', pipelineSystemTypeId: type,
+      ownerOrganizationUnitId: owner, operationalStatusId: status });
+    const system = root + '/' + systemId;
+    await save(system + '/profile', 'profile', { nameEn: 'Reviewed system', pipelineSystemTypeId: alternateType });
+    await save(system + '/ownership', 'ownership', { ownerOrganizationUnitId: unit });
+    await save(system + '/status', 'status', { operationalStatusId: reviewed });
+    await save(system + '/lifecycle', 'lifecycle', { commissioningDate: '2020-01-01' });
+    await save(system + '/product', 'product', { productId: product });
+    await section('pipelines');
+    const pipeId = await save(system + '/pipelines', 'create', { code: 'P10607_PIPE', name: 'Synthetic line', pipelineTypeId: lineType,
+      ownerOrganizationUnitId: owner, operationalStatusId: status, nominalDiameter: 'DN500', lengthKm: '12' });
+    const pipe = system + '/pipelines/' + pipeId;
+    await save(pipe + '/profile', 'profile', { name: 'Reviewed line', pipelineTypeId: alternateLine });
+    await save(pipe + '/technical', 'technical', { nominalDiameter: 'DN600', lengthKm: '11', designCapacity: '1234567890123.123456' });
+    const endpoints = { departureFacilityId: departure, arrivalFacilityId: arrival };
+    await save(pipe + '/endpoints', 'endpoints', endpoints);
+    await save(pipe + '/ownership', 'ownership', { ownerOrganizationUnitId: unit });
+    await save(pipe + '/status', 'status', { operationalStatusId: reviewed });
+    const dates = { installationDate: '2020-01-02', commissioningDate: '2020-02-01' };
+    await save(pipe + '/lifecycle', 'lifecycle', dates);
+    await section('segments');
+    const segmentId = await save(pipe + '/segments', 'create', { code: 'P10607_SEG', name: 'Synthetic section',
+      outsideDiameterMm: '500', wallThicknessMm: '10', lengthKm: '10', startPointKm: '0', endPointKm: '10', operationalStatusId: status });
+    const segment = pipe + '/segments/' + segmentId;
+    await save(segment + '/profile', 'profile', { name: 'Reviewed section' });
+    await save(segment + '/technical', 'technical', { outsideDiameterMm: '600', lengthKm: '9', roughnessMm: '0.123456' });
+    await save(segment + '/chainage', 'chainage', { endPointKm: '9' });
+    await save(segment + '/endpoints', 'endpoints', endpoints);
+    await save(segment + '/manager', 'manager', { managerOrganizationUnitId: unit });
+    await save(segment + '/status', 'status', { operationalStatusId: reviewed });
+    await save(segment + '/lifecycle', 'lifecycle', dates);
+    await section('coordinates');
+    const coords = segment + '/coordinates';
+    const first = await save(coords, 'create', { sequence: '1', latitudeDeg: '35.1234567', longitudeDeg: '3', elevationM: '200', chainageKm: '0' });
+    await save(coords + '/' + first, 'correct', { elevationM: '201' }, first);
+    const middle = await save(coords, 'create', { sequence: '2', latitudeDeg: '35.15', longitudeDeg: '3.03' });
+    await expect(record(middle).locator('[data-value=elevationM]')).toHaveText('Not recorded');
+    const last = await save(coords, 'create', { sequence: '3', latitudeDeg: '35.17', longitudeDeg: '3.06', elevationM: '220', chainageKm: '9' });
+    expect((await call(scoped(coords), 200, undefined, bearer)).items.map((r: { coordinateId: string }) => r.coordinateId))
+      .toEqual([first, middle, last]);
+    await back(2);
+    await section('suppliers');
+    const suppliers = pipe + '/suppliers';
+    const supplier = await save(suppliers, 'create', { partyId: party, pipelineSegmentId: segmentId, contractReference: 'SYNTHETIC' });
+    await save(suppliers + '/' + supplier, 'correct', { batchReference: 'BATCH1', pipelineSegmentId: '' }, supplier);
+    await back(1);
+    await section('connections');
+    const connections = system + '/connections';
+    const edge = await save(connections, 'create', { code: 'P10607_EDGE', from: 'new', 'from.code': 'P10607_FROM',
+      'from.name': 'Synthetic origin', 'from.facilityId': departure, to: 'new', 'to.code': 'P10607_TO',
+      'to.name': 'Synthetic destination', 'to.facilityId': arrival, pipelineId: pipeId, pipelineSegmentId: segmentId,
+      connectionTypeId: link, flowDirectionId: flow });
+    const origin = await record(edge).locator('[data-value=fromNodeId]').innerText();
+    await save(connections + '/' + edge, 'correct', { pipelineSegmentId: '' }, edge);
+    await save(connections + '/' + edge, 'correct', { pipelineId: pipeId, pipelineSegmentId: segmentId }, edge);
+    await back(1);
+    await section('nodes');
+    await save(system + '/nodes/' + origin, 'correct', { name: 'Reviewed origin' }, origin);
+    await back(1);
+    await section('facilities');
+    const links = system + '/facilities';
+    const dependent = await save(links, 'create', { facilityId: departure });
+    const safe = await save(links, 'create', { facilityId: unlocated });
+    await save(links + '/' + dependent + '/unlink', 'unlink', {}, dependent, true);
+    const badParent = root + '/' + directory.items.find((row: { code: string }) => row.code === 'R07_BETA').systemId;
+    const other = await call(scoped(badParent), 200, undefined, bearer);
+    await call(scoped(badParent + '/pipelines/' + pipeId), 403, undefined, bearer);
+    await call(scoped(badParent + '/pipelines/' + pipeId + '/status'), 403,
+      { operationalStatusId: status, expectedVersion: other.version, reason }, bearer, 'PUT');
+    const foreign = system + '?companyId=99999999';
+    await call(foreign, 403, undefined, bearer);
+    await call(system + '/status?companyId=99999999', 403, { operationalStatusId: status, expectedVersion: version, reason }, bearer, 'PUT');
+    await call(scoped(system + '/status'), 409, { operationalStatusId: status, expectedVersion: '0', reason }, bearer, 'PUT');
+    await call(scoped(system + '/status'), 400, { operationalStatusId: '0', expectedVersion: version, reason }, bearer, 'PUT');
+    await call(scoped(segment + '/endpoints'), 409, { departureFacilityId: arrival, arrivalFacilityId: departure,
+      expectedVersion: version, reason }, bearer, 'PUT');
+    expect((await call(scoped(system), 200, undefined, bearer)).version).toBe(version);
+    // Restore the map reader's independent network permission for this journey only.
+    const catalogRole = await call('/platform/roles', 201, {
+      code: 'P10607_NETWORK_CATALOG', displayName: 'Synthetic network catalog restoration', platformRole: true, reason,
+    });
+    for (const key of ['platform-role-permission.associate', 'platform-role-permission.remove']) {
+      const permission = catalog.find((p: { code: string }) => p.code === key);
+      expect(permission).toMatchObject({ supported: true, platformPermission: true });
+      await call('/platform/roles/' + catalogRole.id + '/permissions/' + permission.id + '/associate', 204, { reason });
+    }
+    const catalogGrant = await call(writer + '/platform-role-grants', 201, { roleId: catalogRole.id, reason });
+    const curator = await login('network-writer');
+    const network = catalog.find((p: { code: string }) => p.code === 'network.read');
+    expect(network).toMatchObject({ supported: true, platformPermission: false });
+    const permissionPath = '/platform/roles/' + identity.roleId + '/permissions/' + network.id;
+    await call(permissionPath + '/associate', 204, { reason }, curator);
+    try {
+      const geometry = '/workspace/network/pipelines/' + pipeId + '/geometry?language=en';
+      await openPath(page, '/network/map');
+      await page.getByRole('button', { name: 'Find map assets', exact: true }).click();
+      await page.getByRole('searchbox', { name: 'Name or code' }).fill('P10607_PIPE');
+      await button(page, 'Open asset').click();
+      await expect(page.getByText('DN600', { exact: true })).toBeVisible();
+      const route = await call(geometry, 200);
+      expect(route.segments[0].points).toMatchObject([
+        { sequence: 1, elevationM: 201, chainageKm: 0 }, { sequence: 2, elevationM: null, chainageKm: null },
+        { sequence: 3, elevationM: 220, chainageKm: 9 },
+      ]);
+      const tabs = page.getByRole('navigation', { name: 'Views', exact: true });
+      await tabs.getByRole('link', { name: 'Elevation profile' }).click();
+      await expect(page.getByRole('region', { name: 'Longitudinal elevation profile' })).toContainText('Reviewed section');
+      await tabs.getByRole('link', { name: '1D schematic' }).click();
+      await expect(page.getByRole('region', { name: 'Network schematic' })).toBeVisible();
+      async function mapRows(kind: string) {
+        const rows = [];
+        let cursor: string | null = null;
+        do {
+          const batch = await call('/network/map/' + kind + '?language=en' + (cursor ? '&afterId=' + cursor : ''), 200);
+          rows.push(...batch.items);
+          cursor = batch.nextAfterId;
+        } while (cursor);
+        return rows;
+      }
+      const linkOnly = (await mapRows('facilities')).find(row => row.assetId === 'facility:' + unlocated);
+      expect(linkOnly).toBeUndefined();
+      expect((await mapRows('pipelines')).find(row => row.pipelineId === pipeId)).toMatchObject({ productCode: 'P10606_PRODUCT' });
+      await save(links + '/' + safe + '/unlink', 'unlink', {}, safe);
+      await expect(record(safe)).toHaveCount(0);
+      await back(1);
+      await section('pipelines');
+      await openRecord(pipeId);
+      await save(pipe + '/lifecycle', 'lifecycle', { decommissioningDate: '2024-01-01', retirementDate: '2025-01-01' });
+      expect((await mapRows('pipelines')).some(row => row.pipelineId === pipeId)).toBe(false);
+      await call(geometry, 403);
+    } finally {
+      await call(permissionPath + '/remove', 204, { reason }, curator);
+      await call(writer + '/platform-role-grants/' + catalogGrant.id + '/revoke', 204, { reason });
+    }
+    await call(scoped(reader + '/role-grants/' + readerGrant.id + '/revoke'), 204, { reason });
+    await call(scoped(system), 403, undefined, readerAuth);
+    await call(scoped(manager + '/role-grants/' + grants.readGrant.id + '/revoke'), 204, { reason });
+    await call(scoped(system), 403, undefined, bearer);
+    await button(target, 'Refresh access and records').click();
+    await expect(area.getByRole('alert')).toHaveText('This data is unavailable to your account.');
+    await expect(area.locator('.org-detail')).toHaveCount(0);
+  } finally {
+    await context.close();
+  }
+});

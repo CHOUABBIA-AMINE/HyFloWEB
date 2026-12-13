@@ -24,11 +24,11 @@ SET @link_type = LAST_INSERT_ID();
 INSERT INTO T_30_01_05 (F_01, F_04, F_05) VALUES ('R07_FORWARD', 'Synthetic forward direction', TRUE);
 SET @direction = LAST_INSERT_ID();
 
-INSERT INTO T_30_01_06 (F_01, F_04, F_08, F_09, F_10)
-    VALUES ('R07_ALPHA', 'R07 Alpha', @company, @system_type, @operating);
+INSERT INTO T_30_01_06 (F_01, F_04, F_08, F_09, F_10, A_01)
+    VALUES ('R07_ALPHA', 'R07 Alpha', @company, @system_type, @operating, 0);
 SET @alpha = LAST_INSERT_ID();
-INSERT INTO T_30_01_06 (F_01, F_04, F_08, F_09, F_10)
-    VALUES ('R07_BETA', 'R07 Beta', @company, @system_type, @operating);
+INSERT INTO T_30_01_06 (F_01, F_04, F_08, F_09, F_10, A_01)
+    VALUES ('R07_BETA', 'R07 Beta', @company, @system_type, @operating, 0);
 INSERT INTO T_30_02_01 (F_01, F_04, F_05, A_01) VALUES ('STATION', 'Station', TRUE, 0);
 SET @station_type = LAST_INSERT_ID();
 INSERT INTO T_30_02_01 (F_01, F_04, F_05, A_01) VALUES ('TERMINAL', 'Terminal', TRUE, 0);

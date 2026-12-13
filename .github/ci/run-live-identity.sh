@@ -150,7 +150,7 @@ fresh_auth_window() {
   sleep "$delay"
 }
 
-npx --no-install playwright test --config playwright.live.config.ts --grep-invert '@r07|@company|@giscompany|@p101|@p104|@p105|@p10603|@p10604|@p10605|@p10606'
+npx --no-install playwright test --config playwright.live.config.ts --grep-invert '@r07|@company|@giscompany|@p101|@p104|@p105|@p10603|@p10604|@p10605|@p10606|@p10607'
 fresh_auth_window 'shared map and system GIS'
 npx --no-install playwright test --config playwright.live.config.ts --grep '@p101-empty'
 
@@ -709,3 +709,16 @@ HYFLO_FACILITY_PASSWORD=$(openssl rand -hex 24)
 if [[ ${GITHUB_ACTIONS:-} == true ]]; then printf '::add-mask::%s\n' "$HYFLO_FACILITY_PASSWORD"; fi
 npx --no-install playwright test --config playwright.live.config.ts --grep '@p10606'
 unset HYFLO_FACILITY_PASSWORD
+
+fresh_auth_window 'P1-06.07 core network'
+# The GIS cleanup removed alternate classifications. Leave existing selections intact.
+organization_sql <<'SQL'
+INSERT INTO T_30_01_01 (F_01,F_04,F_05) VALUES ('P10607_SYSTEM','Synthetic distribution',TRUE);
+INSERT INTO T_30_01_02 (F_01,F_04,F_05) VALUES ('P10607_LINE','Synthetic branch',TRUE);
+INSERT INTO T_30_01_03 (F_01,F_04,F_05) VALUES ('P10607_STATUS','Synthetic reviewed',TRUE);
+SQL
+export HYFLO_NETWORK_PASSWORD
+HYFLO_NETWORK_PASSWORD=$(openssl rand -hex 24)
+if [[ ${GITHUB_ACTIONS:-} == true ]]; then printf '::add-mask::%s\n' "$HYFLO_NETWORK_PASSWORD"; fi
+npx --no-install playwright test --config playwright.live.config.ts --grep '@p10607'
+unset HYFLO_NETWORK_PASSWORD
