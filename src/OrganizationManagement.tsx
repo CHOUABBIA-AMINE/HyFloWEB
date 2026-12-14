@@ -2,7 +2,7 @@ import * as topology from './topologyManagementApi';
 import * as equipment from './equipmentManagementApi';
 import * as facility from './facilityManagementApi';
 import { appointmentPath, partyPermission, verifyAppointment } from './partyManagementApi';
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { ManagementCommand, ManagementDetail, ManagementPage, ManagementRegister } from './ManagementLayout';
 import { useOutletContext } from 'react-router';
 
@@ -14,7 +14,9 @@ import { useScopedRead } from './useScopedRead';
 
 type Read = NonNullable<WorkspaceContext['readWorkspace']>;
 type Send = (command: ApiCommand, signal: AbortSignal) => Promise<unknown>;
-type View = 'orgUnits' | 'orgEmployees' | 'orgPositions' | 'orgAppointments';
+const primaryViews = ['orgUnits', 'orgPositions', 'orgEmployees', 'orgAssignments'] as const;
+type DirectoryView = typeof primaryViews[number];
+type View = DirectoryView | 'orgAppointments';
 type Action = 'orgCreate' | 'orgAmend' | 'orgTransfer' | 'orgTerminate' | 'orgDeactivate';
 type Query = Record<string, number | string | undefined>;
 type Choice = { id: number; label: string };
@@ -65,7 +67,7 @@ export function OrganizationManagement() {
   const send = useMemo<Send | undefined>(() => commandWorkspace &&
     ((command, signal) => commandWorkspace(command, signal, language)), [commandWorkspace, language]);
   const profile = useScopedRead(readWorkspace, 'organization-profile', '/me/profile', profileDecoder);
-  return <ManagementPage area={t('management')} title={t('managementOrg')}>
+  return <ManagementPage area={t('management')} title={t('managementOrg')} className="organization-management">
     <Status state={profile} t={t} />
     {profile.failure && <button onClick={profile.retry}>{t('retry')}</button>}
     {profile.value && (profile.value.userTypeCode === 'HUMAN' && read && send
@@ -78,28 +80,63 @@ function Management({ read, send, t, language, profile }: Omit<Scope, 'company'>
   const [company, setCompany] = useState(profile.companyId);
   const [view, setView] = useState<View>('orgUnits');
   const [revision, setRevision] = useState(0);
-  const [selection, setSelection] = useState<number>();
+  const [selection, setSelection] = useState<{ id: number; read: Read }>();
   const [blocked, setBlocked] = useState(false);
   const [feedback, setFeedback] = useState<Feedback>();
-  useLayoutEffect(() => { setFeedback(undefined); }, [read]);
-  const views: View[] = ['orgUnits', 'orgEmployees', 'orgPositions', 'orgAppointments'];
+  const tabId = useId();
+  const tabs = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    setSelection(undefined);
+    setFeedback(undefined);
+  }, [read]);
+  const selected = selection?.read === read ? selection.id : undefined;
+  const companyView = view === 'orgUnits' || view === 'orgEmployees' || view === 'orgAssignments';
   function reset() {
     setSelection(undefined);
     setBlocked(false);
     setFeedback(undefined);
     setRevision(value => value + 1);
   }
+  function chooseView(next: View) {
+    if (next === view) return;
+    reset();
+    setView(next);
+  }
+  function openAssignments(id: number) {
+    reset();
+    setSelection({ id, read });
+    setView('orgAssignments');
+    tabs.current?.querySelector<HTMLButtonElement>('[data-view="orgAssignments"]')?.focus();
+  }
+  function moveTab(event: KeyboardEvent<HTMLButtonElement>, index: number) {
+    const step = language === 'ar' ? -1 : 1;
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? primaryViews.length - 1
+      : event.key === 'ArrowRight' ? (index + step + primaryViews.length) % primaryViews.length
+      : event.key === 'ArrowLeft' ? (index - step + primaryViews.length) % primaryViews.length : undefined;
+    if (next === undefined) return;
+    event.preventDefault();
+    tabs.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
+  }
   const refresh = useCallback((id: number | undefined, note: Message, block = false, grant?: string) => {
-    setSelection(id);
+    setSelection(id === undefined ? undefined : { id, read });
     setFeedback({ note, grant });
     setBlocked(block);
     setRevision(value => value + 1);
-  }, []);
+  }, [read]);
+  const admission = <Admission key={view + ':' + company + ':' + language + ':' + revision}
+    {...{ read, send, t, company, view, profile, blocked, refresh, openAssignments }} selection={selected} />;
   return <>
-    <nav aria-label={t('management')} className="org-actions">
-      {views.map(item => <button key={item} aria-pressed={view === item} onClick={() => { reset(); setView(item); }}>{t(item)}</button>)}
-    </nav>
-    {(view === 'orgUnits' || view === 'orgEmployees') && <form className="org-actions" key={language + company} onSubmit={event => {
+    <div className="organization-views">
+      <div className="organization-tabs" role="tablist" aria-label={t('managementOrg')} ref={tabs}>
+        {primaryViews.map((item, index) => <button type="button" key={item} role="tab" data-view={item}
+          id={tabId + '-' + item} aria-controls={tabId + '-panel-' + item} aria-selected={view === item}
+          tabIndex={view === item || (view === 'orgAppointments' && index === 0) ? 0 : -1}
+          onKeyDown={event => moveTab(event, index)} onClick={() => chooseView(item)}>{t(item)}</button>)}
+      </div>
+      <button type="button" aria-expanded={view === 'orgAppointments'} aria-controls={tabId + '-appointments'}
+        onClick={() => chooseView(view === 'orgAppointments' ? 'orgUnits' : 'orgAppointments')}>{t('orgAppointments')}</button>
+    </div>
+    {companyView && <form className="org-actions" key={language + company} onSubmit={event => {
       event.preventDefault();
       const id = Number(new FormData(event.currentTarget).get('companyId'));
       if (!Number.isSafeInteger(id) || id < 1) { setFeedback({ note: 'orgInvalid' }); return; }
@@ -111,16 +148,22 @@ function Management({ read, send, t, language, profile }: Omit<Scope, 'company'>
     </form>}
     <button onClick={reset}>{t('orgRefresh')}</button>
     {feedback && <p role={feedback.note === 'orgSaved' ? 'status' : 'alert'}>{t(feedback.note)} {feedback.grant}</p>}
-    <Admission key={view + ':' + company + ':' + language + ':' + revision} {...{ read, send, t, company, view, profile, blocked, selection, refresh }} />
+    {primaryViews.map(item => <section key={item} role="tabpanel" id={tabId + '-panel-' + item}
+      aria-labelledby={tabId + '-' + item} hidden={view !== item} tabIndex={0}>
+      {view === item && admission}
+    </section>)}
+    <section id={tabId + '-appointments'} hidden={view !== 'orgAppointments'}>
+      {view === 'orgAppointments' && admission}
+    </section>
   </>;
 }
 
 type Refresh = (id: number | undefined, note: Message, block?: boolean, grant?: string) => void;
 
-function Admission({ read, send, t, company, view, profile, blocked, selection, refresh }: Scope & {
-  view: View; profile: api.Profile; blocked: boolean; selection?: number; refresh: Refresh;
+function Admission({ read, send, t, company, view, profile, blocked, selection, refresh, openAssignments }: Scope & {
+  view: View; profile: api.Profile; blocked: boolean; selection?: number; refresh: Refresh; openAssignments: (id: number) => void;
 }) {
-  const companyView = view === 'orgUnits' || view === 'orgEmployees';
+  const companyView = !blocked && (view === 'orgUnits' || view === 'orgEmployees' || view === 'orgAssignments');
   const decode = useCallback((raw: unknown) => api.companyPermissions(raw, company), [company]);
   const permissions = useScopedRead(read, String(company), companyView ? api.withQuery('/me/permissions', { companyId: company }) : undefined, decode);
   const decodeRoot = useCallback((value: unknown) => {
@@ -131,6 +174,7 @@ function Admission({ read, send, t, company, view, profile, blocked, selection, 
   const admitted = Boolean(permissions.value?.includes('organization.read'));
   const root = useScopedRead(read, String(company), admitted ? api.withQuery('/organization/units/' + company, { companyId: company }) : undefined, decodeRoot);
   if (view === 'orgAppointments') return <Appointments {...{ read, send, t, profile, refresh, blocked }} company={profile.companyId} />;
+  if (blocked) return null;
   if (companyView && (!admitted || !root.value)) {
     if (permissions.value && !admitted) return <p role="alert">{t('workspaceReadDenied')}</p>;
     return <><Status state={permissions} t={t} /><Status state={root} t={t} /></>;
@@ -138,15 +182,15 @@ function Admission({ read, send, t, company, view, profile, blocked, selection, 
   return <>
     {root.value && <h2>{root.value.label}</h2>}
     {view === 'orgPositions' && <p>{t('orgPlatformAuthority')}</p>}
-    <Directory {...{ read, send, t, company, view, selection, refresh, blocked }}
+    <Directory {...{ read, send, t, company, view, selection, refresh, blocked, openAssignments }} root={root.value}
       writable={view === 'orgPositions' || Boolean(permissions.value?.includes('organization.manage'))} />
   </>;
 }
 
-type DirectoryView = Exclude<View, 'orgAppointments'>;
 const directories = {
   orgUnits: { path: '/organization/units', decode: api.unit },
   orgEmployees: { path: '/organization/employees', decode: api.employee },
+  orgAssignments: { path: '/organization/employees', decode: api.employee },
   orgPositions: { path: '/platform/positions', decode: api.position },
 };
 
@@ -159,17 +203,19 @@ function entryLabel(row: Entry) {
 
 type DirectoryProps = Scope & {
   view: DirectoryView; writable: boolean; blocked: boolean; selection?: number; refresh: Refresh;
+  root?: api.Unit; openAssignments: (id: number) => void;
 };
 
 function Directory(props: DirectoryProps) {
   const [search, setSearch] = useState('');
+  const [initialSelection, setInitialSelection] = useState(props.selection);
   return <>
-    <Search t={props.t} onSearch={setSearch} />
-    <DirectoryPage key={search} {...props} search={search} />
+    <Search t={props.t} onSearch={value => { setInitialSelection(undefined); setSearch(value); }} />
+    <DirectoryPage key={search} {...props} selection={initialSelection} search={search} />
   </>;
 }
 
-function DirectoryPage({ read, send, t, company, view, writable, blocked, selection, refresh, search }: DirectoryProps & { search: string }) {
+function DirectoryPage({ read, send, t, company, view, writable, blocked, selection, refresh, search, root, openAssignments }: DirectoryProps & { search: string }) {
   const [id, setId] = useState(selection);
   const [action, setAction] = useState<Action>();
   const { path, decode } = directories[view];
@@ -192,31 +238,82 @@ function DirectoryPage({ read, send, t, company, view, writable, blocked, select
   const row = detail.value;
   const mayWrite = writable && !blocked && Boolean(list.value);
   return <>
+    {view === 'orgAssignments' && <p>{t('orgAssignmentScope')}</p>}
     <Status state={list} t={t} />
     {list.value && <>
-      {list.value.items.length ? <ManagementRegister>{list.value.items.map(item => <li key={item.id}>
-        <button aria-pressed={item.id === id} onClick={() => { setId(item.id); setAction(undefined); }}>{entryLabel(item)}</button>
-        <span>{item.statusCode}</span>
-      </li>)}</ManagementRegister> : <p>{t('orgEmpty')}</p>}
+      {list.value.items.length ? view === 'orgUnits'
+        ? <UnitHierarchy rows={list.value.items.filter((item): item is api.Unit => 'parentId' in item)}
+            {...{ root, t }} selected={id} select={next => { setId(next); setAction(undefined); }} />
+        : <ManagementRegister>{list.value.items.map(item => <li key={item.id}>
+            <button aria-pressed={item.id === id} onClick={() => { setId(item.id); setAction(undefined); }}>{entryLabel(item)}</button>
+            <span>{item.statusCode}</span>
+          </li>)}</ManagementRegister> : <p>{t('orgEmpty')}</p>}
       <Paging data={list} t={t} />
-      {mayWrite && <button onClick={() => { setAction('orgCreate'); setId(undefined); }}>{t('orgCreate')}</button>}
+      {mayWrite && view !== 'orgAssignments' && <button onClick={() => { setAction('orgCreate'); setId(undefined); }}>{t('orgCreate')}</button>}
     </>}
     <Status state={detail} t={t} />
     {row && <ManagementDetail>
       <h3>{entryLabel(row)}</h3>
-      <RecordDetails row={row} t={t} units={list.value?.items.filter(item => 'parentId' in item)} />
+      <RecordDetails row={row} t={t} units={root ? [root, ...(list.value?.items.filter(item => 'parentId' in item) ?? [])] : list.value?.items.filter(item => 'parentId' in item)} />
       {'employeeNumber' in row && <History key={row.id} {...{ read, company, t, onDenied }} employeeId={row.id} />}
+      {view === 'orgEmployees' && 'employeeNumber' in row &&
+        <button onClick={() => openAssignments(row.id)}>{t('orgViewAssignments')}</button>}
       {mayWrite && <div className="org-actions">
-        <button onClick={() => setAction('orgAmend')}>{t('orgAmend')}</button>
+        {view !== 'orgAssignments' && <button onClick={() => setAction('orgAmend')}>{t('orgAmend')}</button>}
         {'employeeNumber' in row && <>
           <button onClick={() => setAction('orgTransfer')}>{t('orgTransfer')}</button>
-          <button onClick={() => setAction('orgTerminate')}>{t('orgTerminate')}</button>
+          {view === 'orgEmployees' && <button onClick={() => setAction('orgTerminate')}>{t('orgTerminate')}</button>}
         </>}
         {view === 'orgPositions' && <button onClick={() => setAction('orgDeactivate')}>{t('orgDeactivate')}</button>}
       </div>}
     </ManagementDetail>}
     {action && mayWrite && (action === 'orgCreate' || row) && <RecordCommand key={action + ':' + id}
-      {...{ read, send, t, company, view, row, action, refresh, onDenied }} close={() => setAction(undefined)} />}
+      {...{ read, send, t, company, row, action, refresh, onDenied }} view={view === 'orgAssignments' ? 'orgEmployees' : view}
+      close={() => setAction(undefined)} />}
+  </>;
+}
+
+// Only the admitted page and separately admitted company root participate in this display.
+function UnitHierarchy({ rows, root, t, selected, select }: {
+  rows: api.Unit[]; root?: api.Unit; t: Translate; selected?: number; select: (id: number) => void;
+}) {
+  const known = new Map(rows.map(row => [row.id, row]));
+  if (root && !known.has(root.id)) known.set(root.id, root);
+  const entries = rows.map(row => {
+    const path: number[] = [];
+    const seen = new Set<number>();
+    let current: api.Unit | undefined = row;
+    let unresolved: 'orgHierarchyMissing' | 'orgHierarchyCycle' | undefined;
+    while (current) {
+      if (seen.has(current.id)) { unresolved = 'orgHierarchyCycle'; break; }
+      seen.add(current.id);
+      path.unshift(current.id);
+      if (current.parentId === null) {
+        if (current.id !== root?.id) unresolved = 'orgHierarchyMissing';
+        break;
+      }
+      const parent: api.Unit | undefined = known.get(current.parentId);
+      if (!parent) { unresolved = 'orgHierarchyMissing'; break; }
+      current = parent;
+    }
+    return { row, path: unresolved ? [row.id] : path, unresolved };
+  }).sort((a, b) => {
+    if (Boolean(a.unresolved) !== Boolean(b.unresolved)) return a.unresolved ? 1 : -1;
+    for (let i = 0; i < Math.min(a.path.length, b.path.length); i++) {
+      if (a.path[i] !== b.path[i]) return a.path[i] - b.path[i];
+    }
+    return a.path.length - b.path.length;
+  });
+  return <>
+    <p className="organization-hierarchy-note">{t('orgHierarchyPage')}</p>
+    <ManagementRegister className="organization-hierarchy" aria-label={t('orgUnits')}>
+      {entries.map(({ row, path, unresolved }) => <li key={row.id} style={{ paddingInlineStart: Math.min(path.length - 1, 5) * .8 + 'rem' }}>
+        <button aria-pressed={row.id === selected} onClick={() => select(row.id)}>{entryLabel(row)}</button>
+        <span>{row.statusCode} · {row.typeCode}</span>
+        <small>{t('orgParent')}: {row.parentId === null ? '—' : known.get(row.parentId)?.label ?? '#' + row.parentId}
+          {unresolved && <> · {t(unresolved)}</>}</small>
+      </li>)}
+    </ManagementRegister>
   </>;
 }
 

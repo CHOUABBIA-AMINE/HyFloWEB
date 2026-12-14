@@ -1319,7 +1319,7 @@ test('pinned API supports the authorized Organization and position management jo
     const positions = await positionContext.newPage();
     await manager(positions, 'p10603-positions');
     await expect(positions.getByText('This data is unavailable to your account.')).toBeVisible();
-    await button(positions, 'Shared positions').click();
+    await positions.getByRole('tab', { name: 'Shared positions' }).click();
     await button(positions, 'Create').click();
     await positions.getByLabel('Code', { exact: true }).fill('P106_LIVE');
     await positions.getByLabel('English title').fill('Live position');
@@ -1346,7 +1346,7 @@ test('pinned API supports the authorized Organization and position management jo
     await submit(org, 'Amend', '/organization/units/' + createdUnit.id, 200, 'PUT');
     await expect(org.getByRole('heading', { name: 'P106_LIVE_UNIT — Amended live unit' })).toBeVisible();
 
-    await button(org, 'Employees').click();
+    await org.getByRole('tab', { name: 'Employees' }).click();
     await button(org, 'Create').click();
     await org.getByLabel('Employee number').fill('P106-LIVE-HIRE');
     await org.getByLabel('Latin given name').fill('Browser');
@@ -1372,7 +1372,10 @@ test('pinned API supports the authorized Organization and position management jo
     await submit(positions, 'Deactivate position', '/platform/positions/' + vacantId + '/deactivate', 200);
     await expect(positions.getByRole('definition').getByText('INACTIVE')).toBeVisible();
 
+    await org.getByRole('tab', { name: 'Assignments' }).click();
+    await expect(org.getByRole('heading', { name: 'Assignment history' })).toHaveCount(0);
     await button(org, 'P106-TRANSFER — Transfer Fixture').click();
+    await expect(org.getByRole('heading', { name: 'Assignment history' })).toBeVisible();
     const transferId = Number(await org.getByRole('term').filter({ hasText: 'Record ID' }).locator('xpath=following-sibling::dd').textContent());
     await button(org, 'Transfer assignment').click();
     await choose(org, 'Organization unit', 'Amended live unit');
@@ -1382,6 +1385,7 @@ test('pinned API supports the authorized Organization and position management jo
     expect(transferred).toMatchObject({ employeeId: transferId, unitId: createdUnit.id, positionId: createdPosition.id });
     await expect(org.getByText(/· ENDED ·/)).toBeVisible();
 
+    await org.getByRole('tab', { name: 'Employees' }).click();
     await button(org, 'P106-TERMINATE — Termination Fixture').click();
     const terminationId = Number(await org.getByRole('term').filter({ hasText: 'Record ID' }).locator('xpath=following-sibling::dd').textContent());
     await button(org, 'Terminate employment').click();

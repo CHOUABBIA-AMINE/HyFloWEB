@@ -877,3 +877,20 @@ tbody th { font-weight: 600; }
   .management-page form.org-actions > label { inline-size: 100%; }
   .management-page .org-actions button { min-block-size: 44px; }
 }
+
+/* W6: Organization-only navigation and loaded hierarchy. */
+.organization-management .organization-views { display: flex; flex-wrap: wrap; gap: .8rem; align-items: start; justify-content: space-between; }
+.organization-management .organization-tabs { display: flex; flex-wrap: wrap; gap: .35rem; min-inline-size: 0; }
+.organization-management .organization-tabs button[aria-selected="true"],
+.organization-management .organization-views > button[aria-expanded="true"] { background: var(--accent-dark); color: white; border-color: var(--accent-dark); }
+.organization-management :is([role="tab"], [role="tabpanel"], .organization-views > button):focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.organization-management [role="tabpanel"]:not([hidden]) { min-inline-size: 0; }
+.organization-management .organization-hierarchy > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .3rem .6rem; }
+.organization-management .organization-hierarchy > li > small { grid-column: 1 / -1; color: var(--muted); overflow-wrap: anywhere; }
+.organization-management .organization-hierarchy > li > button { white-space: normal; }
+.organization-management .organization-hierarchy-note { color: var(--muted); font-size: .9rem; }
+@media (max-width: 520px) {
+  .organization-management .organization-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); inline-size: 100%; }
+  .organization-management .organization-tabs button, .organization-management .organization-views > button { min-block-size: 44px; }
+  .organization-management .organization-hierarchy > li { grid-template-columns: minmax(0, 1fr); }
+}

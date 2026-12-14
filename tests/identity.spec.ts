@@ -315,6 +315,13 @@ test('organization management uses admitted company records and named commands @
   let unit = { ...managementUnit };
   let watchedLookupLocale = '';
   let expectedLanguage = 'en';
+  const reads: string[] = [];
+  const otherEmployee = { ...managementEmployee, id: 9, employeeNumber: 'E-9', firstNameLt: 'Other' };
+  let otherPending = false;
+  let otherSettled = false;
+  let releaseOther!: () => void;
+  const delayedOther = new Promise<void>(resolve => { releaseOther = resolve; });
+  let pageHistory = false;
   await page.route(/\/hyflo\/api\/v1\/(?:me\/permissions|organization\/|platform\/positions)/, async route => {
     const request = route.request();
     const url = new URL(request.url());
@@ -354,6 +361,7 @@ test('organization management uses admitted company records and named commands @
         return route.fulfill({ json: position });
       }
     }
+    reads.push(path);
     if (path === '/me/permissions') return route.fulfill({ json: { companyId: 1, permissionCodes: ['organization.read', 'organization.manage'] } });
     if (path === '/organization/units/1') return route.fulfill({ json: managementCompany });
     if (path === '/organization/units/2') return route.fulfill({ json: unit });
@@ -361,12 +369,32 @@ test('organization management uses admitted company records and named commands @
       const search = url.searchParams.get('search');
       const after = url.searchParams.get('afterId');
       const result = after === '1' ? orgPage([unit]) : search === 'OPS' ? orgPage([unit]) :
-        search === 'unsafe' ? orgPage([{ ...unit, id: 9007199254740992 }]) : orgPage([managementCompany], 1);
+        search === 'unsafe' ? orgPage([{ ...unit, id: 9007199254740992 }]) :
+        search === 'hierarchy' ? orgPage([
+          { ...unit, id: 11, code: 'ORPHAN', parentId: 99 },
+          { ...unit, id: 12, code: 'CYCLE-A', parentId: 13 },
+          { ...unit, id: 13, code: 'CYCLE-B', parentId: 12 },
+          { ...unit, id: 14, code: 'SELF', parentId: 14 },
+          { ...unit, id: 15, code: 'CHILD', parentId: 16 },
+          { ...unit, id: 16, code: 'PARENT', parentId: 1 },
+        ]) : orgPage([managementCompany], 1);
       return route.fulfill({ json: result });
     }
-    if (path.endsWith('/assignments')) return route.fulfill({ json: orgPage(assignments) });
+    if (path === '/organization/employees/9/assignments') {
+      otherPending = true;
+      await delayedOther;
+      await route.fulfill({ json: orgPage([{ ...managementAssignment, id: 90, employeeId: 9 }]) }).catch(() => undefined);
+      otherSettled = true;
+      return;
+    }
+    if (path.endsWith('/assignments')) {
+      if (pageHistory && assignments.length > 1) return route.fulfill({ json: url.searchParams.get('afterId') === '5'
+        ? orgPage([assignments[1]]) : orgPage([assignments[0]], 5) });
+      return route.fulfill({ json: orgPage(assignments) });
+    }
     if (path === '/organization/employees/4') return route.fulfill({ json: employee });
-    if (path === '/organization/employees') return route.fulfill({ json: orgPage([employee]) });
+    if (path === '/organization/employees/9') return route.fulfill({ json: otherEmployee });
+    if (path === '/organization/employees') return route.fulfill({ json: orgPage([employee, otherEmployee]) });
     if (path === '/platform/positions/3') return route.fulfill({ json: position });
     if (path.endsWith('/positions')) return route.fulfill({ json: orgPage([position]) });
     watchedLookupLocale = request.headers()['accept-language'];
@@ -386,10 +414,32 @@ test('organization management uses admitted company records and named commands @
   await page.getByRole('button', { name: 'Management', exact: true }).click();
   await page.getByRole('link', { name: 'Organization', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Synthetic company' })).toBeVisible();
+  const primary = page.getByRole('tablist', { name: 'Organization' });
+  await expect(primary.getByRole('tab')).toHaveText(['Organization units', 'Shared positions', 'Employees', 'Assignments']);
+  await expect(primary.getByRole('tab', { name: 'Organization units' })).toHaveAttribute('aria-selected', 'true');
+  await primary.getByRole('tab', { name: 'Organization units' }).focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(primary.getByRole('tab', { name: 'Shared positions' })).toBeFocused();
+  await expect(primary.getByRole('tab', { name: 'Organization units' })).toHaveAttribute('aria-selected', 'true');
+  expect(reads.some(path => path.startsWith('/platform/positions') || path.startsWith('/organization/employees'))).toBe(false);
+  await page.keyboard.press('Enter');
+  await expect(primary.getByRole('tab', { name: 'Shared positions' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('button', { name: 'ENG — Engineer' })).toBeVisible();
+  await primary.getByRole('tab', { name: 'Organization units' }).click();
   await page.getByRole('button', { name: 'Next page' }).click();
   await page.getByRole('button', { name: 'OPS — Operations' }).click();
   await expect(page.getByRole('heading', { name: 'OPS — Operations' })).toBeVisible();
   const search = page.getByRole('textbox', { name: 'Search' });
+  await search.fill('hierarchy');
+  await search.press('Enter');
+  const hierarchy = page.getByRole('list', { name: 'Organization units' });
+  await expect(hierarchy.getByRole('button')).toHaveText([
+    'PARENT — Operations', 'CHILD — Operations', 'ORPHAN — Operations',
+    'CYCLE-A — Operations', 'CYCLE-B — Operations', 'SELF — Operations',
+  ]);
+  await expect(hierarchy.getByText(/Parent chain incomplete/)).toHaveCount(1);
+  await expect(hierarchy.getByText(/Parent chain contains a cycle/)).toHaveCount(3);
+  await expect(hierarchy.getByText(/#99/)).toBeVisible();
   await search.fill('unsafe');
   await search.press('Enter');
   await expect(page.getByRole('alert').getByText('Workspace data could not be loaded.')).toBeVisible();
@@ -409,7 +459,7 @@ test('organization management uses admitted company records and named commands @
   await submitManagement(page, 'Create');
   await expect(page.getByRole('heading', { name: 'OPS — Field operations' })).toBeVisible();
 
-  await page.getByRole('button', { name: 'Employees', exact: true }).click();
+  await page.getByRole('tab', { name: 'Employees', exact: true }).click();
   await page.getByRole('button', { name: 'Create', exact: true }).click();
   await page.getByLabel('Employee number').fill('E-1');
   await page.getByLabel('Latin given name').fill('Fixture');
@@ -424,18 +474,45 @@ test('organization management uses admitted company records and named commands @
   await page.getByLabel('Latin given name').fill('Updated');
   await submitManagement(page, 'Amend');
   await expect(page.getByRole('heading', { name: 'E-1 — Updated Employee' })).toBeVisible();
+  await expect(page.getByText(/#5 · ACTIVE/)).toBeVisible();
+  const beforeAssignments = reads.filter(path => path.endsWith('/assignments')).length;
+  await primary.getByRole('tab', { name: 'Assignments' }).click();
+  const assignmentPanel = page.getByRole('tabpanel', { name: 'Assignments' });
+  await expect(assignmentPanel.getByRole('button', { name: 'E-9 — Other Employee' })).toBeVisible();
+  await expect(assignmentPanel.getByRole('heading', { name: 'Assignment history' })).toHaveCount(0);
+  expect(reads.filter(path => path.endsWith('/assignments')).length).toBe(beforeAssignments);
+  await assignmentPanel.getByRole('button', { name: 'E-9 — Other Employee' }).click();
+  await expect.poll(() => otherPending).toBe(true);
+  await assignmentPanel.getByRole('button', { name: 'E-1 — Updated Employee' }).click();
+  await expect(assignmentPanel.getByText(/#5 · ACTIVE/)).toBeVisible();
+  releaseOther();
+  await expect.poll(() => otherSettled).toBe(true);
+  await expect(assignmentPanel.getByText(/#90 · ACTIVE/)).toHaveCount(0);
+  await expect(assignmentPanel.getByText(/#5 · ACTIVE/)).toContainText(managementDate);
+  await primary.getByRole('tab', { name: 'Employees' }).click();
+  await page.getByRole('button', { name: 'E-1 — Updated Employee' }).click();
+  await page.getByRole('button', { name: 'View assignments' }).click();
+  await expect(primary.getByRole('tab', { name: 'Assignments' })).toHaveAttribute('aria-selected', 'true');
+  await expect(assignmentPanel.getByRole('heading', { name: 'E-1 — Updated Employee' })).toBeVisible();
+  await expect(assignmentPanel.getByRole('button', { name: 'Create', exact: true })).toHaveCount(0);
+  await expect(assignmentPanel.getByRole('button', { name: 'Amend', exact: true })).toHaveCount(0);
+  pageHistory = true;
   await page.getByRole('button', { name: 'Transfer assignment' }).click();
   await page.getByLabel('Organization unit', { exact: true }).selectOption('1');
   await page.getByLabel('Position', { exact: true }).selectOption('3');
   await page.getByLabel('Assignment type').selectOption('7');
   await submitManagement(page, 'Transfer assignment');
   await expect(page.getByText(/#5 · ENDED/)).toBeVisible();
+  await assignmentPanel.getByRole('button', { name: 'Next page' }).click();
+  await expect(assignmentPanel.getByText(/#6 · ACTIVE/)).toContainText(assignments[1].validFrom);
+  await primary.getByRole('tab', { name: 'Employees' }).click();
+  await page.getByRole('button', { name: 'E-1 — Updated Employee' }).click();
   await page.getByRole('button', { name: 'Terminate employment' }).click();
   await page.getByRole('form', { name: 'Terminate employment' }).getByRole('checkbox').check();
   await submitManagement(page, 'Terminate employment');
   await expect(page.getByRole('definition').getByText('TERMINATED')).toBeVisible();
 
-  await page.getByRole('button', { name: 'Shared positions' }).click();
+  await page.getByRole('tab', { name: 'Shared positions' }).click();
   await page.getByRole('button', { name: 'Create', exact: true }).click();
   await page.getByLabel('Code', { exact: true }).fill('ENG');
   await page.getByLabel('English title').fill('Engineer');
@@ -456,6 +533,13 @@ test('organization management uses admitted company records and named commands @
   await page.getByRole('button', { name: 'Créer', exact: true }).click();
   await expect(page.getByRole('combobox', { name: 'Niveau du poste' })).toBeVisible();
   await expect.poll(() => watchedLookupLocale).toBe('fr');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByRole('tab', { name: 'Affectations', exact: true })).toBeVisible();
+  expectedLanguage = 'ar';
+  await page.getByRole('combobox', { name: 'Langue', exact: true }).selectOption('ar');
+  await expect(page.getByRole('tab', { name: 'التعيينات', exact: true })).toBeVisible();
+  await expect(page.getByRole('form', { name: 'إنشاء', exact: true })).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => document.dir === 'rtl' && document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   expect(writes.map(({ path, method }) => method + ' ' + path)).toEqual([
     'PUT /organization/units/2', 'POST /organization/units', 'POST /organization/employees',
     'PUT /organization/employees/4', 'POST /organization/employees/4/assignments/transfer',
@@ -472,6 +556,7 @@ test('organization admission and appointments clear protected state and never re
   let latestCompany = '';
   let platformStatus = 403;
   let directoryRead = 0;
+  let assignmentDenied = false;
   const commands: string[] = [];
   let releaseForeign!: () => void;
   const foreign = new Promise<void>(resolve => { releaseForeign = resolve; });
@@ -492,6 +577,10 @@ test('organization admission and appointments clear protected state and never re
     if (path.startsWith('/organization/')) {
       expect(company).toBe('1');
       directoryRead++;
+      if (path === '/organization/employees') return route.fulfill({ json: orgPage([managementEmployee]) });
+      if (path === '/organization/employees/4') return route.fulfill({ json: managementEmployee });
+      if (path === '/organization/employees/4/assignments') return assignmentDenied
+        ? route.fulfill({ status: 403 }) : route.fulfill({ json: orgPage([]) });
       return route.fulfill({ json: path === '/organization/units/1' ? managementCompany : orgPage([managementUnit]) });
     }
     if (path === '/identity/users') {
@@ -541,6 +630,19 @@ test('organization admission and appointments clear protected state and never re
   await expect(page).toHaveURL(/\/management$/);
   await expect(page.getByRole('button', { name: 'OPS — Operations' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Create', exact: true })).toHaveCount(0);
+  await page.getByRole('tab', { name: 'Assignments' }).click();
+  await page.getByRole('button', { name: 'E-1 — Fixture Employee' }).click();
+  await expect(page.getByRole('heading', { name: 'Assignment history' })).toBeVisible();
+  await expect(page.getByText('No records on this page.', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Transfer assignment' })).toHaveCount(0);
+  assignmentDenied = true;
+  await page.getByRole('button', { name: 'Refresh access and records' }).click();
+  await page.getByRole('button', { name: 'E-1 — Fixture Employee' }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'This data is unavailable to your account.' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'E-1 — Fixture Employee' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Assignment history' })).toHaveCount(0);
+  await page.getByRole('tab', { name: 'Organization units' }).click();
+  await expect(page.getByRole('button', { name: 'OPS — Operations' })).toBeVisible();
   const companyId = page.getByLabel('Company ID');
   await companyId.fill('7');
   await page.getByRole('button', { name: 'Open company' }).click();
@@ -552,6 +654,10 @@ test('organization admission and appointments clear protected state and never re
   await expect(page.getByRole('button', { name: 'OPS — Operations' })).toHaveCount(0);
 
   await page.getByRole('button', { name: 'First manager appointments' }).click();
+  for (const name of ['First organization manager', 'First shared position manager', 'First shared party manager',
+    'First facility manager', 'First network manager', 'First equipment manager']) {
+    await expect(page.getByRole('button', { name, exact: true })).toBeVisible();
+  }
   await expect(page.getByRole('option', { name: 'service.account' })).toHaveCount(0);
   const appointmentForm = page.getByRole('form', { name: 'First manager appointments' });
   await appointmentForm.getByLabel('Named account').selectOption('10');
@@ -569,7 +675,7 @@ test('organization admission and appointments clear protected state and never re
   await submitManagement(page, 'First manager appointments');
   await expect(page.getByText('Server confirmed the action. POS_ROLE · #72')).toBeVisible();
 
-  await page.getByRole('button', { name: 'Shared positions' }).click();
+  await page.getByRole('tab', { name: 'Shared positions' }).click();
   for (const [status, message] of [
     [403, 'This data is unavailable to your account.'],
     [401, /The server rejected the session/],
