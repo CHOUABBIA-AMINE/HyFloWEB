@@ -1039,6 +1039,8 @@ test('Identity company admission, credentials, employee links and scoped grants 
   }
   expect(writes).toHaveLength(11);
   expect(reads).toBeGreaterThan(11);
+  // The final revoke remounts Admission; its authorized catalog read must settle before the denial baseline.
+  await expect(status.locator('option[value=ACTIVE]')).toHaveText('Enabled account');
   catalogAllowed = false;
   const previousCatalogReads = catalogReads;
   await click('Refresh access and records');
@@ -1065,6 +1067,8 @@ test('Identity company admission, credentials, employee links and scoped grants 
   await expect(root.locator('form input[name=username]')).toHaveCount(0);
   await page.getByRole('combobox', { name: 'Langue', exact: true }).selectOption('en');
   await expect(root.getByRole('button', { name: '#11 · worker', exact: true })).toBeVisible();
+  // A locale change also remounts Admission. Wait for the fresh authorized catalog before counting denied reads.
+  await expect(status.locator('option[value=ACTIVE]')).toHaveText('Enabled account');
   const beforePermissionFailure = { reads, catalogReads };
   permissionMode = 'mismatch';
   await click('Refresh access and records');
