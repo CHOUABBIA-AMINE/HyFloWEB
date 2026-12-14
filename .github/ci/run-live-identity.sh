@@ -52,7 +52,7 @@ cleanup() {
     wait "$api_pid" 2>/dev/null || true
   fi
   if [[ -n $mysql_id ]]; then docker rm -fv "$mysql_id" >/dev/null 2>&1 || true; fi
-  rm -f -- "$scratch_dir/api.log" "$scratch_dir/revocation.request" "$scratch_dir/revocation.done" "$scratch_dir/gis-revocation.request" "$scratch_dir/gis-revocation.done" \
+  rm -f -- "$scratch_dir/wrapper.err" "$scratch_dir/api.log" "$scratch_dir/revocation.request" "$scratch_dir/revocation.done" "$scratch_dir/gis-revocation.request" "$scratch_dir/gis-revocation.done" \
     "$scratch_dir/p104-revocation.request" "$scratch_dir/p104-revocation.done" \
     "$scratch_dir/p105-revocation.request" "$scratch_dir/p105-revocation.done" \
     "$scratch_dir/p10603-revocation.request" "$scratch_dir/p10603-revocation.done"
@@ -75,8 +75,30 @@ if [[ ${GITHUB_ACTIONS:-} == true ]]; then
 fi
 
 
+# Only the wrapper download may retry. Never repeat packaging or browser checks.
+prepare_maven() {
+  local attempt status
+  for attempt in 1 2 3; do
+    if bash ./mvnw --version 2>"$scratch_dir/wrapper.err"; then
+      return 0
+    else
+      status=$?
+    fi
+    cat "$scratch_dir/wrapper.err" >&2
+    if (( attempt == 3 )) || ! grep -Eq '^(wget|curl): Failed to fetch https://repo[.]maven[.]apache[.]org/' "$scratch_dir/wrapper.err"; then
+      return "$status"
+    fi
+    echo "Maven distribution download failed. Retrying after $((attempt * 3))s." >&2
+    sleep "$((attempt * 3))"
+  done
+}
+
 # Build the pinned executable while the container pulls and initializes.
-(cd "$api_checkout" && bash ./mvnw --batch-mode --no-transfer-progress -DskipTests package) &
+(
+  cd "$api_checkout"
+  prepare_maven
+  bash ./mvnw --batch-mode --no-transfer-progress -DskipTests package
+) &
 compile_pid=$!
 if [[ ${GITHUB_ACTIONS:-} == true ]]; then
   npx --no-install playwright install --with-deps chromium &

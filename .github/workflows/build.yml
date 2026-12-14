@@ -97,6 +97,11 @@ jobs:
           java-version: '25'
           cache: maven
           cache-dependency-path: .hyflo-r02-api/pom.xml
+      - name: Cache pinned Maven wrapper distribution
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/wrapper/dists
+          key: hyflo-mvnw-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.hyflo-r02-api/mvnw', '.hyflo-r02-api/.mvn/wrapper/maven-wrapper.properties') }}
       - run: npm ci
       - name: Run isolated live browser checks
         env:
