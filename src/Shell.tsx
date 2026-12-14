@@ -73,7 +73,9 @@ export function Shell({ language, onLanguage, onSignOut, demoMode, readScopes, r
   const [collapsed, setCollapsed] = useState(false);
   const [navigationOpen, setNavigationOpen] = useState(false);
   const [menu, setMenu] = useState<{ routeKey: string; id?: string }>();
-  const expanded = menu?.routeKey === location.key ? menu.id : activeGroup(location.pathname);
+  const expanded = menu?.routeKey === location.key ? menu.id : activeGroup(location.pathname, demoMode);
+  // Returning via browser history must not restore a previously closed disclosure.
+  useLayoutEffect(() => { setMenu(undefined); }, [location.key]);
 
   const toggleGroup = (id: string) => {
     if (!mobile && collapsed) {

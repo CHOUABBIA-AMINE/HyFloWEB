@@ -828,3 +828,52 @@ tbody th { font-weight: 600; }
   .asset-groups .record-fields div, .physical-facts .record-fields div, .segment-body .record-fields div { grid-template-columns: 1fr; gap: .1rem; }
   .asset-groups .record-fields dd, .physical-facts .record-fields dd, .segment-body .record-fields dd { text-align: start; }
 }
+
+/* Management uses the same surfaces for each domain's native registers and commands. */
+.navigation [data-group="management"] .nav-children .nav-item {
+  gap: .5rem; line-height: 1.35; padding-inline: .5rem; overflow-wrap: anywhere;
+}
+.navigation [data-group="management"] .nav-icon { flex-shrink: 0; }
+.management-page { padding: clamp(.85rem, 2.5vw, 2rem); overflow-wrap: anywhere; }
+.management-page .management-header {
+  display: flex; align-items: center; justify-content: space-between; gap: 1rem;
+  margin-block: 0 1.25rem; padding-block-end: 1rem; border-block-end: 1px solid var(--border);
+}
+.management-header > div > span { color: var(--accent); font-size: .82rem; font-weight: 700; }
+.management-header h1 { font-size: clamp(1.5rem, 3vw, 2.1rem); line-height: 1.2; margin: .2rem 0; }
+.management-header p { max-inline-size: 76ch; margin: .45rem 0 0; color: var(--muted); }
+.management-header > button { flex: none; }
+.management-page :is(.org-actions, .org-fields, .org-values, .org-records li) > *,
+.management-page :is(fieldset, label, select, input) { min-inline-size: 0; max-inline-size: 100%; }
+.management-page :is(input:not([type=checkbox],[type=radio]), select, textarea) {
+  padding: .45rem .6rem; border: 1px solid #90aaa4; border-radius: .4rem; background: white; color: var(--ink);
+}
+.management-page :is(input[type=checkbox], input[type=radio]) { accent-color: var(--accent); }
+.management-page button {
+  border: 1px solid #bdd1cc; border-radius: .45rem; padding: .42rem .8rem;
+  font-size: .9rem; font-weight: 600; line-height: 1.35; color: var(--accent-dark); background: white;
+}
+.management-page button:enabled:hover { border-color: var(--accent); background: #e8f5ef; color: var(--accent-dark); }
+.management-page button:disabled { cursor: default; opacity: .58; }
+.management-page :is(button[aria-pressed="true"], .org-command button[type=submit]) {
+  background: var(--accent-dark); color: white; border-color: var(--accent-dark); text-decoration: none;
+}
+.management-page :is(nav.org-actions, form.org-actions) { padding-block: .35rem; }
+.management-page :is(.org-records:not(:empty), .org-command, .org-detail) {
+  background: var(--panel); border: 1px solid var(--border); border-radius: .75rem;
+  box-shadow: 0 2px 5px #103d3310; padding: clamp(.75rem, 1.5vw, 1.2rem);
+}
+.management-page .org-records:not(:empty) { padding-block: .2rem; }
+.management-page .org-records > li { padding-block: .72rem; border-block-end: 1px solid var(--border); }
+.management-page .org-records > li:last-child { border: none; }
+.management-page .org-records > li > button:first-child { text-align: start; }
+.management-page .org-values dt { color: var(--muted); font-size: .85rem; }
+.management-page .org-values dd { margin-block-start: .18rem; }
+.management-page .org-command { border-inline-start: .25rem solid var(--accent); }
+.management-page [role=alert] { color: #8a3021; background: #fff2ec; padding: .7rem 1rem; border-radius: .4rem; }
+@media (max-width: 760px) {
+  .management-page .management-header { flex-direction: column; align-items: start; gap: .65rem; }
+  .management-page :is(.org-fields, .org-values) { grid-template-columns: minmax(0, 1fr); }
+  .management-page form.org-actions > label { inline-size: 100%; }
+  .management-page .org-actions button { min-block-size: 44px; }
+}

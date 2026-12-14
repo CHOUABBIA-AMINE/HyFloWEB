@@ -1,5 +1,6 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { Link, useOutletContext } from 'react-router';
+import { ManagementCommand, ManagementDetail, ManagementPage, ManagementRegister } from './ManagementLayout';
+import { useOutletContext } from 'react-router';
 import type { Message, Translate } from './i18n';
 import { IdentityApiError } from './identityApi';
 import type { WorkspaceContext } from './Shell';
@@ -47,18 +48,15 @@ export function FacilityManagement() {
   const stop = useCallback((note: Message) => setFailure(note), []);
   useLayoutEffect(() => { setFailure(undefined); }, [read, profile]);
   const actor = useScopedRead(read, 'facility-profile:' + revision, '/me/profile', profileDecode);
-  return <section className="org-management facility-management">
-    <Link to="/management">{t('management')}</Link>
-    <h1>{t('facFacilities')}</h1>
-    <p>{t('facHint')}</p>
-    <button onClick={() => { setFailure(undefined); refresh(v => v + 1); }}>{t('orgRefresh')}</button>
+  return <ManagementPage area={t('management')} title={t('facFacilities')} className="facility-management" hint={t('facHint')}
+    actions={<button onClick={() => { setFailure(undefined); refresh(v => v + 1); }}>{t('orgRefresh')}</button>}>
     {failure || actor.failure ? <p role="alert">{t((failure || actor.failure)!)}</p>
       : actor.value && read ? actor.value.userTypeCode === 'HUMAN'
         ? <Admission key={actor.value.userId + ':' + actor.value.companyId + ':' + language + ':' + revision}
           {...{ read, t, language, stop }} send={commandWorkspace} company={actor.value.companyId} />
         : <p role="alert">{t('orgHumanOnly')}</p>
       : actor.loading ? <p role="status">{t('workspaceReadLoading')}</p> : <p>{t('workspaceReadDenied')}</p>}
-  </section>;
+  </ManagementPage>;
 }
 
 function Admission({ company, ...props }: Omit<Scope, 'company' | 'writable'> & { company: number }) {
@@ -107,10 +105,10 @@ function Directory(scope: Scope) {
     {list ? <>
       {writable && <button onClick={() => setEdit({ action: 'create' })}>{t('orgCreate')}</button>}
       {form}
-      <ul className="org-records">{list.items.map(item => <li key={item.facilityId}>
+      <ManagementRegister>{list.items.map(item => <li key={item.facilityId}>
         <button onClick={() => navigate(item.facilityId)}>{item.code} · {item.name}</button>
         <span>{display(item.facilityType)} · {display(item.assetStatus)}</span>
-      </li>)}</ul>
+      </li>)}</ManagementRegister>
       {!list.items.length && <p>{t('orgEmpty')}</p>}
       <Pager {...{ after, move, t }} next={list.nextAfterId} />
     </> : <p role="status">{t('workspaceReadLoading')}</p>}
@@ -121,7 +119,7 @@ function Directory(scope: Scope) {
     {row ? <>
       {saved && <p role="status">{t('orgSaved')}</p>}
       {ack && !saved && <p role="alert">{t('orgCommandUnknown')}</p>}
-      <article className="org-detail">
+      <ManagementDetail as="article">
         <h2>{row.code} · {row.name}</h2>
         <dl className="org-values">
           {([
@@ -141,7 +139,7 @@ function Directory(scope: Scope) {
         </dl>
         {writable && <div className="org-actions">{(['profile', 'ownership', 'status', 'parent', 'lifecycle', 'location'] as const).map(action =>
           <button key={action} onClick={() => { open(undefined); setAck(undefined); setConflict(false); setEdit({ action }); }}>{t(labels[action])}</button>)}</div>}
-      </article>
+      </ManagementDetail>
       {!section && form}
       <div className="org-actions">{(['products', 'parties'] as const).map(tab =>
         <button key={tab} aria-pressed={section === tab} onClick={() => { navigate(selected, tab); }}>{t(tab === 'products' ? 'mapProducts' : 'partyParties')}</button>)}</div>
@@ -163,10 +161,10 @@ function Children({ scope, section, selected, after, move, edit, form }: {
   return <section aria-label={t(section === 'products' ? 'mapProducts' : 'partyParties')}>
     {writable && <button onClick={() => edit({ action })}>{t(labels[action])}</button>}
     {form}
-    <ul className="org-records">{result.items.map(item => <li key={item.associationId}>
+    <ManagementRegister>{result.items.map(item => <li key={item.associationId}>
       <span>{'product' in item ? display(item.product) : display(item.party) + ' · ' + display(item.partyRole)}</span>
       {writable && <button onClick={() => edit({ action: 'product' in item ? 'unlink-product' : 'unlink-party', association: item })}>{t('facUnlink')}</button>}
-    </li>)}</ul>
+    </li>)}</ManagementRegister>
     {!result.items.length && <p>{t('orgEmpty')}</p>}
     <Pager {...{ after, move, t }} next={result.nextAfterId} />
   </section>;
@@ -257,7 +255,7 @@ function Editor({ scope, edit, row, close, done, stale }: {
   const choice = (catalog: api.Catalog | 'facilities', name: string, label: Message, initial?: Option, optional = false, exclude?: string) =>
     <Choice {...{ scope, catalog, name, label, initial, optional, exclude }} />;
   const profile = action === 'create' || action === 'profile';
-  return <form className="org-command" aria-label={t(labels[action])} onSubmit={submit} autoComplete="off">
+  return <ManagementCommand aria-label={t(labels[action])} onSubmit={submit} autoComplete="off">
     <fieldset disabled={busy} className="org-fields">
       <legend>{t(labels[action])}{association && ' #' + association.associationId}</legend>
       {action === 'create' && field('code', 'orgCode', null, true, 64)}
@@ -312,5 +310,5 @@ function Editor({ scope, edit, row, close, done, stale }: {
         <button type="button" onClick={close}>{t('orgCancel')}</button></div>
     </fieldset>
     {error && <p role="alert">{t(error)}</p>}
-  </form>;
+  </ManagementCommand>;
 }

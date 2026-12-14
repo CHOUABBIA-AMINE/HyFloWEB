@@ -1,5 +1,6 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { Link, useOutletContext } from 'react-router';
+import { ManagementCommand, ManagementDetail, ManagementPage, ManagementRegister } from './ManagementLayout';
+import { useOutletContext } from 'react-router';
 import type { Message, Translate } from './i18n';
 import { IdentityApiError } from './identityApi';
 import type { WorkspaceContext } from './Shell';
@@ -33,14 +34,13 @@ export function EquipmentManagement() {
   const [failure, stop] = useState<Message>();
   const actor = useScopedRead(read, 'equipment-profile:' + revision, '/me/profile', profileDecode);
   useLayoutEffect(() => { stop(undefined); }, [read, profile]);
-  return <section className="org-management equipment-management">
-    <Link to="/management">{t('management')}</Link><h1>{t('eqTitle')}</h1><p>{t('eqHint')}</p>
-    <button onClick={() => { stop(undefined); refresh(v => v + 1); }}>{t('orgRefresh')}</button>
+  return <ManagementPage area={t('management')} title={t('eqTitle')} className="equipment-management" hint={t('eqHint')}
+    actions={<button onClick={() => { stop(undefined); refresh(v => v + 1); }}>{t('orgRefresh')}</button>}>
     {failure || actor.failure ? <p role="alert">{t((failure || actor.failure)!)}</p> : actor.value && read ?
       actor.value.userTypeCode === 'HUMAN' ? <Admission key={actor.value.userId + ':' + actor.value.companyId + ':' + language + ':' + revision}
         {...{ read, t, language, stop }} send={commandWorkspace} company={actor.value.companyId} /> : <p role="alert">{t('orgHumanOnly')}</p>
       : <p role="status">{t(actor.loading ? 'workspaceReadLoading' : 'workspaceReadDenied')}</p>}
-  </section>;
+  </ManagementPage>;
 }
 function Admission({ company, ...props }: Omit<Scope, 'company' | 'writable'> & { company: number }) {
   const decode = useCallback((raw: unknown) => companyPermissions(raw, company), [company]);
@@ -80,9 +80,9 @@ function Directory(scope: Scope) {
       <label>{t('orgSearch')}<input name="search" defaultValue={search} maxLength={160} /></label><button>{t('orgSearch')}</button>
     </form>
     {list.value ? <>{writable && <button data-action="create" onClick={() => start({ action: 'create' })}>{t('orgCreate')}</button>}{form}
-      <ul className="org-records">{list.value.items.map(item => <li key={item.equipmentId} data-record={item.equipmentId}>
+      <ManagementRegister>{list.value.items.map(item => <li key={item.equipmentId} data-record={item.equipmentId}>
         <button onClick={() => navigate(item.equipmentId)}>{item.code} · {item.name}</button>
-        <span>{display(item.equipmentType, item.equipmentTypeId, t)} · {display(item.assetStatus, item.assetStatusId, t)}</span></li>)}</ul>
+        <span>{display(item.equipmentType, item.equipmentTypeId, t)} · {display(item.assetStatus, item.assetStatusId, t)}</span></li>)}</ManagementRegister>
       {!list.value.items.length && <p>{t('orgEmpty')}</p>}<Pager {...{ after, t }} move={turnPage} next={list.value.nextAfterId} />
     </> : <p role="status">{t('workspaceReadLoading')}</p>}
   </>;
@@ -91,7 +91,7 @@ function Directory(scope: Scope) {
     {conflict && <p role="alert">{t('facConflict')}</p>}
     {row ? <>
       {saved && BigInt(row.version) >= BigInt(saved.version) && <p role="status">{t('orgSaved')}</p>}
-      <article className="org-detail"><h2>{row.code} · {row.name}</h2>
+      <ManagementDetail as="article"><h2>{row.code} · {row.name}</h2>
         <Values t={t} values={[
           ['orgId', row.equipmentId], ['facVersion', row.version], ['eqType', display(row.equipmentType, row.equipmentTypeId, t)],
           ['eqModel', display(row.equipmentModel, row.equipmentModelId, t)], ['eqManufacturer', display(row.manufacturer, row.manufacturerPartyId, t)],
@@ -101,7 +101,7 @@ function Directory(scope: Scope) {
         ]} />
         {writable && <div className="org-actions">{(['profile','ownership','status','lifecycle'] as const).map(action =>
           <button key={action} data-action={action} onClick={() => { open(undefined); start({ action }); }}>{t(labels[action])}</button>)}</div>}
-      </article>
+      </ManagementDetail>
       {!section && form}
       <div className="org-actions">{(['installations','attributes'] as const).map(tab =>
         <button key={tab} data-section={tab} aria-pressed={tab === section} onClick={() => navigate(selected, tab)}>{t(tab === 'installations' ? 'eqInstallations' : 'eqAttributes')}</button>)}</div>
@@ -120,7 +120,7 @@ function History({ scope, section, row, after, move, start, form }: {
   const action = section === 'installations' ? 'install' : 'attribute';
   return <section aria-label={t(section === 'installations' ? 'eqInstallations' : 'eqAttributes')}>
     {writable && <button data-action={action} onClick={() => start({ action })}>{t(labels[action])}</button>}{form}
-    <ul className="org-records eq-history">{result.value.items.map(child => <li key={api.childKey(child)} data-record={api.childKey(child)}>
+    <ManagementRegister className="eq-history">{result.value.items.map(child => <li key={api.childKey(child)} data-record={api.childKey(child)}>
       <strong>#{api.childKey(child)}</strong>
       {'installationId' in child ? <>
         <Values t={t} values={[
@@ -147,7 +147,7 @@ function History({ scope, section, row, after, move, start, form }: {
           <button data-action="end" onClick={() => start({ action: 'end', child })}>{t(labels.end)}</button>
         </div>}
       </>}
-    </li>)}</ul>
+    </li>)}</ManagementRegister>
     {!result.value.items.length && <p>{t('orgEmpty')}</p>}<Pager {...{ after, move, t }} next={result.value.nextAfterId} />
   </section>;
 }
@@ -257,7 +257,7 @@ function Editor({ scope, edit, row, close, done, stale }: { scope: Scope; edit: 
   const def = action === 'attribute' ? choices.definition : child && 'valueId' in child ? child : undefined;
   const defId = def && ('id' in def ? def.id : def.equipmentAttributeDefinitionId);
   const valueType = def?.valueType;
-  return <form className="org-command" aria-label={t(labels[action])} onSubmit={submit} autoComplete="off">
+  return <ManagementCommand aria-label={t(labels[action])} onSubmit={submit} autoComplete="off">
     <fieldset className="org-fields" disabled={busy}><legend>{t(labels[action])}{child && ' #' + api.childKey(child)}</legend>
       {action === 'create' && <>
         {field('code','orgCode',null,true,64)}
@@ -309,5 +309,5 @@ function Editor({ scope, edit, row, close, done, stale }: { scope: Scope; edit: 
         (action === 'attribute' || action === 'supersede') && valueType === 'NUMERIC' && !choices.unit}>{t('orgSubmit')}</button>
         <button type="button" onClick={close}>{t('orgCancel')}</button></div>
     </fieldset>{error && <p role="alert">{t(error)}</p>}
-  </form>;
+  </ManagementCommand>;
 }

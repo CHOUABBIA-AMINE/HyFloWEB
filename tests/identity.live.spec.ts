@@ -1263,7 +1263,7 @@ test('pinned API supports the authorized Organization and position management jo
     return response;
   }
   async function manager(target: Page, name: string) {
-    await target.goto('/management');
+    await target.goto('/overview');
     await target.getByLabel('Username').fill(name);
     try {
       await target.getByLabel('Password', { exact: true }).fill(password!);
@@ -1271,7 +1271,22 @@ test('pinned API supports the authorized Organization and position management jo
       throw new Error('Could not enter the synthetic manager credential.');
     }
     await target.getByRole('button', { name: 'Sign in' }).click();
-    await expect(target.getByRole('heading', { name: 'Management' })).toBeVisible();
+    await expect(target).toHaveURL(/\/overview$/);
+    const hiddenReads: string[] = [];
+    const observe = (request: import('@playwright/test').Request) => {
+      const path = new URL(request.url()).pathname;
+      if (/\/v1\/(identity|platform|facilities|equipment|topology)\b/.test(path)) hiddenReads.push(path);
+    };
+    target.on('request', observe);
+    await target.getByRole('button', { name: 'Management', exact: true }).click();
+    const admission = responseFor(target, '/me/permissions', 'GET');
+    await target.getByRole('link', { name: 'Organization', exact: true }).click();
+    await expect(target).toHaveURL(/\/management$/);
+    await expect(target.getByRole('heading', { name: 'Organization', exact: true })).toBeVisible();
+    const response = await admission;
+    if (name === 'p10603-organization') expect(response.status()).toBe(200);
+    target.off('request', observe);
+    expect(hiddenReads).toEqual([]);
   }
   const button = (target: Page, name: string | RegExp) => target.getByRole('button', { name, exact: true });
   const choose = (target: Page, label: string, option: string) => target.getByLabel(label, { exact: true }).selectOption({ label: option });

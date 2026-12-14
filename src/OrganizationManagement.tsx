@@ -3,7 +3,8 @@ import * as equipment from './equipmentManagementApi';
 import * as facility from './facilityManagementApi';
 import { appointmentPath, partyPermission, verifyAppointment } from './partyManagementApi';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { Link, useOutletContext } from 'react-router';
+import { ManagementCommand, ManagementDetail, ManagementPage, ManagementRegister } from './ManagementLayout';
+import { useOutletContext } from 'react-router';
 
 import type { Language, Message, Translate } from './i18n';
 import { IdentityApiError, type ApiCommand } from './identityApi';
@@ -64,21 +65,13 @@ export function OrganizationManagement() {
   const send = useMemo<Send | undefined>(() => commandWorkspace &&
     ((command, signal) => commandWorkspace(command, signal, language)), [commandWorkspace, language]);
   const profile = useScopedRead(readWorkspace, 'organization-profile', '/me/profile', profileDecoder);
-  return <section className="org-management">
-    <h1>{t('management')}</h1>
-    <div className="org-actions">
-      <Link to="/management/identity">{t("idIdentity")}</Link>
-      <Link to="/management/parties">{t('partyParties')}</Link>
-      <Link to="/management/network">{t('netTitle')}</Link>
-      <Link to="/management/facilities">{t('facFacilities')}</Link>
-      <Link to="/management/equipment">{t('eqTitle')}</Link>
-    </div>
+  return <ManagementPage area={t('management')} title={t('managementOrg')}>
     <Status state={profile} t={t} />
     {profile.failure && <button onClick={profile.retry}>{t('retry')}</button>}
     {profile.value && (profile.value.userTypeCode === 'HUMAN' && read && send
       ? <Management key={profile.value.userId} {...{ read, send, t, language }} profile={profile.value} />
       : <p role="alert">{t('orgHumanOnly')}</p>)}
-  </section>;
+  </ManagementPage>;
 }
 
 function Management({ read, send, t, language, profile }: Omit<Scope, 'company'> & { profile: api.Profile; language: Language }) {
@@ -88,6 +81,7 @@ function Management({ read, send, t, language, profile }: Omit<Scope, 'company'>
   const [selection, setSelection] = useState<number>();
   const [blocked, setBlocked] = useState(false);
   const [feedback, setFeedback] = useState<Feedback>();
+  useLayoutEffect(() => { setFeedback(undefined); }, [read]);
   const views: View[] = ['orgUnits', 'orgEmployees', 'orgPositions', 'orgAppointments'];
   function reset() {
     setSelection(undefined);
@@ -105,7 +99,7 @@ function Management({ read, send, t, language, profile }: Omit<Scope, 'company'>
     <nav aria-label={t('management')} className="org-actions">
       {views.map(item => <button key={item} aria-pressed={view === item} onClick={() => { reset(); setView(item); }}>{t(item)}</button>)}
     </nav>
-    {(view === 'orgUnits' || view === 'orgEmployees') && <form className="org-actions" key={company} onSubmit={event => {
+    {(view === 'orgUnits' || view === 'orgEmployees') && <form className="org-actions" key={language + company} onSubmit={event => {
       event.preventDefault();
       const id = Number(new FormData(event.currentTarget).get('companyId'));
       if (!Number.isSafeInteger(id) || id < 1) { setFeedback({ note: 'orgInvalid' }); return; }
@@ -200,15 +194,15 @@ function DirectoryPage({ read, send, t, company, view, writable, blocked, select
   return <>
     <Status state={list} t={t} />
     {list.value && <>
-      {list.value.items.length ? <ul className="org-records">{list.value.items.map(item => <li key={item.id}>
+      {list.value.items.length ? <ManagementRegister>{list.value.items.map(item => <li key={item.id}>
         <button aria-pressed={item.id === id} onClick={() => { setId(item.id); setAction(undefined); }}>{entryLabel(item)}</button>
         <span>{item.statusCode}</span>
-      </li>)}</ul> : <p>{t('orgEmpty')}</p>}
+      </li>)}</ManagementRegister> : <p>{t('orgEmpty')}</p>}
       <Paging data={list} t={t} />
       {mayWrite && <button onClick={() => { setAction('orgCreate'); setId(undefined); }}>{t('orgCreate')}</button>}
     </>}
     <Status state={detail} t={t} />
-    {row && <section className="org-detail">
+    {row && <ManagementDetail>
       <h3>{entryLabel(row)}</h3>
       <RecordDetails row={row} t={t} units={list.value?.items.filter(item => 'parentId' in item)} />
       {'employeeNumber' in row && <History key={row.id} {...{ read, company, t, onDenied }} employeeId={row.id} />}
@@ -220,7 +214,7 @@ function DirectoryPage({ read, send, t, company, view, writable, blocked, select
         </>}
         {view === 'orgPositions' && <button onClick={() => setAction('orgDeactivate')}>{t('orgDeactivate')}</button>}
       </div>}
-    </section>}
+    </ManagementDetail>}
     {action && mayWrite && (action === 'orgCreate' || row) && <RecordCommand key={action + ':' + id}
       {...{ read, send, t, company, view, row, action, refresh, onDenied }} close={() => setAction(undefined)} />}
   </>;
@@ -261,11 +255,11 @@ function History({ read, company, t, employeeId, onDenied }: Pick<Scope, 'read' 
   return <>
     <h4>{t('orgHistory')}</h4>
     <Status state={data} t={t} />
-    {data.value && <><ul className="org-records">{data.value.items.map(row => <li key={row.id}>
+    {data.value && <><ManagementRegister>{data.value.items.map(row => <li key={row.id}>
       <span>#{row.id} · {row.statusCode} · {row.validFrom} → {row.validTo ?? '—'}</span>
       <span>{t('orgUnit')} {label(row.unitId, units.value?.items)} · {t('orgPosition')} {label(row.positionId, positions.value?.items)}
         {' · '}{t('orgAssignmentType')} {label(row.assignmentTypeId, types.value?.items)}</span>
-    </li>)}</ul>
+    </li>)}</ManagementRegister>
     {!data.value.items.length && <p>{t('orgEmpty')}</p>}
     <Paging data={data} t={t} /></>}
   </>;
@@ -472,7 +466,7 @@ function RecordCommand({ read, send, t, company, view, refresh, row, action, clo
     }
   }
 
-  return <form className="org-command" onSubmit={submit} aria-label={t(action)}>
+  return <ManagementCommand onSubmit={submit} aria-label={t(action)}>
     <h4>{t(action)} {row && entryLabel(row)}</h4>
     <fieldset disabled={write.busy} className="org-fields">
       {view === 'orgUnits' && <>
@@ -526,7 +520,7 @@ function RecordCommand({ read, send, t, company, view, refresh, row, action, clo
       </div>
     </fieldset>
     {write.failure && <p role="alert">{t(write.failure)}</p>}
-  </form>;
+  </ManagementCommand>;
 }
 
 function Appointments({ read, send, t, company, profile, refresh, blocked }: Scope & {
@@ -601,7 +595,7 @@ function AppointmentForm({ read, send, t, company, profile, refresh, blocked, pl
     <Status state={users} t={t} />
     <Status state={roles} t={t} />
     <Status state={bundle} t={t} />
-    <form onSubmit={appoint} className="org-command" aria-label={t('orgAppointments')}>
+    <ManagementCommand onSubmit={appoint} aria-label={t('orgAppointments')}>
       <fieldset disabled={write.busy} className="org-fields">
         {fallback ? <label>{t('partyKnown')} <input required type="number" min={1} max={Number.MAX_SAFE_INTEGER}
           onChange={event => {
@@ -630,7 +624,7 @@ function AppointmentForm({ read, send, t, company, profile, refresh, blocked, pl
         </>}
       </fieldset>
       {write.failure && <p role="alert">{t(write.failure)}</p>}
-    </form>
+    </ManagementCommand>
   </>;
 }
 
@@ -700,7 +694,7 @@ function PairAppointmentForm({ contract, read, send, t, company, profile, refres
   return <>
     <Status state={users} t={t} /><Status state={roles} t={t} />
     <Status state={readBundle} t={t} /><Status state={manageBundle} t={t} />
-    <form className="org-command" aria-label={t('orgAppointments')} onSubmit={submit}>
+    <ManagementCommand aria-label={t('orgAppointments')} onSubmit={submit}>
       <fieldset disabled={write.busy || blocked} className="org-fields">
         <label>{t('orgNamedUser')}<select value={user?.id ?? ''} required onChange={event => setUser(candidates.find(row => row.id === Number(event.target.value)))}>
           <option value="" disabled>{t('orgChoose')}</option>
@@ -720,6 +714,6 @@ function PairAppointmentForm({ contract, read, send, t, company, profile, refres
         </>}
       </fieldset>
       {write.failure && <p role="alert">{t(write.failure)}</p>}
-    </form>
+    </ManagementCommand>
   </>;
 }

@@ -1,5 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
-import { Link, useOutletContext } from 'react-router';
+import { ManagementCommand, ManagementDetail, ManagementPage, ManagementRegister } from './ManagementLayout';
+import { useOutletContext } from 'react-router';
 
 import { identityText, type Message, type Translate } from './i18n';
 import { IdentityApiError } from './identityApi';
@@ -41,15 +42,13 @@ function State({ loading, failure, t }: { loading: boolean; failure?: Message; t
 export function IdentityManagement() {
   const { readWorkspace, commandWorkspace, language, t } = useOutletContext<WorkspaceContext>();
   const profile = useScopedRead(readWorkspace, 'identity', '/me/profile', managementProfile);
-  return <section className="org-management identity">
-    <Link to="/management">{t('orgUnits')}</Link>
-    <h1>{t('idIdentity')}</h1>
+  return <ManagementPage area={t('management')} title={t('idIdentity')} className="identity">
     <State {...profile} t={t} />
     {profile.failure && <button onClick={profile.retry}>{t('retry')}</button>}
     {profile.value && readWorkspace && commandWorkspace && (profile.value.userTypeCode === 'HUMAN'
       ? <Admin key={profile.value.userId} {...{ readWorkspace, commandWorkspace, language, t }} own={profile.value.companyId} />
       : <p role="alert">{t('orgHumanOnly')}</p>)}
-  </section>;
+  </ManagementPage>;
 }
 
 function Admin({ own, ...session }: Session & { own: number }) {
@@ -57,6 +56,7 @@ function Admin({ own, ...session }: Session & { own: number }) {
   const [revision, setRevision] = useState(0);
   const [message, setMessage] = useState<Message>();
   const { t, language } = session;
+  useLayoutEffect(() => { setMessage(undefined); }, [language]);
   const label = (key: string) => identityText(language, key);
   const go = useCallback((changes: Partial<Screen>, note?: Message) => {
     setScreen(previous => changes.view ? { company: changes.company ?? previous.company, view: changes.view, target: changes.target, targetNamed: changes.targetNamed } : { ...previous, ...changes });
@@ -74,7 +74,7 @@ function Admin({ own, ...session }: Session & { own: number }) {
         {current.map(view => <option key={view} value={view}>{label(view)}</option>)}
       </select></label>}
     <div className="org-actions">
-      {(required[screen.view] || screen.view === 'groups' || screen.view === 'platformAccounts') && <form className="org-actions" key={screen.company} onSubmit={event => {
+      {(required[screen.view] || screen.view === 'groups' || screen.view === 'platformAccounts') && <form className="org-actions" key={language + screen.company} onSubmit={event => {
         event.preventDefault();
         go({ view: screen.view, company: positiveId(Number(new FormData(event.currentTarget).get('company'))) });
       }}>
@@ -175,7 +175,7 @@ function Records({ w, kind, path, query = {}, context = {}, render, after = 0, c
     {data.value && <>
       {children}
       {!data.value.items.length && <p>{w.t('orgEmpty')}</p>}
-      <ul className="org-records">{data.value.items.map(row => <li key={row.id}>{render(row)}</li>)}</ul>
+      <ManagementRegister>{data.value.items.map(row => <li key={row.id}>{render(row)}</li>)}</ManagementRegister>
       <div className="org-actions">
         {cursor > 0 && <button type="button" onClick={() => move(0)}>{w.t('orgFirst')}</button>}
         {data.value.nextAfterId && <button type="button" onClick={() => move(data.value!.nextAfterId!)}>{w.t('orgNext')}</button>}
@@ -255,7 +255,7 @@ function Detail({ w, kind, id }: { w: Workspace; kind: 'users' | 'groups'; id: n
   if (!detail.value) return <State {...detail} t={w.t} />;
   const row = detail.value;
   if (kind === 'groups') return <Definition w={w} row={row} kind={kind} />;
-  return <section className="org-detail">
+  return <ManagementDetail>
     <h2>{title(row)}</h2><Values w={w} row={row} />
     <AccountActions w={w} id={id} row={row} />
     <div className="org-actions">
@@ -265,7 +265,7 @@ function Detail({ w, kind, id }: { w: Workspace; kind: 'users' | 'groups'; id: n
     </div>
     {w.screen.section === 'association' && w.can('user-employee.read') && <Association w={w} row={row} />}
     {w.screen.section === 'direct' && w.can('user-role-grant.read') && <Grants {...w} id={id} kind="direct" />}
-  </section>;
+  </ManagementDetail>;
 }
 function AccountActions({ w, id, row, targetLabel }: { w: Workspace; id: number; row?: Row; targetLabel?: string }) {
   const company = row ? w.screen.company : undefined;
@@ -304,7 +304,7 @@ function Definition({ w, row, kind }: { w: Workspace; row: Row; kind: 'roles' | 
   const platform = kind === 'platformRoles';
   const { section } = w.screen;
   const target = title(row);
-  return <section className="org-detail">
+  return <ManagementDetail>
     <Values w={w} row={row} />
     <div className="org-actions">
       {kind !== 'roles' && row.enabled && (['rename','retire'] as const).map(op =>
@@ -326,7 +326,7 @@ function Definition({ w, row, kind }: { w: Workspace; row: Row; kind: 'roles' | 
           {platform && row.enabled && <Command w={w} action={{ op: section === 'assigned' ? 'remove' : 'associate',
             target: target + ' · ' + title(item), base: base + '/permissions/' + item.id }} />}
         </>} />}
-  </section>;
+  </ManagementDetail>;
 }
 
 function Grants(w: Workspace & { kind: 'direct' | 'memberships' | 'platformGrants' | 'groupGrants'; id: number; targetLabel?: string }) {
@@ -495,7 +495,7 @@ function Editor({ w, action, close }: { w: Workspace; action: Action; close: () 
       if (!controller.signal.aborted) setBusy(false);
     }
   }
-  return <form aria-label={label(op)} onSubmit={submit} className="org-command" autoComplete="off">
+  return <ManagementCommand aria-label={label(op)} onSubmit={submit} autoComplete="off">
     <h4>{label(op)} · {target}</h4>
     <fieldset disabled={busy} className="org-fields" onChange={event => {
       const field = event.target as HTMLInputElement;
@@ -536,5 +536,5 @@ function Editor({ w, action, close }: { w: Workspace; action: Action; close: () 
       <div className="org-actions"><button disabled={optionalAccess.loading}>{t('orgSubmit')}</button><button type="button" onClick={close}>{t('orgCancel')}</button></div>
     </fieldset>
     {error && <p role="alert">{t(error)}</p>}
-  </form>;
+  </ManagementCommand>;
 }

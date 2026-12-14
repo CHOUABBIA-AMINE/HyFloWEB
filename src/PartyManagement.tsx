@@ -1,5 +1,6 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { Link, useOutletContext } from 'react-router';
+import { ManagementCommand, ManagementDetail, ManagementPage, ManagementRegister } from './ManagementLayout';
+import { useOutletContext } from 'react-router';
 import type { Message, Translate } from './i18n';
 import { IdentityApiError } from './identityApi';
 import type { WorkspaceContext } from './Shell';
@@ -36,16 +37,18 @@ export function PartyManagement() {
   const { readWorkspace, language, t, profile } = useOutletContext<WorkspaceContext>();
   const read = useMemo<Read | undefined>(() => readWorkspace &&
     ((path, signal) => readWorkspace(path, signal, language)), [readWorkspace, language]);
-  const [version, setVersion] = useState(0);
+  const [context, setContext] = useState({ read, version: 0 });
   const [failure, stop] = useState<Message>();
-  return <section className="org-management parties">
-    <Link to="/management">{t('management')}</Link>
-    <h1>{t('partyParties')}</h1>
-    <p>{t('partyHint')}</p>
-    <button onClick={() => { stop(undefined); setVersion(v => v + 1); }}>{t('orgRefresh')}</button>
+  // Reset the directory before a new session or locale can render the old draft.
+  if (context.read !== read) {
+    setContext({ read, version: context.version + 1 });
+    stop(undefined);
+  }
+  return <ManagementPage area={t('management')} title={t('partyParties')} className="parties" hint={t('partyHint')}
+    actions={<button onClick={() => { stop(undefined); setContext({ read, version: context.version + 1 }); }}>{t('orgRefresh')}</button>}>
     {failure ? <p role="alert">{t(failure)}</p> : read &&
-      <Directory key={JSON.stringify([profile?.username, language, version])} {...{ read, t, stop }} />}
-  </section>;
+      <Directory key={JSON.stringify([profile?.username, language, context.version])} {...{ read, t, stop }} />}
+  </ManagementPage>;
 }
 
 function Directory(scope: Scope) {
@@ -88,10 +91,10 @@ function Directory(scope: Scope) {
     {!list ? <p role="status">{t('workspaceReadLoading')}</p> : <>
       <button onClick={() => setEdit({ action: 'create' })}>{t('orgCreate')}</button>
       {form}
-      <ul className="org-records">{list.items.map(row => <li key={row.id}>
+      <ManagementRegister>{list.items.map(row => <li key={row.id}>
         <button onClick={() => navigate(row.id)}>{row.code} · {row.legalName}</button>
         <span>{row.partyTypeLabel} · {row.partyStatusLabel}</span>
-      </li>)}</ul>
+      </li>)}</ManagementRegister>
       {!list.items.length && <p>{t('orgEmpty')}</p>}
       <Pager {...{ after, t }} next={list.nextAfterId} move={cursor => navigate(undefined, undefined, cursor)} />
     </>}
@@ -100,7 +103,7 @@ function Directory(scope: Scope) {
     <button onClick={() => { navigate(); setSearch(''); }}>{t('partyBack')}</button>
     {!party ? <p role="status">{t('workspaceReadLoading')}</p> : <>
       {saved && <p role="status">{t('orgSaved')}</p>}
-      <article className="org-detail">
+      <ManagementDetail as="article">
         <h2>{party.code} · {party.legalName}</h2>
         <dl className="org-values">
           {([
@@ -114,7 +117,7 @@ function Directory(scope: Scope) {
           <button onClick={() => { navigate(id); setEdit({ action: 'amend' }); }}>{t('orgAmend')}</button>
           <button onClick={() => { navigate(id); setEdit({ action: 'status' }); }}>{t('partyChange')}</button>
         </div>
-      </article>
+      </ManagementDetail>
       {!section && form}
       <div className="org-actions">{(Object.keys(sections) as api.Section[]).map(tab =>
         <button key={tab} aria-pressed={section === tab} onClick={() => navigate(id, tab)}>{t(sections[tab])}</button>)}</div>
@@ -136,7 +139,7 @@ function Children({ scope, section, id, after, move, edit, form }: {
     <h3>{t(sections[section])}</h3>
     <button onClick={() => edit({ action: section })}>{t('orgCreate')}</button>
     {form}
-    <ul className="org-records">{result.items.map(item => <li key={item.id}>
+    <ManagementRegister>{result.items.map(item => <li key={item.id}>
       {'validFrom' in item ? <>
         <span>{item.partyRoleLabel} · {item.partyRoleCode} · [{item.validFrom}, {item.validTo ?? '∞'})</span>
         {(!item.validTo || item.validTo > today()) && <button onClick={() => edit({ action: 'end', item })}>{t('partyEnd')}</button>}
@@ -147,7 +150,7 @@ function Children({ scope, section, id, after, move, edit, form }: {
           : <span>{item.contactTypeCode} · {item.value} {item.primaryContact && t('partyPrimary')}</span>}
         <button onClick={() => edit({ action: section, item })}>{t('orgAmend')}</button>
       </>}
-    </li>)}</ul>
+    </li>)}</ManagementRegister>
     {!result.items.length && <p>{t('orgEmpty')}</p>}
     <Pager {...{ after, move, t }} next={result.nextAfterId} />
   </section>;
@@ -248,7 +251,7 @@ function Editor({ scope, edit, party, done, close }: {
   const field = (name: string, label: Message, value?: string | null, required = false, max = 160, pattern?: string) =>
     <label>{t(label)}<input {...{ name, required, pattern }} maxLength={max} defaultValue={value ?? ''} /></label>;
   const code = '[a-zA-Z][a-zA-Z0-9_.\\-]{0,63}';
-  return <form className="org-command" aria-label={t(title)} onSubmit={submit} autoComplete="off">
+  return <ManagementCommand aria-label={t(title)} onSubmit={submit} autoComplete="off">
     <fieldset disabled={busy} className="org-fields">
       <legend>{t(title)} {item && '#' + item.id}</legend>
       {action === 'create' && field('code', 'orgCode', null, true, 64, code)}
@@ -290,5 +293,5 @@ function Editor({ scope, edit, party, done, close }: {
       <div className="org-actions"><button>{t('orgSubmit')}</button><button type="button" onClick={close}>{t('orgCancel')}</button></div>
     </fieldset>
     {error && <p role="alert">{t(error)}</p>}
-  </form>;
+  </ManagementCommand>;
 }

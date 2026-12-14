@@ -1,3 +1,8 @@
+import Apartment from '@mui/icons-material/Apartment';
+import Badge from '@mui/icons-material/Badge';
+import Business from '@mui/icons-material/Business';
+import Build from '@mui/icons-material/Build';
+import Factory from '@mui/icons-material/Factory';
 import AccountTree from '@mui/icons-material/AccountTree';
 import Assignment from '@mui/icons-material/Assignment';
 import Engineering from '@mui/icons-material/Engineering';
@@ -41,12 +46,19 @@ const apiEntries: readonly (Destination | Group)[] = [
     { path: '/network/assets', label: 'table', icon: FactCheck },
   ] },
   { path: '/engineering', label: 'engineering', icon: Engineering },
-  { path: '/management', label: 'management', icon: People },
+  { id: 'management', label: 'management', icon: People, children: [
+    { path: '/management', label: 'managementOrg', icon: Apartment, end: true },
+    { path: '/management/identity', label: 'managementAccess', icon: Badge, end: true },
+    { path: '/management/parties', label: 'managementParties', icon: Business, end: true },
+    { path: '/management/facilities', label: 'managementFacilities', icon: Factory, end: true },
+    { path: '/management/network', label: 'managementNetwork', icon: AccountTree, end: true },
+    { path: '/management/equipment', label: 'managementEquipment', icon: Build, end: true },
+  ] },
   { path: '/administration', label: 'scopeRegister', icon: People },
 ];
 
-export function activeGroup(pathname: string) {
-  return entries.find((entry): entry is Group => 'children' in entry && entry.children.some(
+export function activeGroup(pathname: string, demoMode: boolean) {
+  return (demoMode ? entries : apiEntries).find((entry): entry is Group => 'children' in entry && entry.children.some(
     ({ path, end }) => matchPath({ path, end: end ?? false }, pathname),
   ))?.id;
 }
@@ -77,7 +89,7 @@ export function Navigation({ demoMode, t, expanded, onToggle, onNavigate }: {
         const open = expanded === id;
         const controls = menuId + '-' + id;
         return (
-          <div key={id}>
+          <div key={id} data-group={id}>
             <button type="button" className="nav-item nav-group" aria-expanded={open} aria-controls={controls}
               aria-label={t(label)} title={t(label)} onClick={() => onToggle(id)}>
               <GroupIcon className="nav-icon" aria-hidden /><span>{t(label)}</span><ExpandMore className="nav-chevron" aria-hidden />

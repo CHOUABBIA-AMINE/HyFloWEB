@@ -1,5 +1,6 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { Link, useOutletContext } from 'react-router';
+import { ManagementCommand, ManagementDetail, ManagementPage, ManagementRegister } from './ManagementLayout';
+import { useOutletContext } from 'react-router';
 import type { Message, Translate } from './i18n';
 import { IdentityApiError } from './identityApi';
 import type { WorkspaceContext } from './Shell';
@@ -28,18 +29,15 @@ export function TopologyManagement() {
   const stop = useCallback((note: Message) => setFailure(note), []);
   useLayoutEffect(() => { setFailure(undefined); }, [read, profile]);
   const actor = useScopedRead(read, 'network-profile:' + revision, '/me/profile', profileDecode);
-  return <section className="org-management net-management">
-    <Link to="/management">{t('management')}</Link>
-    <h1>{t('netTitle')}</h1>
-    <p>{t('netHint')}</p>
-    <button onClick={() => { setFailure(undefined); refresh(v => v + 1); }}>{t('orgRefresh')}</button>
+  return <ManagementPage area={t('management')} title={t('netTitle')} className="net-management" hint={t('netHint')}
+    actions={<button onClick={() => { setFailure(undefined); refresh(v => v + 1); }}>{t('orgRefresh')}</button>}>
     {failure || actor.failure ? <p role="alert">{t((failure || actor.failure)!)}</p>
       : actor.value && read ? actor.value.userTypeCode === 'HUMAN'
         ? <Admission key={actor.value.userId + ':' + actor.value.companyId + ':' + language + ':' + revision}
           {...{ read, t, language, stop }} send={commandWorkspace} company={actor.value.companyId} />
         : <p role="alert">{t('orgHumanOnly')}</p>
       : actor.loading ? <p role="status">{t('workspaceReadLoading')}</p> : <p>{t('workspaceReadDenied')}</p>}
-  </section>;
+  </ManagementPage>;
 }
 
 function Admission({ company, ...props }: Omit<Scope, 'company' | 'writable'> & { company: number }) {
@@ -176,14 +174,14 @@ function Directory(scope: Scope) {
       {receipt && !edit && <p role="status" data-saved={receipt.resourceId}>{t('orgSaved')} #{receipt.resourceId}</p>}
       {edit && editable ? <Editor {...{ scope, view, system, edit, done }} close={() => setEdit(undefined)}
         stale={() => navigate({ ...view, after: undefined, stamp: undefined, seen: undefined }, undefined, true)} /> :
-        selected ? <section className="org-detail">
+        selected ? <ManagementDetail>
           <h2>{title(selected, language)}</h2>
           <div className="org-actions net-tabs">{children[kind]?.map(child =>
             <button key={child} data-section={child} onClick={() => navigate({ kind: child, systemId, pipelineId, segmentId })}>
               {label(t, child)}</button>)}</div>
           {buttons(selected)}
           <Values row={selected} t={t} />
-        </section> : page && <>
+        </ManagementDetail> : page && <>
           <h2>{label(t, kind)}{kind === "coordinates" && " · WGS84"}</h2>
           {api.hasDetail(kind) && <form key={kind} className="org-actions" onSubmit={event => {
             event.preventDefault();
@@ -196,10 +194,10 @@ function Directory(scope: Scope) {
           {editable && kind !== 'nodes' && <button data-action="create" onClick={() => setEdit({ kind, action: 'create' })}>
             {actionLabel(t, kind, 'create')}</button>}
           {!page.items.length && <p>{t('netEmpty')}</p>}
-          <ul className="org-records">{page.items.map(row => <li key={row.id} data-record={row.id}>
+          <ManagementRegister>{page.items.map(row => <li key={row.id} data-record={row.id}>
             {api.hasDetail(kind) ? <button onClick={() => navigate(open(view, kind, row.id))}>{title(row, language)}</button>
               : <article><h3>{title(row, language)}</h3><Values row={row} t={t} />{buttons(row)}</article>}
-          </li>)}</ul>
+          </li>)}</ManagementRegister>
           <Pager after={screen.after} next={page.next ?? null} move={choosePage} t={t} />
         </>}
     </>}
@@ -319,7 +317,7 @@ function Editor({ scope, view, system, edit, done, stale, close }: {
         onChange={e => change(name, e.target.value)} /></label>;
   }
   const heading = actionLabel(t, kind, action);
-  return <form className="org-command" aria-label={heading} onSubmit={submit}>
+  return <ManagementCommand aria-label={heading} onSubmit={submit}>
     <h2>{heading} · {label(t, kind)} {kind === 'coordinates' && 'WGS84'}</h2>
     {row && <p>{title(row, language)} {action === 'unlink' && caption(row.refs.facilityId, t)}</p>}
     {error && <p role="alert">{t(error)}</p>}
@@ -330,5 +328,5 @@ function Editor({ scope, view, system, edit, done, stale, close }: {
       <label><input type="checkbox" required checked={confirmed} onChange={e => confirm(e.target.checked)} />{t('partyConfirm')}</label>
       <div className="org-actions"><button>{t('orgSubmit')}</button><button type="button" onClick={close}>{t('orgCancel')}</button></div>
     </fieldset>
-  </form>;
+  </ManagementCommand>;
 }
