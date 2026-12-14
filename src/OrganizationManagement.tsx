@@ -3,7 +3,7 @@ import * as equipment from './equipmentManagementApi';
 import * as facility from './facilityManagementApi';
 import { appointmentPath, partyPermission, verifyAppointment } from './partyManagementApi';
 import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
-import { ManagementBreadcrumb, ManagementCommand, ManagementPage, ManagementRecordHeader, ManagementRegister, ManagementStatus, ManagementTable, ManagementToolbar, ManagementWorkspace } from './ManagementLayout';
+import { ManagementAutocomplete, ManagementBreadcrumb, ManagementCommand, ManagementFieldsRow, ManagementPage, ManagementReason, ManagementRecordHeader, ManagementRegister, ManagementStatus, ManagementTable, ManagementToolbar, ManagementWorkspace } from './ManagementLayout';
 import { useOutletContext } from 'react-router';
 
 import type { Language, Message, Translate } from './i18n';
@@ -32,8 +32,13 @@ function Status({ state, t }: { state: { loading: boolean; failure?: Message }; 
     : state.loading ? <p role="status">{t('workspaceReadLoading')}</p> : null;
 }
 
-function usePage<T extends { id: number }>(read: Read, path: string | undefined, decode: api.Decoder<T>, query: Query, array = false) {
-  const [after, setAfter] = useState(0);
+function usePage<T extends { id: number }>(read: Read, path: string | undefined, decode: api.Decoder<T>, query: Query, array = false, resetKey = '') {
+  const [cursor, setCursor] = useState({ key: resetKey, after: 0 });
+  const after = cursor.key === resetKey ? cursor.after : 0;
+  useLayoutEffect(() => {
+    if (cursor.key !== resetKey) setCursor({ key: resetKey, after: 0 });
+  }, [cursor.key, resetKey]);
+  const setAfter = (value: number) => setCursor({ key: resetKey, after: value });
   const decodePage = useCallback((value: unknown) => api.page(value, decode, after, array), [decode, after, array]);
   const result = useScopedRead(read, 'organization-page', path && api.withQuery(path, { ...query, afterId: after }), decodePage);
   return {
@@ -67,12 +72,12 @@ export function OrganizationManagement() {
   const send = useMemo<Send | undefined>(() => commandWorkspace &&
     ((command, signal) => commandWorkspace(command, signal, language)), [commandWorkspace, language]);
   const profile = useScopedRead(readWorkspace, 'organization-profile', '/me/profile', profileDecoder);
+  if (profile.value?.userTypeCode === 'HUMAN' && read && send)
+    return <Management key={profile.value.userId + ':' + profile.value.companyId} {...{ read, send, t, language }} profile={profile.value} />;
   return <ManagementPage area={t('management')} title={t('managementOrg')} className="organization-management management-enterprise">
     <Status state={profile} t={t} />
     {profile.failure && <button onClick={profile.retry}>{t('retry')}</button>}
-    {profile.value && (profile.value.userTypeCode === 'HUMAN' && read && send
-      ? <Management key={profile.value.userId + ':' + profile.value.companyId} {...{ read, send, t, language }} profile={profile.value} />
-      : <p role="alert">{t('orgHumanOnly')}</p>)}
+    {profile.value && <p role="alert">{t('orgHumanOnly')}</p>}
   </ManagementPage>;
 }
 
@@ -123,9 +128,21 @@ function Management({ read, send, t, language, profile }: Omit<Scope, 'company'>
     setBlocked(block);
     setRevision(value => value + 1);
   }, [read]);
-  const admission = <Admission key={view + ':' + company + ':' + language + ':' + revision}
-    {...{ read, send, t, company, view, profile, blocked, refresh, openAssignments }} selection={selected} />;
-  return <>
+  const admissionKey = view + ':' + company + ':' + language + ':' + revision;
+  const decode = useCallback((raw: unknown) => api.companyPermissions(raw, company), [company]);
+  const permissions = useScopedRead(read, admissionKey, companyView && !blocked ? api.withQuery('/me/permissions', { companyId: company }) : undefined, decode);
+  const decodeRoot = useCallback((value: unknown) => {
+    const root = api.selected(api.unit, company)(value);
+    if (root.typeCode !== 'COMPANY' || root.parentId !== null) throw new Error('Invalid company unit');
+    return root;
+  }, [company]);
+  const admitted = Boolean(permissions.value?.includes('organization.read'));
+  const root = useScopedRead(read, admissionKey, companyView && !blocked && admitted ? api.withQuery('/organization/units/' + company, { companyId: company }) : undefined, decodeRoot);
+  const admission = <Admission key={admissionKey}
+    {...{ read, send, t, company, view, profile, blocked, refresh, openAssignments, language, permissions, root, admitted }} selection={selected} />;
+  return <ManagementPage area={t('management')} title={t('managementOrg')} className="organization-management management-enterprise"
+    context={companyView || view === 'orgAppointments' ? root.value && admitted && !blocked
+      ? <h2>{unitName(root.value, language)}</h2> : <p>{t('orgCurrentCompany')}: {company}</p> : undefined}>
     <ManagementBreadcrumb parts={[t('management'), t('managementOrg'), t(view)]} />
     <div className="organization-views">
       <div className="organization-tabs" role="tablist" aria-label={t('managementOrg')} ref={tabs}>
@@ -138,7 +155,6 @@ function Management({ read, send, t, language, profile }: Omit<Scope, 'company'>
         onClick={() => chooseView(view === 'orgAppointments' ? 'orgUnits' : 'orgAppointments')}>{t('orgAppointments')}</button>
     </div>
     <div className="management-context">
-      {(companyView || view === 'orgAppointments') && <p>{t('orgCurrentCompany')}: {company}</p>}
       <button onClick={reset}>{t('orgRefresh')}</button>
     </div>
     {feedback && <p role={feedback.note === 'orgSaved' ? 'status' : 'alert'}>{t(feedback.note)} {feedback.grant}</p>}
@@ -149,24 +165,16 @@ function Management({ read, send, t, language, profile }: Omit<Scope, 'company'>
     <section id={tabId + '-appointments'} hidden={view !== 'orgAppointments'}>
       {view === 'orgAppointments' && admission}
     </section>
-  </>;
+  </ManagementPage>;
 }
 
 type Refresh = (id: number | undefined, note: Message, block?: boolean, grant?: string) => void;
 
-function Admission({ read, send, t, company, view, profile, blocked, selection, refresh, openAssignments }: Scope & {
+function Admission({ read, send, t, company, view, profile, blocked, selection, refresh, openAssignments, language, permissions, root, admitted }: Scope & {
   view: View; profile: api.Profile; blocked: boolean; selection?: number; refresh: Refresh; openAssignments: (id: number) => void;
+  language: Language; permissions: ReturnType<typeof useScopedRead<string[]>>; root: ReturnType<typeof useScopedRead<api.Unit>>; admitted: boolean;
 }) {
-  const companyView = !blocked && (view === 'orgUnits' || view === 'orgEmployees' || view === 'orgAssignments');
-  const decode = useCallback((raw: unknown) => api.companyPermissions(raw, company), [company]);
-  const permissions = useScopedRead(read, String(company), companyView ? api.withQuery('/me/permissions', { companyId: company }) : undefined, decode);
-  const decodeRoot = useCallback((value: unknown) => {
-    const root = api.selected(api.unit, company)(value);
-    if (root.typeCode !== 'COMPANY' || root.parentId !== null) throw new Error('Invalid company unit');
-    return root;
-  }, [company]);
-  const admitted = Boolean(permissions.value?.includes('organization.read'));
-  const root = useScopedRead(read, String(company), admitted ? api.withQuery('/organization/units/' + company, { companyId: company }) : undefined, decodeRoot);
+  const companyView = view === 'orgUnits' || view === 'orgEmployees' || view === 'orgAssignments';
   if (view === 'orgAppointments') return <Appointments {...{ read, send, t, profile, refresh, blocked }} company={profile.companyId} />;
   if (blocked) return null;
   if (companyView && (!admitted || !root.value)) {
@@ -174,9 +182,8 @@ function Admission({ read, send, t, company, view, profile, blocked, selection, 
     return <><Status state={permissions} t={t} /><Status state={root} t={t} /></>;
   }
   return <>
-    {root.value && <h2>{root.value.label}</h2>}
     {view === 'orgPositions' && <p>{t('orgPlatformAuthority')}</p>}
-    <Directory {...{ read, send, t, company, view, selection, refresh, blocked, openAssignments }} root={root.value}
+    <Directory {...{ read, send, t, company, view, selection, refresh, blocked, openAssignments, language }} root={root.value}
       writable={view === 'orgPositions' || Boolean(permissions.value?.includes('organization.manage'))} />
   </>;
 }
@@ -191,13 +198,17 @@ const directories = {
 type Entry = api.Unit | api.Employee | api.Position;
 const employeeName = (entry: api.Employee) => [entry.firstNameLt ?? entry.firstNameAr, entry.lastNameLt ?? entry.lastNameAr].filter(Boolean).join(' ');
 
+function unitName(row: api.Unit, language: Language) {
+  return (language === 'ar' ? row.nameAr : language === 'fr' ? row.nameFr : row.nameEn)?.trim() || row.label;
+}
+
 function entryLabel(row: Entry) {
   return 'employeeNumber' in row ? row.employeeNumber + ' — ' + employeeName(row) : row.code + ' — ' + row.label;
 }
 
 type DirectoryProps = Scope & {
   view: DirectoryView; writable: boolean; blocked: boolean; selection?: number; refresh: Refresh;
-  root?: api.Unit; openAssignments: (id: number) => void;
+  root?: api.Unit; language: Language; openAssignments: (id: number) => void;
 };
 
 function Directory(props: DirectoryProps) {
@@ -208,7 +219,7 @@ function Directory(props: DirectoryProps) {
     onSearch={value => { setInitialSelection(undefined); setSearch(value); setSearchRevision(previous => previous + 1); }} />;
 }
 
-function DirectoryPage({ read, send, t, company, view, writable, blocked, selection, refresh, search, root, openAssignments, onSearch }: DirectoryProps & { search: string; onSearch: (value: string) => void }) {
+function DirectoryPage({ read, send, t, company, view, writable, blocked, selection, refresh, search, root, openAssignments, language, onSearch }: DirectoryProps & { search: string; onSearch: (value: string) => void }) {
   const [id, setId] = useState(selection);
   const [action, setAction] = useState<Action>();
   const master = useRef<HTMLElement>(null);
@@ -278,7 +289,7 @@ function DirectoryPage({ read, send, t, company, view, writable, blocked, select
     {list.value && <>
       {view === 'orgUnits'
         ? <UnitHierarchy rows={list.value.items.filter((item): item is api.Unit => 'parentId' in item)}
-            {...{ root, t }} searchActive={Boolean(search)} selected={id} select={select} />
+            {...{ root, t, language }} searchActive={Boolean(search)} selected={id} select={select} />
         : list.value.items.length ? <ManagementRegister className="management-compact-register">{list.value.items.map(item => <li key={item.id}>
             <button type="button" data-record-id={item.id} aria-pressed={item.id === id} onClick={() => select(item.id)}>{entryLabel(item)}</button>
             <ManagementStatus value={item.statusCode} />
@@ -316,10 +327,10 @@ function DirectoryPage({ read, send, t, company, view, writable, blocked, select
 }
 
 // Only the admitted page and separately admitted company root participate in this display.
-function UnitHierarchy({ rows, root, t, selected, select, searchActive }: {
-  rows: api.Unit[]; root?: api.Unit; t: Translate; selected?: number; select: (id: number) => void; searchActive: boolean;
+function UnitHierarchy({ rows, root, t, language, selected, select, searchActive }: {
+  rows: api.Unit[]; root?: api.Unit; t: Translate; language: Language; selected?: number; select: (id: number) => void; searchActive: boolean;
 }) {
-  const [collapsed, setCollapsed] = useState<ReadonlySet<number>>(() => new Set());
+  const [expanded, setExpanded] = useState<ReadonlySet<number>>(() => new Set());
   const known = new Map(rows.map(row => [row.id, row]));
   if (root) known.set(root.id, root);
   const entries = Array.from(known.values()).map(row => {
@@ -348,7 +359,7 @@ function UnitHierarchy({ rows, root, t, selected, select, searchActive }: {
     return a.path.length - b.path.length;
   });
   const branches = new Set(entries.filter(entry => !entry.unresolved && entry.row.parentId !== null).map(entry => entry.row.parentId!));
-  const visible = entries.filter(entry => searchActive || entry.unresolved || !entry.path.slice(0, -1).some(id => collapsed.has(id)));
+  const visible = entries.filter(entry => searchActive || entry.unresolved || entry.path.slice(0, -1).every(id => expanded.has(id)));
   return <>
     <p className="organization-hierarchy-note">{t('orgHierarchyPage')}</p>
     {!rows.length && <p>{t('orgEmpty')}</p>}
@@ -357,17 +368,17 @@ function UnitHierarchy({ rows, root, t, selected, select, searchActive }: {
         className={unresolved ? 'management-unresolved' : undefined} style={{ paddingInlineStart: Math.min(path.length - 1, 4) * .55 + 'rem' }}>
         <div className="management-tree-node">
           {!searchActive && branches.has(row.id) && <button type="button" className="management-disclosure"
-            aria-label={t(collapsed.has(row.id) ? 'orgExpandBranch' : 'orgCollapseBranch') + ': ' + entryLabel(row)}
-            aria-expanded={!collapsed.has(row.id)} onClick={() => setCollapsed(previous => {
+            aria-label={t(expanded.has(row.id) ? 'orgCollapseBranch' : 'orgExpandBranch') + ': ' + unitName(row, language)}
+            aria-expanded={expanded.has(row.id)} onClick={() => setExpanded(previous => {
               const next = new Set(previous);
               if (next.has(row.id)) next.delete(row.id); else next.add(row.id);
               return next;
-            })}><span aria-hidden="true">{collapsed.has(row.id) ? '+' : '−'}</span></button>}
-          <button type="button" data-record-id={row.id} aria-pressed={row.id === selected} onClick={() => select(row.id)}>{entryLabel(row)}</button>
+            })}><span aria-hidden="true">{expanded.has(row.id) ? '−' : '+'}</span></button>}
+          <button type="button" data-record-id={row.id} aria-pressed={row.id === selected} onClick={() => select(row.id)}>{unitName(row, language)}</button>
         </div>
         <ManagementStatus value={row.statusCode} />
-        <small>{row.typeCode} · {t('orgParent')}: {row.parentId === null ? '—' : known.get(row.parentId)?.label ?? '#' + row.parentId}
-          {unresolved && <> · {t(unresolved)}</>}</small>
+        {unresolved && <small>{t('orgParent')}: {row.parentId === null ? '—' : known.get(row.parentId)?.label ?? '#' + row.parentId}
+          {' · ' + t(unresolved)}</small>}
       </li>)}
     </ManagementRegister>
   </>;
@@ -461,45 +472,45 @@ type SelectorProps<T extends Choice> = {
   initial?: Choice; onDenied: () => void; onSelect?: (value: number) => void;
 };
 
-function Selector<T extends Choice>(props: SelectorProps<T>) {
-  const [search, setSearch] = useState('');
-  const [choice, setChoice] = useState(props.initial);
+function Selector<T extends Choice>({ name, label, t, read, path, query, decode, eligible, search, initial, onDenied, onSelect }: SelectorProps<T>) {
+  const [term, setTerm] = useState('');
+  const [choice, setChoice] = useState<Choice | undefined>(initial);
   const loaded = useRef(new Map<number, T>());
-  return <fieldset className="org-selector">
-    <legend>{props.t(props.label)}</legend>
-    {props.search && <label>{props.t('orgSearch')} <input type="search" maxLength={120}
-      onChange={event => setSearch(event.target.value.trim())} /></label>}
-    <SelectorPage key={search} {...props} loaded={loaded.current} term={search} choice={choice} choose={row => {
-      setChoice(row);
-      props.onSelect?.(row.id);
-    }} />
-  </fieldset>;
-}
-
-function SelectorPage<T extends Choice>({ name, label, t, read, path, query, decode, eligible, term, choice, choose, onDenied, loaded }: SelectorProps<T> & {
-  term: string; choice?: Choice; choose: (row: Choice) => void; loaded: Map<number, T>;
-}) {
-  const data = usePage(read, path, decode, { ...query, search: term });
+  const data = usePage(read, path, decode, { ...query, search: term.trim() }, false, term.trim());
+  const [known, setKnown] = useState<ReadonlyMap<number, T>>(() => new Map());
   useLayoutEffect(() => { if (data.failure === 'workspaceReadDenied') onDenied(); }, [data.failure, onDenied]);
-  const [known, setKnown] = useState<ReadonlyMap<number, T>>(() => new Map(loaded));
   useLayoutEffect(() => {
     if (!data.value) return;
-    for (const row of data.value.items) loaded.set(row.id, row);
-    setKnown(new Map(loaded));
-  }, [data.value, loaded]);
+    for (const row of data.value.items) loaded.current.set(row.id, row);
+    setKnown(new Map(loaded.current));
+  }, [data.value]);
   const rows = data.value?.items.filter(row => !eligible || eligible(row, known)) ?? [];
-  return <>
+  // Do not submit a choice that became ineligible, or reuse it after a failed searchable lookup.
+  const selectedRow = choice && known.get(choice.id);
+  const valid = choice && !(search && data.failure) && (!selectedRow || !eligible || eligible(selectedRow, known)) ? choice : undefined;
+  useLayoutEffect(() => { if (choice && !valid) setChoice(undefined); }, [choice, valid]);
+  const choose = (row: T) => { setChoice(row); onSelect?.(row.id); };
+  if (search) return <div className="org-selector">
     <Status state={data} t={t} />
-    <select aria-label={t(label)} name={name} value={choice?.id ?? ''} required onChange={event => {
+    <ManagementAutocomplete {...{ name, label: t(label) }} value={valid?.label ?? term} selectedId={valid?.id}
+      options={rows} loading={data.loading} chooseLabel={t('orgChoose')} invalidLabel={t('orgChooseResult')}
+      emptyLabel={t('orgEmpty')} onText={value => { setChoice(undefined); setTerm(value); }} onChoose={choose}>
+      <Paging data={data} t={t} />
+    </ManagementAutocomplete>
+  </div>;
+  return <fieldset className="org-selector">
+    <legend>{t(label)}</legend>
+    <Status state={data} t={t} />
+    <select aria-label={t(label)} name={name} value={valid?.id ?? ''} required onChange={event => {
       const row = rows.find(item => item.id === Number(event.target.value));
       if (row) choose(row);
     }}>
       <option value="" disabled>{t('orgChoose')}</option>
-      {choice && !rows.some(row => row.id === choice.id) && <option value={choice.id}>{choice.label}</option>}
+      {valid && !rows.some(row => row.id === valid.id) && <option value={valid.id}>{valid.label}</option>}
       {rows.map(row => <option key={row.id} value={row.id}>{row.label}</option>)}
     </select>
     <Paging data={data} t={t} />
-  </>;
+  </fieldset>;
 }
 
 type Catalog = 'unit-types' | 'unit-statuses' | 'employee-types' | 'employee-statuses' |
@@ -546,11 +557,13 @@ function RecordCommand({ read, send, t, company, view, refresh, row, action, clo
     path="/organization/units" decode={api.unit} query={{ companyId }} search eligible={(row, known) => eligibleUnit(row, start, end, known)} />;
   const positionChoice = <Selector name="positionId" label="orgPosition" {...{ read, t, onDenied }}
     path="/organization/positions" decode={api.position} query={{ companyId }} search />;
-  const placement = <>
+  const placement = <ManagementFieldsRow>
     {unitChoice('unitId', 'orgUnit')}
     {positionChoice}
     {catalog('assignmentTypeId', 'orgAssignmentType', 'assignment-types')}
-  </>;
+  </ManagementFieldsRow>;
+  const description = (name: string, label: Message, value?: string | null) =>
+    <label>{t(label)}<textarea name={name} rows={3} maxLength={2000} defaultValue={value ?? ''} /></label>;
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -572,6 +585,7 @@ function RecordCommand({ read, send, t, company, view, refresh, row, action, clo
       void write.submit(request, row ? api.selected(decode, row.id) : decode, done);
     try {
       const reason = required('reason');
+      if (reason.length > 255) throw new Error('Invalid reason');
       if (view === 'orgUnits') {
         const names = { nameAr: value('nameAr'), nameFr: value('nameFr'), nameEn: value('nameEn'), reason };
         if (!names.nameAr && !names.nameFr && !names.nameEn) throw new Error('Required name');
@@ -627,50 +641,68 @@ function RecordCommand({ read, send, t, company, view, refresh, row, action, clo
     <h4 tabIndex={-1} data-management-focus>{t(action)} {row && entryLabel(row)}</h4>
     <fieldset disabled={write.busy} className="org-fields">
       {view === 'orgUnits' && <>
-        {create && input('code', 'orgCode', null, 64, 'text', true)}
-        {input('nameAr', 'orgNameAr', unit?.nameAr)}
-        {input('nameFr', 'orgNameFr', unit?.nameFr)}
-        {input('nameEn', 'orgNameEn', unit?.nameEn)}
+        {create && <ManagementFieldsRow>{input('code', 'orgCode', null, 64, 'text', true)}</ManagementFieldsRow>}
+        <ManagementFieldsRow>
+          {input('nameEn', 'orgNameEn', unit?.nameEn)}
+          {input('nameFr', 'orgNameFr', unit?.nameFr)}
+          {input('nameAr', 'orgNameAr', unit?.nameAr)}
+        </ManagementFieldsRow>
         {create && <>
-          {input('validTo', 'orgUntil', null, 10, 'date', false, value => setEnd(value || null))}
-          {unitChoice('parentId', 'orgParent')}
-          {catalog('typeId', 'orgUnitType', 'unit-types', undefined, row => row.active === true && row.code !== 'COMPANY')}
-          {catalog('statusId', 'orgStatus', 'unit-statuses', undefined, row => row.code === 'ACTIVE' && row.active === true)}
+          <ManagementFieldsRow>{unitChoice('parentId', 'orgParent')}</ManagementFieldsRow>
+          <ManagementFieldsRow>
+            {catalog('typeId', 'orgUnitType', 'unit-types', undefined, row => row.active === true && row.code !== 'COMPANY')}
+            {catalog('statusId', 'orgStatus', 'unit-statuses', undefined, row => row.code === 'ACTIVE' && row.active === true)}
+            {input('validTo', 'orgUntil', null, 10, 'date', false, value => setEnd(value || null))}
+          </ManagementFieldsRow>
         </>}
       </>}
       {view === 'orgPositions' && (create || amend) && <>
-        {create && input('code', 'orgCode', null, 64, 'text', true)}
-        {input('titleAr', 'orgTitleAr', position?.titleAr)}
-        {input('titleFr', 'orgTitleFr', position?.titleFr)}
-        {input('titleEn', 'orgTitleEn', position?.titleEn)}
-        {input('descriptionAr', 'orgDescAr', position?.descriptionAr, 2000)}
-        {input('descriptionFr', 'orgDescFr', position?.descriptionFr, 2000)}
-        {input('descriptionEn', 'orgDescEn', position?.descriptionEn, 2000)}
-        {catalog('positionLevelId', 'orgLevel', 'position-levels', position && { id: position.levelId, label: position.levelCode })}
+        <ManagementFieldsRow>
+          {create && input('code', 'orgCode', null, 64, 'text', true)}
+          {catalog('positionLevelId', 'orgLevel', 'position-levels', position && { id: position.levelId, label: position.levelCode })}
+        </ManagementFieldsRow>
+        <ManagementFieldsRow>
+          {input('titleEn', 'orgTitleEn', position?.titleEn)}
+          {input('titleFr', 'orgTitleFr', position?.titleFr)}
+          {input('titleAr', 'orgTitleAr', position?.titleAr)}
+        </ManagementFieldsRow>
+        <ManagementFieldsRow>
+          {description('descriptionEn', 'orgDescEn', position?.descriptionEn)}
+          {description('descriptionFr', 'orgDescFr', position?.descriptionFr)}
+          {description('descriptionAr', 'orgDescAr', position?.descriptionAr)}
+        </ManagementFieldsRow>
       </>}
       {view === 'orgEmployees' && (create || amend) && <>
-        {create && input('employeeNumber', 'orgNumber', null, 64, 'text', true)}
-        {input('firstNameAr', 'orgFirstAr', employee?.firstNameAr)}
-        {input('lastNameAr', 'orgLastAr', employee?.lastNameAr)}
-        {input('firstNameLt', 'orgFirstLt', employee?.firstNameLt)}
-        {input('lastNameLt', 'orgLastLt', employee?.lastNameLt)}
-        {input('email', 'email', employee?.email, 254, 'email')}
-        {input('phone', 'orgPhone', employee?.phone, 80, 'tel')}
-        {catalog('employeeTypeId', 'orgEmployeeType', 'employee-types', employee && { id: employee.employeeTypeId, label: '#' + employee.employeeTypeId })}
-        {create && <>
+        <ManagementFieldsRow>
+          {create && input('employeeNumber', 'orgNumber', null, 64, 'text', true)}
+          {catalog('employeeTypeId', 'orgEmployeeType', 'employee-types', employee && { id: employee.employeeTypeId, label: '#' + employee.employeeTypeId })}
+        </ManagementFieldsRow>
+        <ManagementFieldsRow>
+          {input('firstNameLt', 'orgFirstLt', employee?.firstNameLt)}
+          {input('firstNameAr', 'orgFirstAr', employee?.firstNameAr)}
+        </ManagementFieldsRow>
+        <ManagementFieldsRow>
+          {input('lastNameLt', 'orgLastLt', employee?.lastNameLt)}
+          {input('lastNameAr', 'orgLastAr', employee?.lastNameAr)}
+        </ManagementFieldsRow>
+        <ManagementFieldsRow>
+          {input('email', 'email', employee?.email, 254, 'email')}
+          {input('phone', 'orgPhone', employee?.phone, 80, 'tel')}
+        </ManagementFieldsRow>
+        {create && <ManagementFieldsRow>
           {input('hiredOn', 'orgHired', today(), 10, 'date', true)}
           {input('employmentEndsOn', 'orgEnds', null, 10, 'date', false, value => setEnd(value || null))}
-        </>}
+        </ManagementFieldsRow>}
       </>}
-      {transfer && <>
+      {transfer && <ManagementFieldsRow>
         <p>{t('orgUtc')}</p>
         {input('effectiveOn', 'orgEffective', start, 10, 'date', true, setStart)}
-      </>}
+      </ManagementFieldsRow>}
       {view === 'orgEmployees' && (create || transfer) && placement}
       {(action === 'orgTerminate' || action === 'orgDeactivate') && <label>
         <input type="checkbox" required /> {t(action === 'orgTerminate' ? 'orgConfirmTermination' : 'orgConfirmDeactivate')}
       </label>}
-      {input('reason', 'orgReason', null, 255, 'text', true)}
+      <ManagementReason label={t('orgReason')} />
       <div className="org-actions">
         <button type="submit">{t('orgSubmit')}</button>
         <button type="button" onClick={close}>{t('orgCancel')}</button>
@@ -684,7 +716,6 @@ function Appointments({ read, send, t, company, profile, refresh, blocked }: Sco
   profile: api.Profile; refresh: Refresh; blocked: boolean;
 }) {
   const [kind, setKind] = useState<'company' | 'platform' | 'party' | 'facility' | 'network' | 'equipment'>('company');
-  const [userSearch, setUserSearch] = useState('');
   return <section>
     <h2>{t('orgAppointments')}</h2>
     <p>{t('orgAppointmentPrerequisite')}</p>
@@ -696,16 +727,16 @@ function Appointments({ read, send, t, company, profile, refresh, blocked }: Sco
       <button aria-pressed={kind === 'network'} onClick={() => setKind('network')}>{t('netAppointment')}</button>
       <button aria-pressed={kind === 'equipment'} onClick={() => setKind('equipment')}>{t('eqAppointment')}</button>
     </div>
-    <Search t={t} onSearch={setUserSearch} />
     {kind === 'facility' || kind === 'network' || kind === 'equipment'
-      ? <PairAppointmentForm contract={kind === 'equipment' ? equipment : kind === 'network' ? topology : facility} key={kind + ':' + userSearch} {...{ read, send, t, company, profile, refresh, blocked, userSearch }} />
-      : <AppointmentForm key={kind + ':' + userSearch} {...{ read, send, t, company, profile, refresh, blocked, userSearch }} platform={kind !== 'company'} party={kind === 'party'} />}
+      ? <PairAppointmentForm contract={kind === 'equipment' ? equipment : kind === 'network' ? topology : facility} key={kind} {...{ read, send, t, company, profile, refresh, blocked }} />
+      : <AppointmentForm key={kind} {...{ read, send, t, company, profile, refresh, blocked }} platform={kind !== 'company'} party={kind === 'party'} />}
   </section>;
 }
 
-function AppointmentForm({ read, send, t, company, profile, refresh, blocked, platform, party, userSearch }: Scope & {
-  profile: api.Profile; refresh: Refresh; blocked: boolean; platform: boolean; party: boolean; userSearch: string;
+function AppointmentForm({ read, send, t, company, profile, refresh, blocked, platform, party }: Scope & {
+  profile: api.Profile; refresh: Refresh; blocked: boolean; platform: boolean; party: boolean;
 }) {
+  const [userSearch, setUserSearch] = useState('');
   const [user, setUser] = useState<{ id: number; username: string }>();
   const [role, setRole] = useState<api.Role>();
   const write = useSubmission(async (command, signal) => {
@@ -713,8 +744,8 @@ function AppointmentForm({ read, send, t, company, profile, refresh, blocked, pl
     if (party && user && role && !signal.aborted) await verifyAppointment(raw, user.id, role, read, signal);
     return raw;
   }, refresh);
-  const users = usePage(read, '/identity/users', api.namedUser, { companyId: company, usernamePrefix: userSearch,
-    userTypeCode: 'HUMAN', userStatusCode: 'ACTIVE' }, true);
+  const users = usePage(read, '/identity/users', api.namedUser, { companyId: company, usernamePrefix: userSearch.trim(),
+    userTypeCode: 'HUMAN', userStatusCode: 'ACTIVE' }, true, userSearch.trim());
   const roles = usePage(read, '/platform/roles', api.role, {}, true);
   const bundle = usePage(read, role && '/platform/roles/' + role.id + '/permissions', party ? partyPermission : api.permission, {}, true);
   const prefix = party ? 'platform-party' : platform ? 'platform-position' : 'organization';
@@ -726,8 +757,8 @@ function AppointmentForm({ read, send, t, company, profile, refresh, blocked, pl
   const eligible = roles.value?.items.filter(candidate => candidate.enabled && candidate.platformRole === platform) ?? [];
   const fallback = party && Boolean(users.failure);
   useLayoutEffect(() => {
-    if (fallback) setUser(undefined);
-  }, [fallback]);
+    if (users.failure) setUser(undefined);
+  }, [users.failure]);
   const failure = [fallback ? undefined : users.failure, roles.failure, bundle.failure].includes('workspaceReadDenied');
   useLayoutEffect(() => {
     if (failure && !blocked) refresh(undefined, 'workspaceReadDenied', true);
@@ -754,29 +785,32 @@ function AppointmentForm({ read, send, t, company, profile, refresh, blocked, pl
     <Status state={bundle} t={t} />
     <ManagementCommand onSubmit={appoint} aria-label={t('orgAppointments')}>
       <fieldset disabled={write.busy} className="org-fields">
-        {fallback ? <label>{t('partyKnown')} <input required type="number" min={1} max={Number.MAX_SAFE_INTEGER}
-          onChange={event => {
-            const id = Number(event.target.value);
-            setUser(Number.isSafeInteger(id) && id > 0 && id !== profile.userId
-              ? { id, username: t('partyKnown') } : undefined);
-          }} /></label> : <>
-        <label>{t('orgNamedUser')} <select value={user?.id ?? ''} onChange={event => setUser(named.find(item => item.id === Number(event.target.value)))} required>
-          <option value="" disabled>{t('orgChoose')}</option>
-          {user && !named.some(item => item.id === user.id) && <option value={user.id}>{user.username}</option>}
-          {named.map(item => <option key={item.id} value={item.id}>{item.username}</option>)}
-        </select></label>
-        <Paging data={users} t={t} /></>}
-        <label>{t('orgPreparedRole')} <select value={role?.id ?? ''} onChange={event => setRole(eligible.find(item => item.id === Number(event.target.value)))} required>
-          <option value="" disabled>{t('orgChoose')}</option>
-          {role && !eligible.some(item => item.id === role.id) && <option value={role.id}>{role.displayName}</option>}
-          {eligible.map(item => <option key={item.id} value={item.id}>{item.displayName}</option>)}
-        </select></label>
-        <Paging data={roles} t={t} />
+        <ManagementFieldsRow>
+          {fallback ? <label>{t('partyKnown')} <input required type="number" min={1} max={Number.MAX_SAFE_INTEGER}
+            onChange={event => {
+              const id = Number(event.target.value);
+              setUser(Number.isSafeInteger(id) && id > 0 && id !== profile.userId
+                ? { id, username: t('partyKnown') } : undefined);
+            }} /></label> :
+            <ManagementAutocomplete name="namedUserId" label={t('orgNamedUser')} value={user?.username ?? userSearch}
+              selectedId={user?.id} options={named.map(item => ({ ...item, label: item.username }))} loading={users.loading}
+              chooseLabel={t('orgChoose')} invalidLabel={t('orgChooseResult')} emptyLabel={t('orgEmpty')}
+              onText={value => { setUserSearch(value); setUser(undefined); setRole(undefined); }}
+              onChoose={setUser}><Paging data={users} t={t} /></ManagementAutocomplete>}
+          <div>
+            <label>{t('orgPreparedRole')} <select value={role?.id ?? ''} onChange={event => setRole(eligible.find(item => item.id === Number(event.target.value)))} required>
+              <option value="" disabled>{t('orgChoose')}</option>
+              {role && !eligible.some(item => item.id === role.id) && <option value={role.id}>{role.displayName}</option>}
+              {eligible.map(item => <option key={item.id} value={item.id}>{item.displayName}</option>)}
+            </select></label>
+            <Paging data={roles} t={t} />
+          </div>
+        </ManagementFieldsRow>
         {((roles.value && !eligible.length && !roles.next && !role) || (bundle.value && !exact)) && <p>{t('orgMissingBundle')}</p>}
         {users.value && !named.length && !users.next && !user && <p>{t('orgMissingUser')}</p>}
         {user && role && exact && !blocked && <>
           <label key={user.id + ':' + role.id}><input type="checkbox" required /> {t('orgConfirmAppointment')} <strong>{user.username}{party && ' · #' + user.id + ' · ' + role.code + ' #' + role.id}</strong></label>
-          <label>{t('orgReason')} <input name="reason" maxLength={255} required /></label>
+          <ManagementReason label={t('orgReason')} />
           <button>{t('orgSubmit')}</button>
         </>}
       </fieldset>
@@ -792,15 +826,17 @@ function facilityPermission(raw: unknown) {
   return result;
 }
 
-function PairAppointmentForm({ contract, read, send, t, company, profile, refresh, blocked, userSearch }: Scope & {
+function PairAppointmentForm({ contract, read, send, t, company, profile, refresh, blocked }: Scope & {
   contract: Pick<typeof facility | typeof topology | typeof equipment, 'readPermission' | 'managePermission' | 'appointmentPair' | 'appointmentCommand'>;
-  profile: api.Profile; refresh: Refresh; blocked: boolean; userSearch: string;
+  profile: api.Profile; refresh: Refresh; blocked: boolean;
 }) {
+  const [userSearch, setUserSearch] = useState('');
   const [user, setUser] = useState<ReturnType<typeof api.namedUser>>();
   const [readRole, setReadRole] = useState<api.Role>();
   const [manageRole, setManageRole] = useState<api.Role>();
-  const users = usePage(read, blocked ? undefined : '/identity/users', api.namedUser, { companyId: company, usernamePrefix: userSearch,
-    userTypeCode: 'HUMAN', userStatusCode: 'ACTIVE' }, true);
+  const users = usePage(read, blocked ? undefined : '/identity/users', api.namedUser, { companyId: company, usernamePrefix: userSearch.trim(),
+    userTypeCode: 'HUMAN', userStatusCode: 'ACTIVE' }, true, userSearch.trim());
+  useLayoutEffect(() => { if (users.failure) setUser(undefined); }, [users.failure]);
   const roles = usePage(read, blocked ? undefined : '/platform/roles', api.role, {}, true);
   const readBundle = usePage(read, !blocked && readRole ? '/platform/roles/' + readRole.id + '/permissions' : undefined, facilityPermission, {}, true);
   const manageBundle = usePage(read, !blocked && manageRole ? '/platform/roles/' + manageRole.id + '/permissions' : undefined, facilityPermission, {}, true);
@@ -853,20 +889,23 @@ function PairAppointmentForm({ contract, read, send, t, company, profile, refres
     <Status state={readBundle} t={t} /><Status state={manageBundle} t={t} />
     <ManagementCommand aria-label={t('orgAppointments')} onSubmit={submit}>
       <fieldset disabled={write.busy || blocked} className="org-fields">
-        <label>{t('orgNamedUser')}<select value={user?.id ?? ''} required onChange={event => setUser(candidates.find(row => row.id === Number(event.target.value)))}>
-          <option value="" disabled>{t('orgChoose')}</option>
-          {user && !candidates.some(row => row.id === user.id) && <option value={user.id}>{user.username}</option>}
-          {candidates.map(row => <option key={row.id} value={row.id}>{row.username}</option>)}
-        </select></label>
-        <Paging data={users} t={t} />
-        {roleSelect('facReadRole', readRole, setReadRole)}
-        {roleSelect('facManageRole', manageRole, setManageRole)}
+        <ManagementFieldsRow>
+          <ManagementAutocomplete name="namedUserId" label={t('orgNamedUser')} value={user?.username ?? userSearch}
+            selectedId={user?.id} options={candidates.map(item => ({ ...item, label: item.username }))} loading={users.loading}
+            chooseLabel={t('orgChoose')} invalidLabel={t('orgChooseResult')} emptyLabel={t('orgEmpty')}
+            onText={value => { setUserSearch(value); setUser(undefined); setReadRole(undefined); setManageRole(undefined); }}
+            onChoose={setUser}><Paging data={users} t={t} /></ManagementAutocomplete>
+        </ManagementFieldsRow>
+        <ManagementFieldsRow>
+          {roleSelect('facReadRole', readRole, setReadRole)}
+          {roleSelect('facManageRole', manageRole, setManageRole)}
+        </ManagementFieldsRow>
         <Paging data={roles} t={t} />
         {readRole && manageRole && !exact && <p>{t('orgMissingBundle')}</p>}
         {user && exact && readRole && manageRole && !blocked && <>
           <label key={user.id + ':' + readRole.id + ':' + manageRole.id}><input type="checkbox" required />{t('orgConfirmAppointment')}
             <strong>{user.username} · #{user.id} · {readRole.code} #{readRole.id} · {manageRole.code} #{manageRole.id}</strong></label>
-          <label>{t('orgReason')}<input name="reason" required maxLength={255} /></label>
+          <ManagementReason label={t('orgReason')} />
           <button>{t('orgSubmit')}</button>
         </>}
       </fieldset>

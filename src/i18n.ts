@@ -219,6 +219,7 @@ const messages = {
   orgCurrentCompany: ["Current company ID", "Identifiant de l’entreprise actuelle", "معرّف الشركة الحالية"],
   orgRefresh: ["Refresh access and records", "Actualiser les droits et les données", "تحديث الصلاحيات والسجلات"],
   orgSearch: ["Search", "Rechercher", "بحث"],
+  orgChooseResult: ["Choose a record from the results.", "Sélectionnez un dossier dans les résultats.", "اختر سجلًا من النتائج."],
   orgFirst: ["First page", "Première page", "الصفحة الأولى"],
   orgNext: ["Next page", "Page suivante", "الصفحة التالية"],
   orgInvalid: ["Check the required fields and their values.", "Vérifiez les champs obligatoires et leurs valeurs.", "تحقق من الحقول الإلزامية وقيمها."],

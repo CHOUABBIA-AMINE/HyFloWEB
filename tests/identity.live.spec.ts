@@ -1246,6 +1246,11 @@ test('@p105 reads exact asset pages and clears recorded alarms after server revo
   }
 });
 
+async function chooseNamedAccount(target: Page, id: string) {
+  await target.getByRole('combobox', { name: 'Named account', exact: true }).click();
+  await target.getByRole('listbox', { name: 'Named account', exact: true }).locator('[role=option][data-choice-id="' + id + '"]').click();
+}
+
 test('pinned API supports the authorized Organization and position management journey @p10603', async ({ page, browser, baseURL }) => {
   const password = process.env.HYFLO_P10603_PASSWORD;
   const signal = process.env.HYFLO_P10603_SIGNAL;
@@ -1289,14 +1294,22 @@ test('pinned API supports the authorized Organization and position management jo
       expect(response.status()).toBe(200);
       expect((await response.json()).companyId).toBe(Number(company));
     }
-    await expect(target.getByText('Current company ID: ' + company, { exact: true })).toBeVisible();
+    if (name === 'p10603-organization') {
+      await expect(target.locator('.management-header').getByRole('heading', { name: 'R02 Synthetic Company', exact: true })).toBeVisible();
+    } else await expect(target.getByText('Current company ID: ' + company, { exact: true })).toBeVisible();
     await expect(target.locator('input[name=companyId], input[name=company]')).toHaveCount(0);
     await expect(target.getByRole('button', { name: 'Open company', exact: true })).toHaveCount(0);
     target.off('request', observe);
     expect(hiddenReads).toEqual([]);
   }
   const button = (target: Page, name: string | RegExp) => target.getByRole('button', { name, exact: true });
-  const choose = (target: Page, label: string, option: string) => target.getByLabel(label, { exact: true }).selectOption({ label: option });
+  const choose = async (target: Page, label: string, option: string) => {
+    if (['Parent unit', 'Organization unit', 'Position'].includes(label)) {
+      const picker = target.getByRole('combobox', { name: label, exact: true });
+      await picker.click();
+      await target.getByRole('listbox', { name: label, exact: true }).getByRole('option', { name: option, exact: true }).click();
+    } else await target.getByLabel(label, { exact: true }).selectOption({ label: option });
+  };
 
   await page.goto('/management');
   await signIn(page, smokePassword());
@@ -1307,7 +1320,7 @@ test('pinned API supports the authorized Organization and position management jo
     const { userId, roleId } = selections[index];
     const platform = index === 1;
     if (platform) await button(page, 'First shared position manager').click();
-    await form.getByLabel('Named account').selectOption(String(userId));
+    await chooseNamedAccount(page, String(userId));
     await form.getByLabel('Prepared role').selectOption(String(roleId));
     await form.getByRole('checkbox', { name: new RegExp(name) }).check();
     const suffix = platform ? '/platform-role-grants/position-manager-initialize' : '/role-grants/organization-manager-initialize';
@@ -1330,12 +1343,22 @@ test('pinned API supports the authorized Organization and position management jo
     await button(positions, 'Create').click();
     await positions.getByLabel('Code', { exact: true }).fill('P106_LIVE');
     await positions.getByLabel('English title').fill('Live position');
+    await positions.getByLabel('French title').fill('Poste synthétique');
+    await positions.getByLabel('Arabic title').fill('منصب تجريبي');
+    await positions.getByLabel('English description').fill('Synthetic position description');
+    await positions.getByLabel('French description').fill('Description synthétique');
+    await positions.getByLabel('Arabic description').fill('وصف تجريبي');
     await choose(positions, 'Position level', 'Engineer');
     const createdPosition = await (await submit(positions, 'Create', '/platform/positions', 201)).json();
+    expect(createdPosition).toMatchObject({ titleFr: 'Poste synthétique', titleAr: 'منصب تجريبي',
+      descriptionEn: 'Synthetic position description', descriptionFr: 'Description synthétique', descriptionAr: 'وصف تجريبي' });
     await expect(positions.getByRole('heading', { name: 'P106_LIVE — Live position' })).toBeVisible();
     await button(positions, 'Amend').click();
     await positions.getByLabel('English title').fill('Amended position');
-    await submit(positions, 'Amend', '/platform/positions/' + createdPosition.id, 200, 'PUT');
+    await positions.getByLabel('English description').fill('Amended synthetic description');
+    const amendedPosition = await (await submit(positions, 'Amend', '/platform/positions/' + createdPosition.id, 200, 'PUT')).json();
+    expect(amendedPosition).toMatchObject({ titleEn: 'Amended position', titleFr: 'Poste synthétique', titleAr: 'منصب تجريبي',
+      descriptionEn: 'Amended synthetic description', descriptionFr: 'Description synthétique', descriptionAr: 'وصف تجريبي' });
     await expect(positions.getByRole('heading', { name: 'P106_LIVE — Amended position' })).toBeVisible();
 
     await manager(org, 'p10603-organization');
@@ -1343,10 +1366,16 @@ test('pinned API supports the authorized Organization and position management jo
     await button(org, 'Create').click();
     await org.getByLabel('Code', { exact: true }).fill('P106_LIVE_UNIT');
     await org.getByLabel('English name').fill('Live unit');
+    await org.getByLabel('French name').fill('Unité synthétique');
+    await org.getByLabel('Arabic name').fill('وحدة تجريبية');
+    await expect(org.getByRole('combobox', { name: 'Parent unit', exact: true })).toHaveCount(1);
+    await expect(org.locator('select[name=parentId]')).toHaveCount(0);
+    await expect(org.getByLabel('Reason', { exact: true })).toHaveJSProperty('tagName', 'TEXTAREA');
     await choose(org, 'Parent unit', 'R02 Synthetic Company');
     await choose(org, 'Unit type', 'Division');
     await choose(org, 'Status', 'Active');
     const createdUnit = await (await submit(org, 'Create', '/organization/units', 201)).json();
+    expect(createdUnit).toMatchObject({ nameEn: 'Live unit', nameFr: 'Unité synthétique', nameAr: 'وحدة تجريبية' });
     const register = org.getByRole('region', { name: 'Record register', exact: true });
     const detail = org.getByRole('region', { name: 'Record details', exact: true });
     await expect(detail.getByRole('heading', { name: 'P106_LIVE_UNIT — Live unit', exact: true })).toBeVisible();
@@ -1355,7 +1384,8 @@ test('pinned API supports the authorized Organization and position management jo
     await expect(detail.getByRole('form', { name: 'Amend', exact: true })).toBeVisible();
     await expect(detail.getByRole('heading', { name: 'General information', exact: true })).toHaveCount(0);
     await org.getByLabel('English name').fill('Amended live unit');
-    await submit(org, 'Amend', '/organization/units/' + createdUnit.id, 200, 'PUT');
+    const amendedUnit = await (await submit(org, 'Amend', '/organization/units/' + createdUnit.id, 200, 'PUT')).json();
+    expect(amendedUnit).toMatchObject({ nameEn: 'Amended live unit', nameFr: 'Unité synthétique', nameAr: 'وحدة تجريبية' });
     await expect(org.getByRole('heading', { name: 'P106_LIVE_UNIT — Amended live unit' })).toBeVisible();
 
     await org.getByRole('tab', { name: 'Employees' }).click();
@@ -1363,11 +1393,17 @@ test('pinned API supports the authorized Organization and position management jo
     await org.getByLabel('Employee number').fill('P106-LIVE-HIRE');
     await org.getByLabel('Latin given name').fill('Browser');
     await org.getByLabel('Latin surname').fill('Fixture');
+    await org.getByLabel('Arabic given name').fill('موظف');
+    await org.getByLabel('Arabic surname').fill('تجريبي');
+    await org.getByLabel('Email', { exact: true }).fill('p106-browser@example.invalid');
+    await org.getByLabel('Phone', { exact: true }).fill('0555000000');
     await choose(org, 'Employee type', 'Permanent');
     await choose(org, 'Organization unit', 'Amended live unit');
     await choose(org, 'Position', 'Amended position');
     await choose(org, 'Assignment type', 'Primary');
     const createdEmployee = await (await submit(org, 'Create', '/organization/employees', 201)).json();
+    expect(createdEmployee).toMatchObject({ firstNameAr: 'موظف', lastNameAr: 'تجريبي', firstNameLt: 'Browser',
+      lastNameLt: 'Fixture', email: 'p106-browser@example.invalid', phone: '0555000000' });
     await expect(org.getByRole('heading', { name: 'P106-LIVE-HIRE — Browser Fixture' })).toBeVisible();
     await expect(org.getByRole('heading', { name: 'Assignment history' })).toBeVisible();
     await expect(org.getByRole('table', { name: 'Assignment history' }).getByRole('cell', { name: 'Amended position', exact: true })).toBeVisible();
@@ -1405,7 +1441,7 @@ test('pinned API supports the authorized Organization and position management jo
     await submit(org, 'Terminate employment', '/organization/employees/' + terminationId + '/terminate', 200);
     await expect(org.getByRole('definition').getByText('TERMINATED')).toBeVisible();
 
-    await expect(org.getByText('Current company ID: ' + company, { exact: true })).toBeVisible();
+    await expect(org.locator('.management-header').getByRole('heading', { name: 'R02 Synthetic Company', exact: true })).toBeVisible();
     await expect(org.locator('input[name=companyId], input[name=company]')).toHaveCount(0);
     await expect(button(org, 'Open company')).toHaveCount(0);
     const read = responseFor(org, '/me/permissions', 'GET');
@@ -1715,7 +1751,7 @@ test('Shared party appointment, maintenance and same-session revocation @p10605'
   await button(page, 'First manager appointments').click();
   await button(page, 'First shared party manager').click();
   const appointment = page.getByRole('form', { name: 'First manager appointments' });
-  await appointment.getByLabel('Named account').selectOption(manager.split('/').at(-1)!);
+  await chooseNamedAccount(page, manager.split('/').at(-1)!);
   await appointment.getByLabel('Prepared role').selectOption(String(bundle));
   await appointment.getByRole('checkbox', { name: /party-manager.*P10605_MANAGER/ }).check();
   await appointment.getByLabel('Reason').fill(reason);
@@ -1893,7 +1929,7 @@ test('Core facility management with independent grants and recorded map readback
   await button(page, 'First manager appointments').click();
   await button(page, 'First facility manager').click();
   const appointment = page.getByRole('form', { name: 'First manager appointments' });
-  await appointment.getByLabel('Named account').selectOption(manager.split('/').at(-1)!);
+  await chooseNamedAccount(page, manager.split('/').at(-1)!);
   await appointment.getByLabel('Prepared read role').selectOption(String(readRole));
   await appointment.getByLabel('Prepared manage role').selectOption(String(manageRole));
   await appointment.getByRole('checkbox', { name: /facility-manager.*P10606_READ.*P10606_MANAGE/ }).check();
@@ -2166,7 +2202,7 @@ test('Core network management with independent grants and recorded map readback 
   await button(page, 'First manager appointments').click();
   await button(page, 'First network manager').click();
   const appointment = page.getByRole('form', { name: 'First manager appointments' });
-  await appointment.getByLabel('Named account').selectOption(manager.split('/').at(-1)!);
+  await chooseNamedAccount(page, manager.split('/').at(-1)!);
   await appointment.getByLabel('Prepared read role').selectOption(String(readRole));
   await appointment.getByLabel('Prepared manage role').selectOption(String(manageRole));
   await appointment.getByRole('checkbox', { name: /network-manager.*P10607_READ.*P10607_MANAGE/ }).check();
@@ -2489,7 +2525,7 @@ test('Core equipment management with independent grants and retained composition
   await button(page,'First manager appointments').click();
   await button(page,'First equipment manager').click();
   const appointment = page.getByRole('form',{name:'First manager appointments'});
-  await appointment.getByLabel('Named account').selectOption(manager.split('/').at(-1)!);
+  await chooseNamedAccount(page, manager.split('/').at(-1)!);
   await appointment.getByLabel('Prepared read role').selectOption(String(readRole));
   await appointment.getByLabel('Prepared manage role').selectOption(String(manageRole));
   await appointment.getByRole('checkbox',{name:/equipment-manager.*P10608_READ.*P10608_MANAGE/}).check();

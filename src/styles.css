@@ -978,3 +978,39 @@ tbody th { font-weight: 600; }
   .management-enterprise .management-inspector :is(.org-fields, .org-values) { grid-template-columns: minmax(0, 1fr); }
   .management-enterprise .management-record-header { flex-direction: column; align-items: start; }
 }
+
+
+/* W6C: explicit semantic field rows and one authorized relationship picker. */
+.management-enterprise .management-header-context { min-inline-size: 0; margin-inline-start: auto; text-align: end; overflow-wrap: anywhere; }
+.management-header-context h2 { margin: 0; font-size: clamp(1rem, 1.6vw, 1.35rem); font-weight: 650; }
+.management-enterprise .management-context { justify-content: flex-end; }
+.management-enterprise .org-fields > :is(.management-fields-row, .management-reason) { grid-column: 1 / -1; }
+.management-fields-row { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: .7rem; align-items: start; min-inline-size: 0; }
+.management-fields-row > *, .management-reason { min-inline-size: 0; }
+.management-fields-row > label, .management-reason, .management-autocomplete { display: grid; align-content: start; gap: .3rem; font-size: .85rem; }
+.management-enterprise .org-fields :is(textarea, select, input:not([type=checkbox])) { inline-size: 100%; min-inline-size: 0; box-sizing: border-box; }
+.management-enterprise .org-fields textarea { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--border); border-radius: .35rem; padding: .45rem; resize: vertical; }
+.management-enterprise .org-fields .management-reason textarea { min-block-size: 5rem; }
+.management-enterprise .management-fields-row .org-selector { min-inline-size: 0; }
+.management-autocomplete { position: relative; }
+.management-autocomplete-results { min-inline-size: 0; border: 1px solid var(--border); border-radius: .35rem; background: var(--panel); padding: .25rem; }
+.management-autocomplete-results ul { margin: 0; padding: 0; list-style: none; max-block-size: 12rem; overflow: auto; }
+.management-autocomplete-results li { cursor: pointer; padding: .45rem; overflow-wrap: anywhere; border-radius: .25rem; }
+.management-autocomplete-results li:is(:hover,[data-active="true"],[aria-selected="true"]) { background: #e0f1ec; color: var(--accent-dark); }
+.management-autocomplete-results .org-actions { flex-wrap: wrap; }
+@media (max-width: 1000px) {
+  .management-fields-row { grid-auto-flow: row; grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr)); }
+}
+@media (max-width: 520px) {
+  .management-enterprise .management-header-context { margin-inline-start: 0; text-align: start; }
+  .management-fields-row { grid-template-columns: minmax(0, 1fr); }
+}
+
+.management-heading-with-context { flex: 1; min-inline-size: 0; }
+.management-heading-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .4rem 1rem; }
+.management-enterprise .management-heading-row > h1 { min-inline-size: 0; overflow-wrap: anywhere; }
+.management-enterprise .management-fields-row > div > label { display: grid; gap: .3rem; }
+.management-enterprise .management-reason { grid-column: 1 / -1; }
+@media (max-width: 520px) {
+  .management-heading-row { align-items: start; flex-direction: column; }
+}
