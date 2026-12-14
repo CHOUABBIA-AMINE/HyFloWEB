@@ -1296,7 +1296,7 @@ test('pinned API supports the authorized Organization and position management jo
     }
     if (name === 'p10603-organization') {
       await expect(target.locator('.management-header').getByRole('heading', { name: 'R02 Synthetic Company', exact: true })).toBeVisible();
-    } else await expect(target.getByText('Current company ID: ' + company, { exact: true })).toBeVisible();
+    } else await expect(target.getByText('Current company ID: ' + company, { exact: true })).toHaveCount(0);
     await expect(target.locator('input[name=companyId], input[name=company]')).toHaveCount(0);
     await expect(target.getByRole('button', { name: 'Open company', exact: true })).toHaveCount(0);
     target.off('request', observe);
@@ -1349,17 +1349,18 @@ test('pinned API supports the authorized Organization and position management jo
     await positions.getByLabel('French description').fill('Description synthétique');
     await positions.getByLabel('Arabic description').fill('وصف تجريبي');
     await choose(positions, 'Position level', 'Engineer');
+    await choose(positions, 'Status', 'Active');
     const createdPosition = await (await submit(positions, 'Create', '/platform/positions', 201)).json();
     expect(createdPosition).toMatchObject({ titleFr: 'Poste synthétique', titleAr: 'منصب تجريبي',
       descriptionEn: 'Synthetic position description', descriptionFr: 'Description synthétique', descriptionAr: 'وصف تجريبي' });
-    await expect(positions.getByRole('heading', { name: 'P106_LIVE — Live position' })).toBeVisible();
+    await expect(positions.getByRole('heading', { name: 'Live position' })).toBeVisible();
     await button(positions, 'Amend').click();
     await positions.getByLabel('English title').fill('Amended position');
     await positions.getByLabel('English description').fill('Amended synthetic description');
     const amendedPosition = await (await submit(positions, 'Amend', '/platform/positions/' + createdPosition.id, 200, 'PUT')).json();
     expect(amendedPosition).toMatchObject({ titleEn: 'Amended position', titleFr: 'Poste synthétique', titleAr: 'منصب تجريبي',
       descriptionEn: 'Amended synthetic description', descriptionFr: 'Description synthétique', descriptionAr: 'وصف تجريبي' });
-    await expect(positions.getByRole('heading', { name: 'P106_LIVE — Amended position' })).toBeVisible();
+    await expect(positions.getByRole('heading', { name: 'Amended position' })).toBeVisible();
 
     await manager(org, 'p10603-organization');
     await expect(org.getByRole('heading', { name: 'R02 Synthetic Company' })).toBeVisible();
@@ -1378,15 +1379,16 @@ test('pinned API supports the authorized Organization and position management jo
     expect(createdUnit).toMatchObject({ nameEn: 'Live unit', nameFr: 'Unité synthétique', nameAr: 'وحدة تجريبية' });
     const register = org.getByRole('region', { name: 'Record register', exact: true });
     const detail = org.getByRole('region', { name: 'Record details', exact: true });
-    await expect(detail.getByRole('heading', { name: 'P106_LIVE_UNIT — Live unit', exact: true })).toBeVisible();
+    await expect(detail.getByRole('heading', { name: 'Live unit', exact: true })).toBeVisible();
     await expect(register.locator('.management-toolbar').getByRole('button', { name: 'Create', exact: true })).toBeVisible();
     await detail.getByRole('button', { name: 'Amend', exact: true }).click();
     await expect(detail.getByRole('form', { name: 'Amend', exact: true })).toBeVisible();
     await expect(detail.getByRole('heading', { name: 'General information', exact: true })).toHaveCount(0);
     await org.getByLabel('English name').fill('Amended live unit');
+    await choose(org, 'Unit type', 'Field team');
     const amendedUnit = await (await submit(org, 'Amend', '/organization/units/' + createdUnit.id, 200, 'PUT')).json();
-    expect(amendedUnit).toMatchObject({ nameEn: 'Amended live unit', nameFr: 'Unité synthétique', nameAr: 'وحدة تجريبية' });
-    await expect(org.getByRole('heading', { name: 'P106_LIVE_UNIT — Amended live unit' })).toBeVisible();
+    expect(amendedUnit).toMatchObject({ typeCode: 'W6_TEAM', statusCode: 'ACTIVE', nameEn: 'Amended live unit', nameFr: 'Unité synthétique', nameAr: 'وحدة تجريبية' });
+    await expect(org.getByRole('heading', { name: 'Amended live unit' })).toBeVisible();
 
     await org.getByRole('tab', { name: 'Employees' }).click();
     await button(org, 'Create').click();
@@ -1401,19 +1403,48 @@ test('pinned API supports the authorized Organization and position management jo
     await choose(org, 'Organization unit', 'Amended live unit');
     await choose(org, 'Position', 'Amended position');
     await choose(org, 'Assignment type', 'Primary');
+    await org.getByLabel('Birth date').fill('1990-03-15');
+    await org.getByLabel('Birthplace (Latin)').fill('Private birthplace');
+    await org.getByLabel('Birthplace (Arabic)').fill('مدينة');
+    await org.getByLabel('Address (Latin)').fill('Sample address');
+    await org.getByLabel('Address (Arabic)').fill('عنوان');
+    await choose(org, 'Birth locality', 'Sample town');
+    await choose(org, 'Residence locality', 'Sample town');
+    await choose(org, 'Country of nationality', 'Second country');
     const createdEmployee = await (await submit(org, 'Create', '/organization/employees', 201)).json();
     expect(createdEmployee).toMatchObject({ firstNameAr: 'موظف', lastNameAr: 'تجريبي', firstNameLt: 'Browser',
       lastNameLt: 'Fixture', email: 'p106-browser@example.invalid', phone: '0555000000' });
-    await expect(org.getByRole('heading', { name: 'P106-LIVE-HIRE — Browser Fixture' })).toBeVisible();
+    await expect(org.getByRole('heading', { name: 'Browser Fixture' })).toBeVisible();
     await expect(org.getByRole('heading', { name: 'Assignment history' })).toBeVisible();
     await expect(org.getByRole('table', { name: 'Assignment history' }).getByRole('cell', { name: 'Amended position', exact: true })).toBeVisible();
+
+    const employeePath = '/organization/employees/' + createdEmployee.id;
+    await expect(org.getByText('Second country', { exact: true })).toBeVisible();
+    await button(org, 'Amend').click();
+    await expect(org.getByLabel('Birth date')).toHaveValue('1990-03-15');
+    await org.getByLabel('Phone', { exact: true }).fill('0555000001');
+    const legacy = await submit(org, 'Amend', employeePath, 200, 'PUT');
+    expect(legacy.request().postDataJSON()).not.toHaveProperty('personalDetails');
+    await expect(org.getByText('Sample address', { exact: true })).toBeVisible();
+    await button(org, 'Amend').click();
+    await org.getByLabel('Address (Latin)').fill('');
+    await org.getByLabel(/Confirm removal/).check();
+    const cleared = await submit(org, 'Amend', employeePath, 200, 'PUT');
+    expect(cleared.request().postDataJSON().personalDetails).toEqual({
+      birthDate: '1990-03-15', birthPlaceLt: 'Private birthplace', birthPlaceAr: 'مدينة',
+      addressLt: null, addressAr: 'عنوان', birthLocalityId: expect.any(Number),
+      addressLocalityId: expect.any(Number), nationalityCountryId: expect.any(Number),
+    });
+    await expect(org.getByText('Private birthplace', { exact: true })).toBeVisible();
+    await expect(org.getByText('Sample address', { exact: true })).toHaveCount(0);
 
     await button(positions, 'Deactivate position').click();
     await positions.getByRole('form', { name: 'Deactivate position' }).getByRole('checkbox').check();
     await submit(positions, 'Deactivate position', '/platform/positions/' + createdPosition.id + '/deactivate', 409);
     await expect(positions.getByRole('alert').filter({ hasText: 'conflicts with current records' })).toBeVisible();
     await button(positions, 'P106_VACANT — Vacant position').click();
-    const vacantId = Number(await positions.getByRole('term').filter({ hasText: 'Record ID' }).locator('xpath=following-sibling::dd').textContent());
+    await expect(positions.getByRole('heading', { name: 'Vacant position', exact: true })).toBeVisible();
+    const vacantId = Number(await positions.locator('[data-record-id][aria-pressed=true]').getAttribute('data-record-id'));
     expect(Number.isSafeInteger(vacantId) && vacantId > 0).toBe(true);
     await button(positions, 'Deactivate position').click();
     await positions.getByRole('form', { name: 'Deactivate position' }).getByRole('checkbox').check();
@@ -1424,7 +1455,8 @@ test('pinned API supports the authorized Organization and position management jo
     await expect(org.getByRole('heading', { name: 'Assignment history' })).toHaveCount(0);
     await button(org, 'P106-TRANSFER — Transfer Fixture').click();
     await expect(org.getByRole('heading', { name: 'Assignment history' })).toBeVisible();
-    const transferId = Number(await org.getByRole('term').filter({ hasText: 'Record ID' }).locator('xpath=following-sibling::dd').textContent());
+    await expect(org.getByRole('heading', { name: 'Transfer Fixture', exact: true })).toBeVisible();
+    const transferId = Number(await org.locator('[data-record-id][aria-pressed=true]').getAttribute('data-record-id'));
     await button(org, 'Transfer assignment').click();
     await choose(org, 'Organization unit', 'Amended live unit');
     await choose(org, 'Position', 'Amended position');
@@ -1435,7 +1467,8 @@ test('pinned API supports the authorized Organization and position management jo
 
     await org.getByRole('tab', { name: 'Employees' }).click();
     await button(org, 'P106-TERMINATE — Termination Fixture').click();
-    const terminationId = Number(await org.getByRole('term').filter({ hasText: 'Record ID' }).locator('xpath=following-sibling::dd').textContent());
+    await expect(org.getByRole('heading', { name: 'Termination Fixture', exact: true })).toBeVisible();
+    const terminationId = Number(await org.locator('[data-record-id][aria-pressed=true]').getAttribute('data-record-id'));
     await button(org, 'Terminate employment').click();
     await org.getByRole('form', { name: 'Terminate employment' }).getByRole('checkbox').check();
     await submit(org, 'Terminate employment', '/organization/employees/' + terminationId + '/terminate', 200);
@@ -1472,6 +1505,10 @@ test('pinned API supports the authorized Organization and position management jo
       headers: { Authorization: bearer! },
     });
     expect(protectedRead.status()).toBe(403);
+    const privateRead = await org.request.get('/hyflo/api/v1' + employeePath + '/personal-details?companyId=' + company, {
+      headers: { Authorization: bearer! },
+    });
+    expect(privateRead.status()).toBe(403);
     await button(org, 'Refresh access and records').click();
     await expect(org.getByRole('alert').filter({ hasText: 'This data is unavailable' })).toBeVisible();
     await expect(button(org, 'P106-LIVE-HIRE — Browser Fixture')).toHaveCount(0);

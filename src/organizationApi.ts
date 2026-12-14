@@ -56,9 +56,22 @@ export function companyPermissions(value: unknown, company: number) {
 
 export const unit = fields({
   id: positiveId, code: text, nameAr: optionalText, nameFr: optionalText, nameEn: optionalText,
-  label: text, parentId: optionalId, typeId: positiveId, typeCode: text, statusCode: text,
+  label: text, parentId: optionalId, typeId: positiveId, typeCode: text, statusId: positiveId, statusCode: text,
   validFrom: calendarDate, validTo: optionalDate,
 });
+
+const personalText = nullable(value => typeof value === 'string' && value.length <= 255 ? value : invalid());
+const privateRecord = fields({
+  employeeId: positiveId, birthDate: optionalDate, birthPlaceAr: personalText, birthPlaceLt: personalText,
+  addressAr: personalText, addressLt: personalText, birthLocalityId: optionalId,
+  addressLocalityId: optionalId, nationalityCountryId: optionalId,
+});
+export function personalDetails(raw: unknown, resource: string) {
+  const { employeeId, ...details } = privateRecord(raw);
+  if (String(employeeId) !== resource) return invalid();
+  return details;
+}
+export type PersonalDetails = ReturnType<typeof personalDetails>;
 
 export const employee = fields({
   id: positiveId, employeeNumber: text, firstNameAr: optionalText, lastNameAr: optionalText,
@@ -69,7 +82,7 @@ export const employee = fields({
 export const position = fields({
   id: positiveId, code: text, titleAr: optionalText, titleFr: optionalText, titleEn: optionalText,
   descriptionAr: optionalText, descriptionFr: optionalText, descriptionEn: optionalText,
-  label: text, levelId: positiveId, levelCode: text, statusCode: text,
+  label: text, levelId: positiveId, levelCode: text, statusId: positiveId, statusCode: text,
 });
 
 export const lookup = fields({ id: positiveId, code: text, label: text, active: nullable(flag) });
@@ -143,18 +156,18 @@ export type Role = ReturnType<typeof role>;
 
 type Reason = { reason: string };
 type Names = Pick<Unit, 'nameAr' | 'nameFr' | 'nameEn'>;
-type Person = Pick<Employee, 'firstNameAr' | 'lastNameAr' | 'firstNameLt' | 'lastNameLt' | 'email' | 'phone' | 'employeeTypeId'>;
+type Person = { personalDetails?: PersonalDetails } & Pick<Employee, 'firstNameAr' | 'lastNameAr' | 'firstNameLt' | 'lastNameLt' | 'email' | 'phone' | 'employeeTypeId'>;
 type Titles = Pick<Position, 'titleAr' | 'titleFr' | 'titleEn' | 'descriptionAr' | 'descriptionFr' | 'descriptionEn'>;
 type Placement = { unitId: number; positionId: number; assignmentTypeId: number };
 type Commands = {
   createUnit: Names & Reason & { code: string; parentId: number; typeId: number; statusId: number; validTo: string | null };
-  amendUnit: Names & Reason;
+  amendUnit: Names & Reason & { typeId?: number; statusId?: number };
   createEmployee: Person & Placement & Reason & { employeeNumber: string; hiredOn: string; employmentEndsOn: string | null };
   amendEmployee: Person & Reason;
   transfer: Placement & Reason & { effectiveOn: string };
   terminate: Reason;
-  createPosition: Titles & Reason & { code: string; positionLevelId: number };
-  amendPosition: Titles & Reason & { positionLevelId: number };
+  createPosition: Titles & Reason & { code: string; positionLevelId: number; statusId?: number };
+  amendPosition: Titles & Reason & { positionLevelId: number; statusId?: number };
   deactivate: Reason;
   appoint: Reason & { roleId: number };
 };

@@ -270,7 +270,7 @@ test('rejects a repeated company cursor and keeps the verified system', async ({
 const managementDate = '2024-06-01';
 const managementCompany = {
   id: 1, code: 'R02', nameAr: null, nameFr: null, nameEn: 'Synthetic company', label: 'Synthetic company',
-  parentId: null, typeId: 1, typeCode: 'COMPANY', statusCode: 'ACTIVE', validFrom: managementDate, validTo: null,
+  parentId: null, typeId: 1, typeCode: 'COMPANY', statusId: 1, statusCode: 'ACTIVE', validFrom: managementDate, validTo: null,
 };
 const managementUnit = {
   ...managementCompany, id: 2, code: 'OPS', nameEn: 'Operations', label: 'Operations', parentId: 1,
@@ -278,7 +278,7 @@ const managementUnit = {
 };
 const managementPosition = {
   id: 3, code: 'ENG', titleAr: null, titleFr: null, titleEn: 'Engineer', descriptionAr: null,
-  descriptionFr: null, descriptionEn: null, label: 'Engineer', levelId: 5, levelCode: 'LEVEL', statusCode: 'ACTIVE',
+  descriptionFr: null, descriptionEn: null, label: 'Engineer', levelId: 5, levelCode: 'LEVEL', statusId: 1, statusCode: 'ACTIVE',
 };
 const managementEmployee = {
   id: 4, employeeNumber: 'E-1', firstNameAr: null, lastNameAr: null, firstNameLt: 'Fixture', lastNameLt: 'Employee',
@@ -327,6 +327,9 @@ test('organization management uses admitted company records and named commands @
   let assignments = [{ ...managementAssignment }];
   let position = { ...managementPosition };
   let unit = { ...managementUnit };
+  let privateMode: 'ok' | 'mismatch' | 'denied' | 'unavailable' = 'ok';
+  const savedPersonal = { employeeId: 4, birthDate: '1994-06-15', birthPlaceAr: null, birthPlaceLt: 'Private town',
+    addressAr: null, addressLt: null, birthLocalityId: 999, addressLocalityId: null, nationalityCountryId: 13 };
   let watchedLookupLocale = '';
   let expectedLanguage = 'en';
   const reads: string[] = [];
@@ -417,6 +420,11 @@ test('organization management uses admitted company records and named commands @
         ? orgPage([assignments[1]]) : orgPage([assignments[0]], 5) });
       return route.fulfill({ json: orgPage(assignments) });
     }
+    if (path.endsWith('/personal-details')) {
+      if (privateMode === 'denied') return route.fulfill({ status: 403 });
+      if (privateMode === 'unavailable') return route.fulfill({ status: 503 });
+      return route.fulfill({ json: { ...savedPersonal, employeeId: privateMode === 'mismatch' ? 88 : 4 } });
+    }
     if (path === '/organization/employees/4') return route.fulfill({ json: employee });
     if (path === '/organization/employees/9') return route.fulfill({ json: otherEmployee });
     if (path === '/organization/employees') return route.fulfill({ json: orgPage([employee, otherEmployee]) });
@@ -424,6 +432,8 @@ test('organization management uses admitted company records and named commands @
     if (path.endsWith('/positions')) return route.fulfill({ json: orgPage([position]) });
     watchedLookupLocale = request.headers()['accept-language'];
     const choices: Record<string, [number, string, string, boolean | null]> = {
+      'position-statuses': [1, 'ACTIVE', 'Active', true],
+      countries: [13, 'CTR', 'Sample country', true], localities: [14, 'CITY', 'Sample city', true],
       'unit-types': [2, 'DIVISION', 'Division', true], 'unit-statuses': [1, 'ACTIVE', 'Active', true],
       'employee-types': [6, 'PERMANENT', 'Permanent', null], 'position-levels': [5, 'LEVEL', 'Engineer level', null],
       'assignment-types': [7, 'PRIMARY', 'Primary', null],
@@ -471,7 +481,7 @@ test('organization management uses admitted company records and named commands @
   await expect(register.getByRole('button', { name: 'Operations', exact: true })).toHaveCount(0);
   await rootBranch.click();
   await register.getByRole('button', { name: 'Operations', exact: true }).click();
-  const selectedHeading = detail.getByRole('heading', { name: 'OPS — Operations', exact: true });
+  const selectedHeading = detail.getByRole('heading', { name: 'Operations', exact: true });
   await expect(selectedHeading).toBeVisible();
   await expect(selectedHeading).toBeFocused();
   await expect(register.locator('.management-toolbar').getByRole('button', { name: 'Create', exact: true })).toBeVisible();
@@ -481,7 +491,7 @@ test('organization management uses admitted company records and named commands @
     return Boolean(left && right && left.x + left.width <= right.x + 1 && Math.abs(left.y - right.y) < 5);
   }).toBe(true);
   await detail.getByRole('button', { name: 'Amend', exact: true }).click();
-  await expect(detail.getByRole('heading', { name: 'Amend OPS — Operations', exact: true })).toBeFocused();
+  await expect(detail.getByRole('heading', { name: 'Amend Operations', exact: true })).toBeFocused();
   await expect(detail.getByRole('heading', { name: 'General information', exact: true })).toHaveCount(0);
   await detail.getByLabel('English name').fill('Discarded draft');
   await detail.getByRole('button', { name: 'Cancel', exact: true }).click();
@@ -500,7 +510,8 @@ test('organization management uses admitted company records and named commands @
   await expect(hierarchy.locator('[aria-expanded]')).toHaveCount(0);
   await expect(hierarchy.getByText(/Parent chain incomplete/)).toHaveCount(1);
   await expect(hierarchy.getByText(/Parent chain contains a cycle/)).toHaveCount(3);
-  await expect(hierarchy.getByText(/#99/)).toBeVisible();
+  await expect(hierarchy.getByText(/#99/)).toHaveCount(0);
+  await expect(hierarchy.getByText(/Unavailable/)).toBeVisible();
   await search.fill('unsafe');
   await search.press('Enter');
   await expect(page.getByRole('alert').getByText('Workspace data could not be loaded.')).toBeVisible();
@@ -510,7 +521,7 @@ test('organization management uses admitted company records and named commands @
   await page.getByRole('button', { name: 'Amend' }).click();
   await page.getByLabel('English name').fill('Field operations');
   await submitManagement(page, 'Amend');
-  await expect(page.getByRole('heading', { name: 'OPS — Field operations' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Field operations' })).toBeVisible();
   await page.getByRole('button', { name: 'Create', exact: true }).click();
   await page.getByLabel('Code', { exact: true }).fill('OPS');
   await page.getByLabel('English name').fill('Field operations');
@@ -549,7 +560,7 @@ test('organization management uses admitted company records and named commands @
   await page.getByLabel('Unit type', { exact: true }).selectOption('2');
   await page.getByLabel('Status', { exact: true }).selectOption('1');
   await submitManagement(page, 'Create');
-  await expect(page.getByRole('heading', { name: 'OPS — Field operations' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Field operations' })).toBeVisible();
   await page.getByRole('button', { name: 'Create', exact: true }).click();
   await page.getByRole('combobox', { name: 'Parent unit', exact: true }).fill('forbidden-parent');
   await expect(page.getByRole('alert').filter({ hasText: 'This data is unavailable to your account.' })).toBeVisible();
@@ -570,10 +581,25 @@ test('organization management uses admitted company records and named commands @
   await submitManagement(page, 'Create');
   await expect(page.getByRole('heading', { name: 'Assignment history' })).toBeVisible();
   await page.getByRole('button', { name: 'Amend' }).click();
+  await expect(page.getByLabel('Birthplace (Latin)')).toHaveValue('Private town');
+  await expect(page.getByLabel('Birth locality')).toHaveValue('999');
+  await expect(page.getByText('Record ID', { exact: true })).toHaveCount(0);
   await page.getByLabel('Latin given name').fill('Updated');
   await submitManagement(page, 'Amend');
-  await expect(page.getByRole('heading', { name: 'E-1 — Updated Employee' })).toBeVisible();
-  await expect(page.getByRole('table', { name: 'Assignment history' }).getByRole('row').filter({ has: page.getByRole('rowheader', { name: '#5', exact: true }) })).toContainText('ACTIVE');
+  await expect(page.getByRole('heading', { name: 'Updated Employee' })).toBeVisible();
+  await expect(page.getByRole('table', { name: 'Assignment history' }).locator('[data-assignment="5"]')).toContainText('ACTIVE');
+  for (const mode of ['mismatch', 'unavailable', 'denied'] as const) {
+    privateMode = mode;
+    await page.getByRole('button', { name: 'E-9 — Other Employee' }).click();
+    await expect(page.getByRole('alert').filter({ hasText: mode === 'denied' ?
+      'This data is unavailable to your account.' : 'Workspace data could not be loaded.' })).toBeVisible();
+    await expect(page.getByText('Private town')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Amend', disabled: false })).toHaveCount(0);
+    if (mode === 'denied') await page.getByRole('button', { name: 'Refresh access and records' }).click();
+    privateMode = 'ok';
+    await page.getByRole('button', { name: 'E-1 — Updated Employee' }).click();
+    await expect(page.getByText('Private town')).toBeVisible();
+  }
   const beforeAssignments = reads.filter(path => path.endsWith('/assignments')).length;
   await primary.getByRole('tab', { name: 'Assignments' }).click();
   const assignmentPanel = page.getByRole('tabpanel', { name: 'Assignments' });
@@ -584,7 +610,7 @@ test('organization management uses admitted company records and named commands @
   await expect.poll(() => otherPending).toBe(true);
   await assignmentPanel.getByRole('button', { name: 'E-1 — Updated Employee' }).click();
   const historyTable = assignmentPanel.getByRole('table', { name: 'Assignment history' });
-  const historyRow = (id: number) => historyTable.getByRole('row').filter({ has: page.getByRole('rowheader', { name: '#' + id, exact: true }) });
+  const historyRow = (id: number) => historyTable.locator('[data-assignment="' + id + '"]');
   await expect(historyRow(5)).toContainText('ACTIVE');
   releaseOther();
   await expect.poll(() => otherSettled).toBe(true);
@@ -594,7 +620,7 @@ test('organization management uses admitted company records and named commands @
   await page.getByRole('button', { name: 'E-1 — Updated Employee' }).click();
   await page.getByRole('button', { name: 'View assignments' }).click();
   await expect(primary.getByRole('tab', { name: 'Assignments' })).toHaveAttribute('aria-selected', 'true');
-  await expect(assignmentPanel.getByRole('heading', { name: 'E-1 — Updated Employee' })).toBeVisible();
+  await expect(assignmentPanel.getByRole('heading', { name: 'Updated Employee' })).toBeVisible();
   await expect(assignmentPanel.getByRole('button', { name: 'Create', exact: true })).toHaveCount(0);
   await expect(assignmentPanel.getByRole('button', { name: 'Amend', exact: true })).toHaveCount(0);
   pageHistory = true;
@@ -620,11 +646,11 @@ test('organization management uses admitted company records and named commands @
   await page.getByLabel('English title').fill('Engineer');
   await page.getByLabel('Position level').selectOption('5');
   await submitManagement(page, 'Create');
-  await expect(page.getByRole('heading', { name: 'ENG — Engineer' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Engineer' })).toBeVisible();
   await page.getByRole('button', { name: 'Amend' }).click();
   await page.getByLabel('English title').fill('Engineer II');
   await submitManagement(page, 'Amend');
-  await expect(page.getByRole('heading', { name: 'ENG — Engineer II' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Engineer II' })).toBeVisible();
   await page.getByRole('button', { name: 'Deactivate position' }).click();
   await page.getByRole('form', { name: 'Deactivate position' }).getByRole('checkbox').check();
   await submitManagement(page, 'Deactivate position');
@@ -632,7 +658,7 @@ test('organization management uses admitted company records and named commands @
   expect(watchedLookupLocale).toBe('en');
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole('button', { name: 'ENG — Engineer II', exact: true }).click();
-  await expect(detail.getByRole('heading', { name: 'ENG — Engineer II', exact: true })).toBeFocused();
+  await expect(detail.getByRole('heading', { name: 'Engineer II', exact: true })).toBeFocused();
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await detail.getByRole('button', { name: 'Amend', exact: true }).click();
   await expect(detail.getByRole('form', { name: 'Amend', exact: true })).toBeVisible();
@@ -717,6 +743,7 @@ test('organization admission and appointments clear protected state and never re
     if (path.startsWith('/organization/')) {
       expect(company).toBe(String(actorCompany));
       expect(request.headers().authorization).toBe('Bearer fixture-access-' + tokenId);
+      expect(path).not.toMatch(/personal-details|lookups\/(countries|localities)/);
       directoryRead++;
       if (actorCompany === 7) {
         const root = { ...managementCompany, id: 7, code: 'OTHER', nameEn: 'Other synthetic company', label: 'Other synthetic company' };
@@ -851,7 +878,7 @@ test('organization admission and appointments clear protected state and never re
     await page.getByRole('form', { name: 'Deactivate position' }).getByRole('checkbox').check();
     await submitManagement(page, 'Deactivate position');
     await expect(page.getByRole('alert').filter({ hasText: message })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'ENG — Engineer' })).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Engineer' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Create', exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: 'Refresh access and records' }).click();
   }

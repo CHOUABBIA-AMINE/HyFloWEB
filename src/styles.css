@@ -1014,3 +1014,18 @@ tbody th { font-weight: 600; }
 @media (max-width: 520px) {
   .management-heading-row { align-items: start; flex-direction: column; }
 }
+
+/* Organization readback and editing share the same logical section boundaries. */
+.management-enterprise .management-field-section {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: .8rem;
+  min-inline-size: 0;
+  border-block-start: 1px solid var(--border);
+  margin-block-start: .5rem;
+  padding-block: .75rem;
+}
+.management-field-section .management-section-title,
+.management-field-section .management-hint { margin: 0; }
+.management-field-section .org-selector label { display: grid; gap: .3rem; min-inline-size: 0; }
+.management-field-section dd { overflow-wrap: anywhere; }

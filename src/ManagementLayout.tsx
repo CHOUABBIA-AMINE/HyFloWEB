@@ -87,6 +87,13 @@ export function ManagementTable({ label, children }: { label: string; children: 
 
 
 // Explicit semantic rows keep equivalent fields together without changing transport contracts.
+export function ManagementSection({ title, children }: { title: string; children: ReactNode }) {
+  return <section className="management-field-section" aria-label={title}>
+    <h4 className="management-section-title">{title}</h4>
+    {children}
+  </section>;
+}
+
 export function ManagementFieldsRow({ children }: { children: ReactNode }) {
   return <div className="management-fields-row">{children}</div>;
 }

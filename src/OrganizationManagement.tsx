@@ -3,7 +3,7 @@ import * as equipment from './equipmentManagementApi';
 import * as facility from './facilityManagementApi';
 import { appointmentPath, partyPermission, verifyAppointment } from './partyManagementApi';
 import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
-import { ManagementAutocomplete, ManagementBreadcrumb, ManagementCommand, ManagementFieldsRow, ManagementPage, ManagementReason, ManagementRecordHeader, ManagementRegister, ManagementStatus, ManagementTable, ManagementToolbar, ManagementWorkspace } from './ManagementLayout';
+import { ManagementSection, ManagementAutocomplete, ManagementBreadcrumb, ManagementCommand, ManagementFieldsRow, ManagementPage, ManagementReason, ManagementRecordHeader, ManagementRegister, ManagementStatus, ManagementTable, ManagementToolbar, ManagementWorkspace } from './ManagementLayout';
 import { useOutletContext } from 'react-router';
 
 import type { Language, Message, Translate } from './i18n';
@@ -142,7 +142,7 @@ function Management({ read, send, t, language, profile }: Omit<Scope, 'company'>
     {...{ read, send, t, company, view, profile, blocked, refresh, openAssignments, language, permissions, root, admitted }} selection={selected} />;
   return <ManagementPage area={t('management')} title={t('managementOrg')} className="organization-management management-enterprise"
     context={companyView || view === 'orgAppointments' ? root.value && admitted && !blocked
-      ? <h2>{unitName(root.value, language)}</h2> : <p>{t('orgCurrentCompany')}: {company}</p> : undefined}>
+      ? <h2>{unitName(root.value, language)}</h2> : undefined : undefined}>
     <ManagementBreadcrumb parts={[t('management'), t('managementOrg'), t(view)]} />
     <div className="organization-views">
       <div className="organization-tabs" role="tablist" aria-label={t('managementOrg')} ref={tabs}>
@@ -202,6 +202,10 @@ function unitName(row: api.Unit, language: Language) {
   return (language === 'ar' ? row.nameAr : language === 'fr' ? row.nameFr : row.nameEn)?.trim() || row.label;
 }
 
+function recordName(row: Entry) {
+  return 'employeeNumber' in row ? employeeName(row) : row.label;
+}
+
 function entryLabel(row: Entry) {
   return 'employeeNumber' in row ? row.employeeNumber + ' — ' + employeeName(row) : row.code + ' — ' + row.label;
 }
@@ -244,6 +248,15 @@ function DirectoryPage({ read, send, t, company, view, writable, blocked, select
   }, [failure, blocked, onDenied]);
   const row = detail.value;
   const mayWrite = writable && !blocked && Boolean(list.value);
+  const privateId = view === 'orgEmployees' && mayWrite && action !== 'orgCreate' && row && 'employeeNumber' in row ? row.id : undefined;
+  const personal = useScopedRead(read, privateId ? String(privateId) : undefined, privateId
+    ? api.withQuery('/organization/employees/' + privateId + '/personal-details', { companyId }) : undefined, api.personalDetails);
+  const types = usePage(read, row && 'employeeNumber' in row ? '/organization/lookups/employee-types' : undefined, api.lookup, { companyId });
+  const employeeType = row && 'employeeNumber' in row ? types.value?.items.find(item => item.id === row.employeeTypeId)?.label : undefined;
+  const places = usePlaces(read, company, privateId && personal.value ? String(privateId) :
+    view === 'orgEmployees' && mayWrite && action === 'orgCreate' ? 'create' : undefined);
+  const privateDenied = [personal, types, places.towns, places.countries].some(s => s.failure === 'workspaceReadDenied');
+  useLayoutEffect(() => { if (privateDenied) onDenied(); }, [privateDenied, onDenied]);
   const editing = Boolean(action && mayWrite && (action === 'orgCreate' || row));
   useLayoutEffect(() => {
     if (pendingFocus.current === 'detail' && (editing || row)) {
@@ -256,7 +269,7 @@ function DirectoryPage({ read, send, t, company, view, writable, blocked, select
       pendingFocus.current = undefined;
     }
   }, [row, editing, action]);
-  if (failure === 'workspaceReadDenied') return <Status state={{ loading: false, failure }} t={t} />;
+  if (privateDenied || failure === 'workspaceReadDenied') return <Status state={{ loading: false, failure }} t={t} />;
 
   function select(next: number) {
     setId(next);
@@ -301,11 +314,11 @@ function DirectoryPage({ read, send, t, company, view, writable, blocked, select
     <button type="button" className="management-back" onClick={backToRegister}>{t('orgBackToRecords')}</button>
     <Status state={detail} t={t} />
     {row && <div hidden={editing} className="management-record-content">
-      <ManagementRecordHeader title={entryLabel(row)} status={row.statusCode} actions={<>
+      <ManagementRecordHeader title={recordName(row)} status={row.statusCode} actions={<>
         {view === 'orgEmployees' && 'employeeNumber' in row &&
           <button onClick={() => openAssignments(row.id)}>{t('orgViewAssignments')}</button>}
         {mayWrite && <>
-          {view !== 'orgAssignments' && <button data-command="orgAmend" onClick={() => begin('orgAmend')}>{t('orgAmend')}</button>}
+          {view !== 'orgAssignments' && <button disabled={Boolean(privateId && !personal.value)} data-command="orgAmend" onClick={() => begin('orgAmend')}>{t('orgAmend')}</button>}
           {'employeeNumber' in row && <>
             <button data-command="orgTransfer" onClick={() => begin('orgTransfer')}>{t('orgTransfer')}</button>
             {view === 'orgEmployees' && <button className="management-lifecycle" data-command="orgTerminate" onClick={() => begin('orgTerminate')}>{t('orgTerminate')}</button>}
@@ -314,11 +327,15 @@ function DirectoryPage({ read, send, t, company, view, writable, blocked, select
         </>}
       </>} />
       <h4 className="management-section-title">{t('orgInformation')}</h4>
-      <RecordDetails row={row} t={t} units={root ? [root, ...(list.value?.items.filter(item => 'parentId' in item) ?? [])] : list.value?.items.filter(item => 'parentId' in item)} />
+      <RecordDetails employeeType={employeeType} row={row} t={t} units={root ? [root, ...(list.value?.items.filter(item => 'parentId' in item) ?? [])] : list.value?.items.filter(item => 'parentId' in item)} />
+      {privateId && <>
+        <Status state={personal} t={t} />
+        {personal.value && <PersonalReadout value={personal.value} {...{ places, t }} />}
+      </>}
       {'employeeNumber' in row && <History key={row.id} {...{ read, company, t, onDenied }} employeeId={row.id} />}
     </div>}
     {editing && action && <RecordCommand key={action + ':' + id}
-      {...{ read, send, t, company, action, refresh, onDenied }} row={action === 'orgCreate' ? undefined : row}
+      {...{ read, send, t, company, action, refresh, onDenied, places, employeeType }} personal={personal.value} row={action === 'orgCreate' ? undefined : row}
       view={view === 'orgAssignments' ? 'orgEmployees' : view} close={cancel} />}
     {!row && !editing && !detail.loading && !detail.failure && <p className="management-empty-detail">{t('orgSelectRecord')}</p>}
   </>;
@@ -377,27 +394,27 @@ function UnitHierarchy({ rows, root, t, language, selected, select, searchActive
           <button type="button" data-record-id={row.id} aria-pressed={row.id === selected} onClick={() => select(row.id)}>{unitName(row, language)}</button>
         </div>
         <ManagementStatus value={row.statusCode} />
-        {unresolved && <small>{t('orgParent')}: {row.parentId === null ? '—' : known.get(row.parentId)?.label ?? '#' + row.parentId}
+        {unresolved && <small>{t('orgParent')}: {row.parentId === null ? '—' : known.get(row.parentId)?.label ?? t('orgUnavailable')}
           {' · ' + t(unresolved)}</small>}
       </li>)}
     </ManagementRegister>
   </>;
 }
 
-function RecordDetails({ row, t, units }: { row: Entry; t: Translate; units?: api.Unit[] }) {
+function RecordDetails({ row, t, units, employeeType }: { employeeType?: string; row: Entry; t: Translate; units?: api.Unit[] }) {
   const pairs: [Message, string | number | null][] = 'parentId' in row ? [
     ['orgCode', row.code], ['orgNameAr', row.nameAr], ['orgNameFr', row.nameFr], ['orgNameEn', row.nameEn],
-    ['orgParent', units?.find(unit => unit.id === row.parentId)?.label ?? row.parentId], ['orgUnitType', row.typeCode], ['orgFrom', row.validFrom], ['orgUntil', row.validTo],
+    ['orgParent', units?.find(unit => unit.id === row.parentId)?.label ?? (row.parentId ? t('orgUnavailable') : null)], ['orgUnitType', row.typeCode], ['orgFrom', row.validFrom], ['orgUntil', row.validTo],
   ] : 'employeeNumber' in row ? [
     ['orgNumber', row.employeeNumber], ['orgFirstAr', row.firstNameAr], ['orgLastAr', row.lastNameAr],
     ['orgFirstLt', row.firstNameLt], ['orgLastLt', row.lastNameLt], ['email', row.email],
-    ['orgPhone', row.phone], ['orgEmployeeType', row.employeeTypeId], ['orgHired', row.hiredOn], ['orgEnds', row.employmentEndsOn],
+    ['orgPhone', row.phone], ['orgEmployeeType', employeeType ?? t('orgUnavailable')], ['orgHired', row.hiredOn], ['orgEnds', row.employmentEndsOn],
   ] : [
     ['orgCode', row.code], ['orgTitleAr', row.titleAr], ['orgTitleFr', row.titleFr], ['orgTitleEn', row.titleEn],
     ['orgDescAr', row.descriptionAr], ['orgDescFr', row.descriptionFr], ['orgDescEn', row.descriptionEn], ['orgLevel', row.levelCode],
   ];
   return <dl className="org-values">
-    {([['orgId', row.id], ['orgStatus', row.statusCode], ...pairs] as typeof pairs).map(([label, value]) =>
+    {([['orgStatus', row.statusCode], ...pairs] as typeof pairs).map(([label, value]) =>
       <div key={label}><dt>{t(label)}</dt><dd>{value ?? '—'}</dd></div>)}
   </dl>;
 }
@@ -415,16 +432,16 @@ function History({ read, company, t, employeeId, onDenied }: Pick<Scope, 'read' 
   const failure = [data.failure, units.failure, positions.failure, types.failure].includes('workspaceReadDenied');
   useLayoutEffect(() => { if (failure) onDenied(); }, [failure, onDenied]);
   if (failure) return <p role="alert">{t('workspaceReadDenied')}</p>;
-  const label = (id: number, rows?: Choice[]) => rows?.find(row => row.id === id)?.label ?? '#' + id;
+  const label = (id: number, rows?: Choice[]) => rows?.find(row => row.id === id)?.label ?? t('orgUnavailable');
   return <>
     <h4 className="management-section-title">{t('orgHistory')}</h4>
     <Status state={data} t={t} />
     {data.value && <>
       {data.value.items.length ? <ManagementTable label={t('orgHistory')}>
-        <thead><tr>{(['orgId', 'orgStatus', 'orgUnit', 'orgPosition', 'orgAssignmentType', 'orgFrom', 'orgUntil'] as const).map(column =>
+        <thead><tr>{(['orgStatus', 'orgUnit', 'orgPosition', 'orgAssignmentType', 'orgFrom', 'orgUntil'] as const).map(column =>
           <th scope="col" key={column}>{t(column)}</th>)}</tr></thead>
-        <tbody>{data.value.items.map(row => <tr key={row.id}>
-          <th scope="row">#{row.id}</th><td><ManagementStatus value={row.statusCode} /></td>
+        <tbody>{data.value.items.map(row => <tr key={row.id} data-assignment={row.id}>
+          <td><ManagementStatus value={row.statusCode} /></td>
           <td>{label(row.unitId, units.value?.items)}</td><td>{label(row.positionId, positions.value?.items)}</td>
           <td>{label(row.assignmentTypeId, types.value?.items)}</td><td>{row.validFrom}</td><td>{row.validTo ?? '—'}</td>
         </tr>)}</tbody>
@@ -469,10 +486,10 @@ function useSubmission(send: Send, refresh: Refresh) {
 type SelectorProps<T extends Choice> = {
   name: string; label: Message; t: Translate; read: Read; path: string; query?: Query;
   decode: api.Decoder<T>; eligible?: (row: T, loaded: ReadonlyMap<number, T>) => boolean; search?: boolean;
-  initial?: Choice; onDenied: () => void; onSelect?: (value: number) => void;
+  optional?: boolean; initial?: Choice; onDenied: () => void; onSelect?: (value: number) => void;
 };
 
-function Selector<T extends Choice>({ name, label, t, read, path, query, decode, eligible, search, initial, onDenied, onSelect }: SelectorProps<T>) {
+function Selector<T extends Choice>({ name, label, t, read, path, query, decode, eligible, search, optional, initial, onDenied, onSelect }: SelectorProps<T>) {
   const [term, setTerm] = useState('');
   const [choice, setChoice] = useState<Choice | undefined>(initial);
   const loaded = useRef(new Map<number, T>());
@@ -501,11 +518,11 @@ function Selector<T extends Choice>({ name, label, t, read, path, query, decode,
   return <fieldset className="org-selector">
     <legend>{t(label)}</legend>
     <Status state={data} t={t} />
-    <select aria-label={t(label)} name={name} value={valid?.id ?? ''} required onChange={event => {
+    <select aria-label={t(label)} name={name} value={valid?.id ?? ''} required={!optional} onChange={event => {
       const row = rows.find(item => item.id === Number(event.target.value));
       if (row) choose(row);
     }}>
-      <option value="" disabled>{t('orgChoose')}</option>
+      <option value="" disabled>{optional ? t('orgDefaultActive') : t('orgChoose')}</option>
       {valid && !rows.some(row => row.id === valid.id) && <option value={valid.id}>{valid.label}</option>}
       {rows.map(row => <option key={row.id} value={row.id}>{row.label}</option>)}
     </select>
@@ -528,11 +545,40 @@ function eligibleUnit(row: api.Unit, start: string, end: string | null, known: R
   return true;
 }
 
+function usePlaces(read: Read, companyId: number, key?: string) {
+  const path = '/organization/lookups/';
+  const towns = usePage(read, key ? path + 'localities' : undefined, api.lookup, { companyId }, false, key);
+  const countries = usePage(read, key ? path + 'countries' : undefined, api.lookup, { companyId }, false, key);
+  return { towns, countries };
+}
+type Places = ReturnType<typeof usePlaces>;
+const personalLabels = {
+  birthDate: 'orgBirthDate', birthPlaceLt: 'orgBirthPlaceLt', birthPlaceAr: 'orgBirthPlaceAr',
+  birthLocalityId: 'orgBirthLocality', nationalityCountryId: 'orgNationality',
+  addressLt: 'orgAddressLt', addressAr: 'orgAddressAr', addressLocalityId: 'orgAddressLocality',
+} as const;
+const personalKeys = Object.keys(personalLabels) as (keyof api.PersonalDetails)[];
+const blankPersonal: api.PersonalDetails = {
+  birthDate: null, birthPlaceLt: null, birthPlaceAr: null, addressLt: null, addressAr: null,
+  birthLocalityId: null, addressLocalityId: null, nationalityCountryId: null,
+};
+function PersonalReadout({ value, places, t }: { value: api.PersonalDetails; places: Places; t: Translate }) {
+  return <ManagementSection title={t('orgPersonal')}>
+    <dl className="org-values">{personalKeys.map(key => {
+      const field = value[key];
+      const source = key === 'nationalityCountryId' ? places.countries : places.towns;
+      const label = typeof field === 'number' ? source.value?.items.find(item => item.id === field)?.label ?? t('orgUnavailable') : field;
+      return <div key={key}><dt>{t(personalLabels[key])}</dt><dd dir="auto">{label || '—'}</dd></div>;
+    })}</dl>
+    <p className="management-hint">{t('orgNoPicture')}</p>
+  </ManagementSection>;
+}
+
 type CommandProps = Pick<DirectoryProps, 'read' | 'send' | 't' | 'company' | 'view' | 'refresh'> & {
-  row?: Entry; action: Action; close: () => void; onDenied: () => void;
+  places: Places; personal?: api.PersonalDetails; employeeType?: string; row?: Entry; action: Action; close: () => void; onDenied: () => void;
 };
 
-function RecordCommand({ read, send, t, company, view, refresh, row, action, close, onDenied }: CommandProps) {
+function RecordCommand({ personal, places, employeeType, read, send, t, company, view, refresh, row, action, close, onDenied }: CommandProps) {
   const write = useSubmission(send, refresh);
   const create = action === 'orgCreate';
   const amend = action === 'orgAmend';
@@ -541,6 +587,10 @@ function RecordCommand({ read, send, t, company, view, refresh, row, action, clo
   const employee = row && 'employeeNumber' in row ? row : undefined;
   const position = row && 'levelId' in row ? row : undefined;
   const companyId = view === 'orgPositions' ? undefined : company;
+  const [draft, setDraft] = useState(personal ?? blankPersonal);
+  const previous = personal ?? blankPersonal;
+  const changed = personalKeys.some(key => draft[key] !== previous[key]);
+  const clearing = personalKeys.filter(key => previous[key] !== null && draft[key] === null);
   const base = directories[view].path;
   const reference = row ? base + '/' + row.id : base;
   const [start, setStart] = useState(today);
@@ -564,6 +614,35 @@ function RecordCommand({ read, send, t, company, view, refresh, row, action, clo
   </ManagementFieldsRow>;
   const description = (name: string, label: Message, value?: string | null) =>
     <label>{t(label)}<textarea name={name} rows={3} maxLength={2000} defaultValue={value ?? ''} /></label>;
+
+  function place(key: 'birthLocalityId' | 'addressLocalityId' | 'nationalityCountryId') {
+    const source = key === 'nationalityCountryId' ? places.countries : places.towns;
+    const options = source.value?.items.filter(item => item.active === true) ?? [];
+    const selected = draft[key];
+    return <div className="org-selector">
+      <label>{t(personalLabels[key])}
+        <select aria-label={t(personalLabels[key])} name={key} disabled={source.loading || !!source.failure} value={selected ?? ''}
+          onChange={event => {
+            const next = event.target.value ? api.positiveId(Number(event.target.value)) : null;
+            setDraft(old => ({ ...old, [key]: next }));
+          }}>
+          <option value="">—</option>
+          {selected && !options.some(item => item.id === selected) && <option value={selected}>{t('orgUnavailable')}</option>}
+          {options.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+        </select>
+      </label>
+      <Status state={source} t={t} /><Paging data={source} t={t} />
+    </div>;
+  }
+  const privateInput = (key: 'birthDate' | 'birthPlaceLt' | 'birthPlaceAr' | 'addressLt' | 'addressAr') =>
+    <label>{t(personalLabels[key])}
+      <input name={key} type={key === 'birthDate' ? 'date' : 'text'} maxLength={255} autoComplete="off"
+        dir={key.endsWith('Ar') ? 'rtl' : 'ltr'} value={draft[key] ?? ''}
+        onChange={event => {
+          const next = event.target.value;
+          setDraft(old => ({ ...old, [key]: next.trim() ? next : null }));
+        }} />
+    </label>;
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -595,7 +674,10 @@ function RecordCommand({ read, send, t, company, view, refresh, row, action, clo
           dispatch(api.command('createUnit', target(), {
             ...names, code: required('code'), parentId: id('parentId'), typeId: id('typeId'), statusId: id('statusId'), validTo,
           }), api.unit);
-        } else dispatch(api.command('amendUnit', target(), names), api.unit);
+        } else dispatch(api.command('amendUnit', target(), { ...names,
+          ...(unit?.parentId && id('typeId') !== unit.typeId ? { typeId: id('typeId') } : {}),
+          ...(unit?.parentId && unit.statusCode === 'ACTIVE' && id('statusId') !== unit.statusId ? { statusId: id('statusId') } : {}),
+        }), api.unit);
       } else if (view === 'orgPositions') {
         if (action === 'orgDeactivate') {
           dispatch(api.command('deactivate', target('/deactivate'), { reason }), api.position);
@@ -603,7 +685,8 @@ function RecordCommand({ read, send, t, company, view, refresh, row, action, clo
         }
         const titles = { titleAr: value('titleAr'), titleFr: value('titleFr'), titleEn: value('titleEn'),
           descriptionAr: value('descriptionAr'), descriptionFr: value('descriptionFr'), descriptionEn: value('descriptionEn'),
-          positionLevelId: id('positionLevelId'), reason };
+          positionLevelId: id('positionLevelId'), reason,
+          ...(value('statusId') && id('statusId') !== position?.statusId ? { statusId: id('statusId') } : {}) };
         if (!titles.titleAr && !titles.titleFr && !titles.titleEn) throw new Error('Required title');
         if (create) dispatch(api.command('createPosition', target(), { ...titles, code: required('code') }), api.position);
         else dispatch(api.command('amendPosition', target(), titles), api.position);
@@ -620,7 +703,10 @@ function RecordCommand({ read, send, t, company, view, refresh, row, action, clo
             raw => api.assignment(raw, employee.id), () => done(employee));
           return;
         }
-        const person = { firstNameAr: value('firstNameAr'), lastNameAr: value('lastNameAr'), firstNameLt: value('firstNameLt'),
+        if (amend && !personal) throw new Error('Missing details');
+        if (changed && draft.birthDate && (api.calendarDate(draft.birthDate) >= today()
+            || draft.birthDate >= (employee?.hiredOn ?? required('hiredOn')))) throw new Error('Invalid date');
+        const person = { ...(changed ? { personalDetails: draft } : {}), firstNameAr: value('firstNameAr'), lastNameAr: value('lastNameAr'), firstNameLt: value('firstNameLt'),
           lastNameLt: value('lastNameLt'), email: value('email'), phone: value('phone'), employeeTypeId: id('employeeTypeId'), reason };
         if (!(person.firstNameAr && person.lastNameAr) && !(person.firstNameLt && person.lastNameLt)) throw new Error('Required name');
         if (create) {
@@ -638,7 +724,7 @@ function RecordCommand({ read, send, t, company, view, refresh, row, action, clo
   }
 
   return <ManagementCommand onSubmit={submit} aria-label={t(action)}>
-    <h4 tabIndex={-1} data-management-focus>{t(action)} {row && entryLabel(row)}</h4>
+    <h4 tabIndex={-1} data-management-focus>{t(action)} {row && recordName(row)}</h4>
     <fieldset disabled={write.busy} className="org-fields">
       {view === 'orgUnits' && <>
         {create && <ManagementFieldsRow>{input('code', 'orgCode', null, 64, 'text', true)}</ManagementFieldsRow>}
@@ -656,9 +742,20 @@ function RecordCommand({ read, send, t, company, view, refresh, row, action, clo
           </ManagementFieldsRow>
         </>}
       </>}
+      {amend && unit?.parentId && <ManagementFieldsRow>
+        {catalog('typeId', 'orgUnitType', 'unit-types', { id: unit.typeId, label: unit.typeCode },
+          item => item.active === true && item.code !== 'COMPANY' || item.id === unit.typeId)}
+        {unit.statusCode === 'ACTIVE' && catalog('statusId', 'orgStatus', 'unit-statuses',
+          { id: unit.statusId, label: unit.statusCode }, item => ['ACTIVE', 'INACTIVE'].includes(item.code))}
+      </ManagementFieldsRow>}
       {view === 'orgPositions' && (create || amend) && <>
         <ManagementFieldsRow>
           {create && input('code', 'orgCode', null, 64, 'text', true)}
+          {(create || position?.statusCode === 'ACTIVE') &&
+            <Selector name="statusId" label="orgStatus" {...{ read, t, onDenied }} optional={create}
+              path="/platform/positions/lookups/position-statuses" decode={api.lookup}
+              initial={position && { id: position.statusId, label: position.statusCode }}
+              eligible={item => ['ACTIVE', 'INACTIVE'].includes(item.code)} />}
           {catalog('positionLevelId', 'orgLevel', 'position-levels', position && { id: position.levelId, label: position.levelCode })}
         </ManagementFieldsRow>
         <ManagementFieldsRow>
@@ -675,7 +772,7 @@ function RecordCommand({ read, send, t, company, view, refresh, row, action, clo
       {view === 'orgEmployees' && (create || amend) && <>
         <ManagementFieldsRow>
           {create && input('employeeNumber', 'orgNumber', null, 64, 'text', true)}
-          {catalog('employeeTypeId', 'orgEmployeeType', 'employee-types', employee && { id: employee.employeeTypeId, label: '#' + employee.employeeTypeId })}
+          {catalog('employeeTypeId', 'orgEmployeeType', 'employee-types', employee && { id: employee.employeeTypeId, label: employeeType ?? t('orgUnavailable') })}
         </ManagementFieldsRow>
         <ManagementFieldsRow>
           {input('firstNameLt', 'orgFirstLt', employee?.firstNameLt)}
@@ -694,6 +791,13 @@ function RecordCommand({ read, send, t, company, view, refresh, row, action, clo
           {input('employmentEndsOn', 'orgEnds', null, 10, 'date', false, value => setEnd(value || null))}
         </ManagementFieldsRow>}
       </>}
+      {view === 'orgEmployees' && (create || amend) && <ManagementSection title={t('orgPersonal')}>
+        <ManagementFieldsRow>{privateInput('birthDate')}{privateInput('birthPlaceLt')}{privateInput('birthPlaceAr')}</ManagementFieldsRow>
+        <ManagementFieldsRow>{place('birthLocalityId')}{place('nationalityCountryId')}</ManagementFieldsRow>
+        <ManagementFieldsRow>{privateInput('addressLt')}{privateInput('addressAr')}{place('addressLocalityId')}</ManagementFieldsRow>
+        {clearing.length > 0 && <label key={clearing.join(',')}><input type="checkbox" required /> {t('orgClearPersonal')}</label>}
+        <p className="management-hint">{t('orgPrivateHint')}</p>
+      </ManagementSection>}
       {transfer && <ManagementFieldsRow>
         <p>{t('orgUtc')}</p>
         {input('effectiveOn', 'orgEffective', start, 10, 'date', true, setStart)}

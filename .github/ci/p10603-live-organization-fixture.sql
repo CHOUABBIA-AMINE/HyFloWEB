@@ -43,4 +43,13 @@ INSERT INTO T_10_02_12 (F_01,F_03,F_04,F_05,F_06,F_07,A_01)
 SELECT @fixture_start, @company, @prior_position,
        F_00,@assignment_type,@assignment_active,0
 FROM T_10_02_09 WHERE F_01 IN ('P106-TRANSFER','P106-TERMINATE');
+-- Independent birth/residence and nationality options. Leave downstream Party codes untouched.
+INSERT INTO T_10_02_01 (F_01,F_04,F_08) VALUES ('W6_TEAM','Field team',TRUE);
+INSERT INTO T_10_02_06 (F_01,F_04)
+SELECT 'INACTIVE','Inactive' WHERE NOT EXISTS (SELECT 1 FROM T_10_02_06 WHERE F_01='INACTIVE');
+INSERT INTO T_10_03_01 (F_01,F_04,F_05) VALUES ('XWE','Sample country',TRUE);
+INSERT INTO T_10_03_04 (F_01,F_04,F_05,F_06) VALUES ('W6_STATE','Sample state',TRUE,LAST_INSERT_ID());
+INSERT INTO T_10_03_05 (F_01,F_04,F_05,F_06) VALUES ('W6_DIST','Sample district',TRUE,LAST_INSERT_ID());
+INSERT INTO T_10_03_06 (F_01,F_03,F_04,F_05,F_07) VALUES ('W6_TOWN','Ville exemple','Sample town',TRUE,LAST_INSERT_ID());
+INSERT INTO T_10_03_01 (F_01,F_04,F_05) VALUES ('XWF','Second country',TRUE);
 COMMIT;
