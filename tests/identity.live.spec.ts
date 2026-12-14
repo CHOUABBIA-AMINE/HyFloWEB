@@ -1177,12 +1177,21 @@ test('@p105 reads exact asset pages and clears recorded alarms after server revo
     await expect(reader.getByText('R07 unlocated node', { exact: true })).toHaveCount(0);
     const graph = await (await graphResponse).json();
     expect(graph.asOfDate).toBe(geometry.asOfDate);
-    expect(graph.connections).toMatchObject([{ code: 'R07_MAIN_EDGE', pipelineId, segmentId: west.segmentId }]);
+    // The company-map fixture adds a second edge to the same west segment before @p105 runs.
+    const westEdges = ['P104D_PROD_EDGE', 'R07_MAIN_EDGE'];
+    expect(graph.connections).toHaveLength(westEdges.length);
+    expect(graph.connections).toEqual(expect.arrayContaining(westEdges.map(code =>
+      expect.objectContaining({ code, pipelineId, segmentId: west.segmentId }))));
     const readsBeforeSelection = [...selectedReads];
-    await choices.nth(1).click();
-    await expect(selected).toHaveAttribute('data-segment-id', geometry.segmentDetails[1].segmentId);
-    await reader.getByRole('list', { name: 'Network connections' }).getByRole('button', { name: 'R07_MAIN_EDGE' }).press('Enter');
-    await expect(selected).toHaveAttribute('data-segment-id', west.segmentId);
+    const connections = reader.getByRole('list', { name: 'Network connections' });
+    for (const code of westEdges) {
+      await choices.nth(1).click();
+      await expect(selected).toHaveAttribute('data-segment-id', geometry.segmentDetails[1].segmentId);
+      const edge = connections.getByRole('button', { name: code, exact: true });
+      await edge.press('Enter');
+      await expect(edge).toHaveAttribute('aria-pressed', 'true');
+      await expect(selected).toHaveAttribute('data-segment-id', west.segmentId);
+    }
     await expect(selected.getByText(west.roughnessMm + ' mm', { exact: true })).toBeVisible();
     await expect(selected.getByText(west.outsideDiameterMm + ' mm', { exact: true })).toBeVisible();
     await expect(selected.getByText('Unknown', { exact: true })).toBeVisible();
