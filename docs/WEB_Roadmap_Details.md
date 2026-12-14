@@ -2877,3 +2877,12 @@ Registration on `5cce8b335e5f56679d68b6301a69e86e6515ea81` passed [WEB build 219
 - Local validation passed the production build and 16 distinct focused Chromium cases across targeted runs. A capital initially obscured a priority zone. The corrected placement passed the regional, satellite and density checks. Cases include an endpoint-only graph, eight spans, a 390 px Arabic layout, a single 437 km span, 808.021 and 808.5 km profiles, provenance and denial clearing. Discovery found 127 controlled and 17 live test definitions. The local environment lacks Docker. The full controlled and pinned live executions remain CI work.
 
 W4A awaits exact-commit CI and owner visual review of the northern map, GG1 and GR5. W5 remains paused.
+
+#### W4A — Build 220 controlled test repair — 2026-12-14
+
+[Build 220](https://github.com/CHOUABBIA-AMINE/HyFloWEB/actions/runs/49248327927) at `4881bc1dd18edbbaab1e973aff5ee101afd709f7` passed live-identity. Verify reported 125 passes and two failures. Owner Fail selects a test-only repair of those two cases and this record under `test(web): synchronize party denial and map camera checks after build 220`.
+
+- tests/identity.spec.ts waits for the party detail to expose Contacts before enabling the denial fixture. It verifies the contacts GET returns 403 and retains the clearing and no-replay assertions.
+- tests/workspace.spec.ts waits for the fitted route midpoint to align with the resized map before taking the baseline. Both endpoints moved by the same 85 px horizontally and 40 px vertically in CI. The exact transform comparison after toggling labels remains unchanged.
+
+Production build passed. Both controlled Chromium cases passed three times each with two workers. No timeout, runtime, API, workflow or shared roadmap changes. Full CI and owner visual review remain pending before W5.

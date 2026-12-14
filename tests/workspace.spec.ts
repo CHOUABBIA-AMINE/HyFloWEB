@@ -1651,6 +1651,17 @@ test('defaults to a wide map with accessible collapsed settings and route detail
 
   const camera = () => map.locator('.gis-endpoint').evaluateAll(markers =>
     markers.map(marker => (marker as HTMLElement).style.transform));
+  // CSS layout precedes MapLibre's resize and marker update. This straight, fitted
+  // route has its midpoint at the viewport center even when the ends are clipped.
+  await expect.poll(() => map.evaluate(element => {
+    const host = element.querySelector('.maplibregl-map') ?? element;
+    const frame = host.getBoundingClientRect();
+    const ends = Array.from(host.querySelectorAll('.gis-endpoint'), node => node.getBoundingClientRect());
+    if (ends.length !== 2) return false;
+    const [a, b] = ends;
+    return Math.abs((a.left + a.right + b.left + b.right) / 4 - frame.left - frame.width / 2) <= 1 &&
+      Math.abs((a.top + a.bottom + b.top + b.bottom) / 4 - frame.top - frame.height / 2) <= 1;
+  })).toBe(true);
   const before = await camera();
   await settings.press('Enter');
   await page.getByRole('checkbox', { name: 'Map labels' }).uncheck();

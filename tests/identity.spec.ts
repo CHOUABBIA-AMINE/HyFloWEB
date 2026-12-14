@@ -1119,8 +1119,13 @@ test('Party appointment is independent and denied or uncertain commands never re
   }
   await click('Refresh access and records');
   await click('LAB_1 · Example works');
+  // The row click starts an independent detail read. Deny only after it has rendered.
+  await expect(page.getByRole('button', { name: 'Contacts', exact: true })).toBeVisible();
   denied = true;
+  const contactResponse = page.waitForResponse(response =>
+    new URL(response.url()).pathname.endsWith('/contact-points') && response.request().method() === 'GET');
   await click('Contacts');
+  expect((await contactResponse).status()).toBe(403);
   await expect(page.getByText('This data is unavailable to your account.')).toBeVisible();
   await expect(page.getByText(/Example works/)).toHaveCount(0);
   expect(writes).toBe(4);
