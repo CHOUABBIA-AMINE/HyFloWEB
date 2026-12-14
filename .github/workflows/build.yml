@@ -59,13 +59,25 @@ jobs:
       - run: npm test
 
   live-identity:
+    name: live-identity-${{ matrix.lane }}
     needs: route
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: ['01', '02', '03', '04']
+    outputs:
+      lane01: ${{ steps.timing.outputs.lane01 }}
+      lane02: ${{ steps.timing.outputs.lane02 }}
+      lane03: ${{ steps.timing.outputs.lane03 }}
+      lane04: ${{ steps.timing.outputs.lane04 }}
     if: needs.route.outputs.lane == 'full'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
       HYFLO_LIVE_API_SHA: b248999232d5ad2365dadc473d5f2e07181a9d9c
     steps:
+      - name: Start live job clock
+        run: echo "LIVE_START=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -86,9 +98,15 @@ jobs:
           cache: maven
           cache-dependency-path: .hyflo-r02-api/pom.xml
       - run: npm ci
-      - run: npx playwright install --with-deps chromium
-      - name: Verify the live browser Identity journey
-        run: bash .github/ci/run-live-identity.sh .hyflo-r02-api "$HYFLO_LIVE_API_SHA"
+      - name: Run isolated live browser checks
+        env:
+          LIVE_LANE: ${{ matrix.lane }}
+        run: bash .github/ci/run-live-identity.sh .hyflo-r02-api "$HYFLO_LIVE_API_SHA" "$LIVE_LANE"
+      - name: Record successful lane time
+        id: timing
+        env:
+          LIVE_LANE: ${{ matrix.lane }}
+        run: echo "lane$LIVE_LANE=$LIVE_START $(date +%s)" >> "$GITHUB_OUTPUT"
 
   result:
     if: always()
@@ -103,12 +121,33 @@ jobs:
           DOC_RESULT: ${{ needs.documentation.result }}
           VERIFY_RESULT: ${{ needs.verify.result }}
           LIVE_RESULT: ${{ needs.live-identity.result }}
+          LIVE_TIMES: ${{ toJSON(needs.live-identity.outputs) }}
         run: |
           case "$ROUTE_RESULT:$LANE:$DOC_RESULT:$VERIFY_RESULT:$LIVE_RESULT" in
             success:docs:success:skipped:skipped)
               echo "Documentation checks passed." ;;
             success:full:skipped:success:success)
-              echo "WEB verification and live Identity checks passed." ;;
+              python3 - <<'PY'
+          import json, os
+          times = json.loads(os.environ["LIVE_TIMES"])
+          spans = []
+          for lane in ("01", "02", "03", "04"):
+              value = times.get("lane" + lane)
+              if not value:
+                  raise SystemExit("Missing successful live lane " + lane)
+              start, end = map(int, value.split())
+              spans.append((start, end))
+          durations = [end - start for start, end in spans]
+          elapsed = max(end for _, end in spans) - min(start for start, _ in spans)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
+              print("### Live Identity timing", file=out)
+              for i, seconds in enumerate(durations, 1):
+                  print(f"- Live Identity {i:02} took {seconds}s", file=out)
+              print(f"\nSlowest job {max(durations)}s (target 180s). Live elapsed {elapsed}s. "
+                    f"Combined live runner time {sum(durations)/60:.1f} min.", file=out)
+              print("Measured from the first step through test completion. Excludes post-job cleanup and billing rounding.", file=out)
+          PY
+              echo "WEB verification and all four live Identity jobs passed." ;;
             *)
               printf 'Unexpected results for lane %s: route=%s docs=%s verify=%s live=%s\n' \
                 "$LANE" "$ROUTE_RESULT" "$DOC_RESULT" "$VERIFY_RESULT" "$LIVE_RESULT" >&2

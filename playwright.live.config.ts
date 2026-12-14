@@ -17,7 +17,7 @@ export default defineConfig({
     screenshot: 'off',
     video: 'off',
   },
-  webServer: [
+  webServer: process.env.HYFLO_RUNNER_PREVIEWS === "1" ? undefined : [
     {
       command: 'npm run preview -- --mode api --outDir dist-api --host 127.0.0.1 --port 14175 --strictPort',
       url: livePreview,

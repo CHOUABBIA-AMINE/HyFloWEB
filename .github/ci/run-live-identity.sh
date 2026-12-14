@@ -17,6 +17,17 @@ if [[ $(git -C "$api_checkout" rev-parse HEAD) != "$api_sha" ]] ||
 fi
 cd "$web_root"
 
+# Two-argument local invocation still exercises every lane with a fresh database each time.
+lane=${3:-all}
+case "$lane" in
+  all)
+    for id in 01 02 03 04; do bash "$0" "$api_checkout" "$api_sha" "$id"; done
+    exit 0 ;;
+  01|02|03|04) ;;
+  *) echo "Unknown live lane: $lane" >&2; exit 2 ;;
+esac
+echo "Live Identity $lane"
+
 # Refuse to contact an existing service, including one at the intended dead upstream.
 node --input-type=module <<'NODE'
 import { createServer } from 'node:net';
@@ -28,19 +39,14 @@ for (const port of [18080, 18081, 14175, 14176]) {
 NODE
 
 printf 'Live browser sources: HyFloWEB %s, HyFloAPI %s\n' "$(git rev-parse HEAD)" "$api_sha"
-(cd "$api_checkout" && bash ./mvnw --batch-mode --no-transfer-progress -DskipTests package)
-shopt -s nullglob
-jars=("$api_checkout"/target/HyFloAPI-*.jar)
-if (( ${#jars[@]} != 1 )); then
-  echo 'Expected one packaged HyFloAPI executable.' >&2
-  exit 1
-fi
-npx --no-install vite build --mode api --outDir dist-api
-
 scratch_dir=$(mktemp -d)
 api_pid=''
+preview_pids=()
 mysql_id=''
 cleanup() {
+  for pid in "${preview_pids[@]}" "${compile_pid:-}" "${browser_pid:-}"; do
+    if [[ -n $pid ]]; then kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; fi
+  done
   if [[ -n $api_pid ]]; then
     kill "$api_pid" 2>/dev/null || true
     wait "$api_pid" 2>/dev/null || true
@@ -68,6 +74,14 @@ if [[ ${GITHUB_ACTIONS:-} == true ]]; then
   done
 fi
 
+
+# Build the pinned executable while the container pulls and initializes.
+(cd "$api_checkout" && bash ./mvnw --batch-mode --no-transfer-progress -DskipTests package) &
+compile_pid=$!
+if [[ ${GITHUB_ACTIONS:-} == true ]]; then
+  npx --no-install playwright install --with-deps chromium &
+  browser_pid=$!
+fi
 echo 'Starting disposable MySQL 8.4.'
 mysql_id=$(MYSQL_ROOT_PASSWORD="$db_root_password" MYSQL_PASSWORD="$db_password" \
   docker run --detach --publish 127.0.0.1::3306 \
@@ -90,6 +104,15 @@ for (( attempt=1; attempt<=60; attempt++ )); do
 done
 if [[ $db_ready != true ]]; then echo 'MySQL did not become ready.' >&2; exit 1; fi
 
+
+wait "$compile_pid"
+compile_pid=''
+shopt -s nullglob
+jars=("$api_checkout"/target/HyFloAPI-*.jar)
+if (( ${#jars[@]} != 1 )); then
+  echo 'Expected one packaged HyFloAPI executable.' >&2
+  exit 1
+fi
 start_api() {
   echo 'Starting pinned HyFloAPI on loopback.'
   HYFLO_DB_URL="jdbc:mysql://$mysql_address/hyflo_r02?allowPublicKeyRetrieval=true&sslMode=DISABLED" \
@@ -116,8 +139,8 @@ start_api() {
   if [[ $api_ready != true ]]; then echo 'HyFloAPI health did not reach UP.' >&2; exit 1; fi
 
 }
-start_api 10 30
 
+if [[ $lane == 04 ]]; then start_api 60 300; else start_api 10 30; fi
 echo 'Provisioning the synthetic browser account through first-use setup.'
 HYFLO_R02_SETUP_SECRET="$setup_secret" node --input-type=module <<'NODE'
 const response = await fetch('http://127.0.0.1:18080/hyflo/api/v1/setup/initialize', {
@@ -139,27 +162,42 @@ const response = await fetch('http://127.0.0.1:18080/hyflo/api/v1/setup/initiali
 });
 if (response.status !== 204) throw new Error('Synthetic setup failed with HTTP ' + response.status);
 NODE
-# Separate bursts of synthetic sign-ins/refreshes by the same fixed wall-clock
-# window used by LoginAttemptLimiter. Do not sleep inside an active session or
-# revocation handshake, retry denied logins, or change authentication limits.
-fresh_auth_window() {
-  local now delay
-  now=$(date +%s)
-  delay=$((auth_window_seconds - now % auth_window_seconds + 1))
-  printf 'Start a fresh authentication budget for %s (boundary in %ss).\n' "$1" "$delay"
-  sleep "$delay"
-}
 
-npx --no-install playwright test --config playwright.live.config.ts --grep-invert '@r07|@company|@giscompany|@p101|@p104|@p105|@p10603|@p10604|@p10605|@p10606|@p10607|@p10608'
-fresh_auth_window 'shared map and system GIS'
-npx --no-install playwright test --config playwright.live.config.ts --grep '@p101-empty'
+if [[ -n ${browser_pid:-} ]]; then wait "$browser_pid"; browser_pid=''; fi
+npx --no-install vite build --mode api --outDir dist-api
+
+# Both strict-port previews belong to this runner. Never attach to a pre-existing server.
+start_preview() {
+  local port=$1 upstream=$2 pid
+  HYFLO_API_PROXY_TARGET="http://127.0.0.1:$upstream" node_modules/.bin/vite preview --mode api \
+    --outDir dist-api --host 127.0.0.1 --port "$port" --strictPort &
+  pid=$!
+  preview_pids+=("$pid")
+  for ((attempt=1; attempt<=100; attempt++)); do
+    kill -0 "$pid" || return 1
+    if curl --noproxy '*' --silent --fail --max-time 2 "http://127.0.0.1:$port/" >/dev/null; then return 0; fi
+    sleep 0.1
+  done
+  echo "Preview failed on port $port" >&2
+  return 1
+}
+start_preview 14175 18080
+start_preview 14176 18081
+export HYFLO_RUNNER_PREVIEWS=1
+
+if [[ $lane == 01 ]]; then
+  npx --no-install playwright test --config playwright.live.config.ts --grep-invert '@r07|@company|@giscompany|@p101|@p104|@p105|@p10603|@p10604|@p10605|@p10606|@p10607|@p10608'
+  exit 0
+fi
+
+if [[ $lane == 02 ]]; then
+  npx --no-install playwright test --config playwright.live.config.ts --grep '@p101-empty'
+fi
 
 echo 'Loading synthetic R07 inventory and topology in disposable MySQL.'
 MYSQL_PWD="$db_password" docker exec -i --env MYSQL_PWD "$mysql_id" \
   mysql --protocol=tcp --host=127.0.0.1 --user=hyflo_r02 --database=hyflo_r02 \
   < .github/ci/r07-live-network-fixture.sql
-npx --no-install playwright test --config playwright.live.config.ts --grep '@r07'
-
 # Reuse the explicitly configured ordinary R07 company role only in this disposable database.
 set_company_permissions() {
   local mode=$1
@@ -189,6 +227,11 @@ INSERT INTO T_10_01_14 (F_01, F_02)
 COMMIT;
 SQL
 }
+
+# The empty map must precede R07. Both admission modes and alarm revocation
+# need the same modifications to that network. No later lane consumes this DB.
+if [[ $lane == 02 ]]; then
+npx --no-install playwright test --config playwright.live.config.ts --grep '@r07'
 set_company_permissions map_only
 # The fixture contains recorded French labels; negotiate UTF-8 explicitly instead of inheriting the container locale.
 p101_fixture_ids=$(MYSQL_PWD="$db_password" docker exec -i --env MYSQL_PWD "$mysql_id" \
@@ -298,7 +341,6 @@ NODE
 unset p104d_curator_password
 HYFLO_P101_FIXTURE_IDS="$p101_fixture_ids" \
   npx --no-install playwright test --config playwright.live.config.ts --grep '@p101-records'
-fresh_auth_window 'P1-04 asset admission'
 set_company_permissions network
 HYFLO_P101_FIXTURE_IDS="$p101_fixture_ids" HYFLO_P104_MODE=allowed \
   npx --no-install playwright test --config playwright.live.config.ts --grep '@p104-selection'
@@ -322,7 +364,6 @@ else
   wait "$revocation_pid" 2>/dev/null || true
   exit 1
 fi
-fresh_auth_window 'P1-05 asset pages'
 set_company_permissions network
 p105_fixture_ids=$(MYSQL_PWD="$db_password" docker exec -i --env MYSQL_PWD "$mysql_id" \
   mysql --default-character-set=utf8mb4 --protocol=tcp --host=127.0.0.1 --user=hyflo_r02 --database=hyflo_r02 --batch --skip-column-names \
@@ -436,52 +477,10 @@ try { await Promise.all([browser, revoke()]); }
 finally { if (!browserFinished) child.kill('SIGTERM'); }
 NODE
 unset p105_password
-set_company_permissions ordinary
-MYSQL_PWD="$db_password" docker exec -i --env MYSQL_PWD "$mysql_id" \
-  mysql --protocol=tcp --host=127.0.0.1 --user=hyflo_r02 --database=hyflo_r02 <<'SQL'
-START TRANSACTION;
-DELETE e FROM T_50_01_03 e JOIN T_50_01_02 a ON e.F_07=a.F_00 WHERE a.F_01='P105_PIPE_ALARM';
-DELETE FROM T_50_01_02 WHERE F_01 IN ('P105_PIPE_ALARM','P105_FACILITY_ALARM');
-DELETE FROM T_50_01_01 WHERE F_02 IN ('P105_PROCESS','P105_SERIOUS','P105_RAISED');
-DELETE i FROM T_30_02_07 i JOIN T_30_02_05 e ON i.F_07=e.F_00 WHERE e.F_01 IN ('P105_PUMP_CURRENT','P105_PUMP_REMOVED');
-DELETE FROM T_30_02_05 WHERE F_01 IN ('P105_PUMP_CURRENT','P105_PUMP_REMOVED');
-DELETE FROM T_30_02_06 WHERE F_01='P105_MODEL';
-DELETE FROM T_30_02_02 WHERE F_01='P105_PUMP';
-DELETE FROM T_30_03_04 WHERE F_01='P105_MANUFACTURER';
-DELETE FROM T_30_03_01 WHERE F_01='P105_PARTY_TYPE';
-DELETE FROM T_30_03_02 WHERE F_01='P105_PARTY_STATUS';
-DELETE FROM T_30_02_04 WHERE F_01='P105_CHILD';
-COMMIT;
-SQL
-MYSQL_PWD="$db_password" docker exec -i --env MYSQL_PWD "$mysql_id" \
-  mysql --protocol=tcp --host=127.0.0.1 --user=hyflo_r02 --database=hyflo_r02 <<'SQL'
-START TRANSACTION;
--- Restore temporary P1-02, P1-04A and P1-04D topology fixture changes before other regression suites.
-DELETE FROM T_30_01_11 WHERE F_01 IN ('P104D_PROD_EDGE', 'P104D_STATION_EDGE');
-DELETE FROM T_30_01_10 WHERE F_01 IN ('P104D_PROD_NODE', 'P104D_STATION_NODE');
-DELETE FROM T_30_02_04 WHERE F_01 IN ('P104D_PRODUCTION', 'P104D_STATION');
-UPDATE T_30_01_07 SET F_23 = (SELECT F_00 FROM T_30_01_03 WHERE F_01 = 'R07_OPERATING')
-    WHERE F_01 IN ('R07_PIPE', 'R07_BRANCH');
-DELETE FROM T_30_01_03 WHERE F_01 IN ('IN_SERVICE', 'MAINTENANCE');
-DELETE fp FROM T_30_02_12 fp JOIN T_10_03_09 p ON p.F_00 = fp.F_01
-    JOIN T_30_02_04 f ON f.F_00 = fp.F_02
-    WHERE (f.F_01 = 'R07_STATION' AND p.F_01 IN ('PB', 'COND'))
-       OR (f.F_01 = 'R07_OUTLET' AND p.F_01 = 'GPL')
-       OR (f.F_01 = 'R07_NO_LOCATION' AND p.F_01 = 'P102_INACTIVE');
-UPDATE T_30_01_06 SET F_07 = NULL WHERE F_01 = 'R07_ALPHA';
-UPDATE T_30_01_07 SET F_22 = (SELECT F_00 FROM T_30_01_02 WHERE F_01 = 'R07_GAS')
-    WHERE F_01 IN ('R07_PIPE', 'R07_BRANCH');
-UPDATE T_30_02_04 SET F_12 = (SELECT F_00 FROM T_30_02_01 WHERE F_01 = 'STATION') WHERE F_01 = 'R07_STATION';
-UPDATE T_30_02_04 SET F_12 = (SELECT F_00 FROM T_30_02_01 WHERE F_01 = 'TERMINAL') WHERE F_01 = 'R07_OUTLET';
-DELETE FROM T_10_03_09 WHERE F_01 IN ('GN', 'PB', 'COND', 'GPL', 'P102_INACTIVE');
-DELETE FROM T_30_01_02 WHERE F_01 IN ('GAS_TRANSMISSION', 'LIQUID_TRANSMISSION');
-DELETE FROM T_30_02_01 WHERE F_01 IN ('CS', 'DT');
-SET @system_only = (SELECT F_00 FROM T_30_02_04 WHERE F_01 = 'P101_SYSTEM_ONLY');
-DELETE FROM T_30_01_13 WHERE F_01 = @system_only;
-DELETE FROM T_30_02_04 WHERE F_00 = @system_only;
-COMMIT;
-SQL
-fresh_auth_window 'company capability and revocation'
+exit 0
+fi
+
+if [[ $lane == 03 ]]; then
 for mode in ordinary overview network both; do
   set_company_permissions "$mode"
   echo "Checking real R07.4.4 company capability: $mode"
@@ -509,12 +508,14 @@ else
   wait "$revocation_pid" 2>/dev/null || true
   exit 1
 fi
+fi
 
 echo 'Loading representative synthetic company GIS workload in disposable MySQL.'
 MYSQL_PWD="$db_password" docker exec -i --env MYSQL_PWD "$mysql_id" \
   mysql --protocol=tcp --host=127.0.0.1 --user=hyflo_r02 --database=hyflo_r02 \
   < .github/ci/r0745-live-company-gis-fixture.sql
-fresh_auth_window 'company GIS workload and revocation'
+
+if [[ $lane == 03 ]]; then
 for mode in network both; do
   set_company_permissions "$mode"
   HYFLO_R745_MODE="$mode" npx --no-install playwright test --config playwright.live.config.ts --grep '@giscompany'
@@ -540,18 +541,43 @@ else
   wait "$revocation_pid" 2>/dev/null || true
   exit 1
 fi
+exit 0
+fi
 
+# Reproduce the post-GIS access state before management exercises independent grants.
+set_company_permissions map_only
 echo 'Loading Organization management fixtures in disposable MySQL.'
 organization_sql() {
   MYSQL_PWD="$db_password" docker exec -i --env MYSQL_PWD "$mysql_id" \
     mysql --protocol=tcp --host=127.0.0.1 --user=hyflo_r02 --database=hyflo_r02 "$@"
 }
 organization_sql < .github/ci/p10603-live-organization-fixture.sql
-kill "$api_pid"
-wait "$api_pid" || true
-api_pid=''
-start_api 60 300
 
+# Each group starts at most the reserved number of requests from this peer,
+# including a margin for refresh. Charge the whole group to its ending window
+# when it straddles a boundary. Never pause an active revocation handshake.
+budget_window=0
+used=0
+reserve_auth() {
+  local now window delay
+  now=$(date +%s)
+  window=$((now / auth_window_seconds))
+  if (( window != budget_window )); then used=0; fi
+  if (( used + $1 > 20 )); then
+    delay=$((auth_window_seconds - now % auth_window_seconds + 1))
+    echo "Waiting ${delay}s for the next authentication window before $2"
+    sleep "$delay"
+    used=0
+  fi
+  budget_window=$(( $(date +%s) / auth_window_seconds ))
+  used=$((used + $1))
+}
+finish_group() {
+  local window=$(( $(date +%s) / auth_window_seconds ))
+  if (( window != budget_window )); then used=$1; budget_window=$window; fi
+}
+
+reserve_auth 5 organization
 p10603_password=$(openssl rand -hex 24)
 if [[ ${GITHUB_ACTIONS:-} == true ]]; then printf '::add-mask::%s\n' "$p10603_password"; fi
 HYFLO_P10603_PASSWORD="$p10603_password" HYFLO_P10603_SIGNAL="$scratch_dir/p10603-revocation" node --input-type=module <<'NODE'
@@ -680,6 +706,8 @@ if [[ $(organization_sql --skip-column-names --batch --execute="
   exit 1
 fi
 
+finish_group 5
+reserve_auth 3 identity
 # Reuse the final Organization session settings and the employee created through its browser form.
 export HYFLO_ID_EMPLOYEE HYFLO_ID_PASSWORD
 HYFLO_ID_EMPLOYEE=$(organization_sql --skip-column-names --batch --execute="SELECT F_00 FROM T_10_02_09 WHERE F_01='P106-LIVE-HIRE'")
@@ -689,7 +717,8 @@ if [[ ${GITHUB_ACTIONS:-} == true ]]; then printf '::add-mask::%s\n' "$HYFLO_ID_
 npx --no-install playwright test --config playwright.live.config.ts --grep '@p10604'
 unset HYFLO_ID_EMPLOYEE HYFLO_ID_PASSWORD
 
-fresh_auth_window 'P1-06.05 external counterparties'
+finish_group 3
+reserve_auth 4 parties
 organization_sql < .github/ci/p10605-live-party-fixture.sql
 export HYFLO_PARTY_PASSWORD
 HYFLO_PARTY_PASSWORD=$(openssl rand -hex 24)
@@ -697,7 +726,8 @@ if [[ ${GITHUB_ACTIONS:-} == true ]]; then printf '::add-mask::%s\n' "$HYFLO_PAR
 npx --no-install playwright test --config playwright.live.config.ts --grep '@p10605'
 unset HYFLO_PARTY_PASSWORD
 
-fresh_auth_window 'P1-06.06 core facilities'
+finish_group 4
+reserve_auth 6 facilities
 # Previous isolated map tests remove their temporary products. Add only the
 # synthetic selector rows needed for the final positive status/product changes.
 organization_sql <<'SQL'
@@ -710,7 +740,8 @@ if [[ ${GITHUB_ACTIONS:-} == true ]]; then printf '::add-mask::%s\n' "$HYFLO_FAC
 npx --no-install playwright test --config playwright.live.config.ts --grep '@p10606'
 unset HYFLO_FACILITY_PASSWORD
 
-fresh_auth_window 'P1-06.07 core network'
+finish_group 6
+reserve_auth 6 network
 # The GIS cleanup removed alternate classifications. Leave existing selections intact.
 organization_sql <<'SQL'
 INSERT INTO T_30_01_01 (F_01,F_04,F_05) VALUES ('P10607_SYSTEM','Synthetic distribution',TRUE);
@@ -723,7 +754,8 @@ if [[ ${GITHUB_ACTIONS:-} == true ]]; then printf '::add-mask::%s\n' "$HYFLO_NET
 npx --no-install playwright test --config playwright.live.config.ts --grep '@p10607'
 unset HYFLO_NETWORK_PASSWORD
 
-fresh_auth_window 'P1-06.08 core equipment'
+finish_group 6
+reserve_auth 6 equipment
 # The P1-05 pump fixtures were removed. Add only synthetic selector catalog rows.
 organization_sql <<'SQL'
 SET @manufacturer = (SELECT F_00 FROM T_30_03_04 WHERE F_01='P10605_SAMPLE');
