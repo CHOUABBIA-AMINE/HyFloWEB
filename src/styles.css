@@ -894,3 +894,87 @@ tbody th { font-weight: 600; }
   .organization-management .organization-tabs button, .organization-management .organization-views > button { min-block-size: 44px; }
   .organization-management .organization-hierarchy > li { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* W6B: opt-in enterprise management composition. Legacy management pages are unchanged. */
+.management-page.management-enterprise { max-inline-size: 100rem; padding: clamp(.75rem, 1.7vw, 1.55rem); }
+.management-enterprise > * { margin-block: .6rem; }
+.management-enterprise .management-header { margin-block: 0 .45rem; padding-block-end: .65rem; }
+.management-enterprise .management-header h1 { font-size: clamp(1.35rem, 2vw, 1.8rem); letter-spacing: -.025em; }
+[dir="rtl"] .management-enterprise .management-header h1 { letter-spacing: normal; }
+.management-breadcrumb { display: flex; flex-wrap: wrap; gap: .35rem; color: var(--muted); font-size: .8rem; }
+.management-separator { color: #748983; }
+.management-context { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .5rem; }
+.management-context p { font-size: .84rem; }
+.management-enterprise .organization-views { border-block-end: 1px solid var(--border); align-items: center; gap: .5rem; }
+.management-enterprise .organization-tabs { gap: .15rem; }
+.management-enterprise .organization-tabs button { border: 0; border-block-end: 2px solid transparent; border-radius: .3rem .3rem 0 0; background: transparent; color: var(--muted); padding: .55rem .8rem; }
+.management-enterprise .organization-tabs button[aria-selected="true"] { border-block-end-color: var(--accent); background: #e8f3ef; color: var(--accent-dark); }
+.management-workspace { display: grid; grid-template-columns: minmax(15rem, 33%) minmax(0, 1fr); align-items: start; gap: .8rem; min-inline-size: 0; }
+.management-master, .management-inspector { min-inline-size: 0; min-block-size: 15rem; border: 1px solid var(--border); background: var(--panel); border-radius: .6rem; }
+.management-master { padding: .75rem; }
+.management-inspector { padding: .95rem; }
+.management-workspace :is(h3, h4) { margin: 0; line-height: 1.35; overflow-wrap: anywhere; }
+.management-toolbar { display: grid; gap: .55rem; border-block-end: 1px solid var(--border); padding-block-end: .65rem; }
+.management-toolbar-line { display: flex; align-items: center; justify-content: space-between; gap: .5rem; flex-wrap: wrap; }
+.management-toolbar h3 { font-size: .97rem; }
+.management-enterprise button.management-create { background: var(--accent-dark); border-color: var(--accent-dark); color: white; }
+.management-enterprise button.management-create:enabled:hover { background: var(--accent); color: white; }
+.management-toolbar form.org-actions { display: flex; flex-wrap: wrap; align-items: end; padding: 0; }
+.management-toolbar form.org-actions label { flex: 1 1 8rem; font-size: .78rem; color: var(--muted); display: grid; gap: .25rem; }
+.management-toolbar form.org-actions input { inline-size: 100%; min-inline-size: 0; }
+.management-hint, .management-enterprise .organization-hierarchy-note { font-size: .76rem; line-height: 1.45; margin-block: .65rem; color: var(--muted); }
+.management-enterprise .management-compact-register:not(:empty) { margin-block: .45rem; padding: 0; background: transparent; border: 0; box-shadow: none; border-radius: 0; }
+.management-enterprise .management-compact-register > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .2rem .35rem; border-block-end: 1px solid var(--border); padding-block: .3rem; }
+.management-enterprise .management-compact-register > li:last-child { border-block-end: 0; }
+.management-enterprise .management-compact-register button[data-record-id] { min-inline-size: 0; min-block-size: 2rem; width: 100%; text-align: start; border: 1px solid transparent; border-radius: .35rem; background: transparent; color: var(--ink); padding: .3rem .4rem; font-size: .83rem; font-weight: 600; white-space: normal; overflow-wrap: anywhere; }
+.management-enterprise .management-compact-register button[data-record-id][aria-pressed="true"] { background: #e0f1ec; border-color: #8ab9ad; color: var(--accent-dark); box-shadow: inset 0 0 0 1px #a2c9bd; text-decoration: none; }
+.management-enterprise .management-compact-register button[data-record-id]:enabled:hover { background: #eef6f3; border-color: #b5d0c8; color: var(--accent-dark); }
+.management-tree-node { display: flex; align-items: center; min-inline-size: 0; gap: .15rem; }
+.management-enterprise .management-tree-node > button[data-record-id] { flex: 1; }
+.management-enterprise button.management-disclosure { flex: none; inline-size: 1.65rem; min-block-size: 1.9rem; padding: .1rem; border: 0; background: transparent; font-size: 1rem; color: var(--accent-dark); }
+.management-enterprise .organization-hierarchy > li > small { grid-column: 1 / -1; padding-inline-start: .4rem; font-size: .73rem; color: var(--muted); }
+.management-enterprise .management-unresolved { border-inline-start: 2px solid #a56a24; }
+.management-status { display: inline-block; max-inline-size: 100%; width: fit-content; padding: .12rem .42rem; border-radius: .8rem; font-size: .7rem; line-height: 1.4; font-weight: 650; background: #eaf0ee; color: #405752; overflow-wrap: anywhere; }
+.management-status[data-tone="active"] { background: #e2f3e9; color: #14603d; }
+.management-status[data-tone="inactive"] { background: #f1ece8; color: #754732; }
+.management-record-content[hidden] { display: none; }
+.management-record-header { display: flex; align-items: start; justify-content: space-between; flex-wrap: wrap; gap: .6rem; padding-block-end: .75rem; border-block-end: 1px solid var(--border); }
+.management-record-title { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem; min-inline-size: 0; }
+.management-record-title h3 { font-size: 1.15rem; font-weight: 700; }
+.management-record-actions { display: flex; flex-wrap: wrap; gap: .35rem; }
+.management-enterprise .management-record-actions button { font-size: .82rem; padding: .32rem .65rem; }
+.management-enterprise button.management-lifecycle { color: #843f32; border-color: #d6b7ae; }
+.management-section-title { font-size: .9rem; padding-block: .8rem .3rem; color: var(--ink); }
+.management-enterprise .management-inspector .org-values { grid-template-columns: repeat(auto-fit, minmax(min(10rem, 100%), 1fr)); gap: .65rem .9rem; margin-block: .45rem .8rem; }
+.management-enterprise .management-inspector .org-values dt { font-size: .76rem; font-weight: 600; }
+.management-enterprise .management-inspector .org-values dd { font-size: .88rem; line-height: 1.4; }
+.management-enterprise .management-inspector .org-command { border: 0; box-shadow: none; padding: 0; margin: 0; background: transparent; }
+.management-enterprise .management-inspector .org-command > h4 { font-size: 1.1rem; margin-block-end: .9rem; padding-block-end: .6rem; border-block-end: 1px solid var(--border); }
+.management-enterprise .management-inspector .org-fields { grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr)); gap: .8rem; }
+.management-enterprise .management-inspector .org-fields > label { display: grid; align-content: start; gap: .3rem; font-size: .85rem; }
+.management-enterprise .management-inspector .org-fields > label:has(input[type="checkbox"]) { display: flex; align-items: center; grid-column: 1 / -1; }
+.management-enterprise .management-inspector .org-fields input:not([type="checkbox"]) { inline-size: 100%; }
+.management-enterprise .management-inspector .org-fields > .org-actions { grid-column: 1 / -1; }
+.management-empty-detail { font-size: .87rem; padding: 1rem .25rem; }
+.management-table-scroll { overflow-x: auto; max-inline-size: 100%; min-inline-size: 0; border: 1px solid var(--border); border-radius: .45rem; margin-block: .4rem; }
+.management-table { min-inline-size: 32rem; font-size: .78rem; }
+.management-table :is(th, td) { padding: .5rem .6rem; text-align: start; white-space: normal; overflow-wrap: anywhere; vertical-align: top; }
+.management-table thead { font-size: .75rem; }
+.management-table :is(th, td):nth-last-child(-n+2) { white-space: nowrap; }
+.management-back { display: none; }
+.management-workspace :focus-visible { outline: 2px solid var(--accent-dark); outline-offset: 2px; }
+.management-workspace [data-management-focus] { scroll-margin-block-start: calc(var(--header-height) + .75rem); }
+@media (max-width: 1000px) {
+  .management-workspace { grid-template-columns: minmax(0, 1fr); }
+  .management-master, .management-inspector { min-block-size: 0; }
+  .management-enterprise .management-back { display: inline-flex; margin-block-end: .65rem; }
+}
+@media (max-width: 520px) {
+  .management-enterprise .management-master, .management-enterprise .management-inspector { padding: .65rem; }
+  .management-enterprise .management-compact-register > li { grid-template-columns: minmax(0, 1fr); }
+  .management-enterprise .management-compact-register > li > .management-status { margin-inline-start: .4rem; }
+  .management-enterprise .management-compact-register button[data-record-id], .management-enterprise button.management-disclosure, .management-enterprise .management-back { min-block-size: 44px; }
+  .management-enterprise button.management-disclosure { inline-size: 2.25rem; }
+  .management-enterprise .management-inspector :is(.org-fields, .org-values) { grid-template-columns: minmax(0, 1fr); }
+  .management-enterprise .management-record-header { flex-direction: column; align-items: start; }
+}

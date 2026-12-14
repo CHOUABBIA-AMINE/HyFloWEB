@@ -3,7 +3,7 @@ import * as equipment from './equipmentManagementApi';
 import * as facility from './facilityManagementApi';
 import { appointmentPath, partyPermission, verifyAppointment } from './partyManagementApi';
 import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
-import { ManagementCommand, ManagementDetail, ManagementPage, ManagementRegister } from './ManagementLayout';
+import { ManagementBreadcrumb, ManagementCommand, ManagementPage, ManagementRecordHeader, ManagementRegister, ManagementStatus, ManagementTable, ManagementToolbar, ManagementWorkspace } from './ManagementLayout';
 import { useOutletContext } from 'react-router';
 
 import type { Language, Message, Translate } from './i18n';
@@ -50,12 +50,12 @@ function Paging({ data, t }: { data: { first?: () => void; next?: () => void }; 
   </div>;
 }
 
-function Search({ t, onSearch }: { t: Translate; onSearch: (value: string) => void }) {
+function Search({ t, onSearch, initial = '' }: { t: Translate; onSearch: (value: string) => void; initial?: string }) {
   return <form className="org-actions" onSubmit={event => {
     event.preventDefault();
     onSearch(String(new FormData(event.currentTarget).get('search')).trim());
   }}>
-    <label>{t('orgSearch')} <input name="search" maxLength={120} /></label>
+    <label>{t('orgSearch')} <input name="search" maxLength={120} defaultValue={initial} /></label>
     <button>{t('orgSearch')}</button>
   </form>;
 }
@@ -67,7 +67,7 @@ export function OrganizationManagement() {
   const send = useMemo<Send | undefined>(() => commandWorkspace &&
     ((command, signal) => commandWorkspace(command, signal, language)), [commandWorkspace, language]);
   const profile = useScopedRead(readWorkspace, 'organization-profile', '/me/profile', profileDecoder);
-  return <ManagementPage area={t('management')} title={t('managementOrg')} className="organization-management">
+  return <ManagementPage area={t('management')} title={t('managementOrg')} className="organization-management management-enterprise">
     <Status state={profile} t={t} />
     {profile.failure && <button onClick={profile.retry}>{t('retry')}</button>}
     {profile.value && (profile.value.userTypeCode === 'HUMAN' && read && send
@@ -126,6 +126,7 @@ function Management({ read, send, t, language, profile }: Omit<Scope, 'company'>
   const admission = <Admission key={view + ':' + company + ':' + language + ':' + revision}
     {...{ read, send, t, company, view, profile, blocked, refresh, openAssignments }} selection={selected} />;
   return <>
+    <ManagementBreadcrumb parts={[t('management'), t('managementOrg'), t(view)]} />
     <div className="organization-views">
       <div className="organization-tabs" role="tablist" aria-label={t('managementOrg')} ref={tabs}>
         {primaryViews.map((item, index) => <button type="button" key={item} role="tab" data-view={item}
@@ -136,8 +137,10 @@ function Management({ read, send, t, language, profile }: Omit<Scope, 'company'>
       <button type="button" aria-expanded={view === 'orgAppointments'} aria-controls={tabId + '-appointments'}
         onClick={() => chooseView(view === 'orgAppointments' ? 'orgUnits' : 'orgAppointments')}>{t('orgAppointments')}</button>
     </div>
-    {(companyView || view === 'orgAppointments') && <p>{t('orgCurrentCompany')}: {company}</p>}
-    <button onClick={reset}>{t('orgRefresh')}</button>
+    <div className="management-context">
+      {(companyView || view === 'orgAppointments') && <p>{t('orgCurrentCompany')}: {company}</p>}
+      <button onClick={reset}>{t('orgRefresh')}</button>
+    </div>
     {feedback && <p role={feedback.note === 'orgSaved' ? 'status' : 'alert'}>{t(feedback.note)} {feedback.grant}</p>}
     {primaryViews.map(item => <section key={item} role="tabpanel" id={tabId + '-panel-' + item}
       aria-labelledby={tabId + '-' + item} hidden={view !== item} tabIndex={0}>
@@ -200,15 +203,18 @@ type DirectoryProps = Scope & {
 function Directory(props: DirectoryProps) {
   const [search, setSearch] = useState('');
   const [initialSelection, setInitialSelection] = useState(props.selection);
-  return <>
-    <Search t={props.t} onSearch={value => { setInitialSelection(undefined); setSearch(value); }} />
-    <DirectoryPage key={search} {...props} selection={initialSelection} search={search} />
-  </>;
+  const [searchRevision, setSearchRevision] = useState(0);
+  return <DirectoryPage key={search + ':' + searchRevision} {...props} selection={initialSelection} search={search}
+    onSearch={value => { setInitialSelection(undefined); setSearch(value); setSearchRevision(previous => previous + 1); }} />;
 }
 
-function DirectoryPage({ read, send, t, company, view, writable, blocked, selection, refresh, search, root, openAssignments }: DirectoryProps & { search: string }) {
+function DirectoryPage({ read, send, t, company, view, writable, blocked, selection, refresh, search, root, openAssignments, onSearch }: DirectoryProps & { search: string; onSearch: (value: string) => void }) {
   const [id, setId] = useState(selection);
   const [action, setAction] = useState<Action>();
+  const master = useRef<HTMLElement>(null);
+  const inspector = useRef<HTMLElement>(null);
+  const pendingFocus = useRef<'detail' | 'cancel' | undefined>(undefined);
+  const origin = useRef<Action | undefined>(undefined);
   const { path, decode } = directories[view];
   const companyId = view === 'orgPositions' ? undefined : company;
   const list = usePage<Entry>(read, path, decode, { companyId, search });
@@ -225,52 +231,98 @@ function DirectoryPage({ read, send, t, company, view, writable, blocked, select
       onDenied();
     }
   }, [failure, blocked, onDenied]);
-  if (failure === 'workspaceReadDenied') return <Status state={{ loading: false, failure }} t={t} />;
   const row = detail.value;
   const mayWrite = writable && !blocked && Boolean(list.value);
-  return <>
-    {view === 'orgAssignments' && <p>{t('orgAssignmentScope')}</p>}
+  const editing = Boolean(action && mayWrite && (action === 'orgCreate' || row));
+  useLayoutEffect(() => {
+    if (pendingFocus.current === 'detail' && (editing || row)) {
+      inspector.current?.querySelector<HTMLElement>(editing ? '.org-command [data-management-focus]' : '.management-record-title [data-management-focus]')?.focus();
+      pendingFocus.current = undefined;
+    } else if (pendingFocus.current === 'cancel' && !editing) {
+      const trigger = (origin.current === 'orgCreate' ? master.current : inspector.current)
+        ?.querySelector<HTMLElement>('[data-command="' + origin.current + '"]');
+      (trigger ?? inspector.current)?.focus();
+      pendingFocus.current = undefined;
+    }
+  }, [row, editing, action]);
+  if (failure === 'workspaceReadDenied') return <Status state={{ loading: false, failure }} t={t} />;
+
+  function select(next: number) {
+    setId(next);
+    setAction(undefined);
+    if (next === id && !editing && row) inspector.current?.querySelector<HTMLElement>('[data-management-focus]')?.focus();
+    else pendingFocus.current = 'detail';
+  }
+  function begin(next: Action) {
+    origin.current = next;
+    pendingFocus.current = 'detail';
+    setAction(next);
+  }
+  function cancel() {
+    pendingFocus.current = 'cancel';
+    setAction(undefined);
+  }
+  function backToRegister() {
+    const selected = master.current?.querySelector<HTMLElement>('[aria-pressed="true"][data-record-id]');
+    (selected ?? master.current)?.focus();
+  }
+
+  const register = <>
+    <ManagementToolbar title={t(view === 'orgUnits' ? 'orgStructure' : view === 'orgAssignments' ? 'orgEmployees' : view)}
+      actions={mayWrite && view !== 'orgAssignments' && <button type="button" className="management-create"
+        data-command="orgCreate" onClick={() => begin('orgCreate')}>{t('orgCreate')}</button>}>
+      <Search t={t} initial={search} onSearch={onSearch} />
+    </ManagementToolbar>
+    {view === 'orgAssignments' && <p className="management-hint">{t('orgAssignmentScope')}</p>}
     <Status state={list} t={t} />
     {list.value && <>
-      {list.value.items.length ? view === 'orgUnits'
+      {view === 'orgUnits'
         ? <UnitHierarchy rows={list.value.items.filter((item): item is api.Unit => 'parentId' in item)}
-            {...{ root, t }} selected={id} select={next => { setId(next); setAction(undefined); }} />
-        : <ManagementRegister>{list.value.items.map(item => <li key={item.id}>
-            <button aria-pressed={item.id === id} onClick={() => { setId(item.id); setAction(undefined); }}>{entryLabel(item)}</button>
-            <span>{item.statusCode}</span>
+            {...{ root, t }} searchActive={Boolean(search)} selected={id} select={select} />
+        : list.value.items.length ? <ManagementRegister className="management-compact-register">{list.value.items.map(item => <li key={item.id}>
+            <button type="button" data-record-id={item.id} aria-pressed={item.id === id} onClick={() => select(item.id)}>{entryLabel(item)}</button>
+            <ManagementStatus value={item.statusCode} />
           </li>)}</ManagementRegister> : <p>{t('orgEmpty')}</p>}
       <Paging data={list} t={t} />
-      {mayWrite && view !== 'orgAssignments' && <button onClick={() => { setAction('orgCreate'); setId(undefined); }}>{t('orgCreate')}</button>}
     </>}
+  </>;
+  const detailContent = <>
+    <button type="button" className="management-back" onClick={backToRegister}>{t('orgBackToRecords')}</button>
     <Status state={detail} t={t} />
-    {row && <ManagementDetail>
-      <h3>{entryLabel(row)}</h3>
+    {row && <div hidden={editing} className="management-record-content">
+      <ManagementRecordHeader title={entryLabel(row)} status={row.statusCode} actions={<>
+        {view === 'orgEmployees' && 'employeeNumber' in row &&
+          <button onClick={() => openAssignments(row.id)}>{t('orgViewAssignments')}</button>}
+        {mayWrite && <>
+          {view !== 'orgAssignments' && <button data-command="orgAmend" onClick={() => begin('orgAmend')}>{t('orgAmend')}</button>}
+          {'employeeNumber' in row && <>
+            <button data-command="orgTransfer" onClick={() => begin('orgTransfer')}>{t('orgTransfer')}</button>
+            {view === 'orgEmployees' && <button className="management-lifecycle" data-command="orgTerminate" onClick={() => begin('orgTerminate')}>{t('orgTerminate')}</button>}
+          </>}
+          {view === 'orgPositions' && <button className="management-lifecycle" data-command="orgDeactivate" onClick={() => begin('orgDeactivate')}>{t('orgDeactivate')}</button>}
+        </>}
+      </>} />
+      <h4 className="management-section-title">{t('orgInformation')}</h4>
       <RecordDetails row={row} t={t} units={root ? [root, ...(list.value?.items.filter(item => 'parentId' in item) ?? [])] : list.value?.items.filter(item => 'parentId' in item)} />
       {'employeeNumber' in row && <History key={row.id} {...{ read, company, t, onDenied }} employeeId={row.id} />}
-      {view === 'orgEmployees' && 'employeeNumber' in row &&
-        <button onClick={() => openAssignments(row.id)}>{t('orgViewAssignments')}</button>}
-      {mayWrite && <div className="org-actions">
-        {view !== 'orgAssignments' && <button onClick={() => setAction('orgAmend')}>{t('orgAmend')}</button>}
-        {'employeeNumber' in row && <>
-          <button onClick={() => setAction('orgTransfer')}>{t('orgTransfer')}</button>
-          {view === 'orgEmployees' && <button onClick={() => setAction('orgTerminate')}>{t('orgTerminate')}</button>}
-        </>}
-        {view === 'orgPositions' && <button onClick={() => setAction('orgDeactivate')}>{t('orgDeactivate')}</button>}
-      </div>}
-    </ManagementDetail>}
-    {action && mayWrite && (action === 'orgCreate' || row) && <RecordCommand key={action + ':' + id}
-      {...{ read, send, t, company, row, action, refresh, onDenied }} view={view === 'orgAssignments' ? 'orgEmployees' : view}
-      close={() => setAction(undefined)} />}
+    </div>}
+    {editing && action && <RecordCommand key={action + ':' + id}
+      {...{ read, send, t, company, action, refresh, onDenied }} row={action === 'orgCreate' ? undefined : row}
+      view={view === 'orgAssignments' ? 'orgEmployees' : view} close={cancel} />}
+    {!row && !editing && !detail.loading && !detail.failure && <p className="management-empty-detail">{t('orgSelectRecord')}</p>}
   </>;
+  return <ManagementWorkspace registerLabel={t('orgRecordRegister')} detailLabel={t('orgRecordPanel')}
+    register={register} detail={detailContent} registerRef={master} detailRef={inspector} />;
 }
 
 // Only the admitted page and separately admitted company root participate in this display.
-function UnitHierarchy({ rows, root, t, selected, select }: {
-  rows: api.Unit[]; root?: api.Unit; t: Translate; selected?: number; select: (id: number) => void;
+function UnitHierarchy({ rows, root, t, selected, select, searchActive }: {
+  rows: api.Unit[]; root?: api.Unit; t: Translate; selected?: number; select: (id: number) => void; searchActive: boolean;
 }) {
+  const [collapsed, setCollapsed] = useState<ReadonlySet<number>>(() => new Set());
   const known = new Map(rows.map(row => [row.id, row]));
-  if (root && !known.has(root.id)) known.set(root.id, root);
-  const entries = rows.map(row => {
+  if (root) known.set(root.id, root);
+  const entries = Array.from(known.values()).map(row => {
     const path: number[] = [];
     const seen = new Set<number>();
     let current: api.Unit | undefined = row;
@@ -295,13 +347,26 @@ function UnitHierarchy({ rows, root, t, selected, select }: {
     }
     return a.path.length - b.path.length;
   });
+  const branches = new Set(entries.filter(entry => !entry.unresolved && entry.row.parentId !== null).map(entry => entry.row.parentId!));
+  const visible = entries.filter(entry => searchActive || entry.unresolved || !entry.path.slice(0, -1).some(id => collapsed.has(id)));
   return <>
     <p className="organization-hierarchy-note">{t('orgHierarchyPage')}</p>
-    <ManagementRegister className="organization-hierarchy" aria-label={t('orgUnits')}>
-      {entries.map(({ row, path, unresolved }) => <li key={row.id} style={{ paddingInlineStart: Math.min(path.length - 1, 5) * .8 + 'rem' }}>
-        <button aria-pressed={row.id === selected} onClick={() => select(row.id)}>{entryLabel(row)}</button>
-        <span>{row.statusCode} · {row.typeCode}</span>
-        <small>{t('orgParent')}: {row.parentId === null ? '—' : known.get(row.parentId)?.label ?? '#' + row.parentId}
+    {!rows.length && <p>{t('orgEmpty')}</p>}
+    <ManagementRegister className="organization-hierarchy management-compact-register" aria-label={t('orgUnits')}>
+      {visible.map(({ row, path, unresolved }) => <li key={row.id}
+        className={unresolved ? 'management-unresolved' : undefined} style={{ paddingInlineStart: Math.min(path.length - 1, 4) * .55 + 'rem' }}>
+        <div className="management-tree-node">
+          {!searchActive && branches.has(row.id) && <button type="button" className="management-disclosure"
+            aria-label={t(collapsed.has(row.id) ? 'orgExpandBranch' : 'orgCollapseBranch') + ': ' + entryLabel(row)}
+            aria-expanded={!collapsed.has(row.id)} onClick={() => setCollapsed(previous => {
+              const next = new Set(previous);
+              if (next.has(row.id)) next.delete(row.id); else next.add(row.id);
+              return next;
+            })}><span aria-hidden="true">{collapsed.has(row.id) ? '+' : '−'}</span></button>}
+          <button type="button" data-record-id={row.id} aria-pressed={row.id === selected} onClick={() => select(row.id)}>{entryLabel(row)}</button>
+        </div>
+        <ManagementStatus value={row.statusCode} />
+        <small>{row.typeCode} · {t('orgParent')}: {row.parentId === null ? '—' : known.get(row.parentId)?.label ?? '#' + row.parentId}
           {unresolved && <> · {t(unresolved)}</>}</small>
       </li>)}
     </ManagementRegister>
@@ -341,15 +406,19 @@ function History({ read, company, t, employeeId, onDenied }: Pick<Scope, 'read' 
   if (failure) return <p role="alert">{t('workspaceReadDenied')}</p>;
   const label = (id: number, rows?: Choice[]) => rows?.find(row => row.id === id)?.label ?? '#' + id;
   return <>
-    <h4>{t('orgHistory')}</h4>
+    <h4 className="management-section-title">{t('orgHistory')}</h4>
     <Status state={data} t={t} />
-    {data.value && <><ManagementRegister>{data.value.items.map(row => <li key={row.id}>
-      <span>#{row.id} · {row.statusCode} · {row.validFrom} → {row.validTo ?? '—'}</span>
-      <span>{t('orgUnit')} {label(row.unitId, units.value?.items)} · {t('orgPosition')} {label(row.positionId, positions.value?.items)}
-        {' · '}{t('orgAssignmentType')} {label(row.assignmentTypeId, types.value?.items)}</span>
-    </li>)}</ManagementRegister>
-    {!data.value.items.length && <p>{t('orgEmpty')}</p>}
-    <Paging data={data} t={t} /></>}
+    {data.value && <>
+      {data.value.items.length ? <ManagementTable label={t('orgHistory')}>
+        <thead><tr>{(['orgId', 'orgStatus', 'orgUnit', 'orgPosition', 'orgAssignmentType', 'orgFrom', 'orgUntil'] as const).map(column =>
+          <th scope="col" key={column}>{t(column)}</th>)}</tr></thead>
+        <tbody>{data.value.items.map(row => <tr key={row.id}>
+          <th scope="row">#{row.id}</th><td><ManagementStatus value={row.statusCode} /></td>
+          <td>{label(row.unitId, units.value?.items)}</td><td>{label(row.positionId, positions.value?.items)}</td>
+          <td>{label(row.assignmentTypeId, types.value?.items)}</td><td>{row.validFrom}</td><td>{row.validTo ?? '—'}</td>
+        </tr>)}</tbody>
+      </ManagementTable> : <p>{t('orgEmpty')}</p>}
+      <Paging data={data} t={t} /></>}
   </>;
 }
 
@@ -555,7 +624,7 @@ function RecordCommand({ read, send, t, company, view, refresh, row, action, clo
   }
 
   return <ManagementCommand onSubmit={submit} aria-label={t(action)}>
-    <h4>{t(action)} {row && entryLabel(row)}</h4>
+    <h4 tabIndex={-1} data-management-focus>{t(action)} {row && entryLabel(row)}</h4>
     <fieldset disabled={write.busy} className="org-fields">
       {view === 'orgUnits' && <>
         {create && input('code', 'orgCode', null, 64, 'text', true)}

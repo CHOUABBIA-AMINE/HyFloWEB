@@ -1347,8 +1347,13 @@ test('pinned API supports the authorized Organization and position management jo
     await choose(org, 'Unit type', 'Division');
     await choose(org, 'Status', 'Active');
     const createdUnit = await (await submit(org, 'Create', '/organization/units', 201)).json();
-    await expect(org.getByRole('heading', { name: 'P106_LIVE_UNIT — Live unit' })).toBeVisible();
-    await button(org, 'Amend').click();
+    const register = org.getByRole('region', { name: 'Record register', exact: true });
+    const detail = org.getByRole('region', { name: 'Record details', exact: true });
+    await expect(detail.getByRole('heading', { name: 'P106_LIVE_UNIT — Live unit', exact: true })).toBeVisible();
+    await expect(register.locator('.management-toolbar').getByRole('button', { name: 'Create', exact: true })).toBeVisible();
+    await detail.getByRole('button', { name: 'Amend', exact: true }).click();
+    await expect(detail.getByRole('form', { name: 'Amend', exact: true })).toBeVisible();
+    await expect(detail.getByRole('heading', { name: 'General information', exact: true })).toHaveCount(0);
     await org.getByLabel('English name').fill('Amended live unit');
     await submit(org, 'Amend', '/organization/units/' + createdUnit.id, 200, 'PUT');
     await expect(org.getByRole('heading', { name: 'P106_LIVE_UNIT — Amended live unit' })).toBeVisible();
@@ -1365,7 +1370,7 @@ test('pinned API supports the authorized Organization and position management jo
     const createdEmployee = await (await submit(org, 'Create', '/organization/employees', 201)).json();
     await expect(org.getByRole('heading', { name: 'P106-LIVE-HIRE — Browser Fixture' })).toBeVisible();
     await expect(org.getByRole('heading', { name: 'Assignment history' })).toBeVisible();
-    await expect(org.getByText(/Position Amended position/)).toBeVisible();
+    await expect(org.getByRole('table', { name: 'Assignment history' }).getByRole('cell', { name: 'Amended position', exact: true })).toBeVisible();
 
     await button(positions, 'Deactivate position').click();
     await positions.getByRole('form', { name: 'Deactivate position' }).getByRole('checkbox').check();
@@ -1390,7 +1395,7 @@ test('pinned API supports the authorized Organization and position management jo
     await choose(org, 'Assignment type', 'Primary');
     const transferred = await (await submit(org, 'Transfer assignment', '/organization/employees/' + transferId + '/assignments/transfer', 201)).json();
     expect(transferred).toMatchObject({ employeeId: transferId, unitId: createdUnit.id, positionId: createdPosition.id });
-    await expect(org.getByText(/· ENDED ·/)).toBeVisible();
+    await expect(org.getByRole('table', { name: 'Assignment history' }).getByRole('cell', { name: 'ENDED', exact: true }).first()).toBeVisible();
 
     await org.getByRole('tab', { name: 'Employees' }).click();
     await button(org, 'P106-TERMINATE — Termination Fixture').click();

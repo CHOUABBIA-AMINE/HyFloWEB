@@ -310,6 +310,7 @@ async function submitManagement(page: Page, formName: string, reason = 'Syntheti
 }
 
 test('organization management uses admitted company records and named commands @p10603', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
   await mockManagementIdentity(page);
   await page.route('**/hyflo/api/v1/network/map/**', route => route.fulfill({ status: 403 }));
   const writes: { path: string; method: string; body: object }[] = [];
@@ -431,16 +432,40 @@ test('organization management uses admitted company records and named commands @
   await expect(page.getByRole('button', { name: 'ENG — Engineer' })).toBeVisible();
   await primary.getByRole('tab', { name: 'Organization units' }).click();
   await page.getByRole('button', { name: 'Next page' }).click();
-  await page.getByRole('button', { name: 'OPS — Operations' }).click();
-  await expect(page.getByRole('heading', { name: 'OPS — Operations' })).toBeVisible();
+  const register = page.getByRole('region', { name: 'Record register', exact: true });
+  const detail = page.getByRole('region', { name: 'Record details', exact: true });
+  const rootBranch = register.getByRole('button', { name: 'Collapse branch: R02 — Synthetic company', exact: true });
+  await expect(rootBranch).toHaveAttribute('aria-expanded', 'true');
+  await rootBranch.click();
+  await expect(register.getByRole('button', { name: 'OPS — Operations', exact: true })).toHaveCount(0);
+  await register.getByRole('button', { name: 'Expand branch: R02 — Synthetic company', exact: true }).click();
+  await register.getByRole('button', { name: 'OPS — Operations' }).click();
+  const selectedHeading = detail.getByRole('heading', { name: 'OPS — Operations', exact: true });
+  await expect(selectedHeading).toBeVisible();
+  await expect(selectedHeading).toBeFocused();
+  await expect(register.locator('.management-toolbar').getByRole('button', { name: 'Create', exact: true })).toBeVisible();
+  await expect(detail.locator('.management-record-header').getByRole('button', { name: 'Amend', exact: true })).toBeVisible();
+  await expect.poll(async () => {
+    const left = await register.boundingBox(), right = await detail.boundingBox();
+    return Boolean(left && right && left.x + left.width <= right.x + 1 && Math.abs(left.y - right.y) < 5);
+  }).toBe(true);
+  await detail.getByRole('button', { name: 'Amend', exact: true }).click();
+  await expect(detail.getByRole('heading', { name: 'Amend OPS — Operations', exact: true })).toBeFocused();
+  await expect(detail.getByRole('heading', { name: 'General information', exact: true })).toHaveCount(0);
+  await detail.getByLabel('English name').fill('Discarded draft');
+  await detail.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(detail.getByRole('button', { name: 'Amend', exact: true })).toBeFocused();
+  await expect(selectedHeading).toBeVisible();
+  expect(writes).toHaveLength(0);
   const search = page.getByRole('textbox', { name: 'Search' });
   await search.fill('hierarchy');
   await search.press('Enter');
   const hierarchy = page.getByRole('list', { name: 'Organization units' });
-  await expect(hierarchy.getByRole('button')).toHaveText([
-    'PARENT — Operations', 'CHILD — Operations', 'ORPHAN — Operations',
+  await expect(hierarchy.locator('button[data-record-id]')).toHaveText([
+    'R02 — Synthetic company', 'PARENT — Operations', 'CHILD — Operations', 'ORPHAN — Operations',
     'CYCLE-A — Operations', 'CYCLE-B — Operations', 'SELF — Operations',
   ]);
+  await expect(hierarchy.locator('[aria-expanded]')).toHaveCount(0);
   await expect(hierarchy.getByText(/Parent chain incomplete/)).toHaveCount(1);
   await expect(hierarchy.getByText(/Parent chain contains a cycle/)).toHaveCount(3);
   await expect(hierarchy.getByText(/#99/)).toBeVisible();
@@ -478,7 +503,7 @@ test('organization management uses admitted company records and named commands @
   await page.getByLabel('Latin given name').fill('Updated');
   await submitManagement(page, 'Amend');
   await expect(page.getByRole('heading', { name: 'E-1 — Updated Employee' })).toBeVisible();
-  await expect(page.getByText(/#5 · ACTIVE/)).toBeVisible();
+  await expect(page.getByRole('table', { name: 'Assignment history' }).getByRole('row').filter({ has: page.getByRole('rowheader', { name: '#5', exact: true }) })).toContainText('ACTIVE');
   const beforeAssignments = reads.filter(path => path.endsWith('/assignments')).length;
   await primary.getByRole('tab', { name: 'Assignments' }).click();
   const assignmentPanel = page.getByRole('tabpanel', { name: 'Assignments' });
@@ -488,11 +513,13 @@ test('organization management uses admitted company records and named commands @
   await assignmentPanel.getByRole('button', { name: 'E-9 — Other Employee' }).click();
   await expect.poll(() => otherPending).toBe(true);
   await assignmentPanel.getByRole('button', { name: 'E-1 — Updated Employee' }).click();
-  await expect(assignmentPanel.getByText(/#5 · ACTIVE/)).toBeVisible();
+  const historyTable = assignmentPanel.getByRole('table', { name: 'Assignment history' });
+  const historyRow = (id: number) => historyTable.getByRole('row').filter({ has: page.getByRole('rowheader', { name: '#' + id, exact: true }) });
+  await expect(historyRow(5)).toContainText('ACTIVE');
   releaseOther();
   await expect.poll(() => otherSettled).toBe(true);
-  await expect(assignmentPanel.getByText(/#90 · ACTIVE/)).toHaveCount(0);
-  await expect(assignmentPanel.getByText(/#5 · ACTIVE/)).toContainText(managementDate);
+  await expect(historyRow(90)).toHaveCount(0);
+  await expect(historyRow(5)).toContainText(managementDate);
   await primary.getByRole('tab', { name: 'Employees' }).click();
   await page.getByRole('button', { name: 'E-1 — Updated Employee' }).click();
   await page.getByRole('button', { name: 'View assignments' }).click();
@@ -506,9 +533,10 @@ test('organization management uses admitted company records and named commands @
   await page.getByLabel('Position', { exact: true }).selectOption('3');
   await page.getByLabel('Assignment type').selectOption('7');
   await submitManagement(page, 'Transfer assignment');
-  await expect(page.getByText(/#5 · ENDED/)).toBeVisible();
+  await expect(historyRow(5)).toContainText('ENDED');
   await assignmentPanel.getByRole('button', { name: 'Next page' }).click();
-  await expect(assignmentPanel.getByText(/#6 · ACTIVE/)).toContainText(assignments[1].validFrom);
+  await expect(historyRow(6)).toContainText('ACTIVE');
+  await expect(historyRow(6)).toContainText(assignments[1].validFrom);
   await primary.getByRole('tab', { name: 'Employees' }).click();
   await page.getByRole('button', { name: 'E-1 — Updated Employee' }).click();
   await page.getByRole('button', { name: 'Terminate employment' }).click();
@@ -532,13 +560,22 @@ test('organization management uses admitted company records and named commands @
   await submitManagement(page, 'Deactivate position');
   await expect(page.getByRole('definition').getByText('INACTIVE')).toBeVisible();
   expect(watchedLookupLocale).toBe('en');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: 'ENG — Engineer II', exact: true }).click();
+  await expect(detail.getByRole('heading', { name: 'ENG — Engineer II', exact: true })).toBeFocused();
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await detail.getByRole('button', { name: 'Amend', exact: true }).click();
+  await expect(detail.getByRole('form', { name: 'Amend', exact: true })).toBeVisible();
+  await detail.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await detail.getByRole('button', { name: 'Back to records', exact: true }).click();
+  await expect(register.getByRole('button', { name: 'ENG — Engineer II', exact: true })).toBeFocused();
   expectedLanguage = 'fr';
   await page.getByRole('combobox', { name: 'Language', exact: true }).selectOption('fr');
   await page.getByRole('button', { name: 'Créer', exact: true }).click();
   await expect(page.getByRole('combobox', { name: 'Niveau du poste' })).toBeVisible();
   await expect.poll(() => watchedLookupLocale).toBe('fr');
-  await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.getByRole('tab', { name: 'Affectations', exact: true })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   expectedLanguage = 'ar';
   await page.getByRole('combobox', { name: 'Langue', exact: true }).selectOption('ar');
   await expect(page.getByRole('tab', { name: 'التعيينات', exact: true })).toBeVisible();
