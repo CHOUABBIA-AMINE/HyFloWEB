@@ -725,3 +725,31 @@ tbody th { font-weight: 600; }
 .segment-body button:not([aria-pressed="true"]) { background: #f3f6f5; }
 .segment-body button span { font-size: .88rem; }
 .segment-body h3 { margin-block: .5rem; }
+
+.graph-tools { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; padding: .7rem 1rem; }
+.graph-tools small { color: var(--muted); }
+.graph-tools button, .network-connection button, .graph-badge {
+  color: var(--accent-dark); border: 1px solid var(--border); background: white;
+  min-width: 2.4rem; min-height: 2.4rem; padding: .35rem .65rem; border-radius: .45rem; font-weight: 650;
+}
+.graph-tools button:disabled { opacity: .5; cursor: default; }
+.network-schematic button:focus-visible, .network-connection button:focus-visible { outline: 3px solid #af5700; outline-offset: 2px; }
+.graph-frame { margin-inline: auto; overflow: clip; }
+.schematic-track { transform-origin: top left; }
+.schematic-connectors g > path { pointer-events: stroke; cursor: pointer; }
+.schematic-connectors g > path:is(.active, :hover) { stroke: #ae4d00; stroke-width: 4; }
+.graph-badge {
+  position: absolute; transform: translate(-50%, -50%); width: 82px; min-height: 32px;
+  white-space: nowrap; text-overflow: ellipsis; overflow: hidden; font-size: .78rem; border-color: var(--accent);
+}
+.network-connection { overflow-wrap: anywhere; }
+.network-connection button { max-width: 100%; overflow-wrap: anywhere; }
+.network-connection button[aria-pressed="true"], .graph-badge[aria-pressed="true"] { color: white; background: var(--accent-dark); }
+.network-connection:has([aria-pressed="true"]) { border-color: var(--accent); }
+.schematic-node .schematic-facility { padding-inline-start: 2.8rem; }
+.schematic-facility [data-marker] {
+  position: absolute; left: .5rem; top: 50%; transform: translateY(-50%); display: grid; place-items: center;
+  border-radius: 50%; width: 1.85rem; height: 1.85rem; background: var(--accent); color: white;
+}
+.schematic-node .schematic-junction { border-style: dashed; border-color: var(--muted); }
+.graph-selection { padding: .75rem 1rem; margin: 0; overflow-wrap: anywhere; background: #e3f2ee; }

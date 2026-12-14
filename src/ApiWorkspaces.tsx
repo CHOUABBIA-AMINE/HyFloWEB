@@ -12,7 +12,7 @@ import { useScopedRead } from './useScopedRead';
 import {
   appendAssetPage, decodeAssetPage, decodeSchematic,
   appendPipelinePage, decodePipelinePage, decodeRouteGeometry,
-  facilityId, scopedPath, type PublishedRevision, type RouteGeometry,
+  facilityId, scopedPath, type PublishedRevision, type RouteGeometry, type WorkspaceRouteGeometry,
   appendWorkspacePage, decodeWorkspaceAsset, decodeWorkspaceContexts, decodeWorkspaceGeometry,
   decodeWorkspaceInventory, workspaceAssetPath, workspaceContextId, workspaceGeometryPath, workspacePagePath,
   decodeWorkspaceAlarms, decodeWorkspaceComposition, workspaceAlarmsPath, workspaceCompositionPath, workspaceSchematicPath,
@@ -527,19 +527,25 @@ function AssetCompositionTab({ id, onDenied }: { id: string; onDenied: () => voi
   </section>;
 }
 
-function SelectedSchematic({ id, system, onDenied }: { id: string; system: string; onDenied: () => void }) {
+function SelectedSchematic({ id, system, route, onDenied }: {
+  id: string; system: string; route: WorkspaceRouteGeometry; onDenied: () => void;
+}) {
   const { readWorkspace, t, language } = useWorkspace();
   const decode = useCallback((value: unknown) => decodeSchematic(value, system, id), [id, system, language]);
   const result = useScopedRead(readWorkspace, id, workspaceSchematicPath(id), decode);
   const graph = result.value;
+  const [segment, setSegment] = useState<string>();
+  const admitted = useMemo(() => new Set(route.segmentDetails.map(row => row.segmentId)), [route]);
   return <>
     <AssetTabStatus result={result} onDenied={onDenied} />
     {graph && <>
-      <p className="network-reference">{t('currentTopology')}</p>
+      <p className="network-reference">{t('currentTopology')} · {t('graphDate')} <bdi>{graph.asOfDate}</bdi></p>
       <RevisionReference revision={graph.latestPublishedRevision} />
-      {graph.connections.length > 0 && <NetworkSchematic nodes={graph.nodes} connections={graph.connections}
-        assetLink={assetLink} facilityState={facility => ({ facility, fromSchematic: false })} t={t} />}
-      {graph.connections.length === 0 && graph.endpointAttachments.length === 0 && <p role="status">{t('emptyNetwork')}</p>}
+      {graph.nodes.length > 0 && <NetworkSchematic graph={graph}
+        match={edge => edge.pipelineId === route.pipeline.pipelineId && graph.asOfDate === route.asOfDate
+          && edge.segmentId && admitted.has(edge.segmentId) ? edge.segmentId : undefined}
+        onSegment={setSegment} assetLink={assetLink} facilityState={facility => ({ facility, fromSchematic: false })} t={t} />}
+      {!graph.nodes.length && !graph.endpointAttachments.length && <p role="status">{t('emptyNetwork')}</p>}
       {graph.endpointAttachments.length > 0 && <section className="panel schematic-evidence">
         <h2>{t('schematicDeclarations')}</h2>
         <ul>{graph.endpointAttachments.map(row => <li key={row.role}>
@@ -547,6 +553,9 @@ function SelectedSchematic({ id, system, onDenied }: { id: string; system: strin
           <Link to={assetLink(row.assetId)}><bdi>{graph.facilities.find(item => item.assetId === row.assetId)?.label}</bdi></Link>
         </li>)}</ul>
       </section>}
+      <p className="network-reference">{t('physicalDate')} <bdi>{route.asOfDate}</bdi></p>
+      <PipelineSegmentInspector route={route} language={language} t={t} assetLink={assetLink}
+        selectedSegmentId={segment} onSelect={setSegment} />
     </>}
   </>;
 }
@@ -609,7 +618,7 @@ export function ApiPipelineInformation({ tab = 'information' }: { tab?: typeof p
         <PipelineSegmentInspector key={location.key + language + pipelineId} route={info} language={language} t={t} assetLink={assetLink} />
       </>}
       {tab === 'elevation' && <NetworkElevationProfile route={info} language={language} t={t} />}
-      {tab === 'schematic' && system && <SelectedSchematic id={pipelineId} system={system} onDenied={onDenied} />}
+      {tab === 'schematic' && system && <SelectedSchematic key={location.key + language + pipelineId} route={info} id={pipelineId} system={system} onDenied={onDenied} />}
       {tab === 'alarms' && <AssetAlarmTab key={pipelineId + language} id={pipelineId} facility={false} onDenied={onDenied} />}
     </>}
   </WorkspacePage>;
@@ -648,7 +657,7 @@ function ApiNetworkSchematic({ scopeId }: { scopeId: string }) {
 }
 
 function ConnectedSchematic({ scopeId, rediscover }: { scopeId: string; rediscover: () => void }) {
-  const { readWorkspace, t } = useWorkspace();
+  const { readWorkspace, t, language } = useWorkspace();
   const navigate = useNavigate();
   const rawHistory = networkHistory(useLocation().state);
   const history = rawHistory?.scopeId === scopeId ? rawHistory : undefined;
@@ -662,7 +671,7 @@ function ConnectedSchematic({ scopeId, rediscover }: { scopeId: string; rediscov
   const selected = page.value?.items.some(item => item.pipelineId === requested) ? requested : undefined;
   const cursor = page.value?.nextAfterId;
   const restoring = !!requested && !selected && (!page.value || !!cursor);
-  const decode = useCallback((value: unknown, scope: string) => decodeSchematic(value, scope, selected), [selected]);
+  const decode = useCallback((value: unknown, scope: string) => decodeSchematic(value, scope, selected), [selected, language]);
   const graph = useScopedRead(readWorkspace, scopeId, accessLost || page.failure === 'workspaceReadDenied' || restoring
     ? undefined : scopedPath('/network/schematic', scopeId, selected ? { pipelineId: selected } : {}), decode);
   const denied = accessLost || graph.failure === 'workspaceReadDenied' || page.failure === 'workspaceReadDenied';
@@ -706,23 +715,14 @@ function ConnectedSchematic({ scopeId, rediscover }: { scopeId: string; rediscov
       {(page.failure || (restoring && page.loading)) && <ReadStatus result={page} t={t} />}
       <ReadStatus result={graph} t={t} />
       {graph.value && page.failure !== 'workspaceReadDenied' && <>
-        <p className="network-reference">{t('currentTopology')}</p>
+        <p className="network-reference">{t('currentTopology')} · {t('graphDate')} <bdi>{graph.value.asOfDate}</bdi></p>
         <RevisionReference revision={graph.value.latestPublishedRevision} />
-        {graph.value.connections.length === 0 && graph.value.endpointAttachments.length === 0 && <p role="status">{t('emptyNetwork')}</p>}
-        {graph.value.connections.length > 0 && (
-          <>
-            <NetworkSchematic nodes={graph.value.nodes} connections={graph.value.connections} assetLink={assetLink} facilityState={facilityState} t={t} />
-            <ul className="network-connections" aria-label={t('networkConnections')}>
-              {graph.value.connections.map((edge) => (
-                <li key={edge.connectionId} className="panel network-connection">
-                  <span className="network-endpoint"><span>{t('connectionFrom')}</span>{endpoint(edge.from)}</span>
-                  <span className="network-endpoint"><span>{t('connectionTo')}</span>{endpoint(edge.to)}</span>
-                  <span className="network-edge-label"><bdi>{edge.code}</bdi> · <bdi>{edge.connectionTypeCode}</bdi> · <bdi>{edge.flowDirectionCode}</bdi></span>
-                </li>
-              ))}
-            </ul>
-          </>
-        )}
+        {selected && <p><Link to={pipelineLink(selected) + '/schematic'} state={{ scopeId, pipelineId: selected }}>
+          {t('graphInspect')}
+        </Link></p>}
+        {!graph.value.nodes.length && !graph.value.endpointAttachments.length && <p role="status">{t('emptyNetwork')}</p>}
+        {graph.value.nodes.length > 0 && <NetworkSchematic key={scopeId + ':' + selected + ':' + language}
+          graph={graph.value} endpoint={endpoint} assetLink={assetLink} facilityState={facilityState} t={t} />}
         {graph.value.endpointAttachments.length > 0 && <section className="panel schematic-evidence">
           <h2>{t('schematicDeclarations')}</h2>
           <ul>{graph.value.endpointAttachments.map(row => <li key={row.pipelineId + ':' + row.role}>

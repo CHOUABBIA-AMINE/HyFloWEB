@@ -9,6 +9,8 @@ export interface PipelineSegmentInspectorProps {
   language: Language;
   t: Translate;
   assetLink: (id: string) => string;
+  selectedSegmentId?: string;
+  onSelect?: (id: string) => void;
 }
 
 function intervals({ segments, segmentDetails }: PipelineSegmentInspectorProps['route']) {
@@ -40,12 +42,13 @@ function intervals({ segments, segmentDetails }: PipelineSegmentInspectorProps['
   return { rows, lanes: lanes.length, gaps, overlap, first, span, ratio };
 }
 
-export function PipelineSegmentInspector({ route, language, t, assetLink }: PipelineSegmentInspectorProps) {
+export function PipelineSegmentInspector({ route, language, t, assetLink, selectedSegmentId, onSelect }: PipelineSegmentInspectorProps) {
   const layout = useMemo(() => intervals(route), [route]);
   const { rows, lanes, gaps, overlap, first, span, ratio } = layout;
   const [selection, setSelection] = useState<{ route: typeof route; language: Language; id: string }>();
-  const active = (selection?.route === route && selection.language === language
-    ? rows.find(row => row.detail.segmentId === selection.id) : undefined) ?? rows[0];
+  const current = onSelect ? selectedSegmentId
+    : selection?.route === route && selection.language === language ? selection.id : undefined;
+  const active = rows.find(row => row.detail.segmentId === current) ?? rows[0];
   const track = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   useLayoutEffect(() => {
@@ -59,7 +62,7 @@ export function PipelineSegmentInspector({ route, language, t, assetLink }: Pipe
   const count = new Intl.NumberFormat(language);
   const select = (id: string) => ({
     'aria-pressed': id === active.detail.segmentId,
-    onClick: () => setSelection({ route, language, id }),
+    onClick: () => onSelect ? onSelect(id) : setSelection({ route, language, id }),
   });
   const endpoint = (ref: WorkspaceSegmentDetail['arrivalFacility']) => ref
     ? <Link to={assetLink(ref.assetId)}><bdi>{ref.label} · {ref.code}</bdi></Link> : t('segmentUnknown');

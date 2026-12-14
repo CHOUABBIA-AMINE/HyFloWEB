@@ -98,12 +98,16 @@ export function decodeSchematic(value: unknown, scopeId: string, pipelineId?: st
     longId(edge.connectionId);
     const attributed = row.pipelineId === null ? null : longId(row.pipelineId);
     if (pipelineId && attributed !== pipelineId) invalid();
-    return { ...edge, pipelineId: attributed };
+    const segmentId = row.segmentId === null ? null : longId(row.segmentId);
+    if (segmentId && !attributed) invalid();
+    return { ...edge, pipelineId: attributed, segmentId };
   });
   const facilities = array(item.facilities, 2000).map(value => {
     const row = object(value);
+    const markerKind = text(row.markerKind);
+    if (!['compressor', 'pump', 'station', 'terminal', 'other'].includes(markerKind)) invalid();
     return { assetId: longId(row.assetId, 'facility:'), code: text(row.code),
-      label: text(row.label), facilityTypeCode: text(row.facilityTypeCode) };
+      label: text(row.label), facilityTypeCode: text(row.facilityTypeCode), markerKind };
   });
   const ids = new Set(facilities.map(row => row.assetId));
   if (ids.size !== facilities.length) invalid();
@@ -125,7 +129,7 @@ export function decodeSchematic(value: unknown, scopeId: string, pipelineId?: st
     return { pipelineId: id, pipelineCode: text(row.pipelineCode), pipelineLabel: text(row.pipelineLabel), assetId, role };
   });
   if (referenced.size !== ids.size) invalid();
-  return { ...graph, pipeline: selected, connections, facilities, endpointAttachments };
+  return { ...graph, asOfDate: workspaceDate(item.asOfDate), pipeline: selected, connections, facilities, endpointAttachments };
 }
 
 function assetLocation(value: unknown) {

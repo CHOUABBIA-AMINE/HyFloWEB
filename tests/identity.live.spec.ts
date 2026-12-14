@@ -265,12 +265,34 @@ test('@r07 verifies and measures the live GIS handover', async ({ page, browser 
   expect((await alphaGraph).status()).toBe(200);
   const schematic = page.getByRole('region', { name: 'Network schematic' });
   await expect(schematic.getByText('Not to scale')).toBeVisible();
+  const systemGraph = await (await alphaGraph).json();
+  const edgeByCode = (code: string) => systemGraph.connections.find((edge: { code: string }) => edge.code === code);
+  expect(edgeByCode('R07_EDGE')).toMatchObject({ segmentId: null, pipelineId: null });
+  await expect(schematic.locator('[data-edge]')).toHaveCount(systemGraph.connections.length);
+  await expect(schematic.locator('[data-node]')).toHaveCount(systemGraph.nodes.length);
+  for (const node of systemGraph.nodes) {
+    if (!node.assetId) continue;
+    const site = systemGraph.facilities.find((row: { assetId: string }) => row.assetId === node.assetId);
+    await expect(schematic.locator('[data-node="' + node.nodeId + '"] [data-marker]')).toHaveAttribute('data-marker', site.markerKind);
+  }
+  async function checkSelection(label: string, code: string) {
+    const pending = responseFor(page, '/network/schematic', 'GET');
+    await schematicSelector.selectOption({ label });
+    const payload = await (await pending).json();
+    const edge = edgeByCode(code);
+    expect(edge.segmentId).toMatch(/^[1-9][0-9]*$/);
+    expect(payload.pipeline.pipelineId).toBe(edge.pipelineId);
+    expect(payload.connections).toEqual([edge]);
+    await expect(schematic.locator('[data-edge]')).toHaveCount(1);
+    await expect(schematic.locator('[data-edge]')).toHaveAttribute('data-edge', edge.connectionId);
+    await expect(page.getByRole('list', { name: 'Network connections' })).toContainText('Segment ' + edge.segmentId);
+  }
   const schematicSelector = page.getByRole('combobox', { name: 'Schematic selection' });
   await expect(schematicSelector.getByRole('option')).toHaveCount(3);
-  await schematicSelector.selectOption({ label: 'R07 pipeline' });
+  await checkSelection('R07 pipeline', 'R07_MAIN_EDGE');
   await expect(page.getByRole('list', { name: 'Network connections' })).toContainText('R07_MAIN_EDGE');
   await expect(page.getByRole('list', { name: 'Network connections' })).not.toContainText('R07_BRANCH_EDGE');
-  await schematicSelector.selectOption({ label: 'R07 branch pipeline' });
+  await checkSelection('R07 branch pipeline', 'R07_BRANCH_EDGE');
   await expect(page.getByRole('list', { name: 'Network connections' })).toContainText('R07_BRANCH_EDGE');
   await expect(schematic.getByRole('link', { name: /R07 unlocated node/ })).toBeVisible();
   await expect(page.getByRole('list', { name: 'Network connections' })).not.toContainText('R07_MAIN_EDGE');
@@ -1149,9 +1171,25 @@ test('@p105 reads exact asset pages and clears recorded alarms after server revo
     const tabs = reader.getByRole('navigation', { name: 'Views', exact: true });
     await tabs.getByRole('link', { name: 'Elevation profile' }).click();
     await expect(reader.getByRole('region', { name: 'Longitudinal elevation profile' })).toContainText('R07 west segment');
+    const graphResponse = responseFor(reader, '/workspace' + pipeline + '/schematic', 'GET');
     await tabs.getByRole('link', { name: '1D schematic' }).click();
     await expect(reader.getByRole('region', { name: 'Network schematic' })).toBeVisible();
     await expect(reader.getByText('R07 unlocated node', { exact: true })).toHaveCount(0);
+    const graph = await (await graphResponse).json();
+    expect(graph.asOfDate).toBe(geometry.asOfDate);
+    expect(graph.connections).toMatchObject([{ code: 'R07_MAIN_EDGE', pipelineId, segmentId: west.segmentId }]);
+    const readsBeforeSelection = [...selectedReads];
+    await choices.nth(1).click();
+    await expect(selected).toHaveAttribute('data-segment-id', geometry.segmentDetails[1].segmentId);
+    await reader.getByRole('list', { name: 'Network connections' }).getByRole('button', { name: 'R07_MAIN_EDGE' }).press('Enter');
+    await expect(selected).toHaveAttribute('data-segment-id', west.segmentId);
+    await expect(selected.getByText(west.roughnessMm + ' mm', { exact: true })).toBeVisible();
+    await expect(selected.getByText(west.outsideDiameterMm + ' mm', { exact: true })).toBeVisible();
+    await expect(selected.getByText('Unknown', { exact: true })).toBeVisible();
+    await expect(selected.getByRole('link', { name: /R07_STATION/ })).toHaveAttribute('href', facility);
+    await expect(reader.locator('.schematic-evidence').getByRole('link')).toHaveCount(2);
+    await expect(reader.locator('.schematic-evidence')).toContainText('Arrival');
+    expect(selectedReads).toEqual(readsBeforeSelection);
     await openPath(reader, facility);
     for (const name of ['Summary', 'Products and capacity', 'Lifecycle and location', 'Systems and revisions']) {
       await expect(reader.getByRole('heading', { name, exact: true })).toBeVisible();

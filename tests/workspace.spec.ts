@@ -21,14 +21,14 @@ const counts = (scopeId: string, populated: boolean) => ({
 function graph(scopeId: string) {
   return {
     ...context(scopeId), source: 'CURRENT_RECORDS', pipeline: null,
-    endpointAttachments: [], facilities: scopeId === alpha ? [facility] : [],
+    endpointAttachments: [], facilities: scopeId === alpha ? [{ ...facility, markerKind: 'station' }] : [],
     nodes: scopeId === alpha ? [
       { nodeId: '21', code: 'N21', label: 'Alpha station node', assetId: facility.assetId },
       { nodeId: '22', code: 'N22', label: 'Alpha endpoint', assetId: null },
     ] : [],
     connections: scopeId === alpha ? [{
       connectionId: '12', code: 'LINK', fromNodeId: '21', toNodeId: '22',
-      connectionTypeCode: 'PIPE', flowDirectionCode: 'FORWARD', pipelineId: null,
+      connectionTypeCode: 'PIPE', flowDirectionCode: 'FORWARD', pipelineId: null, segmentId: null,
     }] : [],
   };
 }
@@ -311,7 +311,7 @@ test('lays out a branch, a return and parallel connections in stable schematic o
   const source = graph(alpha);
   const branch = { nodeId: '23', code: 'N23', label: 'Branch endpoint', assetId: null };
   const branchEdge = {
-    pipelineId: null,
+    pipelineId: null, segmentId: null,
     connectionId: '13', code: 'BRANCH', fromNodeId: '21', toNodeId: '23',
     connectionTypeCode: 'PIPE', flowDirectionCode: 'FORWARD',
   };
@@ -319,14 +319,20 @@ test('lays out a branch, a return and parallel connections in stable schematic o
     flowDirectionCode: 'RETURN_FLOW' };
   const parallel = { ...source.connections[0], connectionId: '15', code: 'PARALLEL' };
   await page.route('**' + api + '/network/schematic?*', (route) => route.fulfill({ json: {
-    ...source, nodes: [branch, ...[...source.nodes].reverse()],
-    connections: [parallel, loop, branchEdge, ...source.connections],
+    ...source, nodes: [branch, ...[...source.nodes].reverse(),
+      ...['32', '33', '34', '35'].map(nodeId => ({ nodeId, label: 'Site ' + nodeId, code: nodeId, assetId: 'facility:' + nodeId }))],
+    facilities: [...source.facilities, ...['pump', 'compressor', 'terminal', 'other'].map((markerKind, i) =>
+      ({ ...facility, assetId: 'facility:' + (32 + i), markerKind }))],
+    connections: [parallel, loop, branchEdge, ...source.connections,
+      ...['32', '33', '34'].map((fromNodeId, i) => ({ ...branchEdge, connectionId: fromNodeId,
+        fromNodeId, toNodeId: String(33 + i), code: 'L' + i }))],
   } }));
 
   await signIn(page, '/network?view=schematic');
   await openResource(page, alpha);
   const schematic = page.getByRole('region', { name: 'Network schematic' });
-  const cards = schematic.locator('.schematic-nodes > li');
+  await expect(schematic.locator('.schematic-component')).toHaveCount(2);
+  const cards = schematic.locator('.schematic-nodes').first().locator('li');
   await expect(cards.locator('bdi')).toHaveText(['Alpha station node', 'Alpha endpoint', 'Branch endpoint']);
   const boxes = await cards.evaluateAll((items) => items.map((item) => {
     const { x, y } = item.getBoundingClientRect();
@@ -335,11 +341,38 @@ test('lays out a branch, a return and parallel connections in stable schematic o
   expect(boxes[1].x).toBeGreaterThan(boxes[0].x);
   expect(boxes[2].x).toBe(boxes[1].x);
   expect(boxes[2].y).toBeGreaterThan(boxes[1].y);
-  const alternate = schematic.getByRole('list', { name: 'Return and parallel connections' });
+  const paths = schematic.locator('[data-edge]');
+  await expect(paths).toHaveCount(7);
+  const routing = () => paths.evaluateAll(items => items.map(item => [item.getAttribute('data-edge'), item.getAttribute('d')]));
+  const original = await routing();
+  expect(original.map(([id]) => id)).toEqual(['12', '15', '13', '14', '32', '33', '34']);
+  expect(new Set(original.map(([, d]) => d)).size).toBe(7);
+  await expect(schematic.locator('[marker-end], [marker-start]')).toHaveCount(0);
+  await expect(schematic.locator('[data-marker]')).toHaveText(['S', 'P', 'C', 'T', '◆']);
+  const alternate = page.getByRole('list', { name: 'Network connections' });
+  await expect(alternate.locator('[data-alternate="true"] button')).toHaveText(['PARALLEL', 'BRANCH', 'RETURN']);
   await expect(alternate).toContainText('PARALLEL');
   await expect(alternate).toContainText('From Branch endpoint');
   await expect(alternate).toContainText('To Alpha station node');
   await expect(alternate).toContainText('RETURN_FLOW');
+  await alternate.getByRole('button', { name: 'RETURN', exact: true }).press('Enter');
+  await expect(schematic.locator('path.active')).toHaveAttribute('data-edge', '14');
+  await page.setViewportSize({ width: 390, height: 810 });
+  const view = schematic.locator('.schematic-scroll').first();
+  const fitted = () => view.evaluate(el => el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1);
+  await expect.poll(fitted).toBe(true);
+  await schematic.getByRole('button', { name: 'Zoom in' }).first().click();
+  await view.press('ArrowRight');
+  await expect.poll(() => view.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
+  await schematic.getByRole('button', { name: 'Fit network' }).first().click();
+  await expect.poll(fitted).toBe(true);
+  await page.getByRole('combobox', { name: 'Language' }).selectOption('ar');
+  await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
+  await expect(page.locator('[data-edge]')).toHaveCount(7);
+  await expect(page.locator('path.active[data-edge]')).toHaveCount(0);
+  expect(await page.locator('[data-edge]').evaluateAll(items =>
+    items.map(item => [item.getAttribute('data-edge'), item.getAttribute('d')]))).toEqual(original);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
 test('ignores a delayed graph after switching to an empty system', async ({ page }) => {
@@ -2551,6 +2584,7 @@ test('selects only discovered pipeline schematics and keeps endpoint evidence se
   await expect(selection.getByRole('option')).toHaveCount(3);
   await selection.selectOption('91');
   await expect(page.getByRole('list', { name: 'Network connections' })).toContainText('LINK');
+  await expect(page.getByRole('link', { name: 'Inspect physical composition' })).toHaveAttribute('href', '/network/pipelines/91/schematic');
   await selection.selectOption('92');
   await expect(page.getByRole('heading', { name: 'Recorded endpoint declarations' })).toBeVisible();
   await expect(page.getByRole('list', { name: 'Network connections' })).toHaveCount(0);
@@ -4526,4 +4560,106 @@ test('W3 rejects inconsistent segment reads and clears evidence on denial', asyn
   await expect(page.getByRole('alert')).toBeVisible();
   await expect(page.getByText(/Private reach/)).toHaveCount(0);
   await expect(page.locator('.segment-inspector')).toHaveCount(0);
+});
+
+test('W4 joins only exact same-date segment references and keeps declarations independent', async ({ page }) => {
+  const pipeline = mapPipeline('9', 'Selected line');
+  const id = '9007199254740993';
+  const data = resourceGeometry(alpha, pipeline, [
+    mapSegment('1', 'First', []), { ...mapSegment(id, 'Middle', []), startChainageKm: 2, endChainageKm: 5 },
+    { ...mapSegment('3', 'Last', []), startChainageKm: 7, endChainageKm: 8 },
+  ]);
+  const source = graph(alpha);
+  const reads: string[] = [];
+  let sameDate = true;
+  await page.route('**' + workspaceNetwork + '/pipelines/9/geometry*', route => {
+    reads.push('geometry');
+    return route.fulfill({ json: data });
+  });
+  await page.route('**' + workspaceNetwork + '/pipelines/9/schematic', route => {
+    reads.push('graph');
+    return route.fulfill({ json: { ...source, pipeline, asOfDate: sameDate ? data.asOfDate : '2026-12-05',
+      connections: [id, null, '9007199254740992', id].map((segmentId, i) => ({ ...source.connections[0],
+        pipelineId: '9', segmentId, code: 'LINE-' + i, connectionId: String(i + 20) })),
+      facilities: [...source.facilities, { ...facility, markerKind: 'terminal', label: 'Declared only', assetId: 'facility:42' }],
+      endpointAttachments: [{ pipelineId: '9', pipelineCode: pipeline.code, pipelineLabel: pipeline.label,
+        assetId: 'facility:42', role: 'DEPARTURE' }],
+    } });
+  });
+  await page.route('**' + workspaceNetwork + '/assets/*', route => {
+    reads.push(decodeURIComponent(new URL(route.request().url()).pathname));
+    return route.fulfill({ status: 403 });
+  });
+  await signIn(page, '/network/pipelines/9/schematic');
+  const detail = page.locator('[data-segment-id]');
+  const list = page.locator('.network-connections');
+  await expect(detail).toHaveAttribute('data-segment-id', '1');
+  await expect(page.locator('[data-node]')).toHaveCount(2);
+  await expect(page.locator('[data-edge]')).toHaveCount(4);
+  await expect(page.locator('.segment-inspector')).toContainText('Gap in chainage');
+  await expect(page.locator('.segment-inspector')).toContainText('Overlapping intervals');
+  await expect(list).toContainText('No segment attribution');
+  await expect(list).toContainText('Segment detail unavailable');
+  await expect(list).not.toContainText('9007199254740992');
+  await page.locator('.graph-badge').first().click();
+  await expect(detail).toHaveAttribute('data-segment-id', id);
+  await expect(detail).toContainText('No recorded points');
+  await expect(detail).toContainText('508.000000 mm');
+  await expect(detail.getByRole('link')).toHaveCount(0);
+  await page.locator('.segment-axis button').first().click();
+  for (const code of ['LINE-1', 'LINE-2']) {
+    await list.getByRole('button', { name: code }).click();
+    await expect(detail).toHaveAttribute('data-segment-id', '1');
+  }
+  await list.getByRole('button', { name: 'LINE-3' }).press('Enter');
+  await expect(page.locator('path.active')).toHaveAttribute('data-edge', '23');
+  await expect(detail).toHaveAttribute('data-segment-id', id);
+  await page.getByRole('button', { name: 'Zoom in' }).click();
+  await page.getByRole('button', { name: 'Zoom out' }).click();
+  expect(reads).toEqual(['geometry', 'graph']);
+  sameDate = false;
+  await page.getByRole('combobox', { name: 'Language' }).selectOption('fr');
+  await expect(list).toContainText('Détail du tronçon indisponible');
+  await expect(page.getByText(/Graphe au/)).toContainText('2026-12-05');
+  await expect(page.getByText(/Données physiques au/)).toContainText(data.asOfDate);
+  await list.getByRole('button', { name: 'LINE-0' }).click();
+  await expect(detail).toHaveAttribute('data-segment-id', '1');
+  await page.getByRole('link', { name: 'Declared only' }).click();
+  await expect(page.getByRole('alert')).toBeVisible();
+  expect(reads).toEqual(['geometry', 'graph', 'geometry', 'graph', workspaceNetwork + '/assets/facility:42']);
+  await expect(detail).toHaveCount(0);
+});
+
+test('W4 rejects malformed graph reads, retries and clears protected evidence on denial', async ({ page }) => {
+  const pipeline = mapPipeline('9', 'Private line');
+  const source = graph(alpha);
+  const edge = { ...source.connections[0], pipelineId: '9' };
+  const record = { ...source, pipeline, connections: [edge] };
+  const invalid = [
+    ...[{}, { segmentId: '0' }, { segmentId: 1 }, { segmentId: '1', pipelineId: null },
+      { segmentId: null, toNodeId: '999' }].map(change => ({ connections: [{ ...edge, segmentId: undefined, ...change }] })),
+    { facilities: [facility] }, { facilities: [{ ...facility, markerKind: 'unknown' }] },
+    { facilities: [] }, { asOfDate: '2026-02-29' }, { pipeline: eastPipeline },
+  ];
+  let index = 0;
+  await page.route('**' + workspaceNetwork + '/pipelines/9/geometry*', route =>
+    route.fulfill({ json: resourceGeometry(alpha, pipeline, [mapSegment('1', 'Private section', [])]) }));
+  await page.route('**' + workspaceNetwork + '/pipelines/9/schematic', route => {
+    if (index > invalid.length) return route.fulfill({ status: 403 });
+    return route.fulfill({ json: { ...record, ...invalid[index++] } });
+  });
+  await signIn(page, '/network/pipelines/9/schematic');
+  for (const _ of invalid) {
+    await expect(page.getByRole('alert')).toHaveText('Workspace data could not be loaded.');
+    await expect(page.locator('.network-schematic, .segment-inspector')).toHaveCount(0);
+    const response = page.waitForResponse(res => res.url().endsWith('/pipelines/9/schematic') && res.request().resourceType() === 'fetch');
+    await page.getByRole('button', { name: 'Retry' }).click();
+    await response;
+  }
+  await expect(page.locator('.segment-inspector')).toContainText('Private section');
+  await page.locator('.graph-badge').click();
+  await page.getByRole('combobox', { name: 'Language' }).selectOption('fr');
+  await expect(page.getByRole('alert')).toHaveText('Ces données sont indisponibles pour votre compte.');
+  await expect(page.locator('.network-schematic, .segment-inspector, .schematic-evidence, .network-connections')).toHaveCount(0);
+  await expect(page.getByText(/Private section/)).toHaveCount(0);
 });

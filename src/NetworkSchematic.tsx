@@ -1,11 +1,11 @@
-import { useId, useMemo } from 'react';
+import { useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 
 import type { Translate } from './i18n';
-import type { decodeGraph } from './workspaceApi';
+import { facilitySymbol } from './companyMapLayerRules';
+import type { decodeSchematic } from './workspaceApi';
 
-type Graph = ReturnType<typeof decodeGraph>;
-type Node = Graph['nodes'][number];
+type Graph = ReturnType<typeof decodeSchematic>;
 type Connection = Graph['connections'][number];
 type Position = { rank: number; lane: number };
 
@@ -83,111 +83,178 @@ function layoutGraph({ nodes, connections }: Pick<Graph, 'nodes' | 'connections'
       placeBranches();
     }
 
-    const tracks = new Set<string>();
-    const connectors: Connection[] = [];
-    const otherConnections: Connection[] = [];
-    for (const id of pending) {
-      for (const edge of outgoing.get(id)!) {
-        const pair = edge.from + ':' + edge.to;
-        if (positions.get(edge.to)!.rank === positions.get(edge.from)!.rank + 1 && !tracks.has(pair)) {
-          connectors.push(edge);
-          tracks.add(pair);
-        } else {
-          otherConnections.push(edge);
-        }
-      }
-    }
-    const points = pending.map((id) => ({ node: byId.get(id)!, ...positions.get(id)! }));
-    return [{ points, positions, connectors, otherConnections, lanes }];
+    const points = pending.map(id => ({ node: byId.get(id)!, ...positions.get(id)! }));
+    const edges = pending.flatMap(id => outgoing.get(id)!);
+    return drawing(points, positions, edges, lanes);
   });
 }
 
-function nodeX(rank: number) {
-  return padding + rank * columnStep;
+type Point = Position & { node: Graph['nodes'][number] };
+
+// Reserve a track above the nodes for each non-straight edge. Separate column
+// gutters carry the two ends so no route has to pass through another card.
+function drawing(points: Point[], positions: Map<string, Position>, edges: Connection[], lanes: number) {
+  const used = new Set<string>();
+  const ports = new Map<number, number>();
+  function port(rank: number) {
+    const slot = ports.get(rank) ?? 0;
+    ports.set(rank, slot + 1);
+    return slot;
+  }
+  let tracks = 0;
+  const routes = edges.map(edge => {
+    const a = positions.get(edge.from)!;
+    const b = positions.get(edge.to)!;
+    const straight = b.rank === a.rank + 1 && a.lane === b.lane && !used.has(edge.from);
+    if (straight) used.add(edge.from);
+    return { edge, a, b, detour: straight ? null : {
+      track: tracks++, start: port(a.rank), end: port(b.rank),
+    } };
+  });
+  const columns = [padding];
+  const lastRank = Math.max(...points.map(point => point.rank));
+  for (let rank = 0; rank <= lastRank; rank++) {
+    columns.push(columns[rank] + columnStep + (ports.get(rank) ?? 0) * 8);
+  }
+  const y = (lane: number) => padding + tracks * 44 + lane * laneStep;
+  const paths = routes.map(({ edge, a, b, detour }) => {
+    const x1 = columns[a.rank] + nodeWidth;
+    const y1 = y(a.lane) + nodeHeight / 2;
+    const y2 = y(b.lane) + nodeHeight / 2;
+    const x2 = columns[b.rank];
+    if (!detour) return { edge, d: 'M' + x1 + ' ' + y1 + ' H' + x2,
+      x: (x1 + x2) / 2, y: y1, alternate: false };
+    const top = padding + detour.track * 44;
+    const left = x1 + 18 + detour.start * 8;
+    const right = x2 + nodeWidth + 18 + detour.end * 8;
+    // Spread parallel arrivals and departures along the card, leaving its centre free.
+    const offset = 6 + 18 * (detour.track + 1) / tracks;
+    const level = y2 + offset;
+    const same = a.rank === b.rank;
+    const bend = same ? Math.max(left, right) + 48 : (left + right) / 2;
+    // In a single column use a raised shoulder for the selection target.
+    const cross = same ? ' H' + (bend + 20) + ' v20 H' + right : ' H' + right;
+    return { edge, d: 'M' + x1 + ' ' + (y1 - offset) + ' H' + left + ' V' + top + cross +
+      ' V' + level + ' H' + (x2 + nodeWidth), x: bend, y: top, alternate: true };
+  });
+  return { paths, nodes: points.map(({ node, rank, lane }) => ({ node, x: columns[rank], y: y(lane) })),
+    width: columns[columns.length - 1] - 12, height: y(lanes - 1) + nodeHeight + padding };
 }
 
-function nodeY(lane: number) {
-  return padding + lane * laneStep;
-}
-
-export function NetworkSchematic({ nodes, connections, assetLink, facilityState, t }: {
-  nodes: Graph['nodes'];
-  connections: Graph['connections'];
+interface Props {
+  graph: Graph;
   assetLink: (id: string) => string;
   facilityState: (id: string) => { scopeId?: string; pipelineId?: string; facility: string; fromSchematic: boolean };
+  endpoint?: (id: string) => ReactNode;
+  match?: (edge: Connection) => string | undefined;
+  onSegment?: (id: string) => void;
   t: Translate;
-}) {
-  const id = useId();
-  const components = useMemo(() => layoutGraph({ nodes, connections }), [nodes, connections]);
-  const byId = new Map<string, Node>(nodes.map((node) => [node.nodeId, node]));
+}
 
-  return (
+function Diagram({ component, selected, choose, symbols, assetLink, facilityState, t }: {
+  component: ReturnType<typeof drawing>;
+  selected?: string;
+  choose: (edge: Connection) => void;
+  symbols: Map<string, ReturnType<typeof facilitySymbol>>;
+} & Pick<Props, 'assetLink' | 'facilityState' | 't'>) {
+  const { width, height, nodes, paths } = component;
+  const viewport = useRef<HTMLDivElement>(null);
+  const [available, setAvailable] = useState(0);
+  const [zoom, setZoom] = useState<number>();
+  useLayoutEffect(() => {
+    const element = viewport.current!;
+    const observer = new ResizeObserver(() => setAvailable(element.clientWidth));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  const fit = Math.min(1, (available || width) / width, 410 / height);
+  const scale = Math.max(fit, zoom ?? fit);
+  return <div className="schematic-component">
+    <div className="graph-tools">
+      <button type="button" aria-label={t('gisZoomOut')} disabled={scale <= fit}
+        onClick={() => setZoom(Math.max(fit, scale / 1.5))}>−</button>
+      <button type="button" aria-label={t('gisZoomIn')} disabled={scale >= 2}
+        onClick={() => setZoom(Math.min(2, Math.max(.5, scale * 1.5)))}>+</button>
+      <button type="button" onClick={() => { setZoom(undefined); viewport.current?.scrollTo(0, 0); }}>{t('sharedMapFit')}</button>
+      <small>{t('graphPan')}</small>
+    </div>
+    <div className="schematic-scroll" ref={viewport} dir="ltr" role="group" aria-label={t('schematicDiagram')} tabIndex={0}>
+      <div className="graph-frame" style={{ width: width * scale, height: height * scale }}>
+        <div className="schematic-track" style={{ width, height, transform: 'scale(' + scale + ')' }}>
+          <svg className="schematic-connectors" width={width} height={height} aria-hidden="true">
+            {paths.map(({ edge, d }) => <g key={edge.connectionId}>
+              <path data-edge={edge.connectionId} d={d} className={selected === edge.connectionId ? 'active' : ''}
+                onClick={() => choose(edge)}><title>{edge.code}</title></path>
+            </g>)}
+          </svg>
+          {paths.map(({ edge, x, y }) => <button key={edge.connectionId} type="button" className="graph-badge"
+            style={{ left: x, top: y }} title={edge.code} aria-label={t('graphSelect') + ' ' + edge.code}
+            aria-pressed={selected === edge.connectionId} onClick={() => choose(edge)}>{edge.code}</button>)}
+          <ul className="schematic-nodes">{nodes.map(({ node, x, y }) => {
+            const symbol = node.assetId ? symbols.get(node.assetId) : undefined;
+            const label = symbol && t(symbol.kind === 'compressor' ? 'graphCompressor' : symbol.kind === 'pump'
+              ? 'graphPump' : symbol.kind === 'terminal' ? 'terminal' : symbol.kind === 'station' ? 'station' : 'graphOther');
+            return <li key={node.nodeId} className="schematic-node" data-node={node.nodeId}
+              style={{ left: x, top: y, width: nodeWidth, height: nodeHeight }}>
+              {node.assetId && symbol ? <Link to={assetLink(node.assetId)} state={facilityState(node.assetId)}
+                className="schematic-facility" title={node.label + ' · ' + label}>
+                <span role="img" aria-label={label} data-marker={symbol.kind}>{symbol.glyph}</span>
+                <bdi>{node.label}</bdi><small dir="auto">{node.code}</small>
+              </Link> : <div className="schematic-junction" title={node.label}>
+                <bdi>{node.label}</bdi><small dir="auto">{node.code}</small>
+              </div>}
+            </li>;
+          })}</ul>
+        </div>
+      </div>
+    </div>
+  </div>;
+}
+
+export function NetworkSchematic({ graph, assetLink, facilityState, endpoint, match, onSegment, t }: Props) {
+  const id = useId();
+  const components = useMemo(() => layoutGraph(graph), [graph]);
+  const symbols = useMemo(() => new Map(graph.facilities.map(row => [row.assetId, facilitySymbol(row.markerKind)])), [graph]);
+  const byId = new Map(graph.nodes.map(node => [node.nodeId, node]));
+  const [selected, setSelected] = useState<string>();
+  const active = graph.connections.find(edge => edge.connectionId === selected);
+  function attribution(edge: Connection) {
+    if (!edge.segmentId) return t('graphNone');
+    if (match && !match(edge)) return t('graphUnavailable');
+    return <>{t('graphSegment')} <bdi>{edge.segmentId}</bdi></>;
+  }
+  function choose(edge: Connection) {
+    setSelected(edge.connectionId);
+    const segment = match?.(edge);
+    if (segment) onSegment?.(segment);
+  }
+  function node(id: string) {
+    return endpoint ? endpoint(id) : <bdi>{byId.get(id)!.label}</bdi>;
+  }
+  return <>
     <section className="panel network-schematic" aria-labelledby={id}>
       <header className="schematic-header">
         <h2 id={id}>{t('networkSchematic')}</h2>
         <p>{t('schematicScale')}</p>
       </header>
-      {components.map(({ points, positions, connectors, otherConnections, lanes }) => {
-        const width = nodeX(Math.max(...points.map(({ rank }) => rank))) + nodeWidth + padding;
-        const height = nodeY(lanes - 1) + nodeHeight + padding;
-        return (
-          <div className="schematic-component" key={points[0].node.nodeId}>
-            <div className="schematic-scroll" role="group" aria-label={t('schematicDiagram')} tabIndex={0}>
-              <div className="schematic-track" dir="ltr" style={{ width, height }}>
-                <svg className="schematic-connectors" width={width} height={height} aria-hidden="true">
-                  {connectors.map((edge) => {
-                    const from = positions.get(edge.from)!;
-                    const to = positions.get(edge.to)!;
-                    const x1 = nodeX(from.rank) + nodeWidth;
-                    const x2 = nodeX(to.rank) - 4;
-                    const y1 = nodeY(from.lane) + nodeHeight / 2;
-                    const y2 = nodeY(to.lane) + nodeHeight / 2;
-                    const middle = (x1 + x2) / 2;
-                    const label = edge.code.length > 13 ? edge.code.slice(0, 12) + '…' : edge.code;
-                    return (
-                      <g key={edge.connectionId}>
-                        <path d={`M${x1} ${y1} C${middle} ${y1} ${middle} ${y2} ${x2} ${y2}`}
-                          />
-                        <text x={middle} y={(y1 + y2) / 2 - 8}>{label}</text>
-                      </g>
-                    );
-                  })}
-                </svg>
-                <ul className="schematic-nodes">
-                  {points.map(({ node, rank, lane }) => (
-                    <li key={node.nodeId} className="schematic-node"
-                      style={{ left: nodeX(rank), top: nodeY(lane), width: nodeWidth, height: nodeHeight }}>
-                      {node.assetId ? (
-                        <Link to={assetLink(node.assetId)} state={facilityState(node.assetId)} className="schematic-facility" title={node.label}>
-                          <bdi>{node.label}</bdi>
-                          <small dir="auto">{node.code}</small>
-                        </Link>
-                      ) : (
-                        <div className="schematic-junction" title={node.label}>
-                          <bdi>{node.label}</bdi>
-                          <small dir="auto">{node.code}</small>
-                        </div>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            </div>
-            {otherConnections.length > 0 && (
-              <ul className="schematic-other" aria-label={t('schematicOtherConnections')}>
-                {otherConnections.map((edge) => (
-                  <li key={edge.connectionId}>
-                    <bdi>{edge.code}</bdi>
-                    <span>{t('connectionFrom')} <bdi>{byId.get(edge.from)!.label}</bdi></span>
-                    <span>{t('connectionTo')} <bdi>{byId.get(edge.to)!.label}</bdi></span>
-                    <bdi>{edge.flowDirectionCode}</bdi>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        );
-      })}
+      {components.map(component => <Diagram key={component.nodes[0].node.nodeId} component={component}
+        selected={selected} choose={choose} symbols={symbols} assetLink={assetLink} facilityState={facilityState} t={t} />)}
+      {active && <p className="graph-selection" aria-live="polite">
+        <strong><bdi>{active.code}</bdi></strong> · <bdi>{active.connectionTypeCode}</bdi> · <bdi>{active.flowDirectionCode}</bdi> · {attribution(active)}
+      </p>}
     </section>
-  );
+    <ul className="network-connections" aria-label={t('networkConnections')}>
+      {components.flatMap(component => component.paths.map(({ edge, alternate }) =>
+        <li key={edge.connectionId} className="panel network-connection" data-alternate={alternate}>
+          <button type="button" aria-pressed={selected === edge.connectionId} onClick={() => choose(edge)}>
+            <bdi>{edge.code}</bdi>
+          </button>
+          <span className="network-endpoint"><span>{t('connectionFrom')}</span> {node(edge.from)}</span>
+          <span className="network-endpoint"><span>{t('connectionTo')}</span> {node(edge.to)}</span>
+          <span className="network-edge-label"><bdi>{edge.connectionTypeCode}</bdi> · <bdi>{edge.flowDirectionCode}</bdi></span>
+          {!match && edge.pipelineId && <span>{t('graphPipeline')} <bdi>{edge.pipelineId}</bdi></span>}
+          <span>{attribution(edge)}</span>
+        </li>))}
+    </ul>
+  </>;
 }
