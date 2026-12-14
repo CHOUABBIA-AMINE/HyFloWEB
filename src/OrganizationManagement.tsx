@@ -71,13 +71,13 @@ export function OrganizationManagement() {
     <Status state={profile} t={t} />
     {profile.failure && <button onClick={profile.retry}>{t('retry')}</button>}
     {profile.value && (profile.value.userTypeCode === 'HUMAN' && read && send
-      ? <Management key={profile.value.userId} {...{ read, send, t, language }} profile={profile.value} />
+      ? <Management key={profile.value.userId + ':' + profile.value.companyId} {...{ read, send, t, language }} profile={profile.value} />
       : <p role="alert">{t('orgHumanOnly')}</p>)}
   </ManagementPage>;
 }
 
 function Management({ read, send, t, language, profile }: Omit<Scope, 'company'> & { profile: api.Profile; language: Language }) {
-  const [company, setCompany] = useState(profile.companyId);
+  const company = profile.companyId;
   const [view, setView] = useState<View>('orgUnits');
   const [revision, setRevision] = useState(0);
   const [selection, setSelection] = useState<{ id: number; read: Read }>();
@@ -136,16 +136,7 @@ function Management({ read, send, t, language, profile }: Omit<Scope, 'company'>
       <button type="button" aria-expanded={view === 'orgAppointments'} aria-controls={tabId + '-appointments'}
         onClick={() => chooseView(view === 'orgAppointments' ? 'orgUnits' : 'orgAppointments')}>{t('orgAppointments')}</button>
     </div>
-    {companyView && <form className="org-actions" key={language + company} onSubmit={event => {
-      event.preventDefault();
-      const id = Number(new FormData(event.currentTarget).get('companyId'));
-      if (!Number.isSafeInteger(id) || id < 1) { setFeedback({ note: 'orgInvalid' }); return; }
-      reset();
-      setCompany(id);
-    }}>
-      <label>{t('orgCompanyId')} <input name="companyId" type="number" min={1} max={Number.MAX_SAFE_INTEGER} defaultValue={company} required /></label>
-      <button>{t('orgOpenCompany')}</button>
-    </form>}
+    {(companyView || view === 'orgAppointments') && <p>{t('orgCurrentCompany')}: {company}</p>}
     <button onClick={reset}>{t('orgRefresh')}</button>
     {feedback && <p role={feedback.note === 'orgSaved' ? 'status' : 'alert'}>{t(feedback.note)} {feedback.grant}</p>}
     {primaryViews.map(item => <section key={item} role="tabpanel" id={tabId + '-panel-' + item}

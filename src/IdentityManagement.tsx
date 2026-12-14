@@ -14,9 +14,10 @@ type Screen = {
   section?: 'association' | 'direct' | 'memberships' | 'groupGrants' | 'assigned' | 'available';
   filters?: Query; after?: number;
 };
+type Selection = Omit<Screen, 'company'>;
 type Session = Required<Pick<WorkspaceContext, 'readWorkspace' | 'commandWorkspace' | 'language' | 't'>>;
 type Workspace = Session & {
-  screen: Screen; go: (changes: Partial<Screen>, message?: Message) => void;
+  screen: Screen; go: (changes: Partial<Selection>, message?: Message) => void;
   can: (permission: string) => boolean; label: (key: string) => string;
   readDiscovery: Session['readWorkspace'];
 };
@@ -46,23 +47,35 @@ export function IdentityManagement() {
     <State {...profile} t={t} />
     {profile.failure && <button onClick={profile.retry}>{t('retry')}</button>}
     {profile.value && readWorkspace && commandWorkspace && (profile.value.userTypeCode === 'HUMAN'
-      ? <Admin key={profile.value.userId} {...{ readWorkspace, commandWorkspace, language, t }} own={profile.value.companyId} />
+      ? <Admin key={profile.value.userId + ':' + profile.value.companyId} {...{ readWorkspace, commandWorkspace, language, t }} own={profile.value.companyId} />
       : <p role="alert">{t('orgHumanOnly')}</p>)}
   </ManagementPage>;
 }
 
 function Admin({ own, ...session }: Session & { own: number }) {
-  const [screen, setScreen] = useState<Screen>({ view: 'users', company: own });
+  const { t, language } = session;
+  const [navigation, setNavigation] = useState<{ language: Session['language']; selection: Selection }>({
+    language, selection: { view: 'users' },
+  });
+  const selection = navigation.language === language ? navigation.selection : { view: navigation.selection.view };
+  const screen: Screen = { ...selection, company: own };
   const [revision, setRevision] = useState(0);
   const [message, setMessage] = useState<Message>();
-  const { t, language } = session;
-  useLayoutEffect(() => { setMessage(undefined); }, [language]);
+  useLayoutEffect(() => {
+    setNavigation(previous => previous.language === language ? previous : { language, selection: { view: previous.selection.view } });
+    setMessage(undefined);
+  }, [language]);
   const label = (key: string) => identityText(language, key);
-  const go = useCallback((changes: Partial<Screen>, note?: Message) => {
-    setScreen(previous => changes.view ? { company: changes.company ?? previous.company, view: changes.view, target: changes.target, targetNamed: changes.targetNamed } : { ...previous, ...changes });
+  const go = useCallback((changes: Partial<Selection>, note?: Message) => {
+    setNavigation(previous => {
+      const current = previous.language === language ? previous.selection : { view: previous.selection.view };
+      return { language, selection: changes.view
+        ? { view: changes.view, target: changes.target, targetNamed: changes.targetNamed }
+        : { ...current, ...changes } };
+    });
     setRevision(value => value + 1);
     setMessage(note);
-  }, []);
+  }, [language]);
   const current = tabs.find(group => group.includes(screen.view))!;
   return <>
     <nav className="org-actions">{tabs.map((group, index) =>
@@ -74,13 +87,7 @@ function Admin({ own, ...session }: Session & { own: number }) {
         {current.map(view => <option key={view} value={view}>{label(view)}</option>)}
       </select></label>}
     <div className="org-actions">
-      {(required[screen.view] || screen.view === 'groups' || screen.view === 'platformAccounts') && <form className="org-actions" key={language + screen.company} onSubmit={event => {
-        event.preventDefault();
-        go({ view: screen.view, company: positiveId(Number(new FormData(event.currentTarget).get('company'))) });
-      }}>
-        <label>{t('orgCompanyId')} <Numeric name="company" initial={screen.company} /></label>
-        <button>{t('orgOpenCompany')}</button>
-      </form>}
+      {(required[screen.view] || screen.view === 'groups' || screen.view === 'platformAccounts') && <p>{t('orgCurrentCompany')}: {own}</p>}
       <button onClick={() => go({})}>{t('orgRefresh')}</button>
     </div>
     {!required[screen.view] && <p>{label('server')}</p>}
@@ -475,7 +482,7 @@ function Editor({ w, action, close }: { w: Workspace; action: Action; close: () 
     try {
       const result = await w.commandWorkspace(request, controller.signal, w.language);
       if (controller.signal.aborted) return;
-      let changes: Partial<Screen> = {};
+      let changes: Partial<Selection> = {};
       if (request.expectedStatus !== 204 && kind) {
         const row = decode(kind, result, context);
         for (const key of ['roleId','userId']) {

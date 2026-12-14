@@ -208,6 +208,7 @@ const messages = {
   orgHumanOnly: ["Management requires a human account.", "La gestion exige un compte utilisateur humain.", "تتطلب الإدارة حساب مستخدم بشري."],
   orgCompanyId: ["Company ID", "Identifiant de l’entreprise", "معرّف الشركة"],
   orgOpenCompany: ["Open company", "Ouvrir l’entreprise", "فتح الشركة"],
+  orgCurrentCompany: ["Current company ID", "Identifiant de l’entreprise actuelle", "معرّف الشركة الحالية"],
   orgRefresh: ["Refresh access and records", "Actualiser les droits et les données", "تحديث الصلاحيات والسجلات"],
   orgSearch: ["Search", "Rechercher", "بحث"],
   orgFirst: ["First page", "Première page", "الصفحة الأولى"],

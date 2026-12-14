@@ -1284,7 +1284,14 @@ test('pinned API supports the authorized Organization and position management jo
     await expect(target).toHaveURL(/\/management$/);
     await expect(target.getByRole('heading', { name: 'Organization', exact: true })).toBeVisible();
     const response = await admission;
-    if (name === 'p10603-organization') expect(response.status()).toBe(200);
+    expect(new URL(response.url()).searchParams.get('companyId')).toBe(company);
+    if (name === 'p10603-organization') {
+      expect(response.status()).toBe(200);
+      expect((await response.json()).companyId).toBe(Number(company));
+    }
+    await expect(target.getByText('Current company ID: ' + company, { exact: true })).toBeVisible();
+    await expect(target.locator('input[name=companyId], input[name=company]')).toHaveCount(0);
+    await expect(target.getByRole('button', { name: 'Open company', exact: true })).toHaveCount(0);
     target.off('request', observe);
     expect(hiddenReads).toEqual([]);
   }
@@ -1393,19 +1400,29 @@ test('pinned API supports the authorized Organization and position management jo
     await submit(org, 'Terminate employment', '/organization/employees/' + terminationId + '/terminate', 200);
     await expect(org.getByRole('definition').getByText('TERMINATED')).toBeVisible();
 
-    await org.getByLabel('Company ID').fill(String(Number(company) + 10000));
-    await button(org, 'Open company').click();
-    await expect(org.getByRole('alert').filter({ hasText: 'This data is unavailable' })).toBeVisible();
-    await expect(button(org, 'P106-TERMINATE — Termination Fixture')).toHaveCount(0);
-    await org.getByLabel('Company ID').fill(company);
-    await button(org, 'Open company').click();
-    await expect(button(org, 'P106-LIVE-HIRE — Browser Fixture')).toBeVisible();
+    await expect(org.getByText('Current company ID: ' + company, { exact: true })).toBeVisible();
+    await expect(org.locator('input[name=companyId], input[name=company]')).toHaveCount(0);
+    await expect(button(org, 'Open company')).toHaveCount(0);
     const read = responseFor(org, '/me/permissions', 'GET');
     await button(org, 'Refresh access and records').click();
     const before = await read;
     expect(before.status()).toBe(200);
     const bearer = (await before.request().allHeaders()).authorization;
     expect(Boolean(bearer?.startsWith('Bearer '))).toBe(true);
+    expect(new URL(before.url()).searchParams.get('companyId')).toBe(company);
+    expect((await before.json()).companyId).toBe(Number(company));
+    const foreignCompany = String(Number(company) + 10000);
+    for (const endpoint of ['/me/permissions', '/organization/employees']) {
+      const denial = await org.request.get('/hyflo/api/v1' + endpoint + '?companyId=' + foreignCompany, {
+        headers: { Authorization: bearer! },
+      });
+      expect(denial.status(), endpoint).toBe(403);
+      const body = await denial.json();
+      expect(Array.isArray(body)).toBe(false);
+      expect(body).not.toHaveProperty('permissionCodes');
+      expect(body).not.toHaveProperty('items');
+    }
+    await expect(button(org, 'P106-LIVE-HIRE — Browser Fixture')).toBeVisible();
     await writeFile(signal + '.request', String(companyGrant), { flag: 'wx' });
     await expect.poll(() => access(signal + '.done').then(() => true, () => false)).toBe(true);
     const revoked = await org.request.get(before.url(), { headers: { Authorization: bearer! } });
@@ -1457,6 +1474,10 @@ test('Identity administration delegates and revokes real access @p10604', async 
   const actor = await (await profile).json();
   const directory = '/identity/users';
   const scope = '?companyId=' + actor.companyId;
+  expect(Number.isSafeInteger(actor.companyId) && actor.companyId > 0).toBe(true);
+  await expect(root.getByText('Current company ID: ' + actor.companyId, { exact: true })).toBeVisible();
+  await expect(root.locator('input[name=companyId], input[name=company]')).toHaveCount(0);
+  await expect(button('Open company')).toHaveCount(0);
   const catalog = await statusCatalog;
   expect(catalog.status()).toBe(200);
   expect(new URL(catalog.url()).searchParams.get('companyId')).toBe(String(actor.companyId));
@@ -1597,10 +1618,28 @@ test('Identity administration delegates and revokes real access @p10604', async 
   await button('Security history').click();
   await view('lifecycle');
   await expect(root.locator('dd').filter({ hasText: /^ACTIVE$/ }).first()).toBeVisible();
-  await root.locator('[name=company]').fill(String(actor.companyId + 10000));
-  await button('Open company').click();
-  await expect(root.getByRole('alert')).toContainText('unavailable to your account');
-  await expect(root.locator('dd')).toHaveCount(0);
+  const historyPermission = responseFor(page, '/me/permissions', 'GET');
+  await button('Refresh access and records').click();
+  const currentAdmission = await historyPermission;
+  expect(currentAdmission.status()).toBe(200);
+  expect(new URL(currentAdmission.url()).searchParams.get('companyId')).toBe(String(actor.companyId));
+  expect((await currentAdmission.json()).companyId).toBe(actor.companyId);
+  const historyBearer = (await currentAdmission.request().allHeaders()).authorization;
+  expect(Boolean(historyBearer?.startsWith('Bearer '))).toBe(true);
+  const foreignCompany = String(actor.companyId + 10000);
+  for (const endpoint of ['/me/permissions', '/identity/security-history/account-lifecycle']) {
+    const denial = await page.request.get(identityPath + endpoint + '?companyId=' + foreignCompany, {
+      headers: { Authorization: historyBearer! },
+    });
+    expect(denial.status(), endpoint).toBe(403);
+    const body = await denial.json();
+    expect(Array.isArray(body)).toBe(false);
+    expect(body).not.toHaveProperty('permissionCodes');
+    expect(body).not.toHaveProperty('items');
+  }
+  await expect(root.getByText('Current company ID: ' + actor.companyId, { exact: true })).toBeVisible();
+  await expect(root.locator('dd').filter({ hasText: /^ACTIVE$/ }).first()).toBeVisible();
+  await expect(root.locator('input[name=companyId], input[name=company]')).toHaveCount(0);
 });
 
 test('Shared party appointment, maintenance and same-session revocation @p10605', async ({ page, browser, baseURL }) => {

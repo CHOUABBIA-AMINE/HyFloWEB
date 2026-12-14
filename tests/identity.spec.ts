@@ -291,12 +291,16 @@ const managementAssignment = {
 };
 const orgPage = (items: unknown[], nextAfterId: number | null = null) => ({ items, nextAfterId });
 
-async function mockManagementIdentity(page: Page, type: () => string = () => 'HUMAN') {
-  await page.route(api + '/auth/login', route => route.fulfill({ json: tokens(1) }));
+async function mockManagementIdentity(page: Page, type: () => string = () => 'HUMAN',
+  actor: () => { userId: number; companyId: number; tokenId?: number } = () => ({ userId: 8, companyId: 1 })) {
+  await page.route(api + '/auth/login', route => route.fulfill({ json: tokens(actor().tokenId ?? 1) }));
   await page.route(api + '/auth/logout', route => route.fulfill({ status: 204 }));
-  await page.route(api + '/me/profile', route => route.fulfill({ json: {
-    userId: 8, companyId: 1, username: 'qa.operator', email: null, userTypeCode: type(), userStatusCode: 'ACTIVE',
-  } }));
+  await page.route(api + '/me/profile', route => {
+    const { userId, companyId } = actor();
+    return route.fulfill({ json: {
+      userId, companyId, username: 'qa.operator', email: null, userTypeCode: type(), userStatusCode: 'ACTIVE',
+    } });
+  });
 }
 
 async function submitManagement(page: Page, formName: string, reason = 'Synthetic correction') {
@@ -552,14 +556,21 @@ test('organization management uses admitted company records and named commands @
 
 test('organization admission and appointments clear protected state and never replay commands @p10603', async ({ page }) => {
   let userType = 'HUMAN';
-  await mockManagementIdentity(page, () => userType);
+  let actorCompany = 1;
+  let actorId = 8;
+  let tokenId = 1;
+  await mockManagementIdentity(page, () => userType, () => ({ userId: actorId, companyId: actorCompany, tokenId }));
   let latestCompany = '';
+  let permissionReads = 0;
+  let permissionMode: 'allowed' | 'delayed' | 'denied' | 'mismatch' = 'allowed';
   let platformStatus = 403;
   let directoryRead = 0;
   let assignmentDenied = false;
   const commands: string[] = [];
-  let releaseForeign!: () => void;
-  const foreign = new Promise<void>(resolve => { releaseForeign = resolve; });
+  let delayedPermissionRequested = false;
+  let delayedPermissionSettled = false;
+  let releasePermission!: () => void;
+  const delayedPermission = new Promise<void>(resolve => { releasePermission = resolve; });
   await page.route(/\/hyflo\/api\/v1\/(?:me\/permissions|organization\/|platform\/|identity\/users)/, async route => {
     const request = route.request();
     const url = new URL(request.url());
@@ -567,16 +578,31 @@ test('organization admission and appointments clear protected state and never re
     const company = url.searchParams.get('companyId');
     if (path === '/me/permissions') {
       latestCompany = company ?? '';
-      if (company === '7') {
-        await foreign;
-        return route.fulfill({ json: { companyId: 7, permissionCodes: ['organization.read', 'organization.manage'] } }).catch(() => undefined);
+      permissionReads++;
+      expect(company).toBe(String(actorCompany));
+      expect(request.headers().authorization).toBe('Bearer fixture-access-' + tokenId);
+      if (permissionMode === 'delayed') {
+        delayedPermissionRequested = true;
+        const admittedCompany = actorCompany;
+        await delayedPermission;
+        await route.fulfill({ json: { companyId: admittedCompany, permissionCodes: ['organization.read', 'organization.manage'] } }).catch(() => undefined);
+        delayedPermissionSettled = true;
+        return;
       }
-      if (company !== '1') return route.fulfill({ status: 403 });
-      return route.fulfill({ json: { companyId: 1, permissionCodes: ['organization.read', 'organization.manager'] } });
+      if (permissionMode === 'denied') return route.fulfill({ status: 403 });
+      return route.fulfill({ json: { companyId: permissionMode === 'mismatch' ? actorCompany + 1 : actorCompany,
+        permissionCodes: ['organization.read', 'organization.manager'] } });
     }
     if (path.startsWith('/organization/')) {
-      expect(company).toBe('1');
+      expect(company).toBe(String(actorCompany));
+      expect(request.headers().authorization).toBe('Bearer fixture-access-' + tokenId);
       directoryRead++;
+      if (actorCompany === 7) {
+        const root = { ...managementCompany, id: 7, code: 'OTHER', nameEn: 'Other synthetic company', label: 'Other synthetic company' };
+        const unit = { ...managementUnit, id: 19, parentId: 7, code: 'OTHER_OPS', nameEn: 'Other operations', label: 'Other operations' };
+        expect(['/organization/units/7', '/organization/units']).toContain(path);
+        return route.fulfill({ json: path === '/organization/units/7' ? root : orgPage([unit]) });
+      }
       if (path === '/organization/employees') return route.fulfill({ json: orgPage([managementEmployee]) });
       if (path === '/organization/employees/4') return route.fulfill({ json: managementEmployee });
       if (path === '/organization/employees/4/assignments') return assignmentDenied
@@ -643,15 +669,28 @@ test('organization admission and appointments clear protected state and never re
   await expect(page.getByRole('heading', { name: 'Assignment history' })).toHaveCount(0);
   await page.getByRole('tab', { name: 'Organization units' }).click();
   await expect(page.getByRole('button', { name: 'OPS — Operations' })).toBeVisible();
-  const companyId = page.getByLabel('Company ID');
-  await companyId.fill('7');
-  await page.getByRole('button', { name: 'Open company' }).click();
-  await expect.poll(() => latestCompany).toBe('7');
-  await companyId.fill('8');
-  await page.getByRole('button', { name: 'Open company' }).click();
+  await expect(page.getByText('Current company ID: 1', { exact: true })).toBeVisible();
+  await expect(page.locator('input[name=companyId], input[name=company]')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Open company', exact: true })).toHaveCount(0);
+  expect(latestCompany).toBe('1');
+  const beforeDeniedRead = directoryRead;
+  permissionMode = 'delayed';
+  await page.getByRole('button', { name: 'Refresh access and records' }).click();
+  await expect.poll(() => delayedPermissionRequested).toBe(true);
+  permissionMode = 'denied';
+  await page.getByRole('button', { name: 'Refresh access and records' }).click();
   await expect(page.getByText('This data is unavailable to your account.')).toBeVisible();
-  releaseForeign();
+  releasePermission();
+  await expect.poll(() => delayedPermissionSettled).toBe(true);
   await expect(page.getByRole('button', { name: 'OPS — Operations' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Create', exact: true })).toHaveCount(0);
+  expect(directoryRead).toBe(beforeDeniedRead);
+  permissionMode = 'mismatch';
+  await page.getByRole('button', { name: 'Refresh access and records' }).click();
+  await expect(page.getByRole('alert')).toContainText('could not be loaded');
+  await expect(page.getByRole('button', { name: 'OPS — Operations' })).toHaveCount(0);
+  expect(directoryRead).toBe(beforeDeniedRead);
+  permissionMode = 'allowed';
 
   await page.getByRole('button', { name: 'First manager appointments' }).click();
   for (const name of ['First organization manager', 'First shared position manager', 'First shared party manager',
@@ -697,13 +736,41 @@ test('organization admission and appointments clear protected state and never re
     '/platform/positions/3/deactivate', '/platform/positions/3/deactivate', '/platform/positions/3/deactivate',
   ]);
   const admittedReads = directoryRead;
+  const admittedPermissions = permissionReads;
+  await page.getByRole('button', { name: 'Account' }).click();
+  await page.getByRole('menuitem', { name: 'Sign out' }).click();
+  actorCompany = 0;
+  actorId = 18;
+  tokenId = 2;
+  await page.goto('/management');
+  await signIn(page);
+  await expect(page.getByRole('alert')).toContainText('could not be loaded');
+  await expect(page.getByRole('tablist', { name: 'Organization' })).toHaveCount(0);
+  expect(directoryRead).toBe(admittedReads);
+  expect(permissionReads).toBe(admittedPermissions);
+  await page.getByRole('button', { name: 'Account' }).click();
+  await page.getByRole('menuitem', { name: 'Sign out' }).click();
+  actorCompany = 7;
+  tokenId = 3;
+  await page.goto('/management');
+  await signIn(page);
+  await expect(page.getByText('Current company ID: 7', { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Other synthetic company', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'OTHER_OPS — Other operations' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'OPS — Operations', exact: true })).toHaveCount(0);
+  await expect(page.locator('input[name=companyId], input[name=company]')).toHaveCount(0);
+  expect(latestCompany).toBe('7');
+  const otherReads = directoryRead;
+  const otherPermissions = permissionReads;
   await page.getByRole('button', { name: 'Account' }).click();
   await page.getByRole('menuitem', { name: 'Sign out' }).click();
   userType = 'SERVICE';
+  tokenId = 4;
   await page.goto('/management');
   await signIn(page);
   await expect(page.getByText('Management requires a human account.')).toBeVisible();
-  expect(directoryRead).toBe(admittedReads);
+  expect(directoryRead).toBe(otherReads);
+  expect(permissionReads).toBe(otherPermissions);
 });
 
 const identityUser = { id: 11, username: 'worker', email: 'worker@example.invalid', companyId: 1, userTypeCode: 'HUMAN', userStatusCode: 'PENDING' };
@@ -736,12 +803,13 @@ function identityControls(page: Page) {
 }
 
 test('Identity company admission, credentials, employee links and scoped grants @p10604', async ({ page }) => {
-  await mockManagementIdentity(page);
+  const company = 7;
+  await mockManagementIdentity(page, () => 'HUMAN', () => ({ userId: 8, companyId: company }));
   const { root, click, submit } = identityControls(page);
   const codes = ['user.read','user.create','user.activate','user.suspend','user.reactivate','credential.initialize',
     'credential.reset','login-session.revoke','user-employee.read','user-employee.associate','user-role-grant.read',
     'user-role-grant.assign','user-role-grant.revoke','identity-catalog.read'];
-  const user = { ...identityUser };
+  const user = { ...identityUser, companyId: company };
   const password = 'synthetic-credential-only';
   const writes: string[] = [];
   let linked: number | null = null;
@@ -751,11 +819,16 @@ test('Identity company admission, credentials, employee links and scoped grants 
   let catalogMode: 'valid' | 'malformed' | 'denied' = 'valid';
   let catalogAllowed = true;
   let statusFilter: string | null = null;
-  await page.route(api + '/me/permissions*', route => route.fulfill({ json: { companyId: 1,
-    permissionCodes: catalogAllowed ? codes : codes.filter(code => code !== 'identity-catalog.read') } }));
+  let permissionMode: 'allowed' | 'mismatch' | 'denied' = 'allowed';
+  await page.route(api + '/me/permissions*', route => {
+    expect(new URL(route.request().url()).searchParams.get('companyId')).toBe(String(company));
+    if (permissionMode === 'denied') return route.fulfill({ status: 403 });
+    return route.fulfill({ json: { companyId: permissionMode === 'mismatch' ? company + 1 : company,
+      permissionCodes: catalogAllowed ? codes : codes.filter(code => code !== 'identity-catalog.read') } });
+  });
   await page.route(api + '/identity/user-statuses*', route => {
     catalogReads++;
-    expect(new URL(route.request().url()).searchParams.get('companyId')).toBe('1');
+    expect(new URL(route.request().url()).searchParams.get('companyId')).toBe(String(company));
     if (catalogMode === 'denied') return route.fulfill({ status: 403 });
     return route.fulfill({ json: catalogMode === 'malformed' ? [{ id: 1, code: 'ACTIVE' }] : [
       { id: 1, code: 'PENDING', displayName: 'Awaiting activation' },
@@ -766,7 +839,7 @@ test('Identity company admission, credentials, employee links and scoped grants 
     const request = route.request();
     const url = new URL(request.url());
     const path = url.pathname.split('/identity/users')[1];
-    expect(url.searchParams.get('companyId')).toBe('1');
+    expect(url.searchParams.get('companyId')).toBe(String(company));
     const system = url.searchParams.get('pipelineSystemId');
     if (request.method() === 'GET') {
       reads++;
@@ -795,7 +868,7 @@ test('Identity company admission, credentials, employee links and scoped grants 
     if (path.endsWith('/unlink')) linked = null;
     if (path === '/11/role-grants') {
       expect(body).toEqual({ roleId: 22, validTo: '2099-01-01T10:30:00Z', reason: 'Operations' });
-      grant = { ...identityGrant, userId: 11, companyId: 1, validTo: body.validTo,
+      grant = { ...identityGrant, userId: 11, companyId: company, validTo: body.validTo,
         scopeType: system ? 'PIPELINE_SYSTEM' : 'GLOBAL', pipelineSystemId: system ?? undefined };
       return route.fulfill({ status: 201, json: grant });
     }
@@ -805,6 +878,9 @@ test('Identity company admission, credentials, employee links and scoped grants 
   await page.goto('/management');
   await signIn(page);
   await page.getByRole('link', { name: 'Identity and Access', exact: true }).click();
+  await expect(root.getByText('Current company ID: 7', { exact: true })).toBeVisible();
+  await expect(root.locator('input[name=company], input[name=companyId]')).toHaveCount(0);
+  await expect(root.getByRole('button', { name: 'Open company', exact: true })).toHaveCount(0);
   const status = root.locator('[name=userStatusCode]');
   await expect(status.locator('option[value=ACTIVE]')).toHaveText('Enabled account');
   await expect(status.locator('option[value=SUSPENDED]')).toHaveCount(0);
@@ -857,10 +933,25 @@ test('Identity company admission, credentials, employee links and scoped grants 
   catalogMode = 'valid';
   await click('Refresh access and records');
   await expect(root.locator('[name=userStatusCode]').locator('option[value=ACTIVE]')).toHaveText('Enabled account');
-  await root.locator('[name=company]').fill('2');
-  await click('Open company');
+  await click('Create account');
+  await root.getByRole('form', { name: 'Create account', exact: true }).locator('[name=username]').fill('stale-draft');
+  await page.getByRole('combobox', { name: 'Language', exact: true }).selectOption('fr');
+  await expect(root.getByText('Identifiant de l’entreprise actuelle: 7', { exact: true })).toBeVisible();
+  await expect(root.locator('form input[name=username]')).toHaveCount(0);
+  await page.getByRole('combobox', { name: 'Langue', exact: true }).selectOption('en');
+  await expect(root.getByRole('button', { name: '#11 · worker', exact: true })).toBeVisible();
+  const beforePermissionFailure = { reads, catalogReads };
+  permissionMode = 'mismatch';
+  await click('Refresh access and records');
   await expect(root.getByRole('alert')).toContainText('could not be loaded');
   await expect(root.getByText(/worker/)).toHaveCount(0);
+  expect({ reads, catalogReads }).toEqual(beforePermissionFailure);
+  permissionMode = 'denied';
+  await click('Refresh access and records');
+  await expect(root.getByRole('alert')).toContainText('unavailable to your account');
+  await expect(root.getByText(/worker/)).toHaveCount(0);
+  expect({ reads, catalogReads }).toEqual(beforePermissionFailure);
+  expect(writes).toHaveLength(11);
   expect(await page.evaluate(() => JSON.stringify(sessionStorage) + JSON.stringify(localStorage))).not.toContain(password);
 });
 
