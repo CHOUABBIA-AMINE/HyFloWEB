@@ -325,6 +325,8 @@ test('@r07 verifies and measures the live GIS handover', async ({ page, browser 
   await expect(systemProfiles.getByText('Unread 0', { exact: true })).toBeVisible();
   await expect(systemProfiles.getByRole('heading', { name: 'R07 pipeline', exact: true })).toBeVisible();
   await expect(systemProfiles.getByRole('heading', { name: 'R07 branch pipeline', exact: true })).toBeVisible();
+  await expect(systemProfiles.locator('.profile-details summary')).toHaveCount(2);
+  for (const summary of await systemProfiles.locator('.profile-details summary').all()) await summary.click();
   await expect(systemProfiles.getByText('Unspecified elevation reference', { exact: true })).toHaveCount(2);
   await expect(systemProfiles.getByText('R07 branch segment2/2 usable samples', { exact: true })).toBeVisible();
   await expect(systemProfiles.getByText('R07 unsurveyed segment0/0 usable samples · No usable samples')).toBeVisible();
@@ -543,6 +545,7 @@ test('@r07 verifies and measures the live GIS handover', async ({ page, browser 
   await page.getByRole('link', { name: 'Elevation', exact: true }).click();
   const profile = page.getByRole('region', { name: 'Longitudinal elevation profile' });
   await expect(profile.getByRole('img', { name: 'Elevation (m) · Chainage (km)' })).toBeVisible();
+  await profile.locator('.profile-details summary').click();
   await expect(profile.getByText('Unspecified elevation reference')).toBeVisible();
   await expect(profile.getByRole('status')).toHaveText('Partial elevation coverage.');
   await expect(profile.getByRole('listitem')).toHaveText([
@@ -556,6 +559,8 @@ test('@r07 verifies and measures the live GIS handover', async ({ page, browser 
   await selectRouteOnMap(gis, branch.pipelineId);
   await page.getByRole('link', { name: 'Elevation', exact: true }).click();
   await expect(pipelineSelector).toHaveValue(branch.pipelineId);
+  await expect(profile.locator('.profile-details')).toContainText('R07 branch segment');
+  if (!await profile.locator('.profile-details').evaluate(el => el.hasAttribute('open'))) await profile.locator('summary').click();
   await expect(profile.getByRole('listitem')).toContainText('R07 branch segment');
   await page.getByRole('link', { name: 'Map', exact: true }).click();
   await expect(gis.locator('.gis-endpoint')).toHaveCount(4);
@@ -567,7 +572,8 @@ test('@r07 verifies and measures the live GIS handover', async ({ page, browser 
   expect(authorizedInformation.status()).toBe(200);
   expect(new URL(authorizedInformation.url()).search).toBe('?language=en');
   await expect(page.getByRole('heading', { name: 'R07 branch pipeline' })).toBeVisible();
-  await expect(page.getByText('R07_BRANCH', { exact: true })).toBeVisible();
+  expect((await authorizedInformation.json()).pipeline.code).toBe('R07_BRANCH');
+  await expect(page.getByText('R07_BRANCH', { exact: true })).toHaveCount(0);
   await page.getByRole('link', { name: 'Back to system map' }).click();
   await expect(pipelineSelector).toHaveValue(branch.pipelineId);
   await informationLink.click();
@@ -965,8 +971,8 @@ test('@p101-records draws the company network from recorded pipeline connections
   await panel.getByRole('button', { name: 'Reset filters' }).click();
   await expect(map.locator('.gis-route-label')).toHaveCount(2);
   await expect(station).toBeVisible();
-  const city = map.locator('.gis-place[data-place-kind="CITY"]');
-  const zone = map.locator('.gis-place[data-place-kind="INTEREST_ZONE"]');
+  const city = map.locator('.gis-place[data-point-id][data-place-kind="CITY"]');
+  const zone = map.locator('.gis-place[data-point-id][data-place-kind="INTEREST_ZONE"]');
   await expect(city).toContainText('Synthetic city');
   await expect(zone).toContainText('Synthetic public zone');
   for (const [index, marker] of [city, zone].entries()) {
@@ -1001,7 +1007,7 @@ test('@p101-records draws the company network from recorded pipeline connections
   const frenchPlaces = responseFor(page, '/network/map/places', 'GET');
   await page.getByRole('combobox', { name: 'Language' }).selectOption('fr');
   expect(new URL((await frenchPlaces).url()).search).toBe('?language=fr');
-  await expect(page.locator('.gis-place[data-place-kind="CITY"]')).toContainText('Ville synthétique');
+  await expect(page.locator('.gis-place[data-point-id][data-place-kind="CITY"]')).toContainText('Ville synthétique');
   const englishPlaces = responseFor(page, '/network/map/places', 'GET');
   await page.getByRole('combobox', { name: 'Langue' }).selectOption('en');
   expect((await englishPlaces).status()).toBe(200);
@@ -1144,7 +1150,7 @@ test('@p105 reads exact asset pages and clears recorded alarms after server revo
     expect(west.arrivalFacility).toBeNull();
     expect(west.roughnessMm).toMatch(/^0(?:\.0+)?$/);
     const selected = reader.getByRole('region', { name: 'Selected segment' });
-    await expect(selected.getByRole('link', { name: /R07_STATION/ })).toHaveAttribute('href', facility);
+    await expect(selected.getByRole('link', { name: west.departureFacility.label, exact: true })).toHaveAttribute('href', facility);
     await expect(selected.getByText('Unknown', { exact: true })).toBeVisible();
     await expect(selected.getByText(west.roughnessMm + ' mm', { exact: true })).toBeVisible();
     const choices = reader.getByRole('list', { name: 'Route segments' }).getByRole('button');
@@ -1173,6 +1179,10 @@ test('@p105 reads exact asset pages and clears recorded alarms after server revo
     await expect(reader.getByRole('region', { name: 'Longitudinal elevation profile' })).toContainText('R07 west segment');
     const graphResponse = responseFor(reader, '/workspace' + pipeline + '/schematic', 'GET');
     await tabs.getByRole('link', { name: '1D schematic' }).click();
+    await expect(reader.locator('.physical-span')).toHaveCount(3);
+    await expect(reader.locator('.physical-pin').first()).toBeVisible();
+    await expect(reader.locator('.network-connections')).toHaveCount(0);
+    await reader.getByRole('button', { name: 'Recorded graph' }).click();
     await expect(reader.getByRole('region', { name: 'Network schematic' })).toBeVisible();
     await expect(reader.getByText('R07 unlocated node', { exact: true })).toHaveCount(0);
     const graph = await (await graphResponse).json();
@@ -1185,7 +1195,9 @@ test('@p105 reads exact asset pages and clears recorded alarms after server revo
     const readsBeforeSelection = [...selectedReads];
     const connections = reader.getByRole('list', { name: 'Network connections' });
     for (const code of westEdges) {
-      await choices.nth(1).click();
+      await reader.getByRole('button', { name: 'Pipeline diagram', exact: true }).click();
+      await reader.locator('.physical-span').nth(1).click();
+      await reader.getByRole('button', { name: 'Recorded graph' }).click();
       await expect(selected).toHaveAttribute('data-segment-id', geometry.segmentDetails[1].segmentId);
       const edge = connections.getByRole('button', { name: code, exact: true });
       await edge.press('Enter');
@@ -1195,7 +1207,7 @@ test('@p105 reads exact asset pages and clears recorded alarms after server revo
     await expect(selected.getByText(west.roughnessMm + ' mm', { exact: true })).toBeVisible();
     await expect(selected.getByText(west.outsideDiameterMm + ' mm', { exact: true })).toBeVisible();
     await expect(selected.getByText('Unknown', { exact: true })).toBeVisible();
-    await expect(selected.getByRole('link', { name: /R07_STATION/ })).toHaveAttribute('href', facility);
+    await expect(selected.getByRole('link', { name: west.departureFacility.label, exact: true })).toHaveAttribute('href', facility);
     await expect(reader.locator('.schematic-evidence').getByRole('link')).toHaveCount(2);
     await expect(reader.locator('.schematic-evidence')).toContainText('Arrival');
     expect(selectedReads).toEqual(readsBeforeSelection);
@@ -1203,7 +1215,8 @@ test('@p105 reads exact asset pages and clears recorded alarms after server revo
     for (const name of ['Summary', 'Products and capacity', 'Lifecycle and location', 'Systems and revisions']) {
       await expect(reader.getByRole('heading', { name, exact: true })).toBeVisible();
     }
-    await expect(reader.getByRole('region', { name: 'Summary' })).toContainText('R07_STATION');
+    await expect(reader.getByRole('heading', { name: west.departureFacility.label, exact: true })).toBeVisible();
+    await expect(reader.getByRole('region', { name: 'Summary' })).not.toContainText('R07_STATION');
     await openPath(reader, facility + '/composition');
     await expect(reader.getByText(/P1-05 test child/)).toBeVisible();
     await expect(reader.getByText(/P1-05 installed pump/)).toBeVisible();
@@ -2310,6 +2323,8 @@ test('Core network management with independent grants and recorded map readback 
       await tabs.getByRole('link', { name: 'Elevation profile' }).click();
       await expect(page.getByRole('region', { name: 'Longitudinal elevation profile' })).toContainText('Reviewed section');
       await tabs.getByRole('link', { name: '1D schematic' }).click();
+      await expect(page.locator('.physical')).toBeVisible();
+      await page.getByRole('button', { name: 'Recorded graph' }).click();
       await expect(page.getByRole('region', { name: 'Network schematic' })).toBeVisible();
       async function mapRows(kind: string) {
         const rows = [];

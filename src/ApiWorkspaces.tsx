@@ -1,3 +1,5 @@
+import { PipelinePhysicalDiagram } from './PipelinePhysicalDiagram';
+import { productLabel } from './companyMapLayerRules';
 import { PipelineSegmentInspector } from './PipelineSegmentInspector';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
@@ -420,6 +422,12 @@ function catalogText(value: { code: string; label: string } | null) {
   return value && (value.code === value.label ? value.label : value.label + ' · ' + value.code);
 }
 
+function productName(code: string, t: Translate) {
+  const label = productLabel(code, t);
+  const suffix = ' (' + code + ')';
+  return label.endsWith(suffix) ? label.slice(0, -suffix.length) : label;
+}
+
 function assetValue(value: string | number | null, language: Language, t: Translate, unit?: string) {
   if (value === null) return t('assetNotRecorded');
   return typeof value === 'number' ? new Intl.NumberFormat(language, { maximumFractionDigits: 12 }).format(value) + (unit ? ' ' + unit : '') : value;
@@ -535,10 +543,17 @@ function SelectedSchematic({ id, system, route, onDenied }: {
   const result = useScopedRead(readWorkspace, id, workspaceSchematicPath(id), decode);
   const graph = result.value;
   const [segment, setSegment] = useState<string>();
+  const [recorded, setRecorded] = useState(false);
   const admitted = useMemo(() => new Set(route.segmentDetails.map(row => row.segmentId)), [route]);
   return <>
     <AssetTabStatus result={result} onDenied={onDenied} />
     {graph && <>
+      <div className="physical-views">
+        <button aria-pressed={!recorded} onClick={() => setRecorded(false)}>{t('physicalView')}</button>
+        <button aria-pressed={recorded} onClick={() => setRecorded(true)}>{t('recordedView')}</button>
+      </div>
+      {!recorded ? <PipelinePhysicalDiagram route={route} graph={graph} t={t} language={language}
+        selectedSegmentId={segment} onSelect={setSegment} assetLink={assetLink} /> : <>
       <p className="network-reference">{t('currentTopology')} · {t('graphDate')} <bdi>{graph.asOfDate}</bdi></p>
       <RevisionReference revision={graph.latestPublishedRevision} />
       {graph.nodes.length > 0 && <NetworkSchematic graph={graph}
@@ -554,8 +569,9 @@ function SelectedSchematic({ id, system, route, onDenied }: {
         </li>)}</ul>
       </section>}
       <p className="network-reference">{t('physicalDate')} <bdi>{route.asOfDate}</bdi></p>
-      <PipelineSegmentInspector route={route} language={language} t={t} assetLink={assetLink}
+      <PipelineSegmentInspector compact route={route} language={language} t={t} assetLink={assetLink}
         selectedSegmentId={segment} onSelect={setSegment} />
+      </>}
     </>}
   </>;
 }
@@ -587,8 +603,8 @@ export function ApiPipelineInformation({ tab = 'information' }: { tab?: typeof p
       {tab === 'information' && recorded && <>
         <div className="asset-groups">
           <FactGroup title="factSummary" fields={[
-            ['reference', info.pipeline.code], ['kind', catalogText(recorded.pipelineType)],
-            ['assetStatus', catalogText(recorded.operationalStatus)], ['product', recorded.productCode],
+            ['kind', recorded.pipelineType.label],
+            ['assetStatus', recorded.operationalStatus.label], ['product', recorded.productCode && productName(recorded.productCode, t)],
           ]}>
             <h3><bdi>{info.pipeline.label}</bdi></h3>
             <p>{t('currentTopology')}</p>
@@ -840,13 +856,16 @@ export function ApiAssetDetail({ tab = 'information' }: { tab?: typeof facilityT
       {tab === 'information' && <>
         <div className="asset-groups">
           <FactGroup title="factSummary" fields={[
-            ['reference', asset.code], ['kind', detail.information.facilityTypeLabel + ' · ' + asset.facilityTypeCode],
-            ['assetCategory', catalogText(detail.information.facilityCategory)],
-            ['assetStatus', catalogText(detail.information.assetStatus)],
-            ['station', t(detail.information.station ? 'assetYes' : 'assetNo')], ['assetMarkerKind', detail.information.markerKind],
+            ['kind', detail.information.facilityTypeLabel],
+            ['assetCategory', detail.information.facilityCategory?.label ?? null],
+            ['assetStatus', detail.information.assetStatus.label],
+            ['station', t(detail.information.station ? 'assetYes' : 'assetNo')], ['assetMarkerKind', t(detail.information.markerKind.toLowerCase() === 'station' ? 'station'
+              : detail.information.markerKind.toLowerCase() === 'terminal' ? 'terminal'
+              : detail.information.markerKind.toLowerCase() === 'compressor' ? 'graphCompressor'
+              : detail.information.markerKind.toLowerCase() === 'pump' ? 'graphPump' : 'graphOther')],
           ]} />
           <FactGroup title="factProducts" fields={[
-            ['product', detail.information.productCodes.join(', ') || null],
+            ['product', detail.information.productCodes.map(code => productName(code, t)).join(', ') || null],
             ['assetNominalCapacity', detail.information.nominalCapacity, 'm³/h'],
           ]} />
           <FactGroup title="factLocation" fields={[

@@ -243,7 +243,7 @@ export function NetworkSchematic({ graph, assetLink, facilityState, endpoint, ma
         <strong><bdi>{active.code}</bdi></strong> · <bdi>{active.connectionTypeCode}</bdi> · <bdi>{active.flowDirectionCode}</bdi> · {attribution(active)}
       </p>}
     </section>
-    <ul className="network-connections" aria-label={t('networkConnections')}>
+    <ul className="network-connections" data-view="recorded" aria-label={t('networkConnections')}>
       {components.flatMap(component => component.paths.map(({ edge, alternate }) =>
         <li key={edge.connectionId} className="panel network-connection" data-alternate={alternate}>
           <button type="button" aria-pressed={selected === edge.connectionId} onClick={() => choose(edge)}>

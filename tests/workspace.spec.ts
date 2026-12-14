@@ -155,7 +155,8 @@ test('shows authorized inventory blocks and follows an independently read schema
   for (const name of ['Summary', 'Products and capacity', 'Lifecycle and location', 'Systems and revisions']) {
     await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
   }
-  await expect(page.getByRole('region', { name: 'Summary' })).toContainText(facility.code);
+  await expect(page.getByRole('region', { name: 'Summary' })).not.toContainText(facility.code);
+  await expect(page.getByRole('region', { name: 'Summary' })).toContainText('Station');
   await expect(page.getByText('Latest published system revision', { exact: false })).toBeVisible();
   await openResource(page, beta, '/network?view=schematic');
   await expect(page.getByText('Alpha station', { exact: false })).toHaveCount(0);
@@ -632,7 +633,7 @@ function elevationSegment(segmentId: string, label: string, pairs: [number | nul
 
 const elevationPlot = (page: Page) => page.getByRole('img', { name: 'Elevation (m) · Chainage (km)' });
 
-test('shares one pipeline with Map and plots recorded elevation without bridging gaps', async ({ page }) => {
+test('shares one pipeline with Map and bridges only bounded sample gaps in the elevation curve', async ({ page }) => {
   let pipelineReads = 0;
   let geometryReads = 0;
   await page.route('**' + api + '/network/pipelines?*', (route) => {
@@ -668,6 +669,8 @@ test('shares one pipeline with Map and plots recorded elevation without bridging
   await expect(profile.getByText('Elevation (m)', { exact: true })).toBeVisible();
   await expect(profile.getByText('Chainage (km)', { exact: true })).toBeVisible();
   await expect(profile.getByText('Synthetic vertical reference')).toBeVisible();
+  await expect(profile.getByRole('listitem')).toHaveCount(0);
+  await profile.locator('summary').click();
   await expect(profile.getByRole('status')).toHaveText('Partial elevation coverage.');
   await expect(profile.getByRole('listitem')).toHaveText([
     'West elevation reach6/8 usable samples',
@@ -675,14 +678,19 @@ test('shares one pipeline with Map and plots recorded elevation without bridging
     'East elevation reach2/2 usable samples',
   ]);
 
-  // The fixtures define padded domains x=[0,22] km and y=[-11,11] m.
+  // A null elevation and a missing PK are bracketed. Reversal and the unsurveyed reach remain separate.
   await expect.poll(() => elevationPlot(page).evaluate((element: HTMLCanvasElement) => {
     const canvas = element.getContext('2d')!;
-    const locations = [[1, -10], [3, 0], [2, -5], [5, 0], [9, 0], [10.5, -2.5], [15, -2.5], [21, 10]];
-    return locations.map(([chainage, elevation]) => canvas.getImageData(
-      Math.floor(element.width * chainage / 22), Math.floor(element.height * (11 - elevation) / 22), 1, 1,
-    ).data[3] > 0);
-  })).toEqual([true, true, true, false, false, false, false, true]);
+    return [1.5, 2, 5, 9, 15, 19].map(km => {
+      const pixels = canvas.getImageData(Math.round(element.width * (km - 1) / 20), 0, 1, element.height).data;
+      for (let i = 0; i < pixels.length; i += 4) {
+        if (pixels[i + 3] > 50) return pixels[i] > pixels[i + 1] ? 'bridge' : 'curve';
+      }
+      return 'empty';
+    });
+  })).toEqual(['curve', 'curve', 'bridge', 'bridge', 'empty', 'curve']);
+  await elevationPlot(page).press('ArrowRight');
+  await expect(profile.locator('output')).toContainText('Recorded · 1 km · -10 m');
 
   await page.getByRole('link', { name: 'Map', exact: true }).click();
   await expect(page.getByText('Approximate routes are shown.', { exact: false })).toHaveCount(0);
@@ -734,7 +742,9 @@ test('clears elevation on pipeline and scope changes and distinguishes insuffici
   await signIn(page, '/network?view=elevation');
   await openResource(page, alpha);
   await choosePipeline(page).selectOption(westPipeline.pipelineId);
-  await expect(elevationPlot(page)).toBeVisible();
+  await expect(page.getByText('Insufficient samples for a curve')).toBeVisible();
+  await expect(elevationPlot(page)).toHaveCount(0);
+  await page.locator('.profile-details summary').click();
   await expect(page.getByText('Unspecified elevation reference')).toBeVisible();
   await expect(page.getByRole('listitem')).toContainText('Isolated samples');
   await choosePipeline(page).selectOption(eastPipeline.pipelineId);
@@ -743,7 +753,8 @@ test('clears elevation on pipeline and scope changes and distinguishes insuffici
   await expect(page.getByText('West isolated sample')).toHaveCount(0);
 
   await choosePipeline(page).selectOption(westPipeline.pipelineId);
-  await expect(elevationPlot(page)).toBeVisible();
+  await expect(page.getByText('Insufficient samples for a curve')).toBeVisible();
+  await expect(elevationPlot(page)).toHaveCount(0);
   expect(westReads).toBe(1);
   await openResource(page, beta);
   await expect(elevationPlot(page)).toHaveCount(0);
@@ -1103,7 +1114,7 @@ test('fits the system and selects a route from the geographic layer or keyboard'
   await information.press('Enter');
   await expect(page.getByRole('heading', { name: 'Pipeline information' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'East pipeline' })).toBeVisible();
-  await expect(page.getByText(eastPipeline.code, { exact: true })).toBeVisible();
+  await expect(page.getByText(eastPipeline.code, { exact: true })).toHaveCount(0);
   await expect(page.getByText('Latest published system revision', { exact: false })).toContainText('2');
   await page.goBack();
   await expect(choosePipeline(page)).toHaveValue(eastPipeline.pipelineId);
@@ -4005,7 +4016,7 @@ test('P1-04A retains country boundaries above satellite and prioritizes capital 
   // The two endpoints span 12 degrees on a 512 CSS pixel Mercator world at zoom zero.
   const band = async () => Math.floor(Math.log2(await ends.evaluateAll(nodes =>
     Math.abs(nodes[1].getBoundingClientRect().x - nodes[0].getBoundingClientRect().x)) * 360 / (12 * 512)));
-  const rank = (n: number) => map.locator('.gis-place[data-capital="false"][data-scale-rank="' + n + '"]');
+  const rank = (n: number) => map.locator('.gis-place:not([data-supplement])[data-capital="false"][data-scale-rank="' + n + '"]');
   await expect(map.locator('.gis-place[data-point-id="2"]')).toHaveText('●Major city');
   if (await band() < 4) await expect(rank(5)).toHaveCount(0);
   // Zooming to the regional minimum can shift the center. Refit the same route first.
@@ -4015,7 +4026,7 @@ test('P1-04A retains country boundaries above satellite and prioritizes capital 
   for (let step = 0; step < 6; step++) {
     const zoom = await band();
     if (zoom <= 6) await expect(rank(8)).toHaveCount(zoom >= 6 ? 1 : 0);
-    await expect(map.locator('.gis-place[data-place-kind="INTEREST_ZONE"]')).toHaveCount(zoom >= 7 ? 1 : 0);
+    await expect(map.locator('.gis-place[data-point-id="1"][data-place-kind="INTEREST_ZONE"]')).toHaveCount(zoom >= 4 ? 1 : 0);
     await expect(rank(10)).toHaveCount(zoom >= 8 ? 1 : 0);
     if (zoom >= 8) break;
     await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
@@ -4438,7 +4449,7 @@ test('P1-05 opens authorized asset tabs, restores map layers, and clears data on
   await route.focus();
   await route.press('Enter');
   await expect(page.getByText('65 m³/h')).toBeVisible();
-  await expect(page.getByText('70 bar absolute')).toBeVisible();
+  await expect(page.getByText('70 bar(a)')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Telemetry' })).toBeDisabled();
   expect(paths.every(path => path === 'geometry')).toBe(true);
   await page.goBack();
@@ -4455,6 +4466,7 @@ test('P1-05 opens authorized asset tabs, restores map layers, and clears data on
   await route.press('Enter');
   const tabs = page.getByRole('navigation', { name: 'Views', exact: true });
   await tabs.getByRole('link', { name: '1D schematic' }).click();
+  await page.getByRole('button', { name: 'Recorded graph' }).click();
   await expect(page.getByRole('region', { name: 'Network schematic' })).toBeVisible();
   expect(paths.filter(path => path !== 'geometry')).toEqual(['schematic']);
   await tabs.getByRole('link', { name: 'Alarms' }).click();
@@ -4498,7 +4510,7 @@ test('W3 groups facts and selects physical intervals locally across languages', 
   for (const name of ['Summary', 'Physical properties', 'Design', 'Operating limits', 'Lifecycle', 'Composition']) {
     await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
   }
-  for (const fact of ['DN500', '70 bar absolute (bar(a))', '65 m³/h', '10 km', 'Overlapping intervals']) {
+  for (const fact of ['DN500', '70 bar(a)', '65 m³/h', '10 km', 'Overlapping intervals']) {
     await expect(page.getByText(fact, { exact: fact !== 'Overlapping intervals' })).toBeVisible();
   }
   await expect(page.getByText('Gap in chainage · 5 – 7 km')).toBeVisible();
@@ -4524,7 +4536,7 @@ test('W3 groups facts and selects physical intervals locally across languages', 
   await expect(page.locator('.segment-scale')).toBeVisible();
   expect((await buttons.first().boundingBox())!.x).toBeLessThan((await buttons.last().boundingBox())!.x);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await selected.getByRole('link', { name: /INLET/ }).click();
+  await selected.getByRole('link', { name: 'Station A', exact: true }).click();
   await expect(page.getByRole('alert')).toBeVisible();
   await expect(selected).toHaveCount(0);
   expect(reads).toEqual(['geometry', 'geometry', workspaceNetwork + '/assets/facility:51']);
@@ -4594,10 +4606,12 @@ test('W4 joins only exact same-date segment references and keeps declarations in
   const detail = page.locator('[data-segment-id]');
   const list = page.locator('.network-connections');
   await expect(detail).toHaveAttribute('data-segment-id', '1');
+  await expect(page.locator('.physical')).toContainText('Gap in chainage');
+  await expect(page.locator('.physical')).toContainText('Overlapping intervals');
+  await expect(page.locator('[data-span]')).toHaveCount(3);
+  await page.getByRole('button', { name: 'Recorded graph' }).click();
   await expect(page.locator('[data-node]')).toHaveCount(2);
   await expect(page.locator('[data-edge]')).toHaveCount(4);
-  await expect(page.locator('.segment-inspector')).toContainText('Gap in chainage');
-  await expect(page.locator('.segment-inspector')).toContainText('Overlapping intervals');
   await expect(list).toContainText('No segment attribution');
   await expect(list).toContainText('Segment detail unavailable');
   await expect(list).not.toContainText('9007199254740992');
@@ -4606,7 +4620,9 @@ test('W4 joins only exact same-date segment references and keeps declarations in
   await expect(detail).toContainText('No recorded points');
   await expect(detail).toContainText('508.000000 mm');
   await expect(detail.getByRole('link')).toHaveCount(0);
-  await page.locator('.segment-axis button').first().click();
+  await page.getByRole('button', { name: 'Pipeline diagram' }).click();
+  await page.locator('.physical-span').first().click();
+  await page.getByRole('button', { name: 'Recorded graph' }).click();
   for (const code of ['LINE-1', 'LINE-2']) {
     await list.getByRole('button', { name: code }).click();
     await expect(detail).toHaveAttribute('data-segment-id', '1');
@@ -4619,6 +4635,7 @@ test('W4 joins only exact same-date segment references and keeps declarations in
   expect(reads).toEqual(['geometry', 'graph']);
   sameDate = false;
   await page.getByRole('combobox', { name: 'Language' }).selectOption('fr');
+  await page.getByRole('button', { name: 'Graphe enregistré' }).click();
   await expect(list).toContainText('Détail du tronçon indisponible');
   await expect(page.getByText(/Graphe au/)).toContainText('2026-12-05');
   await expect(page.getByText(/Données physiques au/)).toContainText(data.asOfDate);
@@ -4651,15 +4668,126 @@ test('W4 rejects malformed graph reads, retries and clears protected evidence on
   await signIn(page, '/network/pipelines/9/schematic');
   for (const _ of invalid) {
     await expect(page.getByRole('alert')).toHaveText('Workspace data could not be loaded.');
-    await expect(page.locator('.network-schematic, .segment-inspector')).toHaveCount(0);
+    await expect(page.locator('.network-schematic, .physical, .physical-facts, .segment-inspector')).toHaveCount(0);
     const response = page.waitForResponse(res => res.url().endsWith('/pipelines/9/schematic') && res.request().resourceType() === 'fetch');
     await page.getByRole('button', { name: 'Retry' }).click();
     await response;
   }
-  await expect(page.locator('.segment-inspector')).toContainText('Private section');
+  await expect(page.locator('.physical')).toContainText('Private section');
+  await page.getByRole('button', { name: 'Recorded graph' }).click();
   await page.locator('.graph-badge').click();
   await page.getByRole('combobox', { name: 'Language' }).selectOption('fr');
   await expect(page.getByRole('alert')).toHaveText('Ces données sont indisponibles pour votre compte.');
-  await expect(page.locator('.network-schematic, .segment-inspector, .schematic-evidence, .network-connections')).toHaveCount(0);
+  await expect(page.locator('.network-schematic, .physical, .physical-facts, .segment-inspector, .schematic-evidence, .network-connections')).toHaveCount(0);
   await expect(page.getByText(/Private section/)).toHaveCount(0);
+});
+
+test('W4A draws eight physical spans with endpoint-only graph and filters unique assets', async ({ page }) => {
+  const pipeline = mapPipeline('9', 'GR5');
+  const pk = [0, 75, 195, 309, 418, 533, 649.559, 798, 808.5];
+  const data = resourceGeometry(alpha, pipeline, pk.slice(1).map((end, i) => ({
+    ...mapSegment(String(i + 1), 'Reach ' + (i + 1), []), startChainageKm: pk[i], endChainageKm: end,
+  })));
+  const terminal = { ...facility, assetId: 'facility:42', code: 'DEST', label: 'Terminal', markerKind: 'terminal' };
+  const station = { ...facility, markerKind: 'station' };
+  await page.route('**' + workspaceNetwork + '/pipelines/9/geometry*', route => route.fulfill({ json: {
+    ...data, segmentDetails: data.segmentDetails.map((d, i) => ({ ...d,
+      arrivalFacility: i === 0 ? facility : null, departureFacility: i === 1 ? facility : null })),
+  } }));
+  await page.route('**' + workspaceNetwork + '/pipelines/9/schematic', route => route.fulfill({ json: {
+    ...graph(alpha), pipeline, connections: [], nodes: [], facilities: [station, terminal],
+    endpointAttachments: [station, terminal].map((f, i) => ({ pipelineId: '9', pipelineCode: pipeline.code,
+      pipelineLabel: pipeline.label, assetId: f.assetId, role: i ? 'ARRIVAL' : 'DEPARTURE' })),
+  } }));
+  await signIn(page, '/network/pipelines/9/schematic');
+  const diagram = page.locator('.physical');
+  const paths = diagram.locator('[data-span] path');
+  await expect(paths).toHaveCount(8);
+  expect(await paths.evaluateAll(rows => rows.every(el => el.getBoundingClientRect().width >= 80))).toBe(true);
+  await expect(diagram.locator('svg text').last()).toHaveText('PK 808.5');
+  const pin = diagram.locator('.physical-pin');
+  await expect(pin).toHaveCount(1);
+  expect((await pin.locator('svg').boundingBox())!.height).toBeGreaterThan(16);
+  await pin.click();
+  await expect(diagram.locator('article')).toHaveCount(2);
+  await expect(diagram.locator('article[data-focused=true]')).toContainText('PK 75');
+  await diagram.getByRole('checkbox', { name: 'Stations' }).uncheck();
+  await expect(pin).toHaveCount(0);
+  await expect(diagram.locator('article')).toHaveCount(1);
+  await diagram.getByRole('checkbox', { name: 'Segment names' }).uncheck();
+  await expect(diagram.locator('.physical-span bdi')).toHaveCount(0);
+  await expect(paths).toHaveCount(8);
+  await diagram.getByRole('button', { name: 'Reset filters' }).click();
+  await expect(pin).toBeVisible();
+  await diagram.locator('.physical-span').last().click();
+  await expect(diagram.locator('[data-segment-id]')).toHaveAttribute('data-segment-id', '8');
+  await expect(diagram.getByRole('list')).toHaveCount(0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('combobox', { name: 'Language' }).selectOption('ar');
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  expect(await diagram.locator('.physical-scroll').evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
+});
+
+test('W4A shows a single 437 km span and rounded smooth profiles with bounded interpolation', async ({ page }) => {
+  await page.addInitScript(() => {
+    const arc = CanvasRenderingContext2D.prototype.arc;
+    CanvasRenderingContext2D.prototype.arc = function (...args) {
+      this.canvas.dataset.circle = 'true';
+      return arc.apply(this, args);
+    };
+  });
+  for (const [id, end] of [['9', 437], ['10', 808.021], ['11', 808.5]] as const) {
+    const pipeline = mapPipeline(id, 'Line ' + id);
+    const data = resourceGeometry(alpha, pipeline, [{ ...elevationSegment('1', 'Reach',
+      [[0, 0], [100, 40], [210, null], [300, 80], [end, -5]]), endChainageKm: end }]);
+    await page.route('**' + workspaceNetwork + '/pipelines/' + id + '/geometry*', route => route.fulfill({ json: data }));
+    await page.route('**' + workspaceNetwork + '/pipelines/' + id + '/schematic', route => route.fulfill({ json: {
+      ...graph(alpha), pipeline, nodes: [], connections: [], facilities: [],
+    } }));
+    const path = '/network/pipelines/' + id + '/schematic';
+    if (id === '9') await signIn(page, path);
+    else await openPath(page, path);
+    await expect(page.locator('.physical-span')).toHaveCount(1);
+    await expect(page.locator('.physical svg text').last()).toHaveText('PK ' + end);
+    await page.getByRole('link', { name: 'Elevation profile' }).click();
+    await expect(page.locator('.elevation-x-ticks bdi').last()).toHaveText(end === 437 ? '440' : '810');
+    await expect(page.locator('.profile-key')).toHaveText('Interpolated');
+    await expect(page.locator('.profile-details li')).toBeHidden();
+    const plot = elevationPlot(page);
+    await plot.hover({ position: { x: (await plot.boundingBox())!.width * 200 / (end === 437 ? 440 : 810), y: 30 } });
+    await expect(page.locator('.height-tip')).toContainText('Interpolated');
+    await plot.press('Escape');
+    await plot.press('ArrowRight');
+    await expect(page.locator('.height-tip')).toHaveText('Recorded · 0 km · 0 m');
+    await expect(plot).not.toHaveAttribute('data-circle', 'true');
+  }
+});
+
+test('W4A northern corridor shows bundled cities and landmarks with empty published pages', async ({ page }) => {
+  await page.setViewportSize({ width: 1480, height: 900 });
+  await page.route('**' + sharedMapApi + '/pipelines', route => route.fulfill({ json: responsePage([sharedPipeline('1')]) }));
+  await page.route('**' + sharedMapApi + '/facilities?*', route => route.fulfill({ json: responsePage([]) }));
+  await page.route('**' + sharedMapApi + '/pipelines/*/geometry', route => route.fulfill({ json: {
+    ...sharedGeometry('1'), horizontalReference: 'EPSG:4326',
+    segments: [{ points: [{ latitudeDeg: 35, longitudeDeg: 1.6 }, { latitudeDeg: 37, longitudeDeg: 8 }] }],
+  } }));
+  await signIn(page, '/login');
+  const map = sharedMapRegion(page);
+  await expect(map.locator('[data-supplement=city]').filter({ hasText: 'Sétif' })).toBeVisible();
+  await expect(map.locator('[data-supplement=landmark]').first()).toBeVisible();
+  await expect.poll(() => map.evaluate(el => {
+    const frame = el.getBoundingClientRect();
+    const boxes = Array.from(el.querySelectorAll('.gis-place'), label => label.getBoundingClientRect());
+    return boxes.length > 5 && boxes.every((b, i) => b.left >= frame.left && b.right <= frame.right &&
+      b.top >= frame.top && b.bottom <= frame.bottom && boxes.slice(i + 1).every(c =>
+        c.left >= b.right || c.right <= b.left || c.bottom <= b.top || c.top >= b.bottom));
+  })).toBe(true);
+  await page.route('**' + sharedMapApi + '/places?*', route => route.fulfill({ json: responsePage([
+    { pointId: '12', kind: 'CITY', label: 'Sétif', location: { latitudeDeg: 36.19, longitudeDeg: 5.41 }, priority: 90 },
+    { pointId: '13', kind: 'INTEREST_ZONE', label: 'Timgad', location: { latitudeDeg: 35.48417, longitudeDeg: 6.46861 }, priority: 90 },
+  ]) }));
+  await page.getByRole('combobox', { name: 'Language' }).selectOption('fr');
+  await expect(page.locator('.gis-place[data-point-id="12"]')).toContainText('Sétif');
+  await expect(page.locator('.gis-place[data-point-id="13"]')).toContainText('Timgad');
+  await expect(page.locator('.gis-place[data-supplement]').filter({ hasText: /Sétif|Timgad/ })).toHaveCount(0);
 });

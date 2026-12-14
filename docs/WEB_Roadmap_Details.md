@@ -2866,3 +2866,14 @@ All update paths exist and new layout path does not exist at registration head. 
 **Acceptance and stopping point.** Adapt existing presentation assertions to the new default view while preserving their underlying checks for identity, exact values, raw coverage, access, unavailable and empty data. Exercise actual path and symbol bounds, filter effects, no duplicated lists, tooltip provenance, no marker circles, precise axis examples, localized single labels and no page overflow. Use focused local checks and the existing full controlled and pinned live lanes. Require owner review of the northern map, GG1 and GR5 before advancing. Green automation alone cannot close this correction.
 
 Registration changes only `docs/WEB_Roadmap_Details.md` with `docs(roadmap): register W4A visual corrections before W5`. Guard existing main and stop once exact-SHA CI starts. After successful registration CI, owner Next selects W4A WEB implementation.
+
+### W4A WEB implementation — 2026-12-14
+
+Registration on `5cce8b335e5f56679d68b6301a69e86e6515ea81` passed [WEB build 219](https://github.com/CHOUABBIA-AMINE/HyFloWEB/actions/runs/49245775259). This change follows the thirteen registered paths and keeps the A1 executable pin, API, SQL, shared roadmap, runners and dependencies unchanged.
+
+- The 1D tab opens with selectable physical spans, filters, PKs, endpoint callouts and a compact inspector. Assets groups authorized references by identity. Recorded graph retains junctions, edge selection and its accessible list. A facility without a recorded position receives no invented PK.
+- The landing map adds 21 city and three landmark labels with localized aliases, published replacements, alternate placement and the existing layer controls. See GIS_BASEMAP.md for provenance. Controlled responses covered empty and mixed pages. Current development database contents remain unverified.
+- Profiles use a thin shape-preserving curve, amber interpolation for bounded gaps, outward limits, keyboard and pointer inspection and collapsed coverage details. No source elevations change. Information cards show single display names and compact absolute pressure units.
+- Local validation passed the production build and 16 distinct focused Chromium cases across targeted runs. A capital initially obscured a priority zone. The corrected placement passed the regional, satellite and density checks. Cases include an endpoint-only graph, eight spans, a 390 px Arabic layout, a single 437 km span, 808.021 and 808.5 km profiles, provenance and denial clearing. Discovery found 127 controlled and 17 live test definitions. The local environment lacks Docker. The full controlled and pinned live executions remain CI work.
+
+W4A awaits exact-commit CI and owner visual review of the northern map, GG1 and GR5. W5 remains paused.

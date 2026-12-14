@@ -9,11 +9,12 @@ export interface PipelineSegmentInspectorProps {
   language: Language;
   t: Translate;
   assetLink: (id: string) => string;
+  compact?: boolean;
   selectedSegmentId?: string;
   onSelect?: (id: string) => void;
 }
 
-function intervals({ segments, segmentDetails }: PipelineSegmentInspectorProps['route']) {
+export function intervals({ segments, segmentDetails }: PipelineSegmentInspectorProps['route']) {
   const sorted = segmentDetails.map((detail, index) => ({
     detail, segment: segments[index], start: scaledChainage(detail.startChainageKm), end: scaledChainage(detail.endChainageKm),
   })).sort((a, b) => a.start < b.start ? -1 : a.start > b.start ? 1 : 0);
@@ -42,7 +43,7 @@ function intervals({ segments, segmentDetails }: PipelineSegmentInspectorProps['
   return { rows, lanes: lanes.length, gaps, overlap, first, span, ratio };
 }
 
-export function PipelineSegmentInspector({ route, language, t, assetLink, selectedSegmentId, onSelect }: PipelineSegmentInspectorProps) {
+export function PipelineSegmentInspector({ route, language, t, assetLink, selectedSegmentId, onSelect, compact }: PipelineSegmentInspectorProps) {
   const layout = useMemo(() => intervals(route), [route]);
   const { rows, lanes, gaps, overlap, first, span, ratio } = layout;
   const [selection, setSelection] = useState<{ route: typeof route; language: Language; id: string }>();
@@ -65,17 +66,24 @@ export function PipelineSegmentInspector({ route, language, t, assetLink, select
     onClick: () => onSelect ? onSelect(id) : setSelection({ route, language, id }),
   });
   const endpoint = (ref: WorkspaceSegmentDetail['arrivalFacility']) => ref
-    ? <Link to={assetLink(ref.assetId)}><bdi>{ref.label} · {ref.code}</bdi></Link> : t('segmentUnknown');
+    ? <Link to={assetLink(ref.assetId)}><bdi>{ref.label}</bdi></Link> : t('segmentUnknown');
   const d = active?.detail;
   const facts: [Message, ReactNode][] = d ? [
     ['assetLength', d.lengthKm + ' km'], ['segmentStart', d.startChainageKm + ' km'],
     ['segmentEnd', d.endChainageKm + ' km'], ['segmentOutside', d.outsideDiameterMm + ' mm'],
     ['segmentWall', d.wallThicknessMm + ' mm'], ['segmentRoughness', d.roughnessMm === null ? null : d.roughnessMm + ' mm'],
-    ['assetStatus', d.operationalStatus.label + ' · ' + d.operationalStatus.code], ['segmentTerrain', d.terrainType],
+    ['assetStatus', d.operationalStatus.label], ['segmentTerrain', d.terrainType === 'PLAIN' ? t('physicalPlain') : d.terrainType],
     ['assetInstalled', d.installationDate], ['assetCommissioned', d.commissioningDate],
     ['segmentDeparture', endpoint(d.departureFacility)], ['segmentArrival', endpoint(d.arrivalFacility)],
     ['mapPoints', active.segment.points.length ? count.format(active.segment.points.length) : t('segmentNoPoints')],
   ] : [];
+  const inspector = d && <section aria-label={t('segmentSelected')} data-segment-id={d.segmentId}>
+          <h3 aria-live="polite"><bdi>{active.segment.label}</bdi></h3>
+          <dl className="record-fields">{facts.map(([key, value]) => <div key={key}>
+            <dt>{t(key)}</dt><dd><bdi>{value ?? t('assetNotRecorded')}</bdi></dd>
+          </div>)}</dl>
+        </section>;
+  if (compact) return <div className="physical-facts">{inspector ?? <p>{t('segmentEmpty')}</p>}</div>;
   return <section className="panel segment-inspector" aria-label={t('assetComposition')}>
     <h2>{t('assetComposition')}</h2>
     <p>{t('segmentCount')} · {count.format(rows.length)}</p>
@@ -86,8 +94,8 @@ export function PipelineSegmentInspector({ route, language, t, assetLink, select
         <div className={discrete ? 'segment-tiles' : 'segment-scale'} style={discrete ? undefined : { height: lanes * 44 }}>
           {rows.map(({ detail, segment, lane, start, end }, index) =>
             <button key={detail.segmentId} type="button" {...select(detail.segmentId)}
-              aria-label={t('segmentSelect') + ' ' + (index + 1) + ' · ' + segment.label + ' · ' + segment.code}
-              title={segment.label + ' · ' + segment.code}
+              aria-label={t('segmentSelect') + ' ' + (index + 1) + ' · ' + segment.label}
+              title={segment.label}
               className={start === end ? 'segment-point' : undefined}
               style={discrete ? undefined : { left: ratio(start - first) * 100 + '%', top: lane * 44,
                 width: start === end ? 36 : ratio(end - start) * 100 + '%' }}>{index + 1}</button>)}
@@ -98,7 +106,7 @@ export function PipelineSegmentInspector({ route, language, t, assetLink, select
           {rows.map(({ detail, segment }, index) => <li key={detail.segmentId}>
             {gaps.has(detail.segmentId) && <p>{t('segmentGap')} · <bdi dir="ltr">{gaps.get(detail.segmentId)}</bdi></p>}
             <button type="button" {...select(detail.segmentId)}>
-              <strong>{index + 1} · <bdi>{segment.label} · {segment.code}</bdi></strong>
+              <strong>{index + 1} · <bdi>{segment.label}</bdi></strong>
               <bdi dir="ltr">{detail.startChainageKm} – {detail.endChainageKm} km</bdi>
               <span>{segment.points.some(point => point.latitudeDeg !== segment.points[0].latitudeDeg ||
                 (point.longitudeDeg - segment.points[0].longitudeDeg) % 360 !== 0) ? t('mapDrawn') : t('mapGap')}
@@ -106,12 +114,7 @@ export function PipelineSegmentInspector({ route, language, t, assetLink, select
             </button>
           </li>)}
         </ul>
-        <section aria-label={t('segmentSelected')} data-segment-id={d.segmentId}>
-          <h3 aria-live="polite"><bdi>{active.segment.label} · {active.segment.code}</bdi></h3>
-          <dl className="record-fields">{facts.map(([key, value]) => <div key={key}>
-            <dt>{t(key)}</dt><dd><bdi>{value ?? t('assetNotRecorded')}</bdi></dd>
-          </div>)}</dl>
-        </section>
+        {inspector}
       </div>
     </>}
   </section>;

@@ -5,90 +5,183 @@ import type { useScopedSystemGeometry } from './useScopedSystemGeometry';
 import type { RouteGeometry } from './workspaceApi';
 
 type Segment = RouteGeometry['segments'][number];
-type Sample = { chainageKm: number; elevationM: number };
-type Axis = { low: number; mid: number; high: number };
-
-const width = 720;
-const height = 360;
+type Sample = { km: number; m: number; bridge: boolean };
+type Axis = { low: number; high: number; ticks: number[] };
+type Curve = { a: Sample; b: Sample; c1: number; c2: number };
 
 function profileSegment(segment: Segment) {
   const runs: Sample[][] = [];
   let run: Sample[] = [];
-  for (const { chainageKm, elevationM } of segment.points) {
-    if (chainageKm === null || elevationM === null) {
-      run = [];
+  let lastPK: number | undefined;
+  let missing = false;
+  let connected = false;
+  for (const { chainageKm: km, elevationM: m } of segment.points) {
+    if (km !== null) {
+      if (lastPK !== undefined && km <= lastPK) run = [];
+      lastPK = km;
+    }
+    if (km === null || m === null) {
+      missing = true;
       continue;
     }
-    const previous = run.at(-1);
-    if (!previous || chainageKm <= previous.chainageKm) {
-      run = [];
-      runs.push(run);
-    }
-    run.push({ chainageKm, elevationM });
+    if (!run.length) runs.push(run);
+    if (run.length && !missing) connected = true;
+    run.push({ km, m, bridge: run.length > 0 && missing });
+    missing = false;
   }
-  const count = runs.reduce((total, points) => total + points.length, 0);
-  return { segment, runs, count, connected: runs.some((points) => points.length > 1) };
+  return { segment, runs, count: runs.reduce((n, points) => n + points.length, 0), connected };
 }
 
-function axis(values: number[], minimum = -Infinity): Axis {
-  const low = Math.min(...values);
-  const high = Math.max(...values);
-  const padding = low === high ? Math.max(1, Math.abs(low) * 0.05) : (high - low) * 0.05;
-  const start = Math.max(minimum, low - padding);
-  const end = high + padding;
-  return { low: start, mid: (start + end) / 2, high: end };
+// Harmonic tangents preserve local extrema. Clamp controls to the measured range.
+function smooth(run: Sample[]): Curve[] {
+  const slopes = run.slice(1).map((p, i) => (p.m - run[i].m) / (p.km - run[i].km));
+  const tangent = (i: number) => {
+    const u = slopes[i - 1] ?? slopes[i], v = slopes[i] ?? slopes[i - 1];
+    return u * v > 0 ? 2 / (1 / u + 1 / v) : 0;
+  };
+  return run.slice(1).map((b, i) => {
+    const a = run[i], delta = (b.km - a.km) / 3;
+    const clamp = (m: number) => Math.max(Math.min(a.m, b.m), Math.min(Math.max(a.m, b.m), m));
+    return { a, b, c1: clamp(a.m + tangent(i) * delta), c2: clamp(b.m - tangent(i + 1) * delta) };
+  });
 }
 
-function drawProfile(context: CanvasRenderingContext2D, runs: Sample[][], chainage: Axis, elevation: Axis) {
-  const x = (sample: Sample) => width * (sample.chainageKm - chainage.low) / (chainage.high - chainage.low);
-  const y = (sample: Sample) => height * (elevation.high - sample.elevationM) / (elevation.high - elevation.low);
-  context.setTransform(2, 0, 0, 2, 0, 0);
-  context.clearRect(0, 0, width, height);
-  context.strokeStyle = '#176d58';
-  context.fillStyle = '#176d58';
-  context.lineWidth = 3;
-  for (const run of runs) {
-    if (run.length > 1) {
-      context.beginPath();
-      run.forEach((sample, index) => {
-        if (index === 0) context.moveTo(x(sample), y(sample));
-        else context.lineTo(x(sample), y(sample));
-      });
-      context.stroke();
-    }
+function axis(values: number[], horizontal = false): Axis {
+  const min = values.reduce((a, b) => Math.min(a, b)), max = values.reduce((a, b) => Math.max(a, b));
+  const range = max - min || 1;
+  const power = 10 ** Math.floor(Math.log10(range));
+  const unit = horizontal ? power / 10 : power / 2;
+  const low = Math.floor(min / unit) * unit - (min === max && !horizontal ? unit : 0);
+  const high = Math.ceil(max / unit) * unit + (min === max ? unit : 0);
+  const step = [1, 2, 5, 10, 20, 50, 100].map(n => n * unit).find(n => n >= (high - low) / 6) ?? power;
+  const ticks = [low];
+  for (let i = 1; i <= 6 && low + i * step < high - step * .48; i++) ticks.push(low + i * step);
+  return { low, high, ticks: [...ticks, high] };
+}
+
+function prepare(segments: ReturnType<typeof profileSegment>[], reference: string | null) {
+  const runs: Sample[][] = [];
+  const sorted = [...segments].sort((a,b) => a.segment.startChainageKm - b.segment.startChainageKm);
+  let frontier = -Infinity, previousUnambiguous = false;
+  sorted.forEach(({ segment, runs: pieces }, index) => {
+    const previous = sorted[index - 1];
+    const last = runs.at(-1);
+    const end = last?.at(-1);
+    const start = pieces[0]?.[0];
+    // Never cross a branch, a reversed interval, an empty segment or an unknown datum.
+    const join = reference && previous?.runs.length === 1 && pieces.length === 1 &&
+      previous.segment.endChainageKm === segment.startChainageKm && frontier === segment.startChainageKm &&
+      previousUnambiguous && segment.endChainageKm > segment.startChainageKm &&
+      (sorted[index + 1]?.segment.startChainageKm ?? Infinity) >= segment.endChainageKm;
+    if (join && last && end && start && start.km >= end.km && (start.km !== end.km || start.m === end.m)) {
+      if (start.km > end.km) last.push({ ...start, bridge: true });
+      last.push(...pieces[0].slice(1));
+    } else runs.push(...pieces.map(run => run.slice()));
+    previousUnambiguous = frontier <= segment.startChainageKm && segment.endChainageKm > segment.startChainageKm;
+    frontier = Math.max(frontier, segment.endChainageKm);
+  });
+  const samples = runs.flat();
+  const curves = runs.flatMap(smooth);
+  if (!curves.length) return null;
+  const horizontal = axis(samples.map(p => p.km), true);
+  const vertical = axis(samples.map(p => p.m));
+  return { samples, curves, horizontal, vertical, interpolated: curves.some(c => c.b.bridge) };
+}
+
+type Plot = NonNullable<ReturnType<typeof prepare>>;
+const fraction = (value: number, domain: Axis) => (value - domain.low) / (domain.high - domain.low);
+
+function paint(canvas: HTMLCanvasElement, plot: Plot) {
+  const context = canvas.getContext('2d');
+  if (!context) return;
+  const width = canvas.clientWidth, height = canvas.clientHeight;
+  const density = Math.min(2, window.devicePixelRatio || 1);
+  canvas.width = width * density;
+  canvas.height = height * density;
+  context.scale(density, density);
+  const x = (pk: number) => width * fraction(pk, plot.horizontal);
+  const y = (m: number) => height * (1 - fraction(m, plot.vertical));
+  context.lineWidth = 2.25;
+  context.lineCap = 'round';
+  for (const { a, b, c1, c2 } of plot.curves) {
+    context.strokeStyle = b.bridge ? '#b15b16' : '#007463';
     context.beginPath();
-    for (const sample of run) {
-      const cx = x(sample);
-      const cy = y(sample);
-      context.moveTo(cx + 3.5, cy);
-      context.arc(cx, cy, 3.5, 0, Math.PI * 2);
-    }
-    context.fill();
+    context.moveTo(x(a.km), y(a.m));
+    const dx = (x(b.km) - x(a.km)) / 3;
+    context.bezierCurveTo(x(a.km) + dx, y(c1), x(b.km) - dx, y(c2), x(b.km), y(b.m));
+    context.stroke();
   }
+}
+
+function ProfileChart({ plot, language, t }: { plot: Plot; language: Language; t: Translate }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const [hover, setHover] = useState<{ km: number; m: number; recorded: boolean }>();
+  const index = useRef(0);
+  const number = new Intl.NumberFormat(language, { maximumFractionDigits: 8 });
+  useEffect(() => {
+    const node = canvas.current!;
+    const observer = new ResizeObserver(() => paint(node, plot));
+    observer.observe(node);
+    index.current = 0;
+    setHover(undefined);
+    return () => observer.disconnect();
+  }, [plot]);
+  const { horizontal, vertical } = plot;
+  return <div className="elevation-chart" dir="ltr">
+    <span className="elevation-y-label" dir="auto">{t('elevationAxis')}</span>
+    <div className="elevation-y-ticks" aria-hidden="true">
+      {vertical.ticks.map(n => <bdi key={n} style={{ bottom: fraction(n, vertical) * 100 + '%' }}>{number.format(n)}</bdi>)}
+    </div>
+    <div className="profile-plot">
+      {vertical.ticks.map(n => <i key={n} style={{ bottom: fraction(n, vertical) * 100 + '%' }} />)}
+      <canvas ref={canvas} role="img" tabIndex={0} aria-label={t('elevationAxis') + ' · ' + t('chainageAxis')}
+        onPointerLeave={() => setHover(undefined)} onBlur={() => setHover(undefined)}
+        onKeyDown={event => {
+          if (event.key === 'Escape') return setHover(undefined);
+          if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+          event.preventDefault();
+          index.current = Math.max(0, Math.min(plot.samples.length - 1,
+            hover ? index.current + (event.key === 'ArrowRight' ? 1 : -1) : 0));
+          setHover({ ...plot.samples[index.current], recorded: true });
+        }}
+        onPointerMove={event => {
+          const box = event.currentTarget.getBoundingClientRect();
+          const km = horizontal.low + (event.clientX - box.left) / box.width * (horizontal.high - horizontal.low);
+          const matches = plot.curves.filter(({ a, b }) => km >= a.km && km <= b.km);
+          if (!matches.length) return setHover(undefined);
+          const projected = matches.map(({ a, b, c1, c2 }) => {
+            const u = (km - a.km) / (b.km - a.km), v = 1 - u;
+            const m = v ** 3 * a.m + 3 * v * v * u * c1 + 3 * v * u * u * c2 + u ** 3 * b.m;
+            const near = u < .5 ? a : b;
+            const distance = Math.abs(1 - fraction(m, vertical) - (event.clientY - box.top) / box.height);
+            return { m, near, distance };
+          }).sort((a,b) => a.distance - b.distance)[0];
+          const { near, m } = projected;
+          index.current = plot.samples.indexOf(near);
+          setHover(Math.abs(km - near.km) * box.width / (horizontal.high - horizontal.low) < 3
+            ? { ...near, recorded: true } : { km, m, recorded: false });
+        }} />
+      {plot.interpolated && <span className="profile-key">{t('interpolatedHeight')}</span>}
+      {hover && <output className="height-tip" style={{ left: fraction(hover.km, horizontal) < .5 ? 'auto' : '4px',
+        right: fraction(hover.km, horizontal) < .5 ? '4px' : 'auto' }}>
+        {t(hover.recorded ? 'recordedHeight' : 'interpolatedHeight')} · {hover.recorded ? hover.km : +hover.km.toFixed(3)} km
+        {' · '}{hover.recorded ? hover.m : +hover.m.toFixed(2)} m
+      </output>}
+    </div>
+    <div className="elevation-x-ticks" aria-hidden="true">
+      {horizontal.ticks.map(n => <bdi key={n} style={{ left: fraction(n, horizontal) * 100 + '%' }}>{number.format(n)}</bdi>)}
+    </div>
+    <span className="elevation-x-label" dir="auto">{t('chainageAxis')}</span>
+  </div>;
 }
 
 export function NetworkElevationProfile({ route, language, t, system = false }: {
   route: RouteGeometry; language: Language; t: Translate; system?: boolean;
 }) {
-  const canvas = useRef<HTMLCanvasElement>(null);
   const segments = useMemo(() => route.segments.map(profileSegment), [route.segments]);
-  const plot = useMemo(() => {
-    const runs = segments.flatMap((segment) => segment.runs);
-    const samples = runs.flat();
-    if (!samples.length) return null;
-    return {
-      runs,
-      chainage: axis(samples.map((sample) => sample.chainageKm), 0),
-      elevation: axis(samples.map((sample) => sample.elevationM)),
-    };
-  }, [segments]);
+  const plot = useMemo(() => prepare(segments, route.elevationReference), [segments, route.elevationReference]);
   const partial = segments.some(({ segment, count }) => count === 0 || count < segment.points.length);
   const number = new Intl.NumberFormat(language, { maximumFractionDigits: 6 });
-
-  useEffect(() => {
-    const context = canvas.current?.getContext('2d');
-    if (plot && context) drawProfile(context, plot.runs, plot.chainage, plot.elevation);
-  }, [plot]);
 
   return (
     <section className="panel elevation-profile" aria-label={t('elevationProfile')}>
@@ -104,29 +197,11 @@ export function NetworkElevationProfile({ route, language, t, system = false }: 
             }).format(new Date(route.latestPublishedRevision.publishedAt))}</time></>
           : t('noSystemPublication')}
       </p>}
-      <p className="network-reference">
-        {t('elevationReference')} <bdi>{route.elevationReference ?? t('elevationUnknownReference')}</bdi>
-      </p>
-      {plot ? (
-        <>
-          <div className="elevation-chart" dir="ltr">
-            <span className="elevation-y-label" dir="auto">{t('elevationAxis')}</span>
-            <div className="elevation-y-ticks" aria-hidden="true">
-              {[plot.elevation.high, plot.elevation.mid, plot.elevation.low].map((value) =>
-                <bdi key={value}>{number.format(value)}</bdi>)}
-            </div>
-            <canvas ref={canvas} role="img"
-              aria-label={t('elevationAxis') + ' · ' + t('chainageAxis')}
-              width={width * 2} height={height * 2} />
-            <div className="elevation-x-ticks" aria-hidden="true">
-              {[plot.chainage.low, plot.chainage.mid, plot.chainage.high].map((value) =>
-                <bdi key={value}>{number.format(value)}</bdi>)}
-            </div>
-            <span className="elevation-x-label" dir="auto">{t('chainageAxis')}</span>
-          </div>
-          {partial && <p role="status">{t('elevationPartial')}</p>}
-        </>
-      ) : <p role="status">{t('elevationEmpty')}</p>}
+      {route.elevationReference && <p className="network-reference"><bdi>{route.elevationReference}</bdi></p>}
+      <details className="profile-details">
+        <summary>{t('profileDetails')}</summary>
+        {!route.elevationReference && <p>{t('elevationUnknownReference')}</p>}
+        {partial && plot && <p role="status">{t('elevationPartial')}</p>}
       {segments.length > 0 && (
         <ul className="map-segments" aria-label={t('elevationCoverage')}>
           {segments.map(({ segment, count, connected }) => (
@@ -140,6 +215,9 @@ export function NetworkElevationProfile({ route, language, t, system = false }: 
           ))}
         </ul>
       )}
+      </details>
+      {plot ? <ProfileChart plot={plot} language={language} t={t} />
+        : <p role="status">{t(segments.some(row => row.count) ? 'profileInsufficient' : 'elevationEmpty')}</p>}
     </section>
   );
 }
