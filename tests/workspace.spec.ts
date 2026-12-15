@@ -2812,12 +2812,24 @@ test('reports missing geography when the company has records but nothing drawabl
   await expect(page.getByRole('button', { name: 'Fit network' })).toBeDisabled();
 });
 
-test('reports limited company map coverage when facility discovery reaches the page cap', async ({ page }) => {
+test('loads all facility pages beyond the former cap while preserving pipeline limits', async ({ page }) => {
+  test.setTimeout(90_000);
   const cursors: (string | null)[] = [];
   const pipelineCursors: (string | null)[] = [];
+  let count = 1002;
+  let limitPipelines = false;
+  const first = 9007199254740993n;
+  const idAt = (index: number) => String(first + BigInt(index));
+  const row = (index: number) => ({
+    assetId: 'facility:' + idAt(index), code: 'FAC_' + index,
+    facilityTypeCode: null, facilityTypeLabel: 'Unclassified', facilityCategory: null,
+    station: false, markerKind: 'other', productCodes: [], label: 'Shared facility ' + index,
+    location: index === 0 || index === 1000 ? { latitudeDeg: 34 + (index === 0 ? 0 : 0.1), longitudeDeg: 2 } : null,
+  });
   await page.route('**' + sharedMapApi + '/pipelines*', route => {
     const cursor = new URL(route.request().url()).searchParams.get('afterId');
     pipelineCursors.push(cursor);
+    if (!limitPipelines) return route.fulfill({ json: { items: [], nextAfterId: null } });
     const id = String(Number(cursor) + 1);
     return route.fulfill({ json: { items: [sharedPipeline(id)], nextAfterId: id } });
   });
@@ -2826,25 +2838,56 @@ test('reports limited company map coverage when facility discovery reaches the p
     return route.fulfill({ json: sharedGeometry(id) });
   });
   await page.route('**' + sharedMapApi + '/facilities*', route => {
-    const cursor = new URL(route.request().url()).searchParams.get('afterId');
+    const params = new URL(route.request().url()).searchParams;
+    expect(params.get('language')).toBe('en');
+    expect(params.has('scopeId')).toBe(false);
+    const cursor = params.get('afterId');
     cursors.push(cursor);
-    const id = Number(cursor) + 1;
-    return route.fulfill({ json: {
-      items: [{
-        assetId: 'facility:' + id, code: 'FAC_' + id, facilityTypeCode: null, facilityTypeLabel: 'Unclassified', facilityCategory: null, station: false, markerKind: 'other', productCodes: [],
-        label: 'Shared facility ' + id,
-        location: id === 1 ? { latitudeDeg: 34, longitudeDeg: 2 } : null,
-      }],
-      nextAfterId: String(id),
-    } });
+    const offset = cursor === null ? 0 : Number(BigInt(cursor) - first + 1n);
+    const items = Array.from({ length: Math.min(50, Math.max(0, count - offset)) }, (_, i) => row(offset + i));
+    return route.fulfill({ json: { items, nextAfterId: offset + items.length < count ? idAt(offset + items.length - 1) : null } });
   });
   await signIn(page, '/login');
   const status = page.getByRole('status');
-  await expect(status).toContainText('Map coverage is limited.', { timeout: 15_000 });
-  await expect(status).not.toContainText('No routes or facilities to show in this region.');
-  await expect(sharedMapRegion(page).getByRole('button', { name: /^Facility: Shared facility 1 ·/ })).toBeVisible();
-  expect(cursors).toEqual([null, ...Array.from({ length: 19 }, (_, index) => String(index + 1))]);
-  expect(pipelineCursors).toEqual(cursors);
+  const map = sharedMapRegion(page);
+  await expect(map.locator('.gis-facility[data-asset-id="facility:' + idAt(1000) + '"]')).toHaveCount(1, { timeout: 20_000 });
+  await expect(map.locator('.gis-facility')).toHaveCount(2);
+  await expect(status).not.toContainText('Map coverage is limited.');
+  const search = page.getByRole('button', { name: 'Find map assets', exact: true });
+  await search.click();
+  await page.getByRole('searchbox', { name: 'Name or code' }).fill('FAC_1001');
+  const last = page.getByRole('region', { name: 'Find map assets', exact: true }).getByRole('listitem');
+  await expect(last).toHaveAttribute('data-candidate-key', 'facility:' + idAt(1001));
+  await expect(last.getByText('No map location', { exact: true })).toBeVisible();
+  expect(cursors).toEqual([null, ...Array.from({ length: 20 }, (_, i) => idAt((i + 1) * 50 - 1))]);
+  await search.press('Escape');
+
+  // Remount the same authorized route for the exact page-size boundaries.
+  for (const total of [0, 50, 51, 1001]) {
+    count = total;
+    cursors.length = 0;
+    await openPath(page, '/overview');
+    await expect(map).toHaveCount(0);
+    await openPath(page, '/network/map');
+    if (total === 0) {
+      await expect(status).toContainText('No routes or facilities to show in this region.');
+    } else {
+      await expect(map.locator('.gis-facility')).toHaveCount(total === 1001 ? 2 : 1);
+      await expect(status).not.toContainText('Map coverage is limited.');
+    }
+    expect(cursors).toEqual([null, ...Array.from({ length: Math.max(0, Math.ceil(total / 50) - 1) }, (_, i) => idAt((i + 1) * 50 - 1))]);
+  }
+  count = 50;
+  limitPipelines = true;
+  pipelineCursors.length = 0;
+  cursors.length = 0;
+  await openPath(page, '/overview');
+  await expect(map).toHaveCount(0);
+  await openPath(page, '/network/map');
+  await expect(status).toContainText('Map coverage is limited.', { timeout: 20_000 });
+  await expect(map.locator('.gis-facility')).toHaveCount(1);
+  expect(cursors).toEqual([null]);
+  expect(pipelineCursors).toEqual([null, ...Array.from({ length: 19 }, (_, i) => String(i + 1))]);
 });
 
 test('reports limited company map coverage and admits only whole routes at the point budget', async ({ page }) => {
@@ -2878,14 +2921,42 @@ test('reports limited company map coverage and admits only whole routes at the p
 });
 
 test('reports a partial map read and clears the whole batch on denial during a retry', async ({ page }) => {
-  let mode: 'partial' | 'denied' = 'partial';
+  let mode: 'partial' | 'denied' | 'success' = 'partial';
   let release: () => void = () => {};
   const siblingGate = new Promise<void>(resolve => { release = resolve; });
   let siblingStarted: () => void = () => {};
   const siblingRequest = new Promise<void>(resolve => { siblingStarted = resolve; });
-  await page.route('**' + sharedMapApi + '/facilities?*', route => route.fulfill({ json: {
-    items: [{ assetId: 'facility:31', code: 'FAC_31', facilityTypeCode: null, facilityTypeLabel: 'Unclassified', facilityCategory: null, station: false, markerKind: 'other', productCodes: [], label: 'Shared facility', location: { latitudeDeg: 34, longitudeDeg: 2 } }], nextAfterId: null,
-  } }));
+  test.setTimeout(90_000);
+  let facilityMode: 'terminal' | 'duplicate' | 'regression' | 'badCursor' | 'failed' | 'denied' | 'recover' = 'terminal';
+  const facilityCursors: (string | null)[] = [];
+  let releasePlace = () => {};
+  const placeGate = new Promise<void>(resolve => { releasePlace = resolve; });
+  let placeStarted = () => {};
+  const placePending = new Promise<void>(resolve => { placeStarted = resolve; });
+  await page.route('**' + sharedMapApi + '/places?*', async route => {
+    const blocked = facilityMode === 'denied';
+    if (blocked) { placeStarted(); await placeGate; }
+    await route.fulfill({ json: { items: [], nextAfterId: null } }).catch(error => { if (!blocked) throw error; });
+  });
+  const facilityRow = (id: string) => ({
+    assetId: 'facility:' + id, code: 'FAC_' + id, facilityTypeCode: null,
+    facilityTypeLabel: 'Unclassified', facilityCategory: null, station: false, markerKind: 'other', productCodes: [],
+    label: id === '31' ? 'Shared facility' : 'Later facility ' + id,
+    location: { latitudeDeg: id === '31' ? 34 : 34.1, longitudeDeg: 2 },
+  });
+  await page.route('**' + sharedMapApi + '/facilities?*', async route => {
+    const cursor = new URL(route.request().url()).searchParams.get('afterId');
+    facilityCursors.push(cursor);
+    if (cursor === null) return route.fulfill({ json: {
+      items: [facilityRow('31')], nextAfterId: facilityMode === 'terminal' ? null : '31',
+    } });
+    if (facilityMode === 'denied') { await placePending; return route.fulfill({ status: 403 }); }
+    if (facilityMode === 'failed') return route.fulfill({ status: 503 });
+    if (facilityMode === 'duplicate') return route.fulfill({ json: { items: [facilityRow('32'), facilityRow('32')], nextAfterId: '32' } });
+    if (facilityMode === 'regression') return route.fulfill({ json: { items: [facilityRow('30')], nextAfterId: '30' } });
+    if (facilityMode === 'badCursor') return route.fulfill({ json: { items: [facilityRow('32')], nextAfterId: '31' } });
+    return route.fulfill({ json: { items: [facilityRow('32')], nextAfterId: null } });
+  });
   await page.route('**' + sharedMapApi + '/pipelines', route => route.fulfill({ json: {
     items: [sharedPipeline('1'), sharedPipeline('2')], nextAfterId: null,
   } }));
@@ -2900,7 +2971,7 @@ test('reports a partial map read and clears the whole batch on denial during a r
   });
   await page.route('**' + sharedMapApi + '/pipelines/2/geometry', async route => {
     if (mode === 'denied') await siblingRequest;
-    await route.fulfill({ status: mode === 'partial' ? 503 : 403 });
+    await route.fulfill(mode === 'success' ? { json: sharedGeometry('2') } : { status: mode === 'partial' ? 503 : 403 });
   });
   try {
     await signIn(page, '/login');
@@ -2909,6 +2980,32 @@ test('reports a partial map read and clears the whole batch on denial during a r
     await expect(map.locator('.gis-route-label')).toHaveAccessibleName(/Shared pipeline 1/);
     await expect(page.getByRole('status')).toContainText('Some map data could not be loaded.');
     await expectMapFeedback(page, 'Some map data could not be loaded.');
+    mode = 'success';
+    for (const failure of ['duplicate', 'regression', 'badCursor', 'failed'] as const) {
+      facilityMode = failure;
+      facilityCursors.length = 0;
+      await retryCompanyMap(page);
+      await expect(page.getByRole('status')).toContainText('Some map data could not be loaded.');
+      await expect(map.locator('.gis-facility')).toHaveCount(1);
+      await expect(map.locator('.gis-facility[data-asset-id="facility:32"]')).toHaveCount(0);
+      expect(facilityCursors).toEqual([null, '31']);
+    }
+    facilityMode = 'recover';
+    facilityCursors.length = 0;
+    await retryCompanyMap(page);
+    await expect(map.locator('.gis-facility')).toHaveCount(2);
+    expect(facilityCursors).toEqual([null, '31']);
+    await expect(page.getByRole('status')).toHaveCount(0);
+    facilityMode = 'denied';
+    const placeAborted = page.waitForEvent('requestfailed', request => new URL(request.url()).pathname === sharedMapApi + '/places');
+    await openPath(page, '/overview');
+    await expect(map).toHaveCount(0);
+    await openPath(page, '/network/map');
+    await expect(page.getByRole('status')).toContainText('Company map data is unavailable.');
+    await placeAborted;
+    releasePlace();
+    await expect(map.locator('.gis-route-label, .gis-facility')).toHaveCount(0);
+    facilityMode = 'terminal';
     mode = 'denied';
     const aborted = page.waitForEvent('requestfailed', request =>
       new URL(request.url()).pathname === sharedMapApi + '/pipelines/1/geometry');
@@ -2919,6 +3016,7 @@ test('reports a partial map read and clears the whole batch on denial during a r
     release();
     await expect(map.locator('.gis-route-label, .gis-facility')).toHaveCount(0);
   } finally {
+    releasePlace();
     release();
   }
 });
@@ -4203,7 +4301,26 @@ test('W2 fits dense multilingual place labels to the viewport without extra read
 test('P1-04D isolates geographic paging failures, discards superseded locales and clears on denial', async ({ page }) => {
   await page.route('**' + sharedMapApi + '/pipelines', route => route.fulfill({ json: { items: [sharedPipeline('1')], nextAfterId: null } }));
   await page.route('**' + sharedMapApi + '/pipelines/*/geometry', route => route.fulfill({ json: sharedGeometry('1') }));
-  await page.route('**' + sharedMapApi + '/facilities?*', route => route.fulfill({ json: { items: [], nextAfterId: null } }));
+  const staleFacilityRow = (id: string, label: string) => ({
+    assetId: 'facility:' + id, code: 'FAC_' + id, label, facilityTypeCode: null,
+    facilityTypeLabel: 'Unclassified', facilityCategory: null, station: false,
+    markerKind: 'other', productCodes: [], location: { latitudeDeg: 34, longitudeDeg: 2 },
+  });
+  let facilityRelease = () => {};
+  const facilityDelayed = new Promise<void>(resolve => { facilityRelease = resolve; });
+  let facilityStarted = () => {};
+  const facilityPending = new Promise<void>(resolve => { facilityStarted = resolve; });
+  await page.route('**' + sharedMapApi + '/facilities?*', async route => {
+    const query = new URL(route.request().url()).searchParams;
+    if (mode !== 'locale') return route.fulfill({ json: { items: [], nextAfterId: null } });
+    if (query.get('language') === 'fr') {
+      if (!query.has('afterId')) return route.fulfill({ json: { items: [staleFacilityRow('31', 'Old locale facility')], nextAfterId: '31' } });
+      facilityStarted();
+      await facilityDelayed;
+      return route.fulfill({ json: { items: [staleFacilityRow('32', 'Old continuation')], nextAfterId: null } }).catch(() => {});
+    }
+    return route.fulfill({ json: { items: [staleFacilityRow('33', 'Current facility')], nextAfterId: null } });
+  });
   // Two complete 4,000-row traversals plus retries and locale changes.
   test.setTimeout(90_000);
   let mode: 'limited' | 'terminal' | 'stalled' | 'partial' | 'malformed' | 'unavailable' | 'empty' | 'locale' | 'denied' = 'limited';
@@ -4275,12 +4392,15 @@ test('P1-04D isolates geographic paging failures, discards superseded locales an
     await expect(map.locator('.gis-route-label')).toHaveCount(1);
     mode = 'locale';
     await page.getByRole('combobox', { name: 'Language' }).selectOption('fr');
-    await pending;
+    await Promise.all([pending, facilityPending]);
     await page.getByRole('combobox', { name: 'Langue' }).selectOption('ar');
     const current = page.locator('.gis-place[data-point-id="1"]');
     await expect(current).toContainText('مدينة حديثة');
+    await expect(page.locator('.gis-facility[data-asset-id="facility:33"]')).toHaveCount(1);
+    facilityRelease();
     release();
     await expect(current).toContainText('مدينة حديثة');
+    await expect(page.locator('.gis-facility[data-asset-id="facility:31"], .gis-facility[data-asset-id="facility:32"]')).toHaveCount(0);
     mode = 'denied';
     await page.getByRole('combobox', { name: 'اللغة' }).selectOption('en');
     await expect(status).toContainText('Company map data is unavailable.');
@@ -4291,6 +4411,13 @@ test('P1-04D isolates geographic paging failures, discards superseded locales an
     let resume = () => {};
     const continuation = new Promise<void>(resolve => { resume = resolve; });
     const isNextPage = (url: URL) => url.pathname.endsWith('/map/places') && url.searchParams.has('afterId');
+    const isFacilityNext = (url: URL) => url.pathname.endsWith('/map/facilities') && url.searchParams.has('afterId');
+    await page.route('**' + sharedMapApi + '/facilities?*', async route => {
+      const next = isFacilityNext(new URL(route.request().url()));
+      if (next) await continuation;
+      return route.fulfill({ json: { items: [staleFacilityRow(next ? '42' : '41', 'Previous session facility')], nextAfterId: next ? null : '41' } })
+        .catch(error => { if (!next) throw error; });
+    });
     await page.route('**' + sharedMapApi + '/places?*', async route => {
       const next = isNextPage(new URL(route.request().url()));
       if (next) await continuation;
@@ -4300,15 +4427,17 @@ test('P1-04D isolates geographic paging failures, discards superseded locales an
     });
     try {
       const requested = page.waitForRequest(req => isNextPage(new URL(req.url())));
+      const facilityRequested = page.waitForRequest(req => isFacilityNext(new URL(req.url())));
       await retry();
-      await requested;
+      await Promise.all([requested, facilityRequested]);
       const cancelled = page.waitForEvent('requestfailed', req => isNextPage(new URL(req.url())));
+      const facilityCancelled = page.waitForEvent('requestfailed', req => isFacilityNext(new URL(req.url())));
       await page.getByRole('button', { name: 'Account', exact: true }).click();
       await page.getByRole('menuitem', { name: 'Sign out', exact: true }).click();
-      await cancelled;
+      await Promise.all([cancelled, facilityCancelled]);
       await expect(map).toHaveCount(0);
     } finally { resume(); }
-  } finally { release(); }
+  } finally { facilityRelease(); release(); }
 });
 
 

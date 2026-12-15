@@ -320,9 +320,10 @@ for (const code of permissionCodes) {
 }
 await admin(user + '/platform-role-grants/map-curator-initialize', 201, 'POST', { roleId: role.id, reason });
 const curator = await session('p104d-curator', process.env.HYFLO_P104D_CURATOR_PASSWORD);
-const categories = new Map();
+const categories = new Map((await curator('/v1/platform/facility-classification/categories', 200)).items.map(row => [row.code, row.categoryId]));
 for (const [code, nameEn, nameFr] of [['PRODUCTION','Production','Production'], ['TRANSPORT','Transport','Transport'],
     ['TRANSFORMATION','Transformation','Transformation']]) {
+  if (categories.has(code)) continue;
   const result = await curator('/v1/platform/facility-classification/categories', 201, 'POST', { code, nameEn, nameFr, nameAr: null });
   categories.set(code, result.categoryId);
 }
@@ -333,7 +334,7 @@ for (const [code, category, station, markerKind] of [['CS','TRANSPORT',true,'com
   const type = types.find(row => row.code === code);
   if (!type || !categories.has(category)) throw new Error('Missing fixture classification ' + code);
   await curator('/v1/platform/facility-classification/types/' + type.typeId + '/assignment', 204, 'PUT', {
-    categoryId: categories.get(category), station, markerKind, expectedVersion: type.version,
+    categoryId: categories.get(category), station, terminal: code === 'DT', markerKind, expectedVersion: type.version,
   });
 }
 for (const [kind, nameEn, nameFr, latitudeDeg, longitudeDeg, published] of [

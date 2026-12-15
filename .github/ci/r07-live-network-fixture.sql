@@ -29,9 +29,16 @@ INSERT INTO T_30_01_06 (F_01, F_04, F_08, F_09, F_10, A_01)
 SET @alpha = LAST_INSERT_ID();
 INSERT INTO T_30_01_06 (F_01, F_04, F_08, F_09, F_10, A_01)
     VALUES ('R07_BETA', 'R07 Beta', @company, @system_type, @operating, 0);
-INSERT INTO T_30_02_01 (F_01, F_04, F_05, A_01) VALUES ('STATION', 'Station', TRUE, 0);
+-- R05.01: explicit business classifications for the existing positive inventory checks.
+INSERT INTO T_30_02_14 (F_01, F_03, F_04, F_05) VALUES ('TRANSPORT', 'Transport', 'Transport', TRUE);
+SET @transport_category = LAST_INSERT_ID();
+INSERT INTO T_30_02_14 (F_01, F_03, F_04, F_05) VALUES ('TRANSFORMATION', 'Transformation', 'Transformation', TRUE);
+SET @terminal_category = LAST_INSERT_ID();
+INSERT INTO T_30_02_01 (F_01, F_04, F_05, F_06, F_08, F_09, A_01)
+    VALUES ('STATION', 'Station', TRUE, TRUE, @transport_category, FALSE, 0);
 SET @station_type = LAST_INSERT_ID();
-INSERT INTO T_30_02_01 (F_01, F_04, F_05, A_01) VALUES ('TERMINAL', 'Terminal', TRUE, 0);
+INSERT INTO T_30_02_01 (F_01, F_04, F_05, F_06, F_08, F_09, A_01)
+    VALUES ('TERMINAL', 'Terminal', TRUE, FALSE, @terminal_category, TRUE, 0);
 SET @terminal_type = LAST_INSERT_ID();
 INSERT INTO T_30_02_03 (F_01, F_04, F_05) VALUES ('R07_IN_SERVICE', 'Synthetic in service', TRUE);
 SET @asset_status = LAST_INSERT_ID();

@@ -34,11 +34,11 @@ async function loadPages<T>(
   request: (path: string) => Promise<unknown>,
   decode: (value: unknown, cursor: string | null) => Page<T>,
   language?: Language,
-  pageLimit = maxPages,
+  pageLimit: number | null = maxPages,
 ) {
   const items: T[] = [];
   let cursor: string | null = null;
-  for (let page = 0; page < pageLimit; page++) {
+  for (let page = 0; pageLimit === null || page < pageLimit; page++) {
     try {
       const params = new URLSearchParams();
       if (cursor !== null) params.set('afterId', cursor);
@@ -85,7 +85,7 @@ export function useCompanyMap(read: Read | undefined, profile: AccountProfile, l
     async function load() {
       const [pipelines, assets, places] = await Promise.all([
         loadPages(mapBase + '/pipelines', request, decodeMapPipelines),
-        loadPages(mapBase + '/facilities', request, decodeMapFacilities, language),
+        loadPages(mapBase + '/facilities', request, decodeMapFacilities, language, null),
         loadPages(mapBase + '/places', request, decodeMapPlaces, language, maxPlacePages),
       ]);
       if (signal.aborted) return;
