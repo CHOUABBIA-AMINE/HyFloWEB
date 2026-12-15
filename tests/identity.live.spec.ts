@@ -254,9 +254,9 @@ test('@r07 verifies and measures the live GIS handover', async ({ page, browser 
   const { items: inventoryItems } = await inventoryResponse.json();
   const alpha = inventoryItems.find((row: { label: string }) => row.label === 'R07 Alpha');
   const beta = inventoryItems.find((row: { label: string }) => row.label === 'R07 Beta');
-  expect(alpha).toMatchObject({ pipelineSystems: 1, pipelines: 2, stations: 1, inletTerminals: 0, outletTerminals: 1 });
-  expect(beta).toMatchObject({ pipelineSystems: 1, pipelines: 0, stations: 0, inletTerminals: 0, outletTerminals: 0 });
-  await expect(page.getByRole('region', { name: 'R07 Alpha' }).locator('strong, dd')).toHaveText(['1', '2', '1', '0', '1']);
+  expect(alpha).toMatchObject({ pipelineSystems: 1, pipelines: 2, stations: 1, pumpingStations: 1, compressionStations: 0, inletTerminals: 0, outletTerminals: 1 });
+  expect(beta).toMatchObject({ pipelineSystems: 1, pipelines: 0, stations: 0, pumpingStations: 0, compressionStations: 0, inletTerminals: 0, outletTerminals: 0 });
+  await expect(page.getByRole('region', { name: 'R07 Alpha' }).locator('strong, dd')).toHaveText(['1', '2', '1', '1', '0', '0', '1']);
   await expect(page.getByRole('combobox', { name: 'Operating scope' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Network', exact: true }).click();
   await page.getByRole('link', { name: 'Network topology' }).click();
@@ -387,7 +387,7 @@ test('@r07 verifies and measures the live GIS handover', async ({ page, browser 
   const betaInventory = responseFor(page, '/workspace/overview/inventory', 'GET');
   await page.getByRole('link', { name: 'Overview' }).click();
   expect((await betaInventory).status()).toBe(200);
-  await expect(page.getByRole('region', { name: 'R07 Beta' }).locator('strong, dd')).toHaveText(['1', '0', '0', '0', '0']);
+  await expect(page.getByRole('region', { name: 'R07 Beta' }).locator('strong, dd')).toHaveText(['1', '0', '0', '0', '0', '0', '0']);
 
   const emptyPipelines = responseFor(page, '/network/pipelines', 'GET');
   const emptyFacilities = responseFor(page, '/network/assets', 'GET');
@@ -623,10 +623,26 @@ test('@company verifies real company capability and Overview', async ({ page }) 
   expect(response.status()).toBe(200);
   const { items } = await response.json();
   const company = items.find((row: { contextId: string }) => row.contextId.startsWith('company:'));
+  const bearerForInventory = (await response.request().allHeaders()).authorization;
+  const parity = await page.evaluate(async ({ bearer, prefix, scope }) => {
+    const headers = { Authorization: bearer };
+    const map = await fetch(prefix + '/network/map/inventory', { headers, cache: 'no-store' });
+    const direct = scope ? await fetch(prefix + '/overview/inventory?' + new URLSearchParams({ scopeId: scope }),
+      { headers, cache: 'no-store' }) : null;
+    return { mapStatus: map.status, mapCache: map.headers.get('cache-control'), map: await map.json(),
+      directStatus: direct?.status, direct: direct ? await direct.json() : null };
+  }, { bearer: bearerForInventory, prefix: identityPath, scope: company?.contextId as string | undefined });
+  expect(parity.mapStatus).toBe(200);
+  expect(parity.mapCache).toContain('no-store');
+  expect(parity.map).toEqual({ asOfDate: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), pipelineSystems: 2,
+    pipelines: 2, stations: 1, pumpingStations: 1, compressionStations: 0 });
   if (overview) {
+    expect(parity.directStatus).toBe(200);
+    expect(company).toMatchObject(parity.map);
+    expect(parity.direct).toMatchObject({ ...parity.map, scopeId: company.contextId, inletTerminals: 0, outletTerminals: 1 });
     expect(items).toHaveLength(1);
-    expect(company).toMatchObject({ pipelineSystems: 2, pipelines: 2, stations: 1, inletTerminals: 0, outletTerminals: 1 });
-    await expect(page.getByRole('region', { name: company.label }).locator('strong, dd')).toHaveText(['2', '2', '1', '0', '1']);
+    expect(company).toMatchObject({ pipelineSystems: 2, pipelines: 2, stations: 1, pumpingStations: 1, compressionStations: 0, inletTerminals: 0, outletTerminals: 1 });
+    await expect(page.getByRole('region', { name: company.label }).locator('strong, dd')).toHaveText(['2', '2', '1', '1', '0', '0', '1']);
   } else {
     expect(company).toBeUndefined();
     expect(items.map((row: { label: string }) => row.label)).toEqual(['R07 Alpha', 'R07 Beta']);
@@ -649,7 +665,7 @@ test('@company verifies real company capability and Overview', async ({ page }) 
     expect((await refreshed).status()).toBe(200);
     expect((await (await refreshed).json()).items.map((row: { label: string }) => row.label)).toEqual(['R07 Alpha', 'R07 Beta']);
     await expect(page.getByRole('region', { name: company.label })).toHaveCount(0);
-    await expect(page.getByRole('region', { name: 'R07 Alpha' }).locator('strong, dd')).toHaveText(['1', '2', '1', '0', '1']);
+    await expect(page.getByRole('region', { name: 'R07 Alpha' }).locator('strong, dd')).toHaveText(['1', '2', '1', '1', '0', '0', '1']);
     const bearer = (await response.request().allHeaders()).authorization;
     const denied = await page.evaluate(async ({ bearer, id, prefix }) => {
       const result = await fetch(prefix + '/overview/inventory?' + new URLSearchParams({ scopeId: id }),
@@ -714,7 +730,7 @@ test('@giscompany real company GIS, multi-page membership and revocation', async
     .filter((entry): entry is PerformanceResourceTiming => entry instanceof PerformanceResourceTiming &&
       entry.name.includes('/geometry?') && new URL(entry.name).searchParams.get('scopeId') === scope)
     .reduce((acc, entry) => ({ encoded: acc.encoded + entry.encodedBodySize, decoded: acc.decoded + entry.decodedBodySize, transfer: acc.transfer + entry.transferSize }), { encoded: 0, decoded: 0, transfer: 0 }), company.scopeId);
-  console.log('R07.4.5 live company workload', { mode, pipelines: 52, systems: 22, facilities: 53, displayed: 51, omitted: 1, seen, peak, decodedGeometryBodyBytes: geometryBytes, resourceTiming: timing, usableMs, finalMs: Date.now() - started });
+  console.log('R07.4.5 live company workload', { mode, pipelines: 52, systems: 22, facilities: 54, displayed: 51, omitted: 1, seen, peak, decodedGeometryBodyBytes: geometryBytes, resourceTiming: timing, usableMs, finalMs: Date.now() - started });
   const filter = page.getByRole('combobox', { name: 'Represented pipeline systems' });
   await expect(filter.locator('option')).toHaveCount(23);
   const [betaScopeId] = await filter.selectOption({ label: 'R07 Beta' });
@@ -803,6 +819,7 @@ test('@p101-empty opens the company map before any network records are loaded', 
   const pipelines = responseFor(page, '/network/map/pipelines', 'GET');
   const facilities = responseFor(page, '/network/map/facilities', 'GET');
   const places = responseFor(page, '/network/map/places', 'GET');
+  const mapInventory = responseFor(page, '/network/map/inventory', 'GET');
   const geometryRequests: string[] = [];
   page.on('request', request => {
     const path = new URL(request.url()).pathname;
@@ -815,6 +832,11 @@ test('@p101-empty opens the company map before any network records are loaded', 
     assertSharedMapResponse(response);
     expect(await response.json()).toEqual({ items: [], nextAfterId: null });
   }
+  const emptyInventory = await mapInventory;
+  assertSharedMapResponse(emptyInventory);
+  expect(await emptyInventory.json()).toEqual({ asOfDate: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+    pipelineSystems: 0, pipelines: 0, stations: 0, pumpingStations: 0, compressionStations: 0 });
+  await expect(page.getByRole('region', { name: 'Company inventory', exact: true }).locator('dd')).toHaveText(['0', '0', '0', '0', '0']);
   await expect(page).toHaveURL(/\/network\/map$/);
   await expect(page.getByRole('status')).toContainText('No routes or facilities to show in this region.');
   const map = page.getByRole('region', { name: 'Geographic company network' });
@@ -858,6 +880,7 @@ test('@p101-records draws the company network from recorded pipeline connections
     return url.pathname === identityPath + '/network/map/facilities' && url.searchParams.has('afterId');
   }, { timeout: 20_000 });
   const places = responseFor(page, '/network/map/places', 'GET');
+  const mapInventory = responseFor(page, '/network/map/inventory', 'GET');
   const mainGeometry = responseFor(page, '/network/map/pipelines/' + mainId + '/geometry', 'GET');
   const branchGeometry = responseFor(page, '/network/map/pipelines/' + branchId + '/geometry', 'GET');
   await signIn(page, smokePassword());
@@ -868,6 +891,12 @@ test('@p101-records draws the company network from recorded pipeline connections
   for (const response of [pipelineResponse, facilityResponse, placeResponse, mainResponse, branchResponse]) {
     assertSharedMapResponse(response);
   }
+  const inventoryResponse = await mapInventory;
+  assertSharedMapResponse(inventoryResponse);
+  expect(await inventoryResponse.json()).toEqual({ asOfDate: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+    pipelineSystems: 2, pipelines: 2, stations: 2, pumpingStations: 1, compressionStations: 1 });
+  const inventoryStrip = page.getByRole('region', { name: 'Company inventory', exact: true });
+  await expect(inventoryStrip.locator('dd')).toHaveText(['2', '2', '2', '1', '1']);
   expect(await pipelineResponse.json()).toEqual({ items: [
     { pipelineId: mainId, code: 'R07_PIPE', label: 'R07 pipeline', pipelineTypeCode: 'GAS_TRANSMISSION', productCode: 'GN', operationalStatusCode: 'IN_SERVICE' },
     { pipelineId: branchId, code: 'R07_BRANCH', label: 'R07 branch pipeline', pipelineTypeCode: 'LIQUID_TRANSMISSION', productCode: 'GN', operationalStatusCode: 'MAINTENANCE' },
@@ -881,11 +910,11 @@ test('@p101-records draws the company network from recorded pipeline connections
   expect(new URL(nextResponse.url()).searchParams.get('language')).toBe('en');
   expect(new URL(nextResponse.url()).searchParams.get('afterId')).toBe(facilityPage.nextAfterId);
   const nextPage = await nextResponse.json();
-  expect(nextPage.items).toHaveLength(1);
+  expect(nextPage.items).toHaveLength(2);
   expect(nextPage.nextAfterId).toBeNull();
   const allFacilities = [...facilityPage.items, ...nextPage.items];
   const ids = allFacilities.map(row => row.assetId as string);
-  expect(new Set(ids).size).toBe(51);
+  expect(new Set(ids).size).toBe(52);
   expect(ids).toEqual([...ids].sort((a, b) => BigInt(a.slice(9)) < BigInt(b.slice(9)) ? -1 : 1));
   expect(facilityPage.items.slice(0, 3)).toEqual([
     { assetId: 'facility:' + stationId, code: 'R07_STATION', label: 'R07 station', location: { latitudeDeg: 34.015, longitudeDeg: 2.025 },
@@ -898,7 +927,8 @@ test('@p101-records draws the company network from recorded pipeline connections
       facilityTypeCode: 'TERMINAL', productCodes: [], facilityTypeLabel: 'Terminal', facilityCategory: { code: 'TRANSFORMATION', label: 'Transformation' },
       station: false, markerKind: 'other' },
   ]);
-  expect(allFacilities.slice(3, 6)).toEqual([
+  expect(allFacilities.slice(3, 7)).toEqual([
+    expect.objectContaining({ code: 'R0502_PS', facilityTypeCode: 'PS', station: true, location: null }),
     expect.objectContaining({ assetId: 'facility:' + systemOnlyId, code: 'P101_SYSTEM_ONLY', facilityTypeCode: 'STATION', station: true, location: { latitudeDeg: 34.015, longitudeDeg: 2.025 } }),
     expect.objectContaining({ code: 'P104D_PRODUCTION', facilityTypeLabel: 'Production site', facilityCategory: { code: 'PRODUCTION', label: 'Production' }, station: false, markerKind: 'other' }),
     expect.objectContaining({ code: 'P104D_STATION', facilityTypeLabel: 'Synthetic station', facilityCategory: { code: 'TRANSPORT', label: 'Transport' }, station: true, markerKind: 'station' }),
@@ -908,9 +938,9 @@ test('@p101-records draws the company network from recorded pipeline connections
     { pointId: expect.stringMatching(/^[1-9][0-9]*$/), kind: 'CITY', label: 'Synthetic city', location: { latitudeDeg: 34.012, longitudeDeg: 2.011 }, priority: 50 },
     { pointId: expect.stringMatching(/^[1-9][0-9]*$/), kind: 'INTEREST_ZONE', label: 'Synthetic public zone', location: { latitudeDeg: 34.077, longitudeDeg: 2.077 }, priority: 50 },
   ], nextAfterId: null });
-  expect(allFacilities.slice(6).map(row => row.code)).toEqual(
+  expect(allFacilities.slice(7).map(row => row.code)).toEqual(
     Array.from({ length: 45 }, (_, i) => 'P101_STANDALONE_' + String(i + 1).padStart(2, '0')));
-  expect(allFacilities.slice(6).every(row => row.location === null && row.station === true)).toBe(true);
+  expect(allFacilities.slice(7).every(row => row.location === null && row.station === true)).toBe(true);
 
   const mainRoute = await mainResponse.json();
   expect(mainRoute.pipelineId).toBe(mainId);
@@ -926,6 +956,7 @@ test('@p101-records draws the company network from recorded pipeline connections
   const protectedPaths = [
     identityPath + '/network/pipelines/' + mainId + '/geometry' + ownCompany,
     identityPath + '/network/assets/facility:' + stationId + ownCompany,
+    identityPath + '/overview/inventory' + ownCompany,
     identityPath + '/platform/facility-classification/categories',
     identityPath + '/platform/map-places',
   ];
@@ -936,7 +967,7 @@ test('@p101-records draws the company network from recorded pipeline connections
       return { status: response.status, code, detail };
     }));
   }, { paths: protectedPaths, accessToken: tokens.accessToken });
-  expect(denials).toEqual(Array.from({ length: 4 }, () => ({ status: 403, code: 'ACCESS_DENIED', detail: 'Access denied' })));
+  expect(denials).toEqual(Array.from({ length: 5 }, () => ({ status: 403, code: 'ACCESS_DENIED', detail: 'Access denied' })));
 
   const map = page.getByRole('region', { name: 'Geographic company network' });
   const mainTarget = map.locator('.gis-route-label[data-pipeline-id="' + mainId + '"]');
@@ -959,7 +990,7 @@ test('@p101-records draws the company network from recorded pipeline connections
   await page.getByRole('button', { name: 'Find map assets', exact: true }).click();
   await page.getByRole('searchbox', { name: 'Name or code' }).fill('P101_STANDALONE_45');
   const lastResult = page.getByRole('region', { name: 'Find map assets', exact: true }).getByRole('listitem');
-  await expect(lastResult).toHaveAttribute('data-candidate-key', nextPage.items[0].assetId);
+  await expect(lastResult).toHaveAttribute('data-candidate-key', nextPage.items.at(-1).assetId);
   await expect(lastResult.getByText('No map location', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Find map assets', exact: true }).press('Escape');
   await expect(station.locator('[data-symbol="compressor"]')).toHaveCSS('background-image', /conic-gradient/);
@@ -1038,6 +1069,7 @@ test('@p101-records draws the company network from recorded pipeline connections
   await page.getByRole('button', { name: 'Fit network', exact: true }).click();
   await expect(city).toHaveAttribute('data-point-id', placePage.items[0].pointId);
   await expect(zone).toHaveAttribute('data-point-id', placePage.items[1].pointId);
+  await expect(inventoryStrip.locator('dd')).toHaveText(['2', '2', '2', '1', '1']);
   expect(layerReads).toEqual([]);
   const frenchPlaces = responseFor(page, '/network/map/places', 'GET');
   await page.getByRole('combobox', { name: 'Language' }).selectOption('fr');

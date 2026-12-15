@@ -37,6 +37,10 @@ SET @terminal_category = LAST_INSERT_ID();
 INSERT INTO T_30_02_01 (F_01, F_04, F_05, F_06, F_08, F_09, A_01)
     VALUES ('STATION', 'Station', TRUE, TRUE, @transport_category, FALSE, 0);
 SET @station_type = LAST_INSERT_ID();
+-- R05.02: one positive PS KPI record, separate from the legacy GIS STATION.
+INSERT INTO T_30_02_01 (F_01, F_04, F_05, F_06, F_08, F_09, A_01)
+    VALUES ('PS', 'Synthetic pumping station', TRUE, TRUE, @transport_category, FALSE, 0);
+SET @ps_type = LAST_INSERT_ID();
 INSERT INTO T_30_02_01 (F_01, F_04, F_05, F_06, F_08, F_09, A_01)
     VALUES ('TERMINAL', 'Terminal', TRUE, FALSE, @terminal_category, TRUE, 0);
 SET @terminal_type = LAST_INSERT_ID();
@@ -56,6 +60,9 @@ SET @outlet = LAST_INSERT_ID();
 INSERT INTO T_30_02_04 (F_01, F_02, F_09, F_12, F_13, A_01)
     VALUES ('R07_NO_LOCATION', 'R07 terminal without location', @company, @terminal_type, @asset_status, 0);
 SET @unlocated = LAST_INSERT_ID();
+INSERT INTO T_30_02_04 (F_01, F_02, F_09, F_12, F_13, A_01)
+    VALUES ('R0502_PS', 'Synthetic unlocated pumping station', @company, @ps_type, @asset_status, 0);
+SET @ps = LAST_INSERT_ID();
 
 INSERT INTO T_30_01_07 (F_01, F_02, F_03, F_05, F_18, F_19, F_20, F_21, F_22, F_23)
     VALUES ('R07_PIPE', 'R07 pipeline', 'DN500', 10, @company, @station, @outlet, @alpha, @pipeline_type, @operating);
@@ -73,7 +80,7 @@ INSERT INTO T_30_01_09 (F_01, F_02, F_03, F_04, F_05, F_06) VALUES
     (1, 34, 2, 150, 0, @route_west),
     (1, 34.02, 2.055, 160, 6, @route_east),
     (2, 34.03, 2.085, 162, 10, @route_east);
-INSERT INTO T_30_01_13 (F_01, F_02) VALUES (@station, @alpha), (@outlet, @alpha), (@unlocated, @alpha);
+INSERT INTO T_30_01_13 (F_01, F_02) VALUES (@station, @alpha), (@outlet, @alpha), (@unlocated, @alpha), (@ps, @alpha);
 INSERT INTO T_30_01_10 (F_01, F_02, F_03) VALUES ('R07_FROM', 'R07 station node', @station);
 SET @origin = LAST_INSERT_ID();
 INSERT INTO T_30_01_10 (F_01, F_02, F_03) VALUES ('R07_TO', 'R07 outlet node', @outlet);

@@ -5,11 +5,12 @@ import type { FacilityMarker, RouteLines } from './NetworkGisMap';
 import { geographicRouteLines, routeReference } from './NetworkMap';
 import { inMapRegion, regionalLinePositions } from './regionalMapCamera';
 import type { Language } from './i18n';
-import { decodeMapFacilities, decodeMapGeometry, decodeMapPipelines, decodeMapPlaces } from './workspaceApi';
+import { decodeMapFacilities, decodeMapGeometry, decodeMapInventory, decodeMapPipelines, decodeMapPlaces } from './workspaceApi';
 
 type Read = (path: string, signal: AbortSignal) => Promise<unknown>;
 type Page<T> = { items: T[]; nextAfterId: string | null };
 type MapData = {
+  inventory: ReturnType<typeof decodeMapInventory> | null;
   features: RouteLines['features'];
   facilities: FacilityMarker[];
   pipelines: ReturnType<typeof decodeMapPipelines>['items'];
@@ -65,7 +66,7 @@ export function useCompanyMap(read: Read | undefined, profile: AccountProfile, l
     const { signal } = controller;
     const finish = (data: MapData) => setResult({ profile, language, attempt, data });
     const unavailable: MapData = {
-      features: [], facilities: [], pipelines: [], assets: [], places: [], placeStatus: 'unavailable', partial: false, limited: false, missing: false, unavailable: true, denied: true,
+      inventory: null, features: [], facilities: [], pipelines: [], assets: [], places: [], placeStatus: 'unavailable', partial: false, limited: false, missing: false, unavailable: true, denied: true,
     };
     const request = async (path: string) => {
       signal.throwIfAborted();
@@ -83,10 +84,11 @@ export function useCompanyMap(read: Read | undefined, profile: AccountProfile, l
     };
 
     async function load() {
-      const [pipelines, assets, places] = await Promise.all([
+      const [pipelines, assets, places, inventory] = await Promise.all([
         loadPages(mapBase + '/pipelines', request, decodeMapPipelines),
         loadPages(mapBase + '/facilities', request, decodeMapFacilities, language, null),
         loadPages(mapBase + '/places', request, decodeMapPlaces, language, maxPlacePages),
+        request(mapBase + '/inventory').then(decodeMapInventory).catch(() => null),
       ]);
       if (signal.aborted) return;
       const metadata = new Map<string | null, string>();
@@ -147,7 +149,7 @@ export function useCompanyMap(read: Read | undefined, profile: AccountProfile, l
         }
       }
       if (!signal.aborted) finish({
-        features, facilities, pipelines: pipelines.items, assets: validAssets, partial, limited, missing,
+        inventory, features, facilities, pipelines: pipelines.items, assets: validAssets, partial, limited, missing,
         places: places.items,
         placeStatus: places.failed ? (places.items.length ? 'partial' : 'unavailable') : places.limited ? 'limited' : 'ready',
         unavailable: pipelines.failed && assets.failed && !features.length && !facilities.length,

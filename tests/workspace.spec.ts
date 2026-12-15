@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 
 import { parseMapRegion, regionalLinePositions } from '../src/regionalMapCamera';
-import type { RouteGeometry } from '../src/workspaceApi';
+import { decodeInventory, decodeMapInventory, decodeWorkspaceInventory, type RouteGeometry } from '../src/workspaceApi';
 
 const api = '/hyflo/api/v1';
 const alpha = 'pipeline-system:10';
@@ -15,7 +15,8 @@ const context = (scopeId: string) => ({
 });
 const counts = (scopeId: string, populated: boolean) => ({
   scopeId, asOfDate: '2026-12-06', pipelineSystems: 1, pipelines: populated ? 1 : 0,
-  stations: populated ? 1 : 0, inletTerminals: 0, outletTerminals: populated ? 1 : 0,
+  stations: populated ? 5 : 0, pumpingStations: populated ? 2 : 0, compressionStations: populated ? 3 : 0,
+  inletTerminals: 0, outletTerminals: populated ? 1 : 0,
 });
 
 function graph(scopeId: string) {
@@ -33,7 +34,10 @@ function graph(scopeId: string) {
   };
 }
 
+const emptyMapInventory = { asOfDate: '2026-12-06', pipelineSystems: 0, pipelines: 0, stations: 0, pumpingStations: 0, compressionStations: 0 };
+
 test.beforeEach(async ({ page }) => {
+  await page.route('**' + api + '/network/map/inventory', route => route.fulfill({ json: emptyMapInventory }));
   await page.route('**' + api + '/network/map/places?*', route => route.fulfill({ json: { items: [], nextAfterId: null } }));
   await page.route('**' + workspaceInventory, route => route.fulfill({ json: responsePage([]) }));
   await page.route('**' + workspaceNetwork + '/contexts*', route => route.fulfill({ json: responsePage([
@@ -142,8 +146,8 @@ test('shows authorized inventory blocks and follows an independently read schema
     return route.fulfill({ json: resourceAsset(facility) });
   });
   await signIn(page);
-  await expect(page.getByRole('region', { name: 'Alpha' }).locator('strong, dd')).toHaveText(['1', '1', '1', '0', '1']);
-  await expect(page.getByRole('region', { name: 'Beta' }).locator('strong, dd')).toHaveText(['1', '0', '0', '0', '0']);
+  await expect(page.getByRole('region', { name: 'Alpha' }).locator('strong, dd')).toHaveText(['1', '1', '5', '2', '3', '0', '1']);
+  await expect(page.getByRole('region', { name: 'Beta' }).locator('strong, dd')).toHaveText(['1', '0', '0', '0', '0', '0', '0']);
   await page.getByRole('button', { name: 'Network', exact: true }).click();
   await page.getByRole('link', { name: 'Network topology' }).click();
   await page.getByRole('link', { name: 'Alpha', exact: true }).click();
@@ -246,7 +250,7 @@ test('distinguishes an unavailable inventory from zero and ignores a superseded 
     await expect(page.getByRole('alert')).toHaveText('Workspace data could not be loaded.');
     await expect(inventoryNumbers(page)).toHaveCount(0);
     await page.getByRole('button', { name: 'Retry' }).click();
-    await expect(inventoryNumbers(page)).toHaveText(['1', '0', '0', '0', '0']);
+    await expect(inventoryNumbers(page)).toHaveText(['1', '0', '0', '0', '0', '0', '0']);
     release();
     await expect(page.getByText('Stale Alpha')).toHaveCount(0);
   } finally { release(); }
@@ -2329,7 +2333,7 @@ test('company inventory denial clears protected data and requires a fresh reques
       : route.fulfill({ json: responsePage([inventoryBlock('company:10', true, 'Company ten')]) });
   });
   await signIn(page);
-  await expect(inventoryNumbers(page)).toHaveText(['1', '1', '1', '0', '1']);
+  await expect(inventoryNumbers(page)).toHaveText(['1', '1', '5', '2', '3', '0', '1']);
   revoked = true;
   await openPath(page, '/network');
   await openPath(page, '/overview');
@@ -2350,10 +2354,10 @@ test('company Overview preserves earlier blocks on unavailable continuation and 
     return route.fulfill({ status: ++continuation === 1 ? 503 : 403 });
   });
   await signIn(page);
-  await expect(page.getByRole('region', { name: 'company:50', exact: true }).locator('strong, dd')).toHaveText(['0', '0', '0', '0', '0']);
+  await expect(page.getByRole('region', { name: 'company:50', exact: true }).locator('strong, dd')).toHaveText(['0', '0', '0', '0', '0', '0', '0']);
   await page.getByRole('button', { name: 'Load more resources' }).click();
   await expect(page.getByRole('alert')).toHaveText('Workspace data could not be loaded.');
-  await expect(inventoryNumbers(page)).toHaveCount(250);
+  await expect(inventoryNumbers(page)).toHaveCount(350);
   await page.getByRole('button', { name: 'Retry' }).click();
   await expect(page.getByRole('alert')).toHaveText('This data is unavailable to your account.');
   await expect(inventoryNumbers(page)).toHaveCount(0);
@@ -2756,7 +2760,10 @@ test('opens the company map at the workspace root and loads both lists without a
   expect(peak).toBe(4);
   const box = await map.boundingBox();
   expect(box?.width).toBe(390);
-  expect(box?.height).toBeGreaterThan(600);
+  const strip = await page.getByRole('region', { name: 'Company inventory', exact: true }).boundingBox();
+  expect(strip!.y + strip!.height).toBeLessThanOrEqual(box!.y + 1);
+  expect(box!.height + strip!.height).toBeGreaterThan(600);
+  expect(box!.height).toBeGreaterThan(500);
   await page.getByRole('button', { name: 'Fit network' }).click();
   await expect(picker(page)).toHaveCount(0);
   await expect(page).toHaveURL(/\/network\/map$/);
@@ -2769,7 +2776,7 @@ test('opens the company map at the workspace root and loads both lists without a
 });
 
 test('renders an empty company map after direct sign-in and preserves explicit destinations', async ({ page }) => {
-  await page.route('**' + sharedMapApi + '/**', route => route.fulfill({ json: { items: [], nextAfterId: null } }));
+  await page.route('**' + sharedMapApi + '/**', route => route.fulfill({ json: route.request().url().endsWith('/inventory') ? emptyMapInventory : { items: [], nextAfterId: null } }));
   await signIn(page, '/login');
   await expect(page).toHaveURL(/\/network\/map$/);
   await expect(page.getByRole('status')).toContainText('No routes or facilities to show in this region.');
@@ -2788,6 +2795,99 @@ test('renders an empty company map after direct sign-in and preserves explicit d
   await expect(page.getByRole('button', { name: 'Fit network' })).toBeDisabled();
   await signIn(page, '/overview');
   await expect(page).toHaveURL(/\/overview$/);
+});
+
+test('R05.02 authoritative inventory validates counts, survives non-auth failures and clears denied reads', async ({ page }) => {
+  const totals = { asOfDate: '2026-12-06', pipelineSystems: 12, pipelines: 34, stations: 5, pumpingStations: 2, compressionStations: 3 };
+  const invalidRows = [
+    { ...totals, pumpingStations: undefined }, { ...totals, compressionStations: null },
+    { ...totals, asOfDate: '2026-02-30' }, { ...totals, pipelines: -1 },
+    { ...totals, stations: 5.5 }, { ...totals, pumpingStations: '2' },
+    { ...totals, pipelineSystems: Number.MAX_SAFE_INTEGER + 1 },
+    { ...totals, stations: 4 }, { ...totals, pumpingStations: Number.MAX_SAFE_INTEGER, compressionStations: 1 },
+  ];
+  for (const row of invalidRows) {
+    expect(() => decodeMapInventory(row)).toThrow();
+    expect(() => decodeInventory({ ...row, scopeId: alpha, inletTerminals: 0, outletTerminals: 1 }, alpha)).toThrow();
+    expect(() => decodeWorkspaceInventory(responsePage([{ ...row, contextId: alpha, label: 'Alpha', inletTerminals: 0, outletTerminals: 1 }]))).toThrow();
+  }
+  expect(decodeMapInventory(emptyMapInventory)).toEqual(emptyMapInventory);
+  const fixture = await classifiedMapFixture(page);
+  let mode: 'ready' | 'unavailable' | 'invalid' | 'denied' = 'ready';
+  let requests = 0;
+  let delayNext = false;
+  let releaseOld = () => {};
+  const oldGate = new Promise<void>(resolve => { releaseOld = resolve; });
+  let oldStarted = () => {};
+  const oldPending = new Promise<void>(resolve => { oldStarted = resolve; });
+  await page.route('**' + sharedMapApi + '/inventory', async route => {
+    requests++;
+    expect(route.request().method()).toBe('GET');
+    expect(new URL(route.request().url()).search).toBe('');
+    expect(route.request().headers().authorization).toBe('Bearer fixture-workspace-token');
+    if (delayNext) {
+      delayNext = false;
+      oldStarted();
+      await oldGate;
+      return route.fulfill({ json: { ...totals, pipelineSystems: 999 } }).catch(() => {});
+    }
+    return route.fulfill(mode === 'ready' ? { json: totals } : mode === 'invalid' ? { json: invalidRows[7] }
+      : { status: mode === 'denied' ? 403 : 503 });
+  });
+  await signIn(page, '/login');
+  const map = sharedMapRegion(page);
+  const strip = page.locator('.company-map-inventory');
+  const numbers = strip.locator('dd');
+  await expect(numbers).toHaveText(['12', '34', '5', '2', '3']);
+  await expect(strip.locator('time')).toHaveAttribute('datetime', totals.asOfDate);
+  await expect(map.locator('.gis-route-label')).toHaveCount(6);
+  const filters = await ensureMapPanel(page, 'Filters');
+  await page.getByRole('checkbox', { name: 'Natural gas (GN)', exact: true }).uncheck();
+  await filters.press('Escape');
+  await page.getByRole('button', { name: 'Zoom out', exact: true }).click();
+  await expect(numbers).toHaveText(['12', '34', '5', '2', '3']);
+  expect(requests).toBe(1);
+  const basemap = await ensureMapPanel(page, 'Basemap');
+  await page.getByRole('button', { name: 'Standard', exact: true }).click();
+  await basemap.press('Escape');
+  expect(requests).toBe(1);
+  mode = 'unavailable';
+  fixture.setPartial(true);
+  await openPath(page, '/overview');
+  await expect(strip).toHaveCount(0);
+  await openPath(page, '/network/map');
+  await expect(strip).toContainText('Company inventory is unavailable.');
+  await expect(numbers).toHaveCount(0);
+  await expect(map.locator('.gis-route-label')).not.toHaveCount(0);
+  mode = 'invalid';
+  await retryCompanyMap(page);
+  await expect(strip).toContainText('Company inventory is unavailable.');
+  await expect(numbers).toHaveCount(0);
+  mode = 'ready';
+  await retryCompanyMap(page);
+  await expect(numbers).toHaveText(['12', '34', '5', '2', '3']);
+  delayNext = true;
+  try {
+    await page.getByRole('combobox', { name: 'Language', exact: true }).selectOption('fr');
+    await oldPending;
+    await expect(numbers).toHaveCount(0);
+    await page.getByRole('combobox', { name: 'Langue', exact: true }).selectOption('ar');
+    await expect(strip).toContainText('محطات الضخ');
+    releaseOld();
+    await expect(numbers).toHaveText(await page.evaluate(() => [12, 34, 5, 2, 3].map(n => new Intl.NumberFormat('ar').format(n))));
+  } finally { releaseOld(); }
+  await expect(strip).not.toContainText('٩٩٩');
+  await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
+  await page.getByRole('combobox', { name: 'اللغة' }).selectOption('fr');
+  await expect(strip).toContainText('Stations de pompage');
+  await expect(numbers).toHaveText(['12', '34', '5', '2', '3']);
+  await page.getByRole('combobox', { name: 'Langue' }).selectOption('en');
+  await expect(numbers).toHaveText(['12', '34', '5', '2', '3']);
+  mode = 'denied';
+  await retryCompanyMap(page);
+  await expect(numbers).toHaveCount(0);
+  await expect(page.getByRole('status')).toContainText('Company map data is unavailable.');
+  await expect(map.locator('.gis-route-label, .gis-facility')).toHaveCount(0);
 });
 
 test('reports missing geography when the company has records but nothing drawable', async ({ page }) => {
@@ -4412,6 +4512,11 @@ test('P1-04D isolates geographic paging failures, discards superseded locales an
     const continuation = new Promise<void>(resolve => { resume = resolve; });
     const isNextPage = (url: URL) => url.pathname.endsWith('/map/places') && url.searchParams.has('afterId');
     const isFacilityNext = (url: URL) => url.pathname.endsWith('/map/facilities') && url.searchParams.has('afterId');
+    const isInventory = (url: URL) => url.pathname.endsWith('/map/inventory');
+    await page.route('**' + sharedMapApi + '/inventory', async route => {
+      await continuation;
+      return route.fulfill({ json: { ...emptyMapInventory, pipelineSystems: 999 } }).catch(() => {});
+    });
     await page.route('**' + sharedMapApi + '/facilities?*', async route => {
       const next = isFacilityNext(new URL(route.request().url()));
       if (next) await continuation;
@@ -4428,14 +4533,17 @@ test('P1-04D isolates geographic paging failures, discards superseded locales an
     try {
       const requested = page.waitForRequest(req => isNextPage(new URL(req.url())));
       const facilityRequested = page.waitForRequest(req => isFacilityNext(new URL(req.url())));
+      const inventoryRequested = page.waitForRequest(req => isInventory(new URL(req.url())));
       await retry();
-      await Promise.all([requested, facilityRequested]);
+      await Promise.all([requested, facilityRequested, inventoryRequested]);
       const cancelled = page.waitForEvent('requestfailed', req => isNextPage(new URL(req.url())));
       const facilityCancelled = page.waitForEvent('requestfailed', req => isFacilityNext(new URL(req.url())));
+      const inventoryCancelled = page.waitForEvent('requestfailed', req => isInventory(new URL(req.url())));
       await page.getByRole('button', { name: 'Account', exact: true }).click();
       await page.getByRole('menuitem', { name: 'Sign out', exact: true }).click();
-      await Promise.all([cancelled, facilityCancelled]);
+      await Promise.all([cancelled, facilityCancelled, inventoryCancelled]);
       await expect(map).toHaveCount(0);
+      await expect(page.locator('.company-map-inventory')).toHaveCount(0);
     } finally { resume(); }
   } finally { facilityRelease(); release(); }
 });

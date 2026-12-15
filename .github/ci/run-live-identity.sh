@@ -359,6 +359,31 @@ for (const [schema, fields] of [['SharedMapFacility',['facilityTypeLabel','facil
   const definition = docs.components.schemas[schema];
   if (!fields.every(field => definition?.required?.includes(field))) throw new Error('Missing required fields in ' + schema);
 }
+const responseSchema = path => {
+  const operation = docs.paths[path]?.get;
+  const schema = operation?.responses?.['200']?.content?.['application/json']?.schema
+    ?? operation?.responses?.['200']?.content?.['*/*']?.schema;
+  if (!schema?.$ref?.startsWith('#/components/schemas/')) throw new Error('Missing inventory schema reference: ' + path);
+  return { operation, schema: docs.components.schemas[schema.$ref.split('/').at(-1)] };
+};
+const countKeys = ['pipelineSystems','pipelines','stations','pumpingStations','compressionStations'];
+function checkInventory(schema, keys) {
+  if (!schema?.required?.includes('asOfDate') || schema.properties.asOfDate?.format !== 'date' ||
+      !keys.every(key => schema.required.includes(key) && schema.properties[key]?.type === 'integer' &&
+        schema.properties[key]?.format === 'int64' && schema.properties[key]?.minimum === 0)) {
+    throw new Error('Invalid runtime inventory schema');
+  }
+}
+const mapInventory = responseSchema('/v1/network/map/inventory');
+if (mapInventory.operation.parameters?.some(parameter => parameter.in === 'query')) throw new Error('Unexpected inventory selector');
+checkInventory(mapInventory.schema, countKeys);
+if (Object.keys(mapInventory.schema.properties).length !== 6) throw new Error('Unexpected map inventory fields');
+const scopedKeys = [...countKeys,'inletTerminals','outletTerminals'];
+checkInventory(responseSchema('/v1/overview/inventory').schema, scopedKeys);
+const workspaceInventory = responseSchema('/v1/workspace/overview/inventory').schema;
+const blockRef = workspaceInventory?.properties?.items?.items?.$ref;
+if (!blockRef?.startsWith('#/components/schemas/')) throw new Error('Missing workspace inventory block reference');
+checkInventory(docs.components.schemas[blockRef.split('/').at(-1)], scopedKeys);
 console.log('Synthetic HTTP map configuration and runtime OpenAPI verified.');
 NODE
 unset p104d_curator_password

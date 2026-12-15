@@ -45,12 +45,26 @@ function revision(value: unknown) {
   return { revisionId: text(row.revisionId, decimalId), revisionNumber, publishedAt };
 }
 
+function inventoryCounts(row: RecordValue) {
+  const pumpingStations = integer(row.pumpingStations);
+  const compressionStations = integer(row.compressionStations);
+  const stations = integer(row.stations);
+  if (!Number.isSafeInteger(pumpingStations + compressionStations) ||
+      stations !== pumpingStations + compressionStations) invalid();
+  return { pipelineSystems: integer(row.pipelineSystems), pipelines: integer(row.pipelines),
+    stations, pumpingStations, compressionStations };
+}
+
+export function decodeMapInventory(value: unknown) {
+  const row = object(value);
+  return { asOfDate: workspaceDate(row.asOfDate), ...inventoryCounts(row) };
+}
+
 export function decodeInventory(value: unknown, scopeId: string) {
-  const { item, asOfDate } = scoped(value, scopeId);
+  const { item } = scoped(value, scopeId);
   return {
-    asOfDate, pipelineSystems: integer(item.pipelineSystems), pipelines: integer(item.pipelines),
-    stations: integer(item.stations), inletTerminals: integer(item.inletTerminals),
-    outletTerminals: integer(item.outletTerminals),
+    asOfDate: workspaceDate(item.asOfDate), ...inventoryCounts(item),
+    inletTerminals: integer(item.inletTerminals), outletTerminals: integer(item.outletTerminals),
   };
 }
 
@@ -479,8 +493,7 @@ export function decodeWorkspaceContexts(value: unknown, afterId: string | null =
 export function decodeWorkspaceInventory(value: unknown, afterId: string | null = null) {
   return workspacePage(value, afterId, row => ({
     ...workspaceContext(row), asOfDate: workspaceDate(row.asOfDate),
-    pipelineSystems: integer(row.pipelineSystems), pipelines: integer(row.pipelines),
-    stations: integer(row.stations), inletTerminals: integer(row.inletTerminals),
+    ...inventoryCounts(row), inletTerminals: integer(row.inletTerminals),
     outletTerminals: integer(row.outletTerminals),
   }));
 }

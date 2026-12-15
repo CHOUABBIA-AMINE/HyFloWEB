@@ -12,6 +12,7 @@ import { useCompanyMap } from './useCompanyMap';
 
 export const companyMapPath = '/network/map';
 const emptyExclusions: ReadonlySet<string> = new Set();
+const inventoryKeys = ['pipelineSystems', 'pipelines', 'stations', 'pumpingStations', 'compressionStations'] as const;
 
 export function ApiCompanyMap({ profile }: { profile: AccountProfile }) {
   const { readWorkspace, t, language, readMapPresentation, saveMapPresentation, clearMapPresentation } = useOutletContext<WorkspaceContext>();
@@ -109,7 +110,7 @@ export function ApiCompanyMap({ profile }: { profile: AccountProfile }) {
   }
   const hasFeatures = !!(data && (data.features.length || data.facilities.length));
   const hasVisible = !!(route.features.length || facilities.length);
-  const status = !data ? t('sharedMapLoading')
+  const mapStatus = !data ? t('sharedMapLoading')
     : data.unavailable ? t('sharedMapUnavailable')
     : [
       data.placeStatus === 'unavailable' ? t('mapPlacesUnavailable') : data.placeStatus === 'partial' ? t('mapPlacesPartial') : data.placeStatus === 'limited' ? t('mapPlacesLimited') : '',
@@ -119,8 +120,11 @@ export function ApiCompanyMap({ profile }: { profile: AccountProfile }) {
       !hasFeatures && !data.missing && !data.partial && !data.limited ? t('sharedMapEmpty') : '',
       hasFeatures && !hasVisible ? t('mapFilteredEmpty') : '',
     ].filter(Boolean).join(' ');
+  const status = [mapStatus, data && !data.inventory && !data.denied ? t('mapInventoryUnavailable') : ''].filter(Boolean).join(' ');
+  const inventory = data?.inventory;
+  const number = new Intl.NumberFormat(language);
   const admissionMessage = authorized && admission.status ? t(admission.status) : undefined;
-  const canRetry = !!data && (data.unavailable || data.partial || data.placeStatus !== 'ready');
+  const canRetry = !!data && (data.unavailable || !data.inventory || data.partial || data.placeStatus !== 'ready');
   // A locale change closes the transient panel without resetting its parent-owned filters.
   return (
     <section className="company-map-landing" aria-label={t('sharedMapTitle')} onKeyDown={event => {
@@ -132,6 +136,14 @@ export function ApiCompanyMap({ profile }: { profile: AccountProfile }) {
       trigger?.focus();
     }}>
       <h1 className="sr-only">{t('sharedMapTitle')}</h1>
+      <section className="company-map-inventory" aria-label={t('mapInventoryTitle')}>
+        {inventory ? <>
+          <p>{t('reportingDay')} · <time dateTime={inventory.asOfDate}>{new Intl.DateTimeFormat(language, {
+            dateStyle: 'medium', timeZone: 'UTC',
+          }).format(new Date(inventory.asOfDate))}</time></p>
+          <dl>{inventoryKeys.map(key => <div key={key}><dt>{t(key)}</dt><dd>{number.format(inventory[key])}</dd></div>)}</dl>
+        </> : <p>{t(data ? 'mapInventoryUnavailable' : 'mapInventoryLoading')}</p>}
+      </section>
       <NetworkGisMap route={route} facilities={facilities} landing t={t}
         places={data?.places} geographic={geographic}
         restoreCamera={authorized ? restore?.camera : undefined}

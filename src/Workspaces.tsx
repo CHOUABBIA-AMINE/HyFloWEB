@@ -111,7 +111,7 @@ function ActivityItems({ t }: { t: Translate }) {
 }
 
 export function InventoryRow({ counts, language, t, asOfDate, heading }: {
-  counts: { pipelineSystems: number; pipelines: number; stations: number; inletTerminals: number; outletTerminals: number };
+  counts: { pipelineSystems: number; pipelines: number; stations: number; inletTerminals: number; outletTerminals: number; pumpingStations?: number; compressionStations?: number };
   language: WorkspaceContext['language'];
   t: Translate;
   asOfDate?: string;
@@ -119,10 +119,15 @@ export function InventoryRow({ counts, language, t, asOfDate, heading }: {
 }) {
   const id = useId();
   const number = new Intl.NumberFormat(language);
+  const split = counts.pumpingStations !== undefined && counts.compressionStations !== undefined;
   const inventory = [
-    { label: 'pipelineSystems', icon: AccountTree },
-    { label: 'pipelines', icon: Waves },
-    { label: 'stations', icon: Business },
+    { label: 'pipelineSystems', icon: AccountTree, value: counts.pipelineSystems },
+    { label: 'pipelines', icon: Waves, value: counts.pipelines },
+    { label: 'stations', icon: Business, value: counts.stations },
+    ...(counts.pumpingStations !== undefined && counts.compressionStations !== undefined ? [
+      { label: 'pumpingStations' as const, icon: Business, value: counts.pumpingStations },
+      { label: 'compressionStations' as const, icon: Business, value: counts.compressionStations },
+    ] : []),
   ] as const;
   return (
     <section aria-labelledby={id}>
@@ -130,11 +135,11 @@ export function InventoryRow({ counts, language, t, asOfDate, heading }: {
       {asOfDate && <p className="network-reference">{t('reportingDay')} · <time dateTime={asOfDate}>{new Intl.DateTimeFormat(language, {
         dateStyle: 'medium', timeZone: 'UTC',
       }).format(new Date(asOfDate))}</time></p>}
-      <div className="inventory-grid">
-        {inventory.map(({ label, icon: Icon }) => (
+      <div className={split ? 'inventory-grid inventory-grid-split' : 'inventory-grid'}>
+        {inventory.map(({ label, icon: Icon, value }) => (
           <div className="panel summary-card" key={label}>
             <span className="summary-label"><Icon fontSize="small" aria-hidden />{t(label)}</span>
-            <strong>{number.format(counts[label])}</strong>
+            <strong>{number.format(value)}</strong>
           </div>
         ))}
         <div className="panel summary-card">

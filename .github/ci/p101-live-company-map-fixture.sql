@@ -1,6 +1,8 @@
 -- Run after R07 checks in the disposable browser CI database.
 START TRANSACTION;
 SET @alpha = (SELECT F_00 FROM T_30_01_06 WHERE F_01 = 'R07_ALPHA');
+-- R05.02: keep the unlocated PS company-owned but remove its sole system link.
+DELETE FROM T_30_01_13 WHERE F_01 = (SELECT F_00 FROM T_30_02_04 WHERE F_01 = 'R0502_PS') AND F_02 = @alpha;
 -- Reuse the station's owner, location, type and status for a system-only facility.
 INSERT INTO T_30_02_04 (F_01, F_02, F_08, F_09, F_12, F_13, A_01)
     SELECT 'P101_SYSTEM_ONLY', 'P101 system-only facility', F_08, F_09, F_12, F_13, 0
@@ -65,7 +67,7 @@ INSERT INTO T_30_01_03 (F_01, F_04, F_05) VALUES
 UPDATE T_30_01_07 SET F_23 = (SELECT F_00 FROM T_30_01_03 WHERE F_01 = 'IN_SERVICE') WHERE F_01 = 'R07_PIPE';
 UPDATE T_30_01_07 SET F_23 = (SELECT F_00 FROM T_30_01_03 WHERE F_01 = 'MAINTENANCE') WHERE F_01 = 'R07_BRANCH';
 -- Standalone records intentionally have no topology links or location. Together with
--- the six existing eligible facilities this yields 50 + 1 real HTTP records.
+-- the seven existing eligible facilities this yields 50 + 2 real HTTP records.
 INSERT INTO T_30_02_04 (F_01, F_02, F_09, F_12, F_13, A_01)
     SELECT codes.code, codes.code, f.F_09, f.F_12, f.F_13, 0
     FROM T_30_02_04 f CROSS JOIN (
