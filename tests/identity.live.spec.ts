@@ -1355,6 +1355,8 @@ test('pinned API supports the authorized Organization and position management jo
       descriptionEn: 'Synthetic position description', descriptionFr: 'Description synthétique', descriptionAr: 'وصف تجريبي' });
     await expect(positions.getByRole('heading', { name: 'Live position' })).toBeVisible();
     await button(positions, 'Amend').click();
+    await expect(positions.getByLabel('Code', { exact: true })).toHaveValue('P106_LIVE');
+    await expect(positions.getByLabel('Code', { exact: true })).toHaveJSProperty('readOnly', true);
     await positions.getByLabel('English title').fill('Amended position');
     await positions.getByLabel('English description').fill('Amended synthetic description');
     const amendedPosition = await (await submit(positions, 'Amend', '/platform/positions/' + createdPosition.id, 200, 'PUT')).json();
@@ -1384,6 +1386,8 @@ test('pinned API supports the authorized Organization and position management jo
     await detail.getByRole('button', { name: 'Amend', exact: true }).click();
     await expect(detail.getByRole('form', { name: 'Amend', exact: true })).toBeVisible();
     await expect(detail.getByRole('heading', { name: 'General information', exact: true })).toHaveCount(0);
+    await expect(org.getByLabel('Code', { exact: true })).toHaveValue('P106_LIVE_UNIT');
+    await expect(org.getByLabel('Code', { exact: true })).toHaveJSProperty('readOnly', true);
     await org.getByLabel('English name').fill('Amended live unit');
     await choose(org, 'Unit type', 'Field team');
     const amendedUnit = await (await submit(org, 'Amend', '/organization/units/' + createdUnit.id, 200, 'PUT')).json();
@@ -1408,9 +1412,37 @@ test('pinned API supports the authorized Organization and position management jo
     await org.getByLabel('Birthplace (Arabic)').fill('مدينة');
     await org.getByLabel('Address (Latin)').fill('Sample address');
     await org.getByLabel('Address (Arabic)').fill('عنوان');
-    await choose(org, 'Birth locality', 'Sample town');
-    await choose(org, 'Residence locality', 'Sample town');
-    await choose(org, 'Country of nationality', 'Second country');
+    const form = org.getByRole('form', { name: 'Create', exact: true });
+    await expect(form.locator('fieldset.org-fields > .management-fields-row')).toHaveCount(4);
+    const birth = form.getByRole('group', { name: 'Birth locality', exact: true });
+    const residence = form.getByRole('group', { name: 'Residence locality', exact: true });
+    await expect(birth.getByLabel('District', { exact: true })).toBeDisabled();
+    await birth.getByLabel('State', { exact: true }).selectOption({ label: 'Sample state — Sample country' });
+    await expect(birth.getByLabel('State', { exact: true }).locator('option').filter({ hasText: 'Inactive state' })).toHaveCount(0);
+    await birth.getByLabel('District', { exact: true }).selectOption({ label: 'Sample district' });
+    const birthLocality = birth.locator('select[name=birthLocalityId]');
+    await birthLocality.selectOption({ label: 'W6 locality 102' });
+    const birthId = Number(await birthLocality.inputValue());
+    expect(birthId).toBeGreaterThan(0);
+    await expect(birthLocality.locator('option').filter({ hasText: 'Second town' })).toHaveCount(0);
+    await residence.getByLabel('State', { exact: true }).selectOption({ label: 'Sample state — Second country' });
+    await residence.getByLabel('District', { exact: true }).selectOption({ label: 'Second district' });
+    const residenceLocality = residence.locator('select[name=addressLocalityId]');
+    await residenceLocality.selectOption({ label: 'Second town' });
+    const residenceId = Number(await residenceLocality.inputValue());
+    expect(residenceId).not.toBe(birthId);
+    await expect(birthLocality).toHaveValue(String(birthId));
+    const nationality = form.getByRole('combobox', { name: 'Nationality', exact: true });
+    const searchResponse = org.waitForResponse(response => {
+      const url = new URL(response.url());
+      return url.pathname.endsWith('/organization/lookups/countries') && url.searchParams.get('search') === 'Sample';
+    });
+    await nationality.fill('Sample');
+    expect((await searchResponse).status()).toBe(200);
+    await form.getByRole('listbox', { name: 'Nationality', exact: true }).getByRole('option', { name: 'Sample country', exact: true }).click();
+    const nationalityId = Number(await form.locator('input[name=nationalityCountryId]').inputValue());
+    expect(nationalityId).toBeGreaterThan(0);
+    await expect(form.getByRole('region', { name: 'Personal details' }).getByRole('button', { name: 'Next page' })).toHaveCount(0);
     const createdEmployee = await (await submit(org, 'Create', '/organization/employees', 201)).json();
     expect(createdEmployee).toMatchObject({ firstNameAr: 'موظف', lastNameAr: 'تجريبي', firstNameLt: 'Browser',
       lastNameLt: 'Fixture', email: 'p106-browser@example.invalid', phone: '0555000000' });
@@ -1419,9 +1451,18 @@ test('pinned API supports the authorized Organization and position management jo
     await expect(org.getByRole('table', { name: 'Assignment history' }).getByRole('cell', { name: 'Amended position', exact: true })).toBeVisible();
 
     const employeePath = '/organization/employees/' + createdEmployee.id;
-    await expect(org.getByText('Second country', { exact: true })).toBeVisible();
+    await expect(org.getByText('Sample country', { exact: true })).toBeVisible();
+    await expect(org.getByText('W6 locality 102', { exact: true })).toBeVisible();
+    await expect(org.getByText('Second town', { exact: true })).toBeVisible();
     await button(org, 'Amend').click();
     await expect(org.getByLabel('Birth date')).toHaveValue('1990-03-15');
+    const amend = org.getByRole('form', { name: 'Amend', exact: true });
+    await expect(amend.getByLabel('Employee number')).toHaveJSProperty('readOnly', true);
+    await expect(amend.getByRole('region', { name: 'Current placement' })).toContainText('Amended position');
+    await expect(amend.getByRole('group', { name: 'Birth locality' }).getByLabel('State', { exact: true })).not.toHaveValue('');
+    await expect(amend.locator('select[name=birthLocalityId]')).toHaveValue(String(birthId));
+    await expect(amend.locator('select[name=addressLocalityId]')).toHaveValue(String(residenceId));
+    await expect(amend.getByRole('combobox', { name: 'Nationality', exact: true })).toHaveValue('Sample country');
     await org.getByLabel('Phone', { exact: true }).fill('0555000001');
     const legacy = await submit(org, 'Amend', employeePath, 200, 'PUT');
     expect(legacy.request().postDataJSON()).not.toHaveProperty('personalDetails');
@@ -1432,17 +1473,33 @@ test('pinned API supports the authorized Organization and position management jo
     const cleared = await submit(org, 'Amend', employeePath, 200, 'PUT');
     expect(cleared.request().postDataJSON().personalDetails).toEqual({
       birthDate: '1990-03-15', birthPlaceLt: 'Private birthplace', birthPlaceAr: 'مدينة',
-      addressLt: null, addressAr: 'عنوان', birthLocalityId: expect.any(Number),
-      addressLocalityId: expect.any(Number), nationalityCountryId: expect.any(Number),
+      addressLt: null, addressAr: 'عنوان', birthLocalityId: birthId,
+      addressLocalityId: residenceId, nationalityCountryId: nationalityId,
     });
     await expect(org.getByText('Private birthplace', { exact: true })).toBeVisible();
     await expect(org.getByText('Sample address', { exact: true })).toHaveCount(0);
+    await button(org, 'Amend').click();
+    const clearForm = org.getByRole('form', { name: 'Amend', exact: true });
+    const clearResidence = clearForm.getByRole('group', { name: 'Residence locality', exact: true });
+    await clearResidence.getByLabel('State', { exact: true }).selectOption({ label: 'Sample state — Sample country' });
+    await expect(clearForm.getByRole('button', { name: 'Submit' })).toBeDisabled();
+    await clearResidence.getByRole('button', { name: 'Clear selection' }).click();
+    await clearForm.getByLabel(/Confirm removal/).check();
+    const clearedGeography = await submit(org, 'Amend', employeePath, 200, 'PUT');
+    expect(clearedGeography.request().postDataJSON().personalDetails).toEqual({
+      birthDate: '1990-03-15', birthPlaceLt: 'Private birthplace', birthPlaceAr: 'مدينة',
+      addressLt: null, addressAr: 'عنوان', birthLocalityId: birthId,
+      addressLocalityId: null, nationalityCountryId: nationalityId,
+    });
+    await expect(org.getByText('Second town', { exact: true })).toHaveCount(0);
+    await expect(org.getByText('W6 locality 102', { exact: true })).toBeVisible();
+    await expect(org.getByText('Sample country', { exact: true })).toBeVisible();
 
     await button(positions, 'Deactivate position').click();
     await positions.getByRole('form', { name: 'Deactivate position' }).getByRole('checkbox').check();
     await submit(positions, 'Deactivate position', '/platform/positions/' + createdPosition.id + '/deactivate', 409);
     await expect(positions.getByRole('alert').filter({ hasText: 'conflicts with current records' })).toBeVisible();
-    await button(positions, 'P106_VACANT — Vacant position').click();
+    await button(positions, 'Vacant position').click();
     await expect(positions.getByRole('heading', { name: 'Vacant position', exact: true })).toBeVisible();
     const vacantId = Number(await positions.locator('[data-record-id][aria-pressed=true]').getAttribute('data-record-id'));
     expect(Number.isSafeInteger(vacantId) && vacantId > 0).toBe(true);
@@ -1486,7 +1543,7 @@ test('pinned API supports the authorized Organization and position management jo
     expect(new URL(before.url()).searchParams.get('companyId')).toBe(company);
     expect((await before.json()).companyId).toBe(Number(company));
     const foreignCompany = String(Number(company) + 10000);
-    for (const endpoint of ['/me/permissions', '/organization/employees']) {
+    for (const endpoint of ['/me/permissions', '/organization/employees', '/organization/lookups/states', '/organization/lookups/countries']) {
       const denial = await org.request.get('/hyflo/api/v1' + endpoint + '?companyId=' + foreignCompany, {
         headers: { Authorization: bearer! },
       });
@@ -1505,6 +1562,8 @@ test('pinned API supports the authorized Organization and position management jo
       headers: { Authorization: bearer! },
     });
     expect(protectedRead.status()).toBe(403);
+    const revokedGeography = await org.request.get('/hyflo/api/v1/organization/lookups/localities?companyId=' + company + '&selectedId=' + birthId, { headers: { Authorization: bearer! } });
+    expect(revokedGeography.status()).toBe(403);
     const privateRead = await org.request.get('/hyflo/api/v1' + employeePath + '/personal-details?companyId=' + company, {
       headers: { Authorization: bearer! },
     });

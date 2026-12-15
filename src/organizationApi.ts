@@ -87,6 +87,37 @@ export const position = fields({
 
 export const lookup = fields({ id: positiveId, code: text, label: text, active: nullable(flag) });
 
+export type GeographyCatalog = 'countries' | 'states' | 'districts' | 'localities';
+export type GeographyQuery = { stateId?: number; districtId?: number; selectedId?: number };
+export type GeographyChoice = ReturnType<typeof lookup> & {
+  countryId?: number; countryLabel?: string; stateId?: number; stateLabel?: string;
+  districtId?: number; districtLabel?: string;
+};
+
+export function geographyChoice(value: unknown, catalog: GeographyCatalog, query: GeographyQuery): GeographyChoice {
+  const row = record(value);
+  const choice: GeographyChoice = lookup(row);
+  if (choice.active !== true || (query.selectedId !== undefined && choice.id !== query.selectedId)) return invalid();
+  const ancestor = (id: 'countryId' | 'stateId' | 'districtId', label: 'countryLabel' | 'stateLabel' | 'districtLabel', required: boolean) => {
+    if (required) {
+      choice[id] = positiveId(row[id]);
+      choice[label] = text(row[label]);
+    } else if (row[id] != null || row[label] != null) return invalid();
+  };
+  ancestor('countryId', 'countryLabel', catalog !== 'countries');
+  ancestor('stateId', 'stateLabel', catalog === 'districts' || catalog === 'localities');
+  ancestor('districtId', 'districtLabel', catalog === 'localities');
+  if ((query.stateId !== undefined && query.stateId !== choice.stateId) ||
+      (query.districtId !== undefined && query.districtId !== choice.districtId)) return invalid();
+  return choice;
+}
+
+export function selectedGeography(value: unknown, catalog: GeographyCatalog, id: number): GeographyChoice | undefined {
+  const result = page(value, raw => geographyChoice(raw, catalog, { selectedId: id }), 0);
+  if (result.items.length > 1 || result.nextAfterId !== null) return invalid();
+  return result.items[0];
+}
+
 export function assignment(value: unknown, employeeId: number) {
   const row = decodeAssignment(value);
   return row.employeeId === employeeId ? row : invalid();

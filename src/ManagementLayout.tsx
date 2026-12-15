@@ -108,24 +108,25 @@ type PickerChoice = { id: number; label: string };
 
 // Presentation only: options, eligibility and paging are supplied by the authorized owner.
 export function ManagementAutocomplete<T extends PickerChoice>({ label, name, value, selectedId, options, loading,
-  chooseLabel, invalidLabel, emptyLabel, onText, onChoose, children }: {
+  chooseLabel, invalidLabel, emptyLabel, onText, onChoose, children, required = true, disabled = false }: {
   label: string; name: string; value: string; selectedId?: number; options: readonly T[]; loading: boolean;
   chooseLabel: string; invalidLabel: string; emptyLabel: string;
-  onText: (value: string) => void; onChoose: (value: T) => void; children?: ReactNode;
+  onText: (value: string) => void; onChoose: (value: T) => void; children?: ReactNode; required?: boolean; disabled?: boolean;
 }) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
-  const current = open ? options[active] : undefined;
+  const current = open && !disabled ? options[active] : undefined;
   const activeOption = useRef<HTMLLIElement>(null);
   useLayoutEffect(() => {
     if (current) activeOption.current?.scrollIntoView({ block: 'nearest' });
   }, [current?.id]);
   useLayoutEffect(() => {
-    input.current?.setCustomValidity(selectedId === undefined && value.trim() ? invalidLabel : '');
-  }, [selectedId, value, invalidLabel]);
+    input.current?.setCustomValidity(!disabled && selectedId === undefined && value.trim() ? invalidLabel : '');
+  }, [selectedId, value, invalidLabel, disabled]);
   const select = (row: T) => {
+    if (disabled) return;
     onChoose(row);
     setOpen(false);
     setActive(-1);
@@ -134,9 +135,9 @@ export function ManagementAutocomplete<T extends PickerChoice>({ label, name, va
     if (!event.currentTarget.contains(event.relatedTarget)) { setOpen(false); setActive(-1); }
   }}>
     <label htmlFor={id}>{label}</label>
-    <input ref={input} id={id} role="combobox" aria-autocomplete="list" aria-expanded={open}
-      aria-controls={open ? id + '-options' : undefined} aria-activedescendant={current ? id + '-' + current.id : undefined}
-      autoComplete="off" required maxLength={120} placeholder={chooseLabel} value={value}
+    <input ref={input} id={id} role="combobox" aria-autocomplete="list" aria-expanded={open && !disabled}
+      aria-controls={open && !disabled ? id + '-options' : undefined} aria-activedescendant={current ? id + '-' + current.id : undefined}
+      autoComplete="off" required={required} disabled={disabled} maxLength={120} placeholder={chooseLabel} value={value}
       onFocus={() => setOpen(true)} onClick={() => setOpen(true)} onChange={event => {
         onText(event.target.value); setOpen(true); setActive(-1);
       }} onKeyDown={event => {
@@ -150,7 +151,7 @@ export function ManagementAutocomplete<T extends PickerChoice>({ label, name, va
         }
       }} />
     <input type="hidden" name={name} value={selectedId ?? ''} />
-    {open && <div className="management-autocomplete-results">
+    {open && !disabled && <div className="management-autocomplete-results">
       <ul id={id + '-options'} role="listbox" aria-label={label} aria-busy={loading}>
         {options.map((row, index) => <li key={row.id} id={id + '-' + row.id} role="option"
           ref={index === active ? activeOption : undefined}

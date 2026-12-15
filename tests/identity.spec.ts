@@ -342,6 +342,20 @@ test('organization management uses admitted company records and named commands @
   let parentPending = false, parentSettled = false;
   let releaseParent!: () => void;
   const delayedParent = new Promise<void>(resolve => { releaseParent = resolve; });
+  let geoPending = false, geoSettled = false;
+  let releaseGeo!: () => void;
+  const delayedGeo = new Promise<void>(resolve => { releaseGeo = resolve; });
+  let countryPending = false, countrySettled = false;
+  let releaseCountry!: () => void;
+  const delayedCountry = new Promise<void>(resolve => { releaseCountry = resolve; });
+  const geoRequests: string[] = [];
+  const country = (id: number, label: string) => ({ id, code: 'CTR' + id, label, active: true });
+  const state = (id: number, countryId: number, countryLabel: string) => ({ id, code: 'STATE' + id, label: 'Same state', active: true, countryId, countryLabel });
+  const district = (id: number, stateId: number, countryId: number, countryLabel: string) =>
+    ({ id, code: 'DIST' + id, label: 'District ' + id, active: true, stateId, stateLabel: 'Same state', countryId, countryLabel });
+  const locality = (id: number, districtId = 31) => ({ id, code: 'CITY' + id, label: 'Sample city ' + id, active: true,
+    districtId, districtLabel: 'District ' + districtId, stateId: districtId === 33 ? 22 : 21, stateLabel: 'Same state',
+    countryId: districtId === 33 ? 16 : 13, countryLabel: districtId === 33 ? 'Second country' : 'Sample country' });
   await page.route(/\/hyflo\/api\/v1\/(?:me\/permissions|organization\/|platform\/positions)/, async route => {
     const request = route.request();
     const url = new URL(request.url());
@@ -431,9 +445,53 @@ test('organization management uses admitted company records and named commands @
     if (path === '/platform/positions/3') return route.fulfill({ json: position });
     if (path.endsWith('/positions')) return route.fulfill({ json: orgPage([position]) });
     watchedLookupLocale = request.headers()['accept-language'];
+    const catalog = path.split('/').at(-1)!;
+    if (['countries', 'states', 'districts', 'localities'].includes(catalog)) {
+      geoRequests.push(url.search);
+      const selected = url.searchParams.get('selectedId');
+      const stateId = Number(url.searchParams.get('stateId'));
+      const districtId = Number(url.searchParams.get('districtId'));
+      const after = Number(url.searchParams.get('afterId'));
+      const term = url.searchParams.get('search') ?? '';
+      if (selected) {
+        expect(after).toBe(0);
+        expect(stateId).toBe(0);
+        expect(districtId).toBe(0);
+        expect(term).toBe('');
+        return route.fulfill({ json: orgPage(catalog === 'countries' && selected === '13' ? [country(13, 'Sample country')] : []) });
+      }
+      if (catalog === 'countries') {
+        if (term === 'stale-nationality') {
+          countryPending = true;
+          await delayedCountry;
+          await route.fulfill({ json: orgPage([country(98, 'Stale nationality')]) }).catch(() => undefined);
+          countrySettled = true;
+          return;
+        }
+        return route.fulfill({ json: orgPage([country(13, 'Sample country'), country(16, 'Second country')]
+          .filter(item => item.label.toLowerCase().startsWith(term.toLowerCase()))) });
+      }
+      if (catalog === 'states') return route.fulfill({ json: orgPage([state(21, 13, 'Sample country'), state(22, 16, 'Second country')]) });
+      if (catalog === 'districts') {
+        expect([21, 22]).toContain(stateId);
+        if (stateId === 22 && !geoSettled) {
+          geoPending = true;
+          await delayedGeo;
+          await route.fulfill({ json: orgPage([district(33, 22, 16, 'Second country')]) }).catch(() => undefined);
+          geoSettled = true;
+          return;
+        }
+        return route.fulfill({ json: orgPage(stateId === 21 ? [district(31, 21, 13, 'Sample country'), district(32, 21, 13, 'Sample country')] : [district(33, 22, 16, 'Second country')]) });
+      }
+      expect([31, 32, 33]).toContain(districtId);
+      expect(stateId).toBe(districtId === 33 ? 22 : 21);
+      if (districtId === 32) return route.fulfill({ json: orgPage([locality(302, 33)]) }); // deliberately mismatched parent
+      if (districtId === 33) return route.fulfill({ json: orgPage([locality(303, 33)]) });
+      const rows = Array.from({ length: 102 }, (_, i) => locality(100 + i)).filter(item => item.id > after);
+      return route.fulfill({ json: orgPage(rows.slice(0, 100), rows.length > 100 ? rows[99].id : null) });
+    }
     const choices: Record<string, [number, string, string, boolean | null]> = {
       'position-statuses': [1, 'ACTIVE', 'Active', true],
-      countries: [13, 'CTR', 'Sample country', true], localities: [14, 'CITY', 'Sample city', true],
       'unit-types': [2, 'DIVISION', 'Division', true], 'unit-statuses': [1, 'ACTIVE', 'Active', true],
       'employee-types': [6, 'PERMANENT', 'Permanent', null], 'position-levels': [5, 'LEVEL', 'Engineer level', null],
       'assignment-types': [7, 'PRIMARY', 'Primary', null],
@@ -467,7 +525,8 @@ test('organization management uses admitted company records and named commands @
   await expect(primary.getByRole('tab', { name: 'Shared positions' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator('.management-header-context')).toHaveCount(0);
   expect(reads.filter(path => path === '/me/permissions' || path === '/organization/units/1').length).toBe(companyReads);
-  await expect(page.getByRole('button', { name: 'ENG — Engineer' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Engineer', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'ENG — Engineer', exact: true })).toHaveCount(0);
   await primary.getByRole('tab', { name: 'Organization units' }).click();
   await page.getByRole('button', { name: 'Next page' }).click();
   const register = page.getByRole('region', { name: 'Record register', exact: true });
@@ -492,6 +551,14 @@ test('organization management uses admitted company records and named commands @
   }).toBe(true);
   await detail.getByRole('button', { name: 'Amend', exact: true }).click();
   await expect(detail.getByRole('heading', { name: 'Amend Operations', exact: true })).toBeFocused();
+  await expect(detail.getByLabel('Code', { exact: true })).toHaveValue('OPS');
+  await expect(detail.getByLabel('Code', { exact: true })).toHaveJSProperty('readOnly', true);
+  await expect(detail.getByRole('form', { name: 'Amend', exact: true }).locator('fieldset.org-fields > .management-fields-row')).toHaveCount(4);
+  await expect.poll(async () => {
+    const en = await detail.getByLabel('English name').boundingBox(), fr = await detail.getByLabel('French name').boundingBox();
+    const ar = await detail.getByLabel('Arabic name').boundingBox();
+    return Boolean(en && fr && ar && Math.abs(en.y - fr.y) < 5 && Math.abs(en.y - ar.y) < 5);
+  }).toBe(true);
   await expect(detail.getByRole('heading', { name: 'General information', exact: true })).toHaveCount(0);
   await detail.getByLabel('English name').fill('Discarded draft');
   await detail.getByRole('button', { name: 'Cancel', exact: true }).click();
@@ -524,6 +591,7 @@ test('organization management uses admitted company records and named commands @
   await expect(page.getByRole('heading', { name: 'Field operations' })).toBeVisible();
   await page.getByRole('button', { name: 'Create', exact: true }).click();
   await page.getByLabel('Code', { exact: true }).fill('OPS');
+  await expect(page.getByRole('form', { name: 'Create', exact: true }).locator('fieldset.org-fields > .management-fields-row')).toHaveCount(4);
   await page.getByLabel('English name').fill('Field operations');
   const parent = page.getByRole('combobox', { name: 'Parent unit', exact: true });
   await expect(parent).toHaveCount(1);
@@ -578,11 +646,78 @@ test('organization management uses admitted company records and named commands @
   await chooseOrganizationRecord(page, 'Organization unit', 'Synthetic company');
   await chooseOrganizationRecord(page, 'Position', 'Engineer');
   await page.getByLabel('Assignment type').selectOption('7');
+  const employeeForm = page.getByRole('form', { name: 'Create', exact: true });
+  await expect(employeeForm.locator('fieldset.org-fields > .management-fields-row')).toHaveCount(4);
+  await expect(employeeForm.getByLabel('Status', { exact: true })).toHaveJSProperty('readOnly', true);
+  await expect.poll(async () => {
+    const fields = await Promise.all(['Latin given name', 'Latin surname', 'Arabic given name', 'Arabic surname']
+      .map(name => employeeForm.getByLabel(name, { exact: true }).boundingBox()));
+    return fields.every(box => box && Math.abs(box.y - fields[0]!.y) < 5);
+  }).toBe(true);
+  const birth = employeeForm.getByRole('group', { name: 'Birth locality', exact: true });
+  const residence = employeeForm.getByRole('group', { name: 'Residence locality', exact: true });
+  const stateSelect = birth.getByLabel('State', { exact: true });
+  const districtSelect = birth.getByLabel('District', { exact: true });
+  const localitySelect = birth.locator('select[name=birthLocalityId]');
+  await expect(districtSelect).toBeDisabled();
+  await expect(localitySelect).toBeDisabled();
+  await stateSelect.selectOption({ label: 'Same state — Second country' });
+  await expect.poll(() => geoPending).toBe(true);
+  await stateSelect.selectOption({ label: 'Same state — Sample country' });
+  await districtSelect.selectOption('31');
+  await localitySelect.selectOption({ label: 'Sample city 201' });
+  await expect(localitySelect).toHaveValue('201');
+  expect(geoRequests.some(query => new URLSearchParams(query).get('afterId') === '199')).toBe(true);
+  await expect(residence.getByLabel('District', { exact: true })).toBeDisabled();
+  releaseGeo();
+  await expect.poll(() => geoSettled).toBe(true);
+  await expect(districtSelect.locator('option[value="33"]')).toHaveCount(0);
+  await districtSelect.selectOption('32');
+  await expect(birth.getByRole('alert')).toContainText('Workspace data could not be loaded.');
+  await expect(employeeForm.getByRole('button', { name: 'Submit' })).toBeDisabled();
+  await districtSelect.selectOption('31');
+  await localitySelect.selectOption('201');
+  await residence.getByLabel('State', { exact: true }).selectOption('22');
+  await residence.getByLabel('District', { exact: true }).selectOption('33');
+  await residence.locator('select[name=addressLocalityId]').selectOption('303');
+  await expect(localitySelect).toHaveValue('201');
+  const nationality = employeeForm.getByRole('combobox', { name: 'Nationality', exact: true });
+  await nationality.fill('stale-nationality');
+  await expect(employeeForm.getByRole('button', { name: 'Submit' })).toBeDisabled();
+  await expect.poll(() => countryPending).toBe(true);
+  await nationality.fill('Second');
+  const nationalityList = employeeForm.getByRole('listbox', { name: 'Nationality', exact: true });
+  await nationalityList.getByRole('option', { name: 'Second country', exact: true }).click();
+  releaseCountry();
+  await expect.poll(() => countrySettled).toBe(true);
+  await expect(nationality).toHaveValue('Second country');
+  await nationality.click();
+  await expect(nationalityList.getByRole('option', { name: 'Stale nationality' })).toHaveCount(0);
+  await nationality.press('Escape');
+  await expect(employeeForm.getByRole('region', { name: 'Personal details' }).getByRole('button', { name: 'Next page' })).toHaveCount(0);
+  // The existing create fixture intentionally omits optional personal values.
+  await birth.getByRole('button', { name: 'Clear selection' }).click();
+  await residence.getByRole('button', { name: 'Clear selection' }).click();
+  await nationality.locator('..').locator('..').getByRole('button', { name: 'Clear selection' }).click();
   await submitManagement(page, 'Create');
   await expect(page.getByRole('heading', { name: 'Assignment history' })).toBeVisible();
   await page.getByRole('button', { name: 'Amend' }).click();
   await expect(page.getByLabel('Birthplace (Latin)')).toHaveValue('Private town');
-  await expect(page.getByLabel('Birth locality')).toHaveValue('999');
+  await expect(page.locator('select[name=birthLocalityId]')).toHaveValue('999');
+  const employeeAmend = page.getByRole('form', { name: 'Amend', exact: true });
+  await expect(employeeAmend.locator('fieldset.org-fields > .management-fields-row')).toHaveCount(4);
+  await expect(employeeAmend.getByLabel('Employee number')).toHaveValue('E-1');
+  await expect(employeeAmend.getByLabel('Employee number')).toHaveJSProperty('readOnly', true);
+  await expect(employeeAmend.getByRole('region', { name: 'Current placement' })).toContainText('Engineer');
+  await expect(employeeAmend.getByRole('combobox', { name: 'Nationality', exact: true })).toHaveValue('Sample country');
+  const savedBirth = employeeAmend.getByRole('group', { name: 'Birth locality', exact: true });
+  await savedBirth.getByLabel('State', { exact: true }).selectOption('21');
+  await expect(employeeAmend.getByRole('button', { name: 'Submit' })).toBeDisabled();
+  await savedBirth.getByRole('button', { name: 'Clear selection' }).click();
+  await expect(employeeAmend.getByLabel(/Confirm removal/)).toBeVisible();
+  await employeeAmend.getByRole('button', { name: 'Cancel' }).click();
+  await page.getByRole('button', { name: 'Amend' }).click();
+  await expect(page.locator('select[name=birthLocalityId]')).toHaveValue('999');
   await expect(page.getByText('Record ID', { exact: true })).toHaveCount(0);
   await page.getByLabel('Latin given name').fill('Updated');
   await submitManagement(page, 'Amend');
@@ -644,10 +779,19 @@ test('organization management uses admitted company records and named commands @
   await page.getByRole('button', { name: 'Create', exact: true }).click();
   await page.getByLabel('Code', { exact: true }).fill('ENG');
   await page.getByLabel('English title').fill('Engineer');
+  await expect(page.getByRole('form', { name: 'Create', exact: true }).locator('fieldset.org-fields > .management-fields-row')).toHaveCount(3);
+  await expect.poll(async () => {
+    const en = await page.getByLabel('English title').boundingBox(), fr = await page.getByLabel('French title').boundingBox();
+    const ar = await page.getByLabel('Arabic title').boundingBox();
+    return Boolean(en && fr && ar && Math.abs(en.y - fr.y) < 5 && Math.abs(en.y - ar.y) < 5);
+  }).toBe(true);
   await page.getByLabel('Position level').selectOption('5');
   await submitManagement(page, 'Create');
   await expect(page.getByRole('heading', { name: 'Engineer' })).toBeVisible();
   await page.getByRole('button', { name: 'Amend' }).click();
+  await expect(page.getByLabel('Code', { exact: true })).toHaveValue('ENG');
+  await expect(page.getByLabel('Code', { exact: true })).toHaveJSProperty('readOnly', true);
+  await expect(page.getByRole('form', { name: 'Amend', exact: true }).locator('fieldset.org-fields > .management-fields-row')).toHaveCount(3);
   await page.getByLabel('English title').fill('Engineer II');
   await submitManagement(page, 'Amend');
   await expect(page.getByRole('heading', { name: 'Engineer II' })).toBeVisible();
@@ -657,14 +801,14 @@ test('organization management uses admitted company records and named commands @
   await expect(page.getByRole('definition').getByText('INACTIVE')).toBeVisible();
   expect(watchedLookupLocale).toBe('en');
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole('button', { name: 'ENG — Engineer II', exact: true }).click();
+  await page.getByRole('button', { name: 'Engineer II', exact: true }).click();
   await expect(detail.getByRole('heading', { name: 'Engineer II', exact: true })).toBeFocused();
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await detail.getByRole('button', { name: 'Amend', exact: true }).click();
   await expect(detail.getByRole('form', { name: 'Amend', exact: true })).toBeVisible();
   await detail.getByRole('button', { name: 'Cancel', exact: true }).click();
   await detail.getByRole('button', { name: 'Back to records', exact: true }).click();
-  await expect(register.getByRole('button', { name: 'ENG — Engineer II', exact: true })).toBeFocused();
+  await expect(register.getByRole('button', { name: 'Engineer II', exact: true })).toBeFocused();
   expectedLanguage = 'fr';
   await page.getByRole('combobox', { name: 'Language', exact: true }).selectOption('fr');
   await page.getByRole('button', { name: 'Créer', exact: true }).click();
@@ -743,7 +887,7 @@ test('organization admission and appointments clear protected state and never re
     if (path.startsWith('/organization/')) {
       expect(company).toBe(String(actorCompany));
       expect(request.headers().authorization).toBe('Bearer fixture-access-' + tokenId);
-      expect(path).not.toMatch(/personal-details|lookups\/(countries|localities)/);
+      expect(path).not.toMatch(/personal-details|lookups\/(countries|states|districts|localities)/);
       directoryRead++;
       if (actorCompany === 7) {
         const root = { ...managementCompany, id: 7, code: 'OTHER', nameEn: 'Other synthetic company', label: 'Other synthetic company' };
@@ -873,7 +1017,7 @@ test('organization admission and appointments clear protected state and never re
     [503, /The outcome is unknown/],
   ] as const) {
     platformStatus = status;
-    await page.getByRole('button', { name: 'ENG — Engineer' }).click();
+    await page.getByRole('button', { name: 'Engineer' }).click();
     await page.getByRole('button', { name: 'Deactivate position' }).click();
     await page.getByRole('form', { name: 'Deactivate position' }).getByRole('checkbox').check();
     await submitManagement(page, 'Deactivate position');

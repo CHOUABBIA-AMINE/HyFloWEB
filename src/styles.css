@@ -1029,3 +1029,25 @@ tbody th { font-weight: 600; }
 .management-field-section .management-hint { margin: 0; }
 .management-field-section .org-selector label { display: grid; gap: .3rem; min-inline-size: 0; }
 .management-field-section dd { overflow-wrap: anywhere; }
+
+
+/* W6G: explicit Organization rows, with the same desktop grouping in read and edit. */
+.organization-management .organization-detail-rows { min-inline-size: 0; display: grid; gap: .45rem; }
+.organization-management .management-inspector .org-values.organization-value-row {
+  grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);
+  margin-block: .2rem; align-items: start;
+}
+.organization-management .organization-personal-text, .organization-management .organization-locality {
+  display: grid; gap: .55rem; align-content: start; min-inline-size: 0;
+}
+.organization-management .organization-locality label { display: grid; }
+.organization-management .organization-locality select { inline-size: 100%; min-inline-size: 0; }
+.organization-management .org-command input[readonly] { background: #eef2f0; color: var(--ink); }
+@media (max-width: 1000px) {
+  .organization-management .management-inspector .org-values.organization-value-row {
+    grid-auto-flow: row; grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr));
+  }
+}
+@media (max-width: 520px) {
+  .organization-management .management-inspector .org-values.organization-value-row { grid-template-columns: minmax(0, 1fr); }
+}
