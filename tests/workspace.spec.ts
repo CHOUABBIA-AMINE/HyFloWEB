@@ -3963,7 +3963,8 @@ test('P1-04E.01 focuses only admitted recorded assets and fences focus lifecycle
   await filter.click();
   await expect(map.locator('.gis-route-label')).toHaveCount(1);
   await page.getByRole('combobox', { name: 'Language' }).selectOption('fr');
-  await expect(map.locator('.gis-route-label')).toHaveCount(6);
+  const frenchMap = page.getByRole('region', { name: 'Réseau géographique de l’entreprise', exact: true });
+  await expect(frenchMap.locator('.gis-route-label')).toHaveCount(6);
   await page.getByRole('button', { name: 'Rechercher sur la carte', exact: true }).click();
   await page.getByRole('searchbox', { name: 'Nom ou code' }).fill('pipe_1');
   const frenchFilter = page.getByRole('button', { name: 'Filtrer', exact: true });
@@ -3981,7 +3982,8 @@ test('P1-04E.01 focuses only admitted recorded assets and fences focus lifecycle
     release?.();
     wait = undefined;
   } finally { release?.(); }
-  await expect(map.locator('.gis-route-label')).toHaveCount(6);
+  const arabicMap = page.getByRole('region', { name: 'الشبكة الجغرافية للشركة', exact: true });
+  await expect(arabicMap.locator('.gis-route-label')).toHaveCount(6);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole('button', { name: 'البحث في الخريطة', exact: true }).click();
   await page.getByRole('searchbox', { name: 'الاسم أو الرمز' }).fill('pipe_1');
