@@ -638,7 +638,26 @@ for(const name of ['GraphicalSymbolVisualPage','GraphicalSymbolAdministrativePag
 for(const path of ['/v1/network/assets','/v1/network/assets/{assetId}']){
   if(!docs.paths[path]?.get?.responses?.['200'])throw Error('Missing legacy scoped asset operation '+path);
 }
-for(const name of ['Node','CompanyAsset','SharedMapFacility','SchematicFacility','SegmentFacilityReference','FacilityInformation','ChildFacility','LookupEntry','Type',...(schemas.Asset?['Asset']:[])]){
+// Resolve the corrected facility lookup through the actual published response chain.
+schemaRef(docs.paths['/v1/facilities/lookups/{catalog}']?.get,'200','LookupPage');
+const facilityLookupRef=schemas.LookupPage?.properties?.items?.items?.$ref;
+if(facilityLookupRef!=='#/components/schemas/FacilityLookupEntry')throw Error('Invalid facility lookup response reference');
+const facilityLookupName=facilityLookupRef.slice('#/components/schemas/'.length);
+for(const name of ['FacilitySummary','FacilityDetail']){
+  for(const field of ['facilityType','assetStatus']){
+    if(schemas[name]?.properties?.[field]?.$ref!==facilityLookupRef)throw Error('Invalid facility lookup reference '+name+'.'+field);
+  }
+}
+const facilityLookup=schemas[facilityLookupName];
+if(!['categoryId','station','markerKind','graphicalSymbolRef'].every(k=>Object.hasOwn(facilityLookup?.properties??{},k))||
+   Object.hasOwn(facilityLookup.properties,'equipmentTypeId')||
+   !JSON.stringify(facilityLookup.properties.graphicalSymbolRef).includes('#/components/schemas/GraphicalSymbolSymbolRef'))
+  throw Error('Invalid facility lookup schema identity');
+schemaRef(docs.paths['/v1/equipment/lookups/{catalog}']?.get,'200','EquipmentLookupPage');
+if(schemas.EquipmentLookupPage?.properties?.items?.items?.$ref!=='#/components/schemas/LookupEntry'||
+   !['equipmentTypeId','modelNumber'].every(k=>Object.hasOwn(schemas.LookupEntry?.properties??{},k))||
+   Object.hasOwn(schemas.LookupEntry.properties,'graphicalSymbolRef'))throw Error('Invalid equipment lookup schema identity');
+for(const name of ['Node','CompanyAsset','SharedMapFacility','SchematicFacility','SegmentFacilityReference','FacilityInformation','ChildFacility',facilityLookupName,'Type',...(schemas.Asset?['Asset']:[])]){
   const s=schemas[name];
   if(!s?.required?.includes('graphicalSymbolRef')||!nullable(s.properties.graphicalSymbolRef))throw Error('Missing explicit nullable symbol reference '+name);
 }

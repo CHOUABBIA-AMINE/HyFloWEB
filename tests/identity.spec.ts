@@ -2580,7 +2580,10 @@ test('W5 navigation loads only the selected domain and restores exact links on h
   const links = page.locator('#desktop-nav [data-group=management]');
   await page.getByRole('button', { name: 'Toggle navigation' }).click();
   await group.press('Enter');
-  await expect(links.getByRole('link')).toHaveText(domains.map(([name]) => name));
+  const expectedMenu = domains.map(([name]) => name);
+  expectedMenu.splice(4, 0, 'Facility symbols');
+  await expect(links.getByRole('link')).toHaveText(expectedMenu);
+  await expect(links.getByRole('link', { name: 'Facility symbols', exact: true })).toHaveAttribute('href', '/management/facility-symbols');
   await group.click();
   await expect(group).toHaveAttribute('aria-expanded', 'false');
   await page.getByRole('button', { name: 'Network', exact: true }).click();
@@ -2687,7 +2690,8 @@ test('P1-04E.02 manages symbols and types with independent API authority',async(
   const type={typeId:'8',code:'QA_TYPE',nameEn:'QA type',nameAr:null,nameFr:null,active:true,categoryId:null,station:false,terminal:false,
     markerKind:null,version:'0',graphicalSymbolRef:{symbolId:'1',version:'0'}};
   await page.route(api+'/graphical-symbols',route=>route.fulfill({json:{items:exists?[symbol]:[],nextAfterId:null}}));
-  await page.route(api+path+'/symbols*',route=>{
+  const symbolCollection='/hyflo/api/v1'+path+'/symbols';
+  await page.route(url=>url.pathname===symbolCollection||url.pathname===symbolCollection+'/1',route=>{
     const method=route.request().method();
     if(method==='GET')return admitted?route.fulfill({json:{items:exists?[{...symbol,referencingTypeCount:createdType?1:0}]:[],nextAfterId:null}}):route.fulfill({status:403});
     commands.push(method);
@@ -2696,6 +2700,8 @@ test('P1-04E.02 manages symbols and types with independent API authority',async(
       expect(route.request().postDataJSON()).toEqual({code:'QA_SYMBOL',nameEn:'QA symbol',nameAr:null,nameFr:null,svgContent:svg});
       exists=true;return route.fulfill({status:201,json:{...symbol,referencingTypeCount:0}});
     }
+    expect(method).toBe('PUT');
+    expect(new URL(route.request().url()).pathname).toBe(symbolCollection+'/1');
     expect(route.request().postDataJSON().expectedVersion).toBe('0');
     return route.fulfill({status:409});
   });
