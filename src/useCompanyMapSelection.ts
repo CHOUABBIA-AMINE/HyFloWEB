@@ -14,6 +14,7 @@ export type MapCandidate = {
   label: string;
   filtered: boolean;
   mapped: boolean;
+  zoomHidden?: boolean;
   unlocated: boolean;
 };
 

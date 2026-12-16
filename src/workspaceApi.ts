@@ -425,9 +425,11 @@ function mapFacilityClassification(row: RecordValue) {
   const category = row.facilityCategory === null ? null : object(row.facilityCategory);
   const facilityCategory = category === null ? null : { code: text(category.code, /^[A-Z][A-Z0-9_.-]{0,63}$/), label: text(category.label) };
   const station = row.station;
-  if (typeof station !== 'boolean' || (station && facilityCategory?.code !== 'TRANSPORT')) invalid();
+  const terminal = row.terminal;
+  if (typeof station !== 'boolean' || typeof terminal !== 'boolean' ||
+      (station && facilityCategory?.code !== 'TRANSPORT') || (terminal && !facilityCategory)) invalid();
   const markerKind = text(row.markerKind);
-  return { facilityTypeLabel: text(row.facilityTypeLabel), facilityCategory, station, graphicalSymbolRef: visualReference(row.graphicalSymbolRef),
+  return { facilityTypeLabel: text(row.facilityTypeLabel), facilityCategory, station, terminal, graphicalSymbolRef: visualReference(row.graphicalSymbolRef),
     markerKind: facilityCategory && ['compressor', 'pump', 'station', 'terminal', 'other'].includes(markerKind) ? markerKind : 'other' };
 }
 

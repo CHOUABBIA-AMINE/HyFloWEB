@@ -3,10 +3,10 @@ import FilterList from '@mui/icons-material/FilterList';
 import InfoOutlined from '@mui/icons-material/InfoOutlined';
 
 import { FacilitySymbol } from './FacilitySymbol';
-import { geographicSymbol, facilityProductBorder, facilitySymbol, facilityGroups, facilityTypeLabel, pipelineWidth, productColor, productLabel, typeLabel, statusPatterns, statusLabel, type LayerChoice, type GeographicLayers } from './companyMapLayerRules';
+import { geographicSymbol, facilityProductBorder, facilitySymbol, facilityTypeLabel, pipelineWidth, productColor, productLabel, typeLabel, statusPatterns, statusLabel, type LayerChoice, type GeographicLayers, type IndustrialBand } from './companyMapLayerRules';
 import type { Translate } from './i18n';
 
-export function CompanyMapLayers({ choices, excluded, onToggle, onReset, geographic, onGeographic, open, legendOpen, onTogglePanel, onToggleLegend, onClose, available, feedback, feedbackId, t }: {
+export function CompanyMapLayers({ choices, excluded, onToggle, onReset, geographic, onGeographic, open, legendOpen, onTogglePanel, onToggleLegend, onClose, available, feedback, feedbackId, band, focusActive, t }: {
   choices: readonly LayerChoice[];
   excluded: ReadonlySet<string>;
   onToggle: (keys: readonly string[], selected: boolean) => void;
@@ -21,12 +21,16 @@ export function CompanyMapLayers({ choices, excluded, onToggle, onReset, geograp
   onTogglePanel: () => void;
   onToggleLegend: () => void;
   onClose: () => void;
+  band: IndustrialBand;
+  focusActive: boolean;
   t: Translate;
 }) {
   const panelId = useId();
   const legendId = useId();
   const legendTrigger = useRef<HTMLButtonElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
+  const groups = [{ namespace: 'product', label: 'mapProducts' }, { namespace: 'facility', label: 'mapFacilityTypes' },
+    { namespace: 'pipeline', label: 'mapPipelineTypes' }] as const;
   const active = choices.filter(choice => excluded.has(choice.key)).length;
   function close(event: KeyboardEvent) {
     if (event.key !== 'Escape' || (!open && !legendOpen)) return;
@@ -78,24 +82,14 @@ export function CompanyMapLayers({ choices, excluded, onToggle, onReset, geograp
         {feedback}
         <fieldset className="company-filter-fields" disabled={!available}>
           <legend className="sr-only">{t('mapFilters')}</legend>
-        <fieldset>
-          <legend>{t('mapProducts')}</legend>
-          {choices.filter(choice => choice.namespace === 'product').map(choiceControl)}
-        </fieldset>
-        <fieldset>
-          <legend>{t('mapAssetTypes')}</legend>
-          {choices.filter(choice => choice.namespace === 'pipeline').map(choiceControl)}
-          {facilityGroups(choices).map(group => <div className="company-layer-group" key={JSON.stringify(group.code)}>
-            {parentControl(group.label ?? t(group.code === 'TRANSPORT' ? 'mapTransportGroup' : 'mapUnclassified'), [...group.types, ...group.stations])}
-            <div className="company-layer-descendants">
-              {group.code === 'TRANSPORT' && <div className="company-layer-group">
-                {parentControl(t('mapStationsGroup'), group.stations)}
-                <div className="company-layer-descendants">{group.stations.map(choiceControl)}</div>
-              </div>}
-              {group.types.map(choiceControl)}
-            </div>
-          </div>)}
-        </fieldset>
+        {groups.map(group => {
+          const entries = choices.filter(choice => choice.namespace === group.namespace);
+          return <fieldset key={group.namespace}>
+            <legend>{t(group.label)}</legend>
+            {parentControl(t('mapSelectAll'), entries)}
+            {entries.map(choiceControl)}
+          </fieldset>;
+        })}
         <fieldset>
           <legend>{t('mapGeographicLayers')}</legend>
           <label className="company-layer-choice"><input type="checkbox" checked={geographic.cities}
@@ -103,6 +97,7 @@ export function CompanyMapLayers({ choices, excluded, onToggle, onReset, geograp
           <label className="company-layer-choice"><input type="checkbox" checked={geographic.zones}
             onChange={event => onGeographic('zones', event.target.checked)} />{t('mapInterestZones')}</label>
         </fieldset>
+        <p>{t('mapGeographicCoverage')}</p>
         {active > 0 && <p>{t('mapActiveFilters')}: {active}</p>}
         <button type="button" onClick={onReset}>{t('mapResetFilters')}</button>
         </fieldset>
@@ -131,9 +126,11 @@ export function CompanyMapLayers({ choices, excluded, onToggle, onReset, geograp
             </div>;
           })}
           {choices.some(choice => choice.namespace === 'facility') && <p>{t('mapFacilityProductLegend')}</p>}
+          <p>{t(focusActive ? 'mapBandFocus' : band === 1 ? 'mapBandOne' : band === 2 ? 'mapBandTwo' : 'mapBandThree')}</p>
         </fieldset>
         <fieldset>
           <legend>{t('mapGeographicLayers')}</legend>
+          <p>{t('mapGeographicCoverage')}</p>
           <div className="company-layer-choice"><span className="company-legend-place" data-capital="true" aria-hidden="true">{geographicSymbol(true)}</span>{t('mapCapitals')}</div>
           <div className="company-layer-choice"><span className="company-legend-place" aria-hidden="true">{geographicSymbol(false, 'CITY')}</span>{t('mapCities')}</div>
           <div className="company-layer-choice"><span className="company-legend-place" data-place-kind="INTEREST_ZONE" aria-hidden="true">{geographicSymbol(false, 'INTEREST_ZONE')}</span>{t('mapInterestZones')}</div>

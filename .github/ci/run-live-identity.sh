@@ -358,11 +358,21 @@ for (const name of ['facilities', 'places']) {
   if (!operation || !['afterId','language'].every(key => operation.parameters?.some(p => p.name === key)) ||
       !operation.responses?.['200']?.content) throw new Error('Missing runtime shared-map contract ' + name);
 }
-for (const [schema, fields] of [['SharedMapFacility',['facilityTypeLabel','facilityCategory','station','markerKind']],
+for (const [schema, fields] of [['SharedMapFacility',['facilityTypeLabel','facilityCategory','station','terminal','markerKind']],
     ['SharedMapPlace',['pointId','kind','label','location','priority']]]) {
   const definition = docs.components.schemas[schema];
   if (!fields.every(field => definition?.required?.includes(field))) throw new Error('Missing required fields in ' + schema);
 }
+const sharedFacilitySchema = docs.components.schemas.SharedMapFacility;
+const facilityOperation = docs.paths['/v1/network/map/facilities'].get;
+const facilityPageRef = facilityOperation.responses['200'].content['application/json']?.schema?.$ref
+  ?? facilityOperation.responses['200'].content['*/*']?.schema?.$ref;
+const terminalSchema = sharedFacilitySchema.properties.terminal;
+if (facilityPageRef !== '#/components/schemas/SharedMapFacilityPage' ||
+    docs.components.schemas.SharedMapFacilityPage?.properties?.items?.items?.$ref !== '#/components/schemas/SharedMapFacility' ||
+    !sharedFacilitySchema.required.includes('terminal') ||
+    !(terminalSchema?.type === 'boolean' || (Array.isArray(terminalSchema?.type) && terminalSchema.type.length === 1 && terminalSchema.type[0] === 'boolean')) ||
+    terminalSchema.nullable === true) throw new Error('Invalid runtime required terminal contract');
 const responseSchema = path => {
   const operation = docs.paths[path]?.get;
   const schema = operation?.responses?.['200']?.content?.['application/json']?.schema

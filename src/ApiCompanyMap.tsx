@@ -4,7 +4,7 @@ import { useOutletContext } from 'react-router';
 import { CompanyMapAssetSearch } from './CompanyMapAssetSearch';
 import { useCompanyMapSelection, type MapCandidate } from './useCompanyMapSelection';
 import { CompanyMapLayers } from './CompanyMapLayers';
-import { defaultGeographicLayers, type GeographicLayers, facilityVisible, layerChoices, pipelineVisible, pipelineWidth, productColor, statusPattern, type MapToolbarPanel } from './companyMapLayerRules';
+import { defaultGeographicLayers, type GeographicLayers, facilityVisible, facilityZoomVisible, industrialBand, layerChoices, pipelineVisible, pipelineWidth, productColor, statusPattern, type MapToolbarPanel } from './companyMapLayerRules';
 import type { AccountProfile } from './identityApi';
 import { NetworkGisMap, type LandingCamera, type LandingCameraCommand, type RouteLines } from './NetworkGisMap';
 import type { WorkspaceContext } from './Shell';
@@ -14,13 +14,13 @@ import { useCompanyMapFocus } from './useCompanyMapFocus';
 
 export const companyMapPath = '/network/map';
 const emptyExclusions: ReadonlySet<string> = new Set();
-const inventoryKeys = ['pipelineSystems', 'pipelines', 'stations', 'pumpingStations', 'compressionStations'] as const;
 
 export function ApiCompanyMap({ profile }: { profile: AccountProfile }) {
   const { readWorkspace, t, language, readMapPresentation, saveMapPresentation, clearMapPresentation } = useOutletContext<WorkspaceContext>();
   const { data: admittedData, retry, previouslyAvailable } = useCompanyMap(readWorkspace, profile, language);
   const [restore, setRestore] = useState(() => readMapPresentation?.());
   const camera = useRef<LandingCamera | undefined>(undefined);
+  const [band, setBand] = useState(() => industrialBand(restore?.camera?.zoom ?? 0));
   const [filters, setFilters] = useState<{ profile: AccountProfile; excluded: ReadonlySet<string>; geographic: GeographicLayers }>();
   const [panel, setPanel] = useState<MapToolbarPanel | null>(null);
   const feedbackId = useId();
@@ -122,8 +122,8 @@ export function ApiCompanyMap({ profile }: { profile: AccountProfile }) {
       } })),
   }), [data, excluded, focused]);
   const facilities = useMemo(() => (data?.facilities ?? []).filter(facility =>
-    focused ? linked.has(facility.id) : facility.classification !== undefined && facilityVisible(facility.classification, excluded)),
-    [data, excluded, focused, linked]);
+    focused ? linked.has(facility.id) : facility.classification !== undefined && facilityVisible(facility.classification, excluded) && facilityZoomVisible(facility.classification, band)),
+    [data, excluded, focused, linked, band]);
   const candidates = useMemo<MapCandidate[]>(() => {
     if (!data || data.unavailable) return [];
     const routes = new Set(data.features.map(feature => feature.properties.pipelineId));
@@ -134,9 +134,9 @@ export function ApiCompanyMap({ profile }: { profile: AccountProfile }) {
         mapped: routes.has(row.pipelineId), unlocated: false })),
       ...data.assets.map(row => ({ key: row.assetId, kind: 'facility' as const,
         id: row.assetId, code: row.code, label: row.label, filtered: focused ? !linked.has(row.assetId) : !facilityVisible(row, excluded),
-        mapped: markers.has(row.assetId), unlocated: row.location === null })),
+        zoomHidden: !focused && !facilityZoomVisible(row, band), mapped: markers.has(row.assetId), unlocated: row.location === null })),
     ];
-  }, [data, excluded, focused, linked]);
+  }, [data, excluded, focused, linked, band]);
   const currentLayers = useRef({ excluded, geographic });
   currentLayers.current = { excluded, geographic };
   const admission = useCompanyMapSelection(profile, data, candidates, readWorkspace, language,
@@ -147,9 +147,11 @@ export function ApiCompanyMap({ profile }: { profile: AccountProfile }) {
       saveMapPresentation?.({ camera: navigationCamera, ...currentLayers.current });
     },
     () => clearMapPresentation?.());
-  const [hit, setHit] = useState<{ data: typeof data; excluded: ReadonlySet<string>; keys: string[] }>();
+  const [hit, setHit] = useState<{ data: typeof data; excluded: ReadonlySet<string>; band: typeof band; focus: typeof focused; keys: string[] }>();
   const origin = useRef<HTMLElement | null>(null);
-  const overlap = useMemo(() => hit?.data === data && hit?.excluded === excluded ? hit.keys : [], [hit, data, excluded]);
+  const overlap = useMemo(() => hit?.data === data && hit?.excluded === excluded && hit?.band === band && hit?.focus === focused
+    ? hit.keys.filter(key => candidates.some(item => item.key === key && item.mapped && !item.filtered && !item.zoomHidden)) : [], [hit, data, excluded, candidates, band, focused]);
+  useEffect(() => { setHit(undefined); }, [band, focused]);
   function dismiss(restoreFocus = true) {
     setHit(undefined);
     if (restoreFocus && origin.current?.isConnected) origin.current.focus();
@@ -167,14 +169,14 @@ export function ApiCompanyMap({ profile }: { profile: AccountProfile }) {
   function selectHits(keys: string[], source: HTMLElement) {
     setPanel(null);
     dismiss(false);
-    const visible = candidates.filter(item => keys.includes(item.key) && item.mapped && !item.filtered);
+    const visible = candidates.filter(item => keys.includes(item.key) && item.mapped && !item.filtered && !item.zoomHidden);
     if (!visible.length) return;
     admission.cancel();
     if (visible.length === 1) {
       openAsset(visible[0].key);
     } else {
       origin.current = source;
-      setHit({ data, excluded, keys: visible.map(item => item.key) });
+      setHit({ data, excluded, band, focus: focused, keys: visible.map(item => item.key) });
     }
   }
   function togglePanel(next: MapToolbarPanel) {
@@ -197,6 +199,7 @@ export function ApiCompanyMap({ profile }: { profile: AccountProfile }) {
   }
   const hasFeatures = !!(data && (data.features.length || data.facilities.length));
   const hasVisible = !!(route.features.length || facilities.length);
+  const hasZoomHidden = candidates.some(item => item.mapped && !item.filtered && item.zoomHidden);
   const focusIncomplete = !!focused && !!data && (data.partial || data.limited ||
     (focused.assetId.startsWith('pipeline:') && !route.features.length) || facilities.length !== linked.size);
   const focusMessage = focus.status ? t(focus.status) : focused ? [
@@ -212,13 +215,11 @@ export function ApiCompanyMap({ profile }: { profile: AccountProfile }) {
       data.limited ? t('sharedMapLimited') : '',
       data.missing ? t('sharedMapMissing') : '',
       !hasFeatures && !data.missing && !data.partial && !data.limited ? t('sharedMapEmpty') : '',
-      !focused && hasFeatures && !hasVisible ? t('mapFilteredEmpty') : '',
+      !focused && hasFeatures && !hasVisible ? t(hasZoomHidden ? 'mapZoomHiddenEmpty' : 'mapFilteredEmpty') : '',
     ].filter(Boolean).join(' ');
-  const status = [mapStatus, data && !data.inventory && !data.denied ? t('mapInventoryUnavailable') : ''].filter(Boolean).join(' ');
-  const inventory = data?.inventory;
-  const number = new Intl.NumberFormat(language);
+  const status = mapStatus;
   const admissionMessage = authorized && admission.status ? t(admission.status) : undefined;
-  const canRetry = focusDenied || !!data && (data.unavailable || !data.inventory || data.partial || data.placeStatus !== 'ready');
+  const canRetry = focusDenied || !!data && (data.unavailable || data.partial || data.placeStatus !== 'ready');
   // A locale change closes the transient panel without resetting its parent-owned filters.
   return (
     <section className="company-map-landing" aria-label={t('sharedMapTitle')} onKeyDown={event => {
@@ -230,18 +231,12 @@ export function ApiCompanyMap({ profile }: { profile: AccountProfile }) {
       trigger?.focus();
     }}>
       <h1 className="sr-only">{t('sharedMapTitle')}</h1>
-      <section className="company-map-inventory" aria-label={t('mapInventoryTitle')}>
-        {inventory ? <>
-          <p>{t('reportingDay')} · <time dateTime={inventory.asOfDate}>{new Intl.DateTimeFormat(language, {
-            dateStyle: 'medium', timeZone: 'UTC',
-          }).format(new Date(inventory.asOfDate))}</time></p>
-          <dl>{inventoryKeys.map(key => <div key={key}><dt>{t(key)}</dt><dd>{number.format(inventory[key])}</dd></div>)}</dl>
-        </> : <p>{t(data || focusDenied ? 'mapInventoryUnavailable' : 'mapInventoryLoading')}</p>}
-      </section>
       <NetworkGisMap route={route} facilities={facilities} landing t={t}
         places={data?.places} geographic={geographic}
         restoreCamera={authorized ? restore?.camera : undefined}
         focusActive={!!focused}
+        onLandingZoom={zoom => setBand(industrialBand(zoom))}
+        landingDataReady={authorized}
         cameraCommand={authorized && cameraCommand?.context === focusContext ? cameraCommand.command : undefined}
         captureCamera={authorized ? value => { camera.current = value; } : undefined}
         landingBasemapAvailable={!focusDenied && (data ? !data.unavailable : previouslyAvailable)}
@@ -256,7 +251,7 @@ export function ApiCompanyMap({ profile }: { profile: AccountProfile }) {
           legendOpen={panel === 'legend'} available={authorized} feedbackId={status ? feedbackId : undefined}
           feedback={status && <div className="company-control-feedback"><p>{status}</p>{canRetry && <button type="button" onClick={retryMap}>{t('gisRetry')}</button>}</div>}
           onTogglePanel={() => togglePanel('filters')} onToggleLegend={() => togglePanel('legend')} onClose={() => setPanel(null)}
-          geographic={geographic} onGeographic={toggleGeographic}
+          geographic={geographic} onGeographic={toggleGeographic} band={band} focusActive={!!focused}
           onToggle={toggle} onReset={() => setFilters({ profile, excluded: emptyExclusions, geographic: defaultGeographicLayers })} t={t} />}>
         {authorized && <SymbolCatalogFeedback t={t} refs={data?.assets.map(row => row.graphicalSymbolRef) ?? []} />}
         {admissionMessage && <div id={admissionId} className="sr-only" role={admission.status === 'mapAdmissionPending' ? 'status' : 'alert'}>{admissionMessage}</div>}

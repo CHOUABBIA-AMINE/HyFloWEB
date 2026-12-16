@@ -14,7 +14,7 @@ import FitScreen from '@mui/icons-material/FitScreen';
 import { CompanyMapBasemap } from './CompanyMapBasemap';
 import type { Translate } from './i18n';
 import { geographicSymbol, facilityProductBorder, facilityProductLabels, facilitySymbol, facilityTypeLabel, defaultGeographicLayers, type GeographicLayers, type GeographicPoint, productLabel, typeLabel,
-  statusPatterns, statusLabel, type MapToolbarPanel, type FacilityClassification } from './companyMapLayerRules';
+  statusPatterns, statusLabel, placeMinimumZoom, industrialBand, facilityZoomVisible, type MapToolbarPanel, type FacilityClassification } from './companyMapLayerRules';
 import { inMapRegion, mapRegionInvalid, regionalBounds, regionalCenter, regionalLinePositions,
   regionalMaxZoom, regionalMinimumZoom } from './regionalMapCamera';
 
@@ -81,7 +81,6 @@ function comparePlaces(a: PlaceCandidate, b: PlaceCandidate) {
 
 function landingPlaces(map: MapLibreMap, towns: PlaceCandidate[], points: GeographicPoint[], layers: GeographicLayers) {
   const zoom = map.getZoom();
-  const rankLimit = zoom < 4 ? 3 : zoom < 6 ? 5 : zoom < 8 ? 8 : 10;
   const bounds = map.getBounds();
   const candidates: PlaceCandidate[] = [];
   const byName = new Map<string, PlaceCandidate[]>();
@@ -94,11 +93,11 @@ function landingPlaces(map: MapLibreMap, towns: PlaceCandidate[], points: Geogra
       group.push(town);
       byName.set(key, group);
     }
-    if ((town.capital || town.rank <= rankLimit) && bounds.contains(town.at)) candidates.push(town);
+    if (zoom >= placeMinimumZoom(town) && bounds.contains(town.at)) candidates.push(town);
   }
   for (const point of points) {
     const city = point.kind === 'CITY';
-    if (city ? !layers.cities : !layers.zones || zoom < (point.priority >= 75 ? 4 : 6)) continue;
+    if (city ? !layers.cities : !layers.zones) continue;
     const at: PlaceCandidate['at'] = [point.location.longitudeDeg, point.location.latitudeDeg];
     if (!inMapRegion(at) || !bounds.contains(at)) continue;
     let replaces: PlaceCandidate | undefined;
@@ -111,8 +110,8 @@ function landingPlaces(map: MapLibreMap, towns: PlaceCandidate[], points: Geogra
         nearest = distance;
       }
     }
-    const candidate = { at, point, label: point.label, capital: replaces?.capital ?? false, rank: replaces?.rank ?? Infinity, replaces };
-    if (zoom >= 4 || placeGroup(candidate) <= 1) candidates.push(candidate);
+    const candidate = { at, point, label: point.label, capital: replaces?.capital ?? false, rank: replaces?.rank ?? Infinity, landmark: replaces?.landmark, replaces };
+    if (zoom >= placeMinimumZoom(candidate)) candidates.push(candidate);
   }
   candidates.sort(comparePlaces);
   // Reserve an early slot for an eligible landmark without displacing the capital.
@@ -344,11 +343,13 @@ async function readLayer<T>(name: string, signal: AbortSignal): Promise<T> {
   return data;
 }
 
-export function NetworkGisMap({ route, facilities = noFacilities, selected, selectedFacility, onSelect, onInspectFacility, company = false, landing = false, landingBasemapAvailable = false, places: geographicPoints = [], geographic = defaultGeographicLayers, t, children, landingControls, landingSearch, onLandingHit, landingPanel, onLandingPanelToggle, onLandingDismiss, restoreCamera, captureCamera, cameraCommand, focusActive = false }: {
+export function NetworkGisMap({ route, facilities = noFacilities, selected, selectedFacility, onSelect, onInspectFacility, company = false, landing = false, landingBasemapAvailable = false, places: geographicPoints = [], geographic = defaultGeographicLayers, t, children, landingControls, landingSearch, onLandingHit, landingPanel, onLandingPanelToggle, onLandingDismiss, restoreCamera, captureCamera, cameraCommand, focusActive = false, onLandingZoom, landingDataReady = false }: {
   restoreCamera?: LandingCamera;
   cameraCommand?: LandingCameraCommand;
   focusActive?: boolean;
   captureCamera?: (value: LandingCamera) => void;
+  onLandingZoom?: (zoom: number) => void;
+  landingDataReady?: boolean;
   company?: boolean;
   landing?: boolean;
   children?: ReactNode;
@@ -375,8 +376,8 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
   const symbolCatalogRef = useRef(symbolCatalog);
   symbolCatalogRef.current = symbolCatalog;
   const symbolHosts = useRef(new Map<HTMLElement, {reference: SymbolReference; fallback: string | null}>());
-  const presentation = useRef({ restoreCamera, captureCamera, cameraCommand, focusActive });
-  presentation.current = { restoreCamera, captureCamera, cameraCommand, focusActive };
+  const presentation = useRef({ restoreCamera, captureCamera, cameraCommand, focusActive, onLandingZoom, landingDataReady });
+  presentation.current = { restoreCamera, captureCamera, cameraCommand, focusActive, onLandingZoom, landingDataReady };
   const lastLandingCamera = useRef<LandingCamera | undefined>(undefined);
   const interactions = useRef({ onSelect, onInspectFacility, onLandingHit, onLandingDismiss });
   interactions.current = { onSelect, onInspectFacility, onLandingHit, onLandingDismiss };
@@ -415,6 +416,7 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
   useEffect(() => {
     const container = host.current;
     if (!container) return;
+    if (landing) delete container.dataset.mapZoom;
     const rebuildCamera = lastLandingCamera.current;
     const lifetime = new AbortController();
     let layers: AbortController | undefined;
@@ -506,6 +508,8 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
             const camera: LandingCamera = { center: [center.lng, center.lat], zoom: instance.getZoom(), basemap: selectedBasemap };
             lastLandingCamera.current = camera;
             presentation.current.captureCamera?.(camera);
+            container.dataset.mapZoom = String(camera.zoom);
+            presentation.current.onLandingZoom?.(camera.zoom);
           }
         };
         switchBasemap.current = (mode) => {
@@ -636,6 +640,11 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
         instance.on('moveend', showPlaces);
         instance.on('moveend', updateCoverage);
         instance.on('moveend', capturePresentation);
+        if (landing) instance.on('zoom', () => {
+          const zoom = instance.getZoom();
+          container.dataset.mapZoom = String(zoom);
+          presentation.current.onLandingZoom?.(zoom);
+        });
         // Only landing selection combines line layers and DOM marker hit areas.
         const hit = (x: number, y: number, origin: HTMLElement, forced?: string) => {
           if (!landing || !interactions.current.onLandingHit) return;
@@ -643,7 +652,8 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
           const keys = new Set<string>();
           const current = data.current;
           const visible = new Set(current.route.features.map(feature => 'pipeline:' + feature.properties.pipelineId));
-          const visibleFacilities = new Set(current.facilities.map(facility => facility.id));
+          const visibleFacilities = new Set(current.facilities.filter(facility => presentation.current.focusActive ||
+            (facility.classification && facilityZoomVisible(facility.classification, industrialBand(instance.getZoom())))).map(facility => facility.id));
           if (forced && (visible.has(forced) || visibleFacilities.has(forced))) keys.add(forced);
           const frame = instance.getCanvas().getBoundingClientRect();
           const layers = landingStrokeIds.filter(id => instance.getLayer(id));
@@ -668,7 +678,13 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
           element.addEventListener('click', event => {
             event.stopPropagation();
             hideHover();
-            if (event.detail === 0) interactions.current.onLandingHit?.([key], element);
+            if (event.detail === 0) {
+              const facility = data.current.facilities.find(row => row.id === key);
+              if (key.startsWith('pipeline:') || (facility && (presentation.current.focusActive ||
+                  (facility.classification && facilityZoomVisible(facility.classification, industrialBand(instance.getZoom())))))) {
+                interactions.current.onLandingHit?.([key], element);
+              }
+            }
             else hit(event.clientX, event.clientY, element, key.startsWith('pipeline:') ? undefined : key);
           });
         };
@@ -919,8 +935,8 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
             } else if (landing && !initiallyFitted && currentPresentation.focusActive) {
               // The focused fit command, if still pending, owns the initial fit.
               initiallyFitted = true;
-            } else if (!landing || (!initiallyFitted && positions.length)) {
-              fitPositions.current?.(positions);
+            } else if (!landing || (!initiallyFitted && currentPresentation.landingDataReady)) {
+              if (!landing || positions.length) fitPositions.current?.(positions);
               initiallyFitted = true;
             }
             capturePresentation();
@@ -963,7 +979,7 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
   // The translator function is recreated on App renders; do not replace focused
   // markers on session/parent renders. Landing labels refresh only on a real locale change.
   const landingMarkerLocale = landing ? facilityLabel : '';
-  useEffect(() => { if (ready) updateNetwork.current?.(route, facilities); }, [route, facilities, ready, landingMarkerLocale]);
+  useEffect(() => { if (ready) updateNetwork.current?.(route, facilities); }, [route, facilities, ready, landingMarkerLocale, landingDataReady]);
   useEffect(() => {
     const map = mapRef.current;
     if (!landing || !ready || !map || !updateNetwork.current || !cameraCommand ||

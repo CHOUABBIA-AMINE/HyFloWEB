@@ -3,7 +3,8 @@ import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 
 import { parseMapRegion, regionalLinePositions } from '../src/regionalMapCamera';
-import { decodeInventory, decodeMapFocus, decodeMapInventory, decodeWorkspaceInventory, mapFocusPath, type RouteGeometry } from '../src/workspaceApi';
+import { industrialBand, facilityMinimumBand, facilityZoomVisible, placeMinimumZoom, type FacilityClassification } from '../src/companyMapLayerRules';
+import { decodeInventory, decodeMapFocus, decodeMapInventory, decodeMapFacilities, decodeWorkspaceInventory, mapFocusPath, type RouteGeometry } from '../src/workspaceApi';
 
 const api = '/hyflo/api/v1';
 const alpha = 'pipeline-system:10';
@@ -37,7 +38,7 @@ function graph(scopeId: string) {
 const emptyMapInventory = { asOfDate: '2026-12-06', pipelineSystems: 0, pipelines: 0, stations: 0, pumpingStations: 0, compressionStations: 0 };
 
 test.beforeEach(async ({ page }) => {
-  await page.route('**' + api + '/network/map/inventory', route => route.fulfill({ json: emptyMapInventory }));
+  await page.route('**' + api + '/network/map/inventory', route => { throw new Error('Unexpected landing inventory request: ' + route.request().url()); });
   await page.route('**' + api + '/network/map/places?*', route => route.fulfill({ json: { items: [], nextAfterId: null } }));
   await page.route('**' + workspaceInventory, route => route.fulfill({ json: responsePage([]) }));
   await page.route('**' + workspaceNetwork + '/contexts*', route => route.fulfill({ json: responsePage([
@@ -2688,6 +2689,23 @@ async function expectMapFeedback(page: Page, message: string) {
   if (!wasOpen) await trigger.press('Escape');
 }
 
+// Read the actual camera zoom reported by the landing map, not a guessed zoom level.
+async function landingZoom(page: Page) {
+  const map = page.locator('.company-map-frame .gis-map');
+  await expect(map).toHaveAttribute('data-map-zoom', /[0-9]/);
+  return Number(await map.getAttribute('data-map-zoom'));
+}
+async function zoomLandingAtLeast(page: Page, minimum: number) {
+  const zoom = page.getByRole('button', { name: /^(Zoom in|Zoom avant|تكبير)$/ });
+  for (let i = 0; i < 16 && await landingZoom(page) < minimum; i++) await zoom.click();
+  expect(await landingZoom(page)).toBeGreaterThanOrEqual(minimum);
+}
+async function zoomLandingBelow(page: Page, threshold: number) {
+  const zoom = page.getByRole('button', { name: /^(Zoom out|Zoom arrière|تصغير)$/ });
+  for (let i = 0; i < 16 && await landingZoom(page) >= threshold; i++) await zoom.click();
+  expect(await landingZoom(page)).toBeLessThan(threshold);
+}
+
 const sharedPipeline = (pipelineId: string) => ({ pipelineId, code: 'PIPE_' + pipelineId, label: 'Shared pipeline ' + pipelineId, pipelineTypeCode: null, productCode: null });
 const sharedGeometry = (pipelineId: string) => ({
   pipelineId, horizontalReference: null,
@@ -2723,8 +2741,8 @@ test('opens the company map at the workspace root and loads both lists without a
     const afterId = url.searchParams.get('afterId');
     facilityCursors.push(afterId);
     await route.fulfill({ json: afterId ? {
-      items: [{ assetId: 'facility:32', code: 'FAC_32', facilityTypeCode: null, facilityTypeLabel: 'Unclassified', facilityCategory: null, station: false, markerKind: 'other', productCodes: [], label: 'Unlocated facility', location: null }], nextAfterId: null,
-    } : { items: [{ assetId: 'facility:31', code: 'FAC_31', facilityTypeCode: null, facilityTypeLabel: 'Unclassified', facilityCategory: null, station: false, markerKind: 'other', productCodes: [], label: 'Shared facility', location: { latitudeDeg: 34, longitudeDeg: 2 } }], nextAfterId: '31' } });
+      items: [{ assetId: 'facility:32', code: 'FAC_32', facilityTypeCode: null, facilityTypeLabel: 'Unclassified', facilityCategory: null, station: false, terminal: false, markerKind: 'other', productCodes: [], label: 'Unlocated facility', location: null }], nextAfterId: null,
+    } : { items: [{ assetId: 'facility:31', code: 'FAC_31', facilityTypeCode: null, facilityTypeLabel: 'Unclassified', facilityCategory: null, station: false, terminal: false, markerKind: 'other', productCodes: [], label: 'Shared facility', location: { latitudeDeg: 34, longitudeDeg: 2 } }], nextAfterId: '31' } });
   });
   await page.route('**' + sharedMapApi + '/pipelines/*/geometry', async route => {
     const url = new URL(route.request().url());
@@ -2760,10 +2778,8 @@ test('opens the company map at the workspace root and loads both lists without a
   expect(peak).toBe(4);
   const box = await map.boundingBox();
   expect(box?.width).toBe(390);
-  const strip = await page.getByRole('region', { name: 'Company inventory', exact: true }).boundingBox();
-  expect(strip!.y + strip!.height).toBeLessThanOrEqual(box!.y + 1);
-  expect(box!.height + strip!.height).toBeGreaterThan(600);
-  expect(box!.height).toBeGreaterThan(500);
+  await expect(page.getByRole('region', { name: 'Company inventory', exact: true })).toHaveCount(0);
+  expect(box!.height).toBeGreaterThan(600);
   await page.getByRole('button', { name: 'Fit network' }).click();
   await expect(picker(page)).toHaveCount(0);
   await expect(page).toHaveURL(/\/network\/map$/);
@@ -2776,15 +2792,17 @@ test('opens the company map at the workspace root and loads both lists without a
 });
 
 test('renders an empty company map after direct sign-in and preserves explicit destinations', async ({ page }) => {
-  await page.route('**' + sharedMapApi + '/**', route => route.fulfill({ json: route.request().url().endsWith('/inventory') ? emptyMapInventory : { items: [], nextAfterId: null } }));
+  await page.route('**' + sharedMapApi + '/**', route => {
+    expect(new URL(route.request().url()).pathname).not.toContain('/inventory');
+    return route.fulfill({ json: { items: [], nextAfterId: null } });
+  });
   await signIn(page, '/login');
   await expect(page).toHaveURL(/\/network\/map$/);
   await expect(page.getByRole('status')).toContainText('No routes or facilities to show in this region.');
   await expectMapFeedback(page, 'No routes or facilities to show in this region.');
   const filters = await ensureMapPanel(page, 'Filters');
-  const transport = page.getByRole('checkbox', { name: 'Transport', exact: true });
-  const stations = page.getByRole('checkbox', { name: 'Stations', exact: true });
-  for (const group of [transport, stations]) {
+  for (const name of ['Products', 'Facility Types', 'Pipeline Types']) {
+    const group = page.getByRole('group', { name, exact: true }).getByRole('checkbox', { name: 'Select all', exact: true });
     await expect(group).toBeDisabled();
     await expect(group).not.toBeChecked();
     await expect(group).toHaveJSProperty('indeterminate', false);
@@ -2820,32 +2838,33 @@ test('R05.02 authoritative inventory validates counts, survives non-auth failure
   const oldGate = new Promise<void>(resolve => { releaseOld = resolve; });
   let oldStarted = () => {};
   const oldPending = new Promise<void>(resolve => { oldStarted = resolve; });
-  await page.route('**' + sharedMapApi + '/inventory', async route => {
+  const inventoryRequests: string[] = [];
+  page.on('request', request => { if (new URL(request.url()).pathname === sharedMapApi + '/inventory') inventoryRequests.push(request.url()); });
+  await page.route('**' + sharedMapApi + '/places?*', async route => {
     requests++;
     expect(route.request().method()).toBe('GET');
-    expect(new URL(route.request().url()).search).toBe('');
     expect(route.request().headers().authorization).toBe('Bearer fixture-workspace-token');
+    const language = new URL(route.request().url()).searchParams.get('language');
+    const place = { pointId: '99', kind: 'CITY', priority: 100, label: language === 'ar' ? 'مدينة حديثة' : 'Current locality',
+      location: { latitudeDeg: 34.18, longitudeDeg: 2.18 } };
     if (delayNext) {
       delayNext = false;
       oldStarted();
       await oldGate;
-      return route.fulfill({ json: { ...totals, pipelineSystems: 999 } }).catch(() => {});
+      return route.fulfill({ json: responsePage([{ ...place, label: 'Old locale locality' }]) }).catch(() => {});
     }
-    return route.fulfill(mode === 'ready' ? { json: totals } : mode === 'invalid' ? { json: invalidRows[7] }
-      : { status: mode === 'denied' ? 403 : 503 });
+    return route.fulfill(mode === 'ready' ? { json: responsePage([place]) } : mode === 'invalid'
+      ? { json: responsePage([{ ...place, priority: 101 }]) } : { status: mode === 'denied' ? 403 : 503 });
   });
   await signIn(page, '/login');
-  const map = sharedMapRegion(page);
+  const map = page.locator('.company-map-frame .gis-map');
   const strip = page.locator('.company-map-inventory');
-  const numbers = strip.locator('dd');
-  await expect(numbers).toHaveText(['12', '34', '5', '2', '3']);
-  await expect(strip.locator('time')).toHaveAttribute('datetime', totals.asOfDate);
+  await expect(strip).toHaveCount(0);
   await expect(map.locator('.gis-route-label')).toHaveCount(6);
   const filters = await ensureMapPanel(page, 'Filters');
   await page.getByRole('checkbox', { name: 'Natural gas (GN)', exact: true }).uncheck();
   await filters.press('Escape');
   await page.getByRole('button', { name: 'Zoom out', exact: true }).click();
-  await expect(numbers).toHaveText(['12', '34', '5', '2', '3']);
   expect(requests).toBe(1);
   const basemap = await ensureMapPanel(page, 'Basemap');
   await page.getByRole('button', { name: 'Standard', exact: true }).click();
@@ -2856,38 +2875,43 @@ test('R05.02 authoritative inventory validates counts, survives non-auth failure
   await openPath(page, '/overview');
   await expect(strip).toHaveCount(0);
   await openPath(page, '/network/map');
-  await expect(strip).toContainText('Company inventory is unavailable.');
-  await expect(numbers).toHaveCount(0);
+  await expect(page.getByRole('status')).toContainText('Geographic reference data is unavailable.');
   await expect(map.locator('.gis-route-label')).not.toHaveCount(0);
   mode = 'invalid';
   await retryCompanyMap(page);
-  await expect(strip).toContainText('Company inventory is unavailable.');
-  await expect(numbers).toHaveCount(0);
+  await expect(page.getByRole('status')).toContainText('Geographic reference data is unavailable.');
+  await expect(map.locator('.gis-place[data-point-id="99"]')).toHaveCount(0);
   mode = 'ready';
+  fixture.setPartial(false);
   await retryCompanyMap(page);
-  await expect(numbers).toHaveText(['12', '34', '5', '2', '3']);
+  await expect(map.locator('.gis-route-label')).not.toHaveCount(0);
+  await zoomLandingAtLeast(page, 8);
+  await expect(map.locator('.gis-place[data-point-id="99"]')).toContainText('Current locality');
   delayNext = true;
   try {
     await page.getByRole('combobox', { name: 'Language', exact: true }).selectOption('fr');
     await oldPending;
-    await expect(numbers).toHaveCount(0);
+    await expect(map.locator('.gis-place[data-point-id="99"]')).toHaveCount(0);
     await page.getByRole('combobox', { name: 'Langue', exact: true }).selectOption('ar');
-    await expect(strip).toContainText('محطات الضخ');
+    await expect(map.locator('.gis-place[data-point-id="99"]')).toContainText('مدينة حديثة');
     releaseOld();
-    await expect(numbers).toHaveText(await page.evaluate(() => [12, 34, 5, 2, 3].map(n => new Intl.NumberFormat('ar').format(n))));
+    await expect(map.locator('.gis-place[data-point-id="99"]')).toContainText('مدينة حديثة');
   } finally { releaseOld(); }
-  await expect(strip).not.toContainText('٩٩٩');
+  await expect(map.locator('.gis-place').filter({ hasText: 'Old locale locality' })).toHaveCount(0);
   await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
   await page.getByRole('combobox', { name: 'اللغة' }).selectOption('fr');
-  await expect(strip).toContainText('Stations de pompage');
-  await expect(numbers).toHaveText(['12', '34', '5', '2', '3']);
+  await expect(map.locator('.gis-place[data-point-id="99"]')).toContainText('Current locality');
   await page.getByRole('combobox', { name: 'Langue' }).selectOption('en');
-  await expect(numbers).toHaveText(['12', '34', '5', '2', '3']);
+  await expect(map.locator('.gis-place[data-point-id="99"]')).toContainText('Current locality');
   mode = 'denied';
-  await retryCompanyMap(page);
-  await expect(numbers).toHaveCount(0);
+  fixture.setPartial(true);
+  await openPath(page, '/overview');
+  await openPath(page, '/network/map');
   await expect(page.getByRole('status')).toContainText('Company map data is unavailable.');
-  await expect(map.locator('.gis-route-label, .gis-facility')).toHaveCount(0);
+  await expect(map.locator('.gis-route-label, .gis-facility, .gis-place[data-point-id]')).toHaveCount(0);
+  await expect(strip).toHaveCount(0);
+  expect(inventoryRequests).toEqual([]);
+
 });
 
 test('reports missing geography when the company has records but nothing drawable', async ({ page }) => {
@@ -2898,7 +2922,7 @@ test('reports missing geography when the company has records but nothing drawabl
     ...sharedGeometry('1'), segments: [],
   } }));
   await page.route('**' + sharedMapApi + '/facilities?*', route => route.fulfill({ json: {
-    items: [{ assetId: 'facility:31', code: 'FAC_31', facilityTypeCode: null, facilityTypeLabel: 'Unclassified', facilityCategory: null, station: false, markerKind: 'other', productCodes: [], label: 'Unlocated facility', location: null }], nextAfterId: null,
+    items: [{ assetId: 'facility:31', code: 'FAC_31', facilityTypeCode: null, facilityTypeLabel: 'Unclassified', facilityCategory: null, station: false, terminal: false, markerKind: 'other', productCodes: [], label: 'Unlocated facility', location: null }], nextAfterId: null,
   } }));
   await signIn(page, '/login');
   const status = page.getByRole('status');
@@ -2906,7 +2930,7 @@ test('reports missing geography when the company has records but nothing drawabl
   await expect(status).not.toContainText('No routes or facilities to show in this region.');
   await expect(sharedMapRegion(page).locator('.gis-route-label, .gis-facility')).toHaveCount(0);
   const filters = await ensureMapPanel(page, 'Filters');
-  await expect(page.getByRole('checkbox', { name: 'Stations', exact: true })).toBeDisabled();
+  await expect(page.getByRole('group', { name: 'Facility Types', exact: true }).getByRole('checkbox', { name: 'Select all', exact: true })).toBeChecked();
   await expect(page.getByRole('checkbox', { name: /Facility: Unclassified/ })).toBeChecked();
   await filters.press('Escape');
   await expect(page.getByRole('button', { name: 'Fit network' })).toBeDisabled();
@@ -2922,8 +2946,8 @@ test('loads all facility pages beyond the former cap while preserving pipeline l
   const idAt = (index: number) => String(first + BigInt(index));
   const row = (index: number) => ({
     assetId: 'facility:' + idAt(index), code: 'FAC_' + index,
-    facilityTypeCode: null, facilityTypeLabel: 'Unclassified', facilityCategory: null,
-    station: false, markerKind: 'other', productCodes: [], label: 'Shared facility ' + index,
+    facilityTypeCode: 'PROD', facilityTypeLabel: 'Production site', facilityCategory: { code: 'PRODUCTION', label: 'Production' },
+    station: false, terminal: false, markerKind: 'other', productCodes: [], label: 'Shared facility ' + index,
     location: index === 0 || index === 1000 ? { latitudeDeg: 34 + (index === 0 ? 0 : 0.1), longitudeDeg: 2 } : null,
   });
   await page.route('**' + sharedMapApi + '/pipelines*', route => {
@@ -3040,7 +3064,7 @@ test('reports a partial map read and clears the whole batch on denial during a r
   });
   const facilityRow = (id: string) => ({
     assetId: 'facility:' + id, code: 'FAC_' + id, facilityTypeCode: null,
-    facilityTypeLabel: 'Unclassified', facilityCategory: null, station: false, markerKind: 'other', productCodes: [],
+    facilityTypeLabel: 'Unclassified', facilityCategory: null, station: false, terminal: false, markerKind: 'other', productCodes: [],
     label: id === '31' ? 'Shared facility' : 'Later facility ' + id,
     location: { latitudeDeg: id === '31' ? 34 : 34.1, longitudeDeg: 2 },
   });
@@ -3144,11 +3168,11 @@ async function classifiedMapFixture(page: Page) {
     const language = new URL(route.request().url()).searchParams.get('language')!;
     locales.push(language);
     return route.fulfill({ json: { items: [
-      { assetId: 'facility:31', code: 'FAC_31', label: 'Multi product', facilityTypeCode: 'CS', facilityTypeLabel: language === 'fr' ? 'Station de compression' : language === 'ar' ? 'محطة ضغط' : 'Compression station', facilityCategory: { code: 'TRANSPORT', label: 'Transport' }, station: true, markerKind: 'compressor', productCodes: ['COND', 'PB'], location: { latitudeDeg: 34.15, longitudeDeg: 2.12 } },
-      { assetId: 'facility:32', code: 'FAC_32', label: 'Blue pump', facilityTypeCode: 'PS', facilityTypeLabel: 'Pumping station', facilityCategory: { code: 'TRANSPORT', label: 'Transport' }, station: true, markerKind: 'pump', productCodes: ['GPL'], location: { latitudeDeg: 34.22, longitudeDeg: 2.25 } },
-      { assetId: 'facility:33', code: 'FAC_33', label: 'Unknown product', facilityTypeCode: 'DT', facilityTypeLabel: 'Distribution terminal', facilityCategory: { code: 'TRANSFORMATION', label: 'Transformation' }, station: false, markerKind: 'terminal', productCodes: ['NEW_PRODUCT'], location: { latitudeDeg: 34.3, longitudeDeg: 2.4 } },
-      { assetId: 'facility:34', code: 'FAC_34', label: 'Unclassified', facilityTypeCode: null, facilityTypeLabel: 'Unclassified', facilityCategory: null, station: false, markerKind: 'other', productCodes: [], location: { latitudeDeg: 34.4, longitudeDeg: 2.6 } },
-      { assetId: 'facility:35', code: 'FAC_35', label: 'Unlocated', facilityTypeCode: 'MISSING_LOCATION', facilityTypeLabel: 'Production site', facilityCategory: { code: 'PRODUCTION', label: 'Production' }, station: false, markerKind: 'other', productCodes: ['UNLOCATED_PRODUCT'], location: null },
+      { assetId: 'facility:31', code: 'FAC_31', label: 'Multi product', facilityTypeCode: 'CS', facilityTypeLabel: language === 'fr' ? 'Station de compression' : language === 'ar' ? 'محطة ضغط' : 'Compression station', facilityCategory: { code: 'TRANSPORT', label: 'Transport' }, station: true, terminal: false, markerKind: 'compressor', productCodes: ['COND', 'PB'], location: { latitudeDeg: 34.15, longitudeDeg: 2.12 } },
+      { assetId: 'facility:32', code: 'FAC_32', label: 'Blue pump', facilityTypeCode: 'PS', facilityTypeLabel: 'Pumping station', facilityCategory: { code: 'TRANSPORT', label: 'Transport' }, station: true, terminal: false, markerKind: 'pump', productCodes: ['GPL'], location: { latitudeDeg: 34.22, longitudeDeg: 2.25 } },
+      { assetId: 'facility:33', code: 'FAC_33', label: 'Unknown product', facilityTypeCode: 'DT', facilityTypeLabel: 'Distribution terminal', facilityCategory: { code: 'TRANSFORMATION', label: 'Transformation' }, station: false, terminal: true, markerKind: 'terminal', productCodes: ['NEW_PRODUCT'], location: { latitudeDeg: 34.3, longitudeDeg: 2.4 } },
+      { assetId: 'facility:34', code: 'FAC_34', label: 'Unclassified', facilityTypeCode: null, facilityTypeLabel: 'Unclassified', facilityCategory: null, station: false, terminal: false, markerKind: 'other', productCodes: [], location: { latitudeDeg: 34.4, longitudeDeg: 2.6 } },
+      { assetId: 'facility:35', code: 'FAC_35', label: 'Unlocated', facilityTypeCode: 'MISSING_LOCATION', facilityTypeLabel: 'Production site', facilityCategory: { code: 'PRODUCTION', label: 'Production' }, station: false, terminal: false, markerKind: 'other', productCodes: ['UNLOCATED_PRODUCT'], location: null },
     ], nextAfterId: null } });
   });
   await page.route('**' + sharedMapApi + '/pipelines/*/geometry', route => {
@@ -3234,17 +3258,18 @@ test('filters the authorized company map by recorded products and namespaced typ
   await expect(multi).toBeVisible();
   await panel.getByRole('checkbox', { name: /Facility: Compression station/ }).uncheck();
   await expect(multi).toHaveCount(0);
-  await expect(panel.getByRole('checkbox', { name: 'Transport', exact: true })).toHaveJSProperty('indeterminate', true);
-  await expect(panel.getByRole('checkbox', { name: 'Stations', exact: true })).toHaveJSProperty('indeterminate', true);
-  await expect(panel.getByRole('checkbox', { name: 'Production', exact: true })).toBeChecked();
-  await expect(panel.getByRole('checkbox', { name: 'Transformation', exact: true })).toBeChecked();
-  await panel.getByRole('checkbox', { name: 'Stations', exact: true }).click();
+  const facilityTypes = panel.getByRole('group', { name: 'Facility Types', exact: true });
+  const selectTypes = facilityTypes.getByRole('checkbox', { name: 'Select all', exact: true });
+  await expect(selectTypes).toHaveJSProperty('indeterminate', true);
+  await expect(facilityTypes.getByRole('checkbox', { name: /Production site/ })).toBeChecked();
+  await expect(facilityTypes.getByRole('checkbox', { name: /Distribution terminal/ })).toBeChecked();
+  await selectTypes.click();
   await expect(multi).toBeVisible();
   await expect(blue).toBeVisible();
-  await panel.getByRole('checkbox', { name: 'Transport', exact: true }).uncheck();
+  await selectTypes.uncheck();
   await expect(multi).toHaveCount(0);
   await expect(blue).toHaveCount(0);
-  await panel.getByRole('checkbox', { name: 'Transport', exact: true }).check();
+  await selectTypes.check();
   const after = await anchor.boundingBox();
   expect(after?.x).toBeCloseTo(initial!.x, 0);
   expect(after?.y).toBeCloseTo(initial!.y, 0);
@@ -3460,6 +3485,7 @@ test('retains same-context filter choices on retry and rejects malformed classif
   await retryCompanyMap(page);
   await expect(page.getByRole('status')).toContainText('Some map data could not be loaded.');
   await expect(map.locator('.gis-route-label, .gis-endpoint')).toHaveCount(0);
+  await zoomLandingAtLeast(page, 9);
   await expect(map.locator('.gis-facility')).toHaveCount(4);
 });
 
@@ -3467,6 +3493,7 @@ test.describe('touch company map layers', () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 740 } });
   test('opens and resets filters by touch in a narrow layout', async ({ page }) => {
     await classifiedMapFixture(page);
+    await page.route('**' + sharedMapApi + '/focus/*', route => route.fulfill({ json: { assetId: 'facility:31', facilityIds: ['facility:31'] } }));
     await signIn(page, '/login');
     const map = sharedMapRegion(page);
     await expect(map.locator('.gis-route-label')).toHaveCount(6);
@@ -3495,6 +3522,20 @@ test.describe('touch company map layers', () => {
     await expect(page.getByRole('region', { name: 'الشبكة الجغرافية للشركة' }).locator('.gis-route-label')).toHaveCount(6);
     await arabicLegend.tap();
     await expect(page.getByRole('region', { name: 'مفتاح الخريطة', exact: true })).toBeVisible();
+    const arabicSearch = page.getByRole('button', { name: 'البحث في الخريطة', exact: true });
+    await arabicSearch.tap();
+    await page.getByRole('searchbox', { name: 'الاسم أو الرمز' }).fill('FAC_31');
+    await page.getByRole('button', { name: 'تصفية', exact: true }).tap();
+    await expect(page.locator('.gis-facility')).toHaveAttribute('data-asset-id', 'facility:31');
+    await arabicSearch.tap();
+    const clear = page.getByRole('button', { name: 'مسح التصفية', exact: true });
+    await expect(clear).toHaveAttribute('title', 'مسح التصفية');
+    const box = (await clear.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(390);
+    await clear.tap();
+    await expect(clear).toHaveCount(0);
+    await expect(page.locator('.gis-route-label')).toHaveCount(6);
   });
   test('P1-04A selects a physical route and facility by touch without a hover label', async ({ page }) => {
     await page.route('**' + sharedMapApi + '/pipelines', route => route.fulfill({ json: {
@@ -3505,7 +3546,7 @@ test.describe('touch company map layers', () => {
       segments: [{ points: [{ latitudeDeg: 34, longitudeDeg: 1 }, { latitudeDeg: 34, longitudeDeg: 4 }] }],
     } }));
     await page.route('**' + sharedMapApi + '/facilities?*', route => route.fulfill({ json: {
-      items: [{ assetId: 'facility:31', code: 'FAC_31', label: 'Touch facility', facilityTypeCode: null, facilityTypeLabel: 'Unclassified', facilityCategory: null, station: false, markerKind: 'other',
+      items: [{ assetId: 'facility:31', code: 'FAC_31', label: 'Touch facility', facilityTypeCode: 'PROD', facilityTypeLabel: 'Production site', facilityCategory: { code: 'PRODUCTION', label: 'Production' }, station: false, terminal: false, markerKind: 'other',
         productCodes: [], location: { latitudeDeg: 34.3, longitudeDeg: 2.5 } }], nextAfterId: null,
     } }));
     await signIn(page, '/login');
@@ -3812,7 +3853,7 @@ test('P1-04E.01 focuses only admitted recorded assets and fences focus lifecycle
   const map = sharedMapRegion(page);
   const inventory = page.getByRole('region', { name: 'Company inventory', exact: true });
   await expect(map.locator('.gis-route-label')).toHaveCount(6);
-  const kpis = await inventory.locator('dd').allTextContents();
+  await expect(inventory).toHaveCount(0);
   const ordinaryReads = [...fixture.requests];
   const layers = page.getByRole('button', { name: 'Filters', exact: true });
   const trigger = page.getByRole('button', { name: 'Find map assets', exact: true });
@@ -3835,7 +3876,7 @@ test('P1-04E.01 focuses only admitted recorded assets and fences focus lifecycle
   await expect(map.locator('.gis-facility')).toHaveCount(1);
   await expect(marker).toBeVisible();
   await expect(search.getByRole('status')).toContainText('map coverage is incomplete');
-  await expect(inventory.locator('dd')).toHaveText(kpis);
+  await expect(inventory).toHaveCount(0);
   await query.fill('pipe_2');
   await expect(search.getByText('Outside the current asset filter')).toBeVisible();
   await expect(search.getByRole('button', { name: 'Open asset', exact: true })).toBeDisabled();
@@ -3931,7 +3972,7 @@ test('P1-04E.01 focuses only admitted recorded assets and fences focus lifecycle
   code = 200;
   await page.getByRole('button', { name: 'Retry map', exact: true }).click();
   await expect(map.locator('.gis-route-label')).toHaveCount(6);
-  await expect(inventory.locator('dd')).toHaveText(kpis);
+  await expect(inventory).toHaveCount(0);
   await expect(page).toHaveURL(/\/network\/map$/);
 
   let refreshes = 0;
@@ -4118,6 +4159,7 @@ test('rejects a malformed required business code and reports partial coverage', 
   await signIn(page, '/login');
   await expect(page.getByRole('status')).toContainText('Some map data could not be loaded.');
   await expect(sharedMapRegion(page).locator('.gis-route-label')).toHaveCount(0);
+  await zoomLandingAtLeast(page, 9);
   await expect(sharedMapRegion(page).locator('.gis-facility')).toHaveCount(4);
 });
 
@@ -4125,7 +4167,7 @@ test('limits local search results without numeric coercion of persistent identit
   await page.route('**' + sharedMapApi + '/pipelines', route => route.fulfill({ json: { items: [], nextAfterId: null } }));
   const items = Array.from({ length: 51 }, (_, index) => ({
     assetId: 'facility:' + (9007199254740993n + BigInt(index)), code: 'DUPLICATE', label: 'Repeated asset',
-    facilityTypeCode: null, facilityTypeLabel: 'Unclassified', facilityCategory: null, station: false, markerKind: 'other', productCodes: [], location: null,
+    facilityTypeCode: null, facilityTypeLabel: 'Unclassified', facilityCategory: null, station: false, terminal: false, markerKind: 'other', productCodes: [], location: null,
   }));
   await page.route('**' + sharedMapApi + '/facilities*', route => {
     const after = new URL(route.request().url()).searchParams.get('afterId');
@@ -4446,20 +4488,18 @@ test('P1-04A retains country boundaries above satellite and prioritizes capital 
   const band = async () => Math.floor(Math.log2(await ends.evaluateAll(nodes =>
     Math.abs(nodes[1].getBoundingClientRect().x - nodes[0].getBoundingClientRect().x)) * 360 / (12 * 512)));
   const rank = (n: number) => map.locator('.gis-place:not([data-supplement])[data-capital="false"][data-scale-rank="' + n + '"]');
-  await expect(map.locator('.gis-place[data-point-id="2"]')).toHaveText('●Major city');
-  if (await band() < 4) await expect(rank(5)).toHaveCount(0);
-  // Zooming to the regional minimum can shift the center. Refit the same route first.
+  if (await band() < 4) await expect(map.locator('.gis-place[data-point-id="2"]')).toHaveCount(0);
+  await expect(rank(5)).toHaveCount(0);
+  // Refit the route before testing the threshold; viewport still governs final labels.
   await page.getByRole('button', { name: 'Fit network' }).click();
-  await page.getByRole('button', { name: 'Zoom out', exact: true }).click();
-  await expect(rank(5)).toHaveText('●Rank five');
-  for (let step = 0; step < 6; step++) {
-    const zoom = await band();
-    if (zoom <= 6) await expect(rank(8)).toHaveCount(zoom >= 6 ? 1 : 0);
-    await expect(map.locator('.gis-place[data-point-id="1"][data-place-kind="INTEREST_ZONE"]')).toHaveCount(zoom >= 4 ? 1 : 0);
-    await expect(rank(10)).toHaveCount(zoom >= 8 ? 1 : 0);
-    if (zoom >= 8) break;
-    await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
-  }
+  const zone = map.locator('.gis-place[data-point-id="1"][data-place-kind="INTEREST_ZONE"]');
+  await expect(map.locator('.gis-place[data-point-id="2"]')).toHaveText('●Major city');
+  await expect(rank(5)).toHaveCount(0);
+  await expect(zone).toHaveCount(0);
+  await zoomLandingAtLeast(page, 6);
+  await expect(zone).toHaveCount(1);
+  await expect(rank(10)).toHaveCount(0);
+  await zoomLandingAtLeast(page, 8);
   await expect(rank(10)).toHaveText('●Rank ten');
 });
 
@@ -4521,7 +4561,7 @@ test('P1-04D displays curated geographic context without asset admission or dupl
   await page.route('**' + sharedMapApi + '/places?*', route => route.fulfill({ json: { items: [
     point('1', 'CITY', 'Alger', 36.75, 3.05, 100),
     point('2', 'CITY', 'Synthetic locality', 36.75, 2.76),
-    point('3', 'INTEREST_ZONE', 'Synthetic interest zone', 36.75, 3.2),
+    point('3', 'INTEREST_ZONE', 'Synthetic interest zone', 36.75, 3.2, 90),
   ], nextAfterId: null } }));
   const external: string[] = [], detail: string[] = [];
   page.on('request', request => {
@@ -4623,8 +4663,7 @@ test('P1-04D isolates geographic paging failures, discards superseded locales an
   await page.route('**' + sharedMapApi + '/pipelines/*/geometry', route => route.fulfill({ json: sharedGeometry('1') }));
   const staleFacilityRow = (id: string, label: string) => ({
     assetId: 'facility:' + id, code: 'FAC_' + id, label, facilityTypeCode: null,
-    facilityTypeLabel: 'Unclassified', facilityCategory: null, station: false,
-    markerKind: 'other', productCodes: [], location: { latitudeDeg: 34, longitudeDeg: 2 },
+    facilityTypeLabel: 'Unclassified', facilityCategory: null, station: false, terminal: false, markerKind: 'other', productCodes: [], location: { latitudeDeg: 34, longitudeDeg: 2 },
   });
   let facilityRelease = () => {};
   const facilityDelayed = new Promise<void>(resolve => { facilityRelease = resolve; });
@@ -4732,11 +4771,8 @@ test('P1-04D isolates geographic paging failures, discards superseded locales an
     const continuation = new Promise<void>(resolve => { resume = resolve; });
     const isNextPage = (url: URL) => url.pathname.endsWith('/map/places') && url.searchParams.has('afterId');
     const isFacilityNext = (url: URL) => url.pathname.endsWith('/map/facilities') && url.searchParams.has('afterId');
-    const isInventory = (url: URL) => url.pathname.endsWith('/map/inventory');
-    await page.route('**' + sharedMapApi + '/inventory', async route => {
-      await continuation;
-      return route.fulfill({ json: { ...emptyMapInventory, pipelineSystems: 999 } }).catch(() => {});
-    });
+    const inventoryRequests: string[] = [];
+    page.on('request', req => { if (new URL(req.url()).pathname.endsWith('/map/inventory')) inventoryRequests.push(req.url()); });
     await page.route('**' + sharedMapApi + '/facilities?*', async route => {
       const next = isFacilityNext(new URL(route.request().url()));
       if (next) await continuation;
@@ -4753,15 +4789,14 @@ test('P1-04D isolates geographic paging failures, discards superseded locales an
     try {
       const requested = page.waitForRequest(req => isNextPage(new URL(req.url())));
       const facilityRequested = page.waitForRequest(req => isFacilityNext(new URL(req.url())));
-      const inventoryRequested = page.waitForRequest(req => isInventory(new URL(req.url())));
       await retry();
-      await Promise.all([requested, facilityRequested, inventoryRequested]);
+      await Promise.all([requested, facilityRequested]);
       const cancelled = page.waitForEvent('requestfailed', req => isNextPage(new URL(req.url())));
       const facilityCancelled = page.waitForEvent('requestfailed', req => isFacilityNext(new URL(req.url())));
-      const inventoryCancelled = page.waitForEvent('requestfailed', req => isInventory(new URL(req.url())));
       await page.getByRole('button', { name: 'Account', exact: true }).click();
       await page.getByRole('menuitem', { name: 'Sign out', exact: true }).click();
-      await Promise.all([cancelled, facilityCancelled, inventoryCancelled]);
+      await Promise.all([cancelled, facilityCancelled]);
+      expect(inventoryRequests).toEqual([]);
       await expect(map).toHaveCount(0);
       await expect(page.locator('.company-map-inventory')).toHaveCount(0);
     } finally { resume(); }
@@ -4769,6 +4804,7 @@ test('P1-04D isolates geographic paging failures, discards superseded locales an
 });
 
 
+// Legacy test identity retained; P1-04E.03 supersedes the nested Stations control assertion.
 test('W1 retains disabled Stations for a nonstation Transport category and other admitted types', async ({ page }) => {
   const requests: string[] = [];
   await page.route('**' + sharedMapApi + '/pipelines', route => {
@@ -4780,23 +4816,24 @@ test('W1 retains disabled Stations for a nonstation Transport category and other
     return route.fulfill({ json: { items: [
       { assetId: 'facility:31', code: 'T31', label: 'Transport terminal', facilityTypeCode: 'TRM',
         facilityTypeLabel: 'Transport terminal', facilityCategory: { code: 'TRANSPORT', label: 'Transport' },
-        station: false, markerKind: 'terminal', productCodes: ['GN'], location: { latitudeDeg: 34, longitudeDeg: 2 } },
+        station: false, terminal: true, markerKind: 'terminal', productCodes: ['GN'], location: { latitudeDeg: 34, longitudeDeg: 2 } },
       { assetId: 'facility:32', code: 'P32', label: 'Production facility', facilityTypeCode: 'PROD',
         facilityTypeLabel: 'Production facility', facilityCategory: { code: 'PRODUCTION', label: 'Production' },
-        station: false, markerKind: 'other', productCodes: ['GN'], location: { latitudeDeg: 34.1, longitudeDeg: 2.3 } },
+        station: false, terminal: false, markerKind: 'other', productCodes: ['GN'], location: { latitudeDeg: 34.1, longitudeDeg: 2.3 } },
     ], nextAfterId: null } });
   });
   await signIn(page, '/login');
   const map = sharedMapRegion(page);
+  await expect(map.locator('.gis-facility[data-asset-id="facility:32"]')).toHaveCount(1);
+  await zoomLandingAtLeast(page, 6);
   await expect(map.locator('.gis-facility')).toHaveCount(2);
   const before = [...requests];
   await ensureMapPanel(page, 'Filters');
   const panel = page.getByRole('region', { name: 'Filters', exact: true });
-  const stations = panel.getByRole('checkbox', { name: 'Stations', exact: true });
-  await expect(stations).toBeDisabled();
-  await expect(stations).not.toBeChecked();
-  await expect(stations).toHaveJSProperty('indeterminate', false);
-  const transport = panel.getByRole('checkbox', { name: 'Transport', exact: true });
+  const types = panel.getByRole('group', { name: 'Facility Types', exact: true });
+  await expect(types.getByRole('checkbox', { name: 'Select all', exact: true })).toBeChecked();
+  await expect(panel.getByRole('checkbox', { name: 'Stations', exact: true })).toHaveCount(0);
+  const transport = types.getByRole('checkbox', { name: /Facility: Transport terminal/ });
   await expect(transport).toBeEnabled();
   await expect(transport).toBeChecked();
   await transport.uncheck();
@@ -5274,11 +5311,11 @@ test('P1-04E.02 renders reusable validated facility symbols and fences catalog r
   await page.route('**'+sharedMapApi+'/pipelines',route=>route.fulfill({json:responsePage([])}));
   await page.route('**'+sharedMapApi+'/facilities?*',route=>route.fulfill({json:responsePage([
     {assetId:'facility:31',code:'FAC_31',label:'First symbol site',facilityTypeCode:'CS',facilityTypeLabel:'Compression station',
-      facilityCategory:{code:'TRANSPORT',label:'Transport'},station:true,markerKind:'compressor',productCodes:['GN'],location:{latitudeDeg:34.15,longitudeDeg:2.12},graphicalSymbolRef:ref},
+      facilityCategory:{code:'TRANSPORT',label:'Transport'},station:true, terminal: false, markerKind:'compressor',productCodes:['GN'],location:{latitudeDeg:34.15,longitudeDeg:2.12},graphicalSymbolRef:ref},
     {assetId:'facility:32',code:'FAC_32',label:'Second symbol site',facilityTypeCode:'CS',facilityTypeLabel:'Compression station',
-      facilityCategory:{code:'TRANSPORT',label:'Transport'},station:true,markerKind:'compressor',productCodes:['PB'],location:{latitudeDeg:34.22,longitudeDeg:2.25},graphicalSymbolRef:ref},
+      facilityCategory:{code:'TRANSPORT',label:'Transport'},station:true, terminal: false, markerKind:'compressor',productCodes:['PB'],location:{latitudeDeg:34.22,longitudeDeg:2.25},graphicalSymbolRef:ref},
     {assetId:'facility:33',code:'FAC_33',label:'Unlocated symbol site',facilityTypeCode:'CS',facilityTypeLabel:'Compression station',
-      facilityCategory:{code:'TRANSPORT',label:'Transport'},station:true,markerKind:'compressor',productCodes:[],location:null,graphicalSymbolRef:ref},
+      facilityCategory:{code:'TRANSPORT',label:'Transport'},station:true, terminal: false, markerKind:'compressor',productCodes:[],location:null,graphicalSymbolRef:ref},
   ])}));
   await page.route('**'+api+'/graphical-symbols*',route=>{
     const after=new URL(route.request().url()).searchParams.get('afterId');
@@ -5293,6 +5330,8 @@ test('P1-04E.02 renders reusable validated facility symbols and fences catalog r
   });
   await signIn(page,'/login');
   const map=sharedMapRegion(page),markers=map.locator('.gis-facility svg[data-validated-symbol]');
+  await expect(page.getByRole('button',{name:'Find map assets',exact:true})).toBeVisible();
+  await zoomLandingAtLeast(page,6);
   await expect(markers).toHaveCount(2);
   expect(cursors).toEqual([null,'50',null,'50']);
   await expect(map.locator('.gis-facility')).toHaveCount(2);
@@ -5312,6 +5351,8 @@ test('P1-04E.02 renders reusable validated facility symbols and fences catalog r
   await expect(markers).toHaveCount(2);
   await page.getByRole('combobox',{name:'Language'}).selectOption('ar');
   await expect(page.locator('html')).toHaveAttribute('dir','rtl');
+  await expect(page.getByRole('button',{name:'البحث في الخريطة',exact:true})).toBeVisible();
+  await zoomLandingAtLeast(page,6);
   await expect(page.locator('.gis-facility svg[data-validated-symbol]')).toHaveCount(2);
   expect(attemptedRemote).toBe(false);
 });
@@ -5343,4 +5384,117 @@ test('P1-04E.02 preserves recorded schematic and elevation symbol attribution',a
   await expect(page.locator('.profile-facility-symbol')).toHaveAttribute('aria-label',/Alpha station.*0 km.*10 m/);
   await expect(page.locator('.profile-facility-symbol [data-validated-symbol]')).toHaveCount(1);
   await expect(elevationPlot(page)).toBeVisible();
+});
+
+
+test('P1-04E.03 applies exact industrial and geographic visibility boundaries', () => {
+  expect([5.99, 6, 6.01, 8.99, 9, 9.01].map(industrialBand)).toEqual([1, 2, 2, 2, 3, 3]);
+  const base: FacilityClassification = { facilityTypeCode: 'TEST', productCodes: [], facilityTypeLabel: 'Test',
+    facilityCategory: { code: 'TRANSPORT', label: 'Transport' }, station: false, terminal: false, markerKind: 'terminal' };
+  for (const category of ['PRODUCTION', 'TRANSFORMATION', 'TRANSPORT', 'OTHER', null]) {
+    for (const station of [false, true]) for (const terminal of [false, true]) {
+      const row = { ...base, facilityCategory: category ? { code: category, label: category } : null, station, terminal };
+      const band = category === 'PRODUCTION' || category === 'TRANSFORMATION' ? 1 : station || terminal ? 2 : 3;
+      expect(facilityMinimumBand(row)).toBe(band);
+      expect([1, 2, 3].map(value => facilityZoomVisible(row, value as 1 | 2 | 3))).toEqual([1, 2, 3].map(value => value >= band));
+    }
+  }
+  const row = { ...base, assetId: 'facility:31', code: 'T31', label: 'Terminal marker only', location: null, graphicalSymbolRef: null };
+  expect(decodeMapFacilities(responsePage([row]), null).items[0].terminal).toBe(false);
+  expect(decodeMapFacilities(responsePage([{ ...row, markerKind: 'other', terminal: true }]), null).items[0].terminal).toBe(true);
+  for (const terminal of [null, undefined, 'true', 1]) expect(() => decodeMapFacilities(responsePage([{ ...row, terminal }]), null)).toThrow();
+  expect(() => decodeMapFacilities(responsePage([{ ...row, facilityCategory: null, terminal: true }]), null)).toThrow();
+  expect(() => decodeMapFacilities(responsePage([{ ...row, facilityCategory: { code: 'PRODUCTION', label: 'Production' }, station: true }]), null)).toThrow();
+  const cases = [
+    [{ capital: true, rank: 10 }, 0], [{ rank: 3 }, 4], [{ rank: 6, verifiedWilayaSeat: true }, 5],
+    [{ landmark: true }, 6], [{ point: { kind: 'INTEREST_ZONE' as const, priority: 75 } }, 6],
+    [{ rank: 5 }, 8], [{ point: { kind: 'CITY' as const, priority: 100 } }, 8],
+    [{ point: { kind: 'INTEREST_ZONE' as const, priority: 74 } }, 10],
+  ] as const;
+  for (const [place, threshold] of cases) {
+    expect(placeMinimumZoom(place)).toBe(threshold);
+    for (const zoom of [threshold - .01, threshold, threshold + .01]) {
+      expect(zoom >= placeMinimumZoom(place)).toBe(zoom >= threshold);
+    }
+  }
+});
+
+test('P1-04E.03 simplifies map controls and preserves zoom-hidden asset access', async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await classifiedMapFixture(page);
+  await page.route('**' + sharedMapApi + '/pipelines', route => route.fulfill({ json: responsePage([
+    { ...sharedPipeline('1'), pipelineTypeCode: 'GAS_TRANSMISSION', productCode: 'GN' },
+  ]) }));
+  await page.route('**' + sharedMapApi + '/pipelines/*/geometry', route => route.fulfill({ json: {
+    ...sharedGeometry('1'), segments: [{ points: [{ latitudeDeg: 34.2, longitudeDeg: -10 }, { latitudeDeg: 34.2, longitudeDeg: 14.4 }] }],
+  } }));
+  let focusReads = 0, protectedReads = 0;
+  await page.route('**' + sharedMapApi + '/focus/*', route => {
+    focusReads++;
+    return route.fulfill({ json: { assetId: 'facility:31', facilityIds: ['facility:31'] } });
+  });
+  await page.route('**' + workspaceNetwork + '/assets/*', route => {
+    protectedReads++;
+    return route.fulfill({ status: 403 });
+  });
+  const ordinaryReads: string[] = [];
+  page.on('request', request => { const url = new URL(request.url());
+    if (url.pathname.startsWith(sharedMapApi + '/') && !url.pathname.includes('/focus/')) ordinaryReads.push(url.href);
+  });
+  await signIn(page, '/login');
+  const map = sharedMapRegion(page);
+  await expect(map.locator('.gis-route-label')).toHaveCount(1);
+  await zoomLandingBelow(page, 6);
+  await expect(map.locator('.gis-facility')).toHaveCount(1);
+  await expect(map.locator('.gis-facility[data-asset-id="facility:33"]')).toHaveCount(1);
+  await expect(page.locator('.company-map-inventory')).toHaveCount(0);
+  const initial = [...ordinaryReads];
+  const priorZoom = await landingZoom(page);
+  const search = page.getByRole('button', { name: 'Find map assets', exact: true });
+  await search.click();
+  const panel = page.getByRole('region', { name: 'Find map assets', exact: true });
+  await panel.getByRole('searchbox').fill('FAC_31');
+  await expect(panel.getByText('Hidden at this zoom. Use Filter to reveal.')).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Center', exact: true })).toBeDisabled();
+  await panel.getByRole('button', { name: 'Open asset', exact: true }).click();
+  await expect(page.getByRole('alert')).toHaveText('This data is unavailable to your account.');
+  expect(protectedReads).toBe(1);
+  await panel.getByRole('button', { name: 'Filter', exact: true }).click();
+  await expect(map.locator('.gis-facility')).toHaveAttribute('data-asset-id', 'facility:31');
+  await expect(map.locator('.gis-route-label')).toHaveCount(0);
+  await expect(panel.getByRole('button', { name: 'Clear filter', exact: true })).toBeVisible();
+  await search.click();
+  const clear = page.getByRole('button', { name: 'Clear filter', exact: true });
+  await expect(clear).toHaveCount(1);
+  await expect(clear).toHaveText('');
+  await expect(clear).toHaveAttribute('title', 'Clear filter');
+  await expect(clear.locator('svg')).toHaveCount(1);
+  const searchBox = (await search.boundingBox())!, clearBox = (await clear.boundingBox())!;
+  expect(clearBox.width).toBeCloseTo(searchBox.width, 0);
+  expect(clearBox.height).toBeCloseTo(searchBox.height, 0);
+  await clear.press('Enter');
+  await expect(search).toBeFocused();
+  await expect(clear).toHaveCount(0);
+  await expect.poll(() => landingZoom(page)).toBeCloseTo(priorZoom, 4);
+  await expect(map.locator('.gis-facility')).toHaveCount(1);
+  await zoomLandingAtLeast(page, 6);
+  await expect(map.locator('.gis-facility')).toHaveCount(3);
+  await zoomLandingAtLeast(page, 9);
+  await expect(map.locator('.gis-facility')).toHaveCount(4);
+  await zoomLandingBelow(page, 9);
+  await expect(map.locator('.gis-facility')).toHaveCount(3);
+  await zoomLandingBelow(page, 6);
+  await expect(map.locator('.gis-facility')).toHaveCount(1);
+  const filters = await ensureMapPanel(page, 'Filters');
+  const types = page.getByRole('group', { name: 'Facility Types', exact: true });
+  await types.getByRole('checkbox', { name: 'Select all', exact: true }).uncheck();
+  await expect(map.locator('.gis-facility')).toHaveCount(0);
+  await types.getByRole('checkbox', { name: 'Select all', exact: true }).check();
+  await expect(map.locator('.gis-facility')).toHaveCount(1);
+  await filters.press('Escape');
+  expect(ordinaryReads).toEqual(initial);
+  expect(focusReads).toBe(1);
+  expect(protectedReads).toBe(1);
+  expect(initial.every(url => !url.endsWith('/inventory'))).toBe(true);
 });

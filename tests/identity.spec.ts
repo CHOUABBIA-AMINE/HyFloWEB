@@ -5,9 +5,7 @@ const scopePath = /\/hyflo\/api\/v1\/me\/operating-scopes(?:\?|$)/;
 const emptyScopes = { items: [], nextAfterId: null };
 
 test.beforeEach(async ({ page }) => {
-  await page.route('**/hyflo/api/v1/network/map/inventory', route => route.fulfill({ json: {
-    asOfDate: '2026-12-06', pipelineSystems: 0, pipelines: 0, stations: 0, pumpingStations: 0, compressionStations: 0,
-  } }));
+  await page.route('**/hyflo/api/v1/network/map/inventory', route => { throw new Error('Unexpected landing inventory request: ' + route.request().url()); });
   await page.route(scopePath, (route) => route.fulfill({ json: emptyScopes }));
   await page.route('**/hyflo/api/v1/workspace/overview/inventory*', route => route.fulfill({ json: emptyScopes }));
   await page.route('**/hyflo/api/v1/me/company-operating-scopes*', route => route.fulfill({ json: emptyScopes }));

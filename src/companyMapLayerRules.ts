@@ -5,7 +5,7 @@ export type LayerNamespace = 'product' | 'pipeline' | 'facility';
 export type LayerChoice = { namespace: LayerNamespace; code: string | null; key: string; facility?: FacilityClassification };
 export type PipelineClassification = { pipelineTypeCode: string | null; productCode: string | null };
 export type FacilityClassification = { facilityTypeCode: string | null; productCodes: string[];
-  facilityTypeLabel: string; facilityCategory: { code: string; label: string } | null; station: boolean; markerKind: string; graphicalSymbolRef?: SymbolReference };
+  facilityTypeLabel: string; facilityCategory: { code: string; label: string } | null; station: boolean; terminal: boolean; markerKind: string; graphicalSymbolRef?: SymbolReference };
 export type GeographicPoint = { pointId: string; kind: 'CITY' | 'INTEREST_ZONE'; label: string;
   location: { latitudeDeg: number; longitudeDeg: number }; priority: number };
 export type GeographicLayers = { cities: boolean; zones: boolean };
@@ -76,19 +76,6 @@ export function layerChoices(pipelines: readonly PipelineClassification[], facil
     order.indexOf(a.namespace) - order.indexOf(b.namespace) ||
     (a.code === b.code ? 0 : a.code === null ? 1 : b.code === null ? -1 : a.code < b.code ? -1 : 1));
 }
-export function facilityGroups(choices: readonly LayerChoice[]) {
-  const groups = new Map<string | null, { code: string | null; label: string | null; types: LayerChoice[]; stations: LayerChoice[] }>();
-  for (const choice of choices) {
-    if (!choice.facility) continue;
-    const category = choice.facility.facilityCategory;
-    const code = category?.code ?? null;
-    const group = groups.get(code) ?? { code, label: category?.label ?? null, types: [], stations: [] };
-    (choice.facility.station && code === 'TRANSPORT' ? group.stations : group.types).push(choice);
-    groups.set(code, group);
-  }
-  if (!groups.has('TRANSPORT')) groups.set('TRANSPORT', { code: 'TRANSPORT', label: null, types: [], stations: [] });
-  return [...groups.values()].sort((a, b) => a.code === b.code ? 0 : a.code === null ? 1 : b.code === null ? -1 : a.code.localeCompare(b.code));
-}
 export function facilityTypeLabel(row: FacilityClassification) {
   return row.facilityTypeLabel + (row.facilityTypeCode ? ' (' + row.facilityTypeCode + ')' : '');
 }
@@ -98,6 +85,28 @@ export function pipelineVisible(row: PipelineClassification, excluded: ReadonlyS
 export function facilityVisible(row: FacilityClassification, excluded: ReadonlySet<string>): boolean {
   return !excluded.has(layerKey('facility', row.facilityTypeCode)) &&
     facilityProducts(row.productCodes).some(code => !excluded.has(layerKey('product', code)));
+}
+// Band 1 takes precedence over independent station and terminal roles.
+export type IndustrialBand = 1 | 2 | 3;
+export function industrialBand(zoom: number): IndustrialBand {
+  return zoom < 6 ? 1 : zoom < 9 ? 2 : 3;
+}
+export function facilityMinimumBand(row: FacilityClassification): IndustrialBand {
+  if (row.facilityCategory?.code === 'PRODUCTION' || row.facilityCategory?.code === 'TRANSFORMATION') return 1;
+  return row.station || row.terminal ? 2 : 3;
+}
+export function facilityZoomVisible(row: FacilityClassification, band: IndustrialBand): boolean {
+  return facilityMinimumBand(row) <= band;
+}
+export type PlaceVisibility = { capital?: boolean; rank?: number; verifiedWilayaSeat?: boolean; landmark?: boolean;
+  point?: Pick<GeographicPoint, 'kind' | 'priority'> };
+export function placeMinimumZoom(place: PlaceVisibility): number {
+  if (place.capital) return 0;
+  if (place.point?.kind === 'INTEREST_ZONE') return place.landmark || place.point.priority >= 75 ? 6 : 10;
+  if (place.landmark) return 6;
+  if (place.rank !== undefined && place.rank <= 3) return 4;
+  if (place.verifiedWilayaSeat === true) return 5;
+  return 8;
 }
 export function facilityProductLabels(row: FacilityClassification, t: Translate): string {
   return facilityProducts(row.productCodes).map(code => productLabel(code, t)).join(' · ');
