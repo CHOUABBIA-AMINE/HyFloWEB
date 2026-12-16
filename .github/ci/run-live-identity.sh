@@ -162,7 +162,10 @@ start_api() {
 
 }
 
-if [[ $lane == 04 ]]; then start_api 60 300; else start_api 10 30; fi
+# Multi-actor engineering journeys do not exercise timed session expiry.
+# Keep the short-token lifecycle tests in lane 01 (and lane 03 unchanged).
+# Reuse lane 04's bounded fixture lifetimes to avoid artificial refresh pressure.
+if [[ $lane == 02 || $lane == 04 ]]; then start_api 60 300; else start_api 10 30; fi
 echo 'Provisioning the synthetic browser account through first-use setup.'
 HYFLO_R02_SETUP_SECRET="$setup_secret" node --input-type=module <<'NODE'
 const response = await fetch('http://127.0.0.1:18080/hyflo/api/v1/setup/initialize', {
@@ -285,12 +288,13 @@ async function call(path, status, method = 'GET', body, bearer) {
   return status === 204 ? undefined : response.json();
 }
 async function session(username, password) {
-  let tokens = await call('/v1/auth/login', 200, 'POST', { username, password });
-  let issued = Date.now();
+  const login = () => call('/v1/auth/login', 200, 'POST', { username, password });
+  let tokens = await login();
   return async (path, status, method, body) => {
-    if (Date.now() - issued >= 7000) {
+    if (Date.parse(tokens.sessionExpiresAt) - Date.now() < 3000) {
+      tokens = await login();
+    } else if (Date.parse(tokens.accessExpiresAt) - Date.now() < 3000) {
       tokens = await call('/v1/auth/refresh', 200, 'POST', { refreshToken: tokens.refreshToken });
-      issued = Date.now();
     }
     return call(path, status, method, body, tokens.accessToken);
   };
