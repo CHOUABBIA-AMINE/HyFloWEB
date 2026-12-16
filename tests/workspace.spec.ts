@@ -3526,7 +3526,11 @@ test.describe('touch company map layers', () => {
     await arabicSearch.tap();
     await page.getByRole('searchbox', { name: 'الاسم أو الرمز' }).fill('FAC_31');
     await page.getByRole('button', { name: 'تصفية', exact: true }).tap();
+    // The focus read is asynchronous. Wait for the exclusive focused projection before
+    // using a strict single-element assertion (the ordinary map may still have three markers).
+    await expect(page.locator('.gis-facility')).toHaveCount(1);
     await expect(page.locator('.gis-facility')).toHaveAttribute('data-asset-id', 'facility:31');
+    await expect(page.locator('.gis-route-label')).toHaveCount(0);
     await arabicSearch.tap();
     const clear = page.getByRole('button', { name: 'مسح التصفية', exact: true });
     await expect(clear).toHaveAttribute('title', 'مسح التصفية');
@@ -5274,12 +5278,25 @@ test('W4A northern corridor shows bundled cities and landmarks with empty publis
   await page.route('**' + sharedMapApi + '/facilities?*', route => route.fulfill({ json: responsePage([]) }));
   await page.route('**' + sharedMapApi + '/pipelines/*/geometry', route => route.fulfill({ json: {
     ...sharedGeometry('1'), horizontalReference: 'EPSG:4326',
-    segments: [{ points: [{ latitudeDeg: 35, longitudeDeg: 1.6 }, { latitudeDeg: 37, longitudeDeg: 8 }] }],
+    // Synthetic corridor centered on the existing Sétif/Timgad reference locations.
+    // Keep both labels safely inside the viewport after the zoom-8 transition.
+    segments: [{ points: [{ latitudeDeg: 35, longitudeDeg: 2.29 }, { latitudeDeg: 37, longitudeDeg: 9.59 }] }],
   } }));
   await signIn(page, '/login');
   const map = sharedMapRegion(page);
-  await expect(map.locator('[data-supplement=city]').filter({ hasText: 'Sétif' })).toBeVisible();
-  await expect(map.locator('[data-supplement=landmark]').first()).toBeVisible();
+  await expect(map.locator('.gis-route-label')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Fit network', exact: true }).click();
+  const setif = map.locator('[data-supplement=city]').filter({ hasText: 'Sétif' });
+  const timgad = map.locator('[data-supplement=landmark]').filter({ hasText: 'Timgad' });
+  // The approved P1-04E.03 policy no longer admits rank-4 bundled localities below 8.
+  const initialZoom = await landingZoom(page);
+  expect(initialZoom).toBeGreaterThanOrEqual(6);
+  expect(initialZoom).toBeLessThan(8);
+  await expect(setif).toHaveCount(0);
+  await expect(timgad).toBeVisible();
+  await zoomLandingAtLeast(page, 8);
+  await expect(setif).toBeVisible();
+  await expect(timgad).toBeVisible();
   await expect.poll(() => map.evaluate(el => {
     const frame = el.getBoundingClientRect();
     const boxes = Array.from(el.querySelectorAll('.gis-place'), label => label.getBoundingClientRect());
