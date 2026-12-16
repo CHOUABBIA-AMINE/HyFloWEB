@@ -103,7 +103,7 @@ export function useCompanyMap(read: Read | undefined, profile: AccountProfile, l
       for (const { assetId, code, label, location, ...classification } of validAssets) {
         if (!location) continue;
         const coordinates: [number, number] = [location.longitudeDeg, location.latitudeDeg];
-        if (inMapRegion(coordinates)) facilities.push({ id: assetId, code, label, kind: 'facility', coordinates, classification });
+        if (inMapRegion(coordinates)) facilities.push({ id: assetId, code, label, kind: 'facility', coordinates, classification, graphicalSymbolRef: classification.graphicalSymbolRef });
       }
       const features: RouteLines['features'] = [];
       let pointCount = 0;

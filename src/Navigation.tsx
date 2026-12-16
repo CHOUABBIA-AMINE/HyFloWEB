@@ -51,6 +51,7 @@ const apiEntries: readonly (Destination | Group)[] = [
     { path: '/management/identity', label: 'managementAccess', icon: Badge, end: true },
     { path: '/management/parties', label: 'managementParties', icon: Business, end: true },
     { path: '/management/facilities', label: 'managementFacilities', icon: Factory, end: true },
+    { path: '/management/facility-symbols', label: 'symbolManagement', icon: Factory, end: true },
     { path: '/management/network', label: 'managementNetwork', icon: AccountTree, end: true },
     { path: '/management/equipment', label: 'managementEquipment', icon: Build, end: true },
   ] },

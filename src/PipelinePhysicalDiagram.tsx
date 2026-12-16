@@ -1,11 +1,13 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
+import { FacilitySymbol, SymbolCatalogFeedback } from './FacilitySymbol';
+import { referenceKey, type SymbolReference } from './facilitySymbols';
 import { intervals, PipelineSegmentInspector } from './PipelineSegmentInspector';
 import type { Language, Translate, Message } from './i18n';
 import type { WorkspaceRouteGeometry, decodeSchematic } from './workspaceApi';
 
 type Graph = ReturnType<typeof decodeSchematic>;
-type Site = { assetId: string; label: string; kind: string; roles: Set<string> };
+type Site = { assetId: string; label: string; kind: string; roles: Set<string>; reference: SymbolReference };
 type Props = {
   route: WorkspaceRouteGeometry; graph: Graph; t: Translate; language: Language;
   selectedSegmentId?: string; onSelect: (id: string) => void; assetLink: (id: string) => string;
@@ -59,12 +61,13 @@ export function PipelinePhysicalDiagram(props: Props) {
   const active = (key: Layer) => !hidden.includes(key);
   const sites = new Map<string, Site>();
   const classifications = new Map(graph.facilities.map(f => [f.assetId, f.markerKind]));
-  function site(ref: { assetId: string; label: string }, role?: string) {
+  function site(ref: { assetId: string; label: string; graphicalSymbolRef?: SymbolReference }, role?: string) {
     let entry = sites.get(ref.assetId);
     if (!entry) {
-      entry = { assetId: ref.assetId, label: ref.label, roles: new Set(), kind: classifications.get(ref.assetId) ?? 'other' };
+      entry = { assetId: ref.assetId, label: ref.label, roles: new Set(), kind: classifications.get(ref.assetId) ?? 'other', reference: ref.graphicalSymbolRef };
       sites.set(ref.assetId, entry);
     }
+    else if(referenceKey(entry.reference)!==referenceKey(ref.graphicalSymbolRef)) entry.reference=undefined;
     if (role) entry.roles.add(role);
     return entry;
   }
@@ -72,7 +75,7 @@ export function PipelinePhysicalDiagram(props: Props) {
     const role = t(row.role === 'DEPARTURE' ? 'schematicDeparture' : 'schematicArrival');
     return { role, entry: site(graph.facilities.find(f => f.assetId === row.assetId)!, role), start: row.role === 'DEPARTURE' };
   });
-  const pins = new Map<string, { entry: Site; pk: bigint; lane: number }>();
+  const pins = new Map<string, { entry: Site; pk: bigint; lane: number; reference: SymbolReference }>();
   const ticks = new Map<bigint, string>();
   for (const { detail, lane, start, end } of rows) {
     for (const [pk, value, ref, role] of [
@@ -84,7 +87,8 @@ export function PipelinePhysicalDiagram(props: Props) {
       if (!ref) continue;
       const entry = site(ref, t(role) + ' · PK ' + label);
       const key = ref.assetId + ':' + pk;
-      if (!pins.has(key)) pins.set(key, { entry, pk, lane });
+      if (!pins.has(key)) pins.set(key, { entry, pk, lane, reference: ref.graphicalSymbolRef });
+      else if(referenceKey(pins.get(key)!.reference)!==referenceKey(ref.graphicalSymbolRef)) pins.get(key)!.reference=undefined;
     }
   }
   for (const ref of graph.facilities) site(ref);
@@ -131,7 +135,7 @@ export function PipelinePhysicalDiagram(props: Props) {
     <div className="physical-ends" aria-label={t('schematicDeclarations')}>
       {declarations.filter(({ entry }) => visible(entry)).map(({ role, entry, start }) =>
         <button key={role} className={start ? 'departure' : 'arrival'} onClick={() => selectAsset(entry.assetId)}>
-          <SymbolShape kind={entry.kind} /><span><small>{role}</small><bdi>{entry.label}</bdi></span>
+          <FacilitySymbol reference={entry.reference} className="physical-symbol" fallback={<SymbolShape kind={entry.kind} />} /><span><small>{role}</small><bdi>{entry.label}</bdi></span>
         </button>)}
     </div>
     <div className="physical-scroll" role="group" aria-label={t('schematicDiagram')} dir="ltr" tabIndex={0} ref={view}>
@@ -154,13 +158,14 @@ export function PipelinePhysicalDiagram(props: Props) {
             style={{ left: x(start) - (start === end ? 20 : 0), width: Math.max(40, x(end) - x(start)), top: y(lane) - 18 }}>
             {active('physicalLabels') && <bdi>{segment.label}</bdi>}
           </button>)}
-        {symbols.map(({entry, pk, level}) => <button key={entry.assetId + ':' + pk} className="physical-pin"
+        {symbols.map(({entry, pk, level, reference}) => <button key={entry.assetId + ':' + pk} className="physical-pin"
           title={entry.label} aria-pressed={focus === entry.assetId} data-kind={entry.kind}
           onClick={() => selectAsset(entry.assetId)} style={{ left: x(pk), top: top - 94 - level * 68 }}>
-          <SymbolShape kind={entry.kind} /><bdi>{entry.label}</bdi>
+          <FacilitySymbol reference={reference} className="physical-symbol" fallback={<SymbolShape kind={entry.kind} />} /><bdi>{entry.label}</bdi>
         </button>)}
       </div>}
     </div>
+    <SymbolCatalogFeedback t={t} refs={[...available.map(site=>site.reference),...symbols.map(pin=>pin.reference)]} />
     <p className="physical-note"><bdi dir="ltr">{t('segmentAxis')} (km)</bdi>
       {schematic && <> · {t('segmentDiscrete')}</>}{overlap && <> · {t('segmentOverlap')}</>}
       {gaps.size > 0 && <> · {t('segmentGap')} <bdi>{[...gaps.values()].join(', ')}</bdi></>}
@@ -173,7 +178,7 @@ export function PipelinePhysicalDiagram(props: Props) {
       {!available.length && <p>{t('physicalEmpty')}</p>}
       {available.sort((a,b) => Number(b.assetId === focus) - Number(a.assetId === focus)).map(entry =>
         <article key={entry.assetId} data-focused={focus === entry.assetId}>
-          <SymbolShape kind={entry.kind} /><div><Link to={assetLink(entry.assetId)}><bdi>{entry.label}</bdi></Link>
+          <FacilitySymbol reference={entry.reference} className="physical-symbol" fallback={<SymbolShape kind={entry.kind} />} /><div><Link to={assetLink(entry.assetId)}><bdi>{entry.label}</bdi></Link>
             <small>{t(siteKind(entry.kind))} · {entry.roles.size ? [...entry.roles].join(' / ') : t('physicalGraphOnly')}</small>
           </div>
         </article>)}

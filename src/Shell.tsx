@@ -7,6 +7,7 @@ import type { LandingCamera } from './NetworkGisMap';
 import type { GeographicLayers } from './companyMapLayerRules';
 import type { AccountProfile, ApiCommand } from './identityApi';
 import { Dialog } from './Dialog';
+import { FacilitySymbolProvider } from './FacilitySymbol';
 import { languages, type Language, type Translate } from './i18n';
 
 import { activeGroup, Navigation } from './Navigation';
@@ -129,7 +130,9 @@ export function Shell({ language, onLanguage, onSignOut, demoMode, readScopes, r
       </header>
       <aside className="sidebar" id="desktop-nav"><Navigation demoMode={demoMode} t={t} expanded={collapsed ? undefined : expanded} onToggle={toggleGroup} /></aside>
       <main id="workspace" tabIndex={-1} className="workspace">
-        <Outlet context={{ demoMode, profile, readScopes, readCompanyScopes, readWorkspace: sessionRead, commandWorkspace, readMapPresentation, saveMapPresentation, clearMapPresentation, t, language } satisfies WorkspaceContext} />
+        <FacilitySymbolProvider read={demoMode ? undefined : sessionRead} scope={location.pathname + location.search + ':' + location.key + ':' + language}>
+          <Outlet context={{ demoMode, profile, readScopes, readCompanyScopes, readWorkspace: sessionRead, commandWorkspace, readMapPresentation, saveMapPresentation, clearMapPresentation, t, language } satisfies WorkspaceContext} />
+        </FacilitySymbolProvider>
       </main>
       {navigationOpen && mobile && (
         <Dialog title={t('workspace')} onClose={() => setNavigationOpen(false)} placement="start" t={t}>

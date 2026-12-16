@@ -9,6 +9,7 @@ import type { AccountProfile } from './identityApi';
 import { NetworkGisMap, type LandingCamera, type LandingCameraCommand, type RouteLines } from './NetworkGisMap';
 import type { WorkspaceContext } from './Shell';
 import { useCompanyMap } from './useCompanyMap';
+import { SymbolCatalogFeedback, useFacilityCatalog } from './FacilitySymbol';
 import { useCompanyMapFocus } from './useCompanyMapFocus';
 
 export const companyMapPath = '/network/map';
@@ -72,6 +73,8 @@ export function ApiCompanyMap({ profile }: { profile: AccountProfile }) {
   });
   const focusDenied = focus.denied || (!!admittedData && deniedAdmission === admittedData);
   const data = focusDenied ? undefined : admittedData;
+  const {clear: clearSymbols, reset: resetSymbols} = useFacilityCatalog();
+  useLayoutEffect(() => { if (focusDenied || data?.denied) clearSymbols(); }, [focusDenied, data?.denied, clearSymbols]);
   const focused = focus.result;
   const linked = useMemo(() => new Set(focused?.facilityIds ?? []), [focused]);
   function clearFocus() {
@@ -88,6 +91,7 @@ export function ApiCompanyMap({ profile }: { profile: AccountProfile }) {
     preFocus.current = undefined;
     setCameraCommand(undefined);
     dismiss(false);
+    resetSymbols();
     retry();
   }
   useEffect(() => { setPanel(focusDenied ? 'filters' : null); }, [language, profile, data, focusDenied]);
@@ -254,6 +258,7 @@ export function ApiCompanyMap({ profile }: { profile: AccountProfile }) {
           onTogglePanel={() => togglePanel('filters')} onToggleLegend={() => togglePanel('legend')} onClose={() => setPanel(null)}
           geographic={geographic} onGeographic={toggleGeographic}
           onToggle={toggle} onReset={() => setFilters({ profile, excluded: emptyExclusions, geographic: defaultGeographicLayers })} t={t} />}>
+        {authorized && <SymbolCatalogFeedback t={t} refs={data?.assets.map(row => row.graphicalSymbolRef) ?? []} />}
         {admissionMessage && <div id={admissionId} className="sr-only" role={admission.status === 'mapAdmissionPending' ? 'status' : 'alert'}>{admissionMessage}</div>}
         {status && <div id={feedbackId} className="sr-only" role="status">{status}</div>}
       </NetworkGisMap>

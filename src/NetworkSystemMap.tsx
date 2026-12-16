@@ -32,7 +32,7 @@ export function NetworkSystemMap({ routes, assets, assetLink, selected, selected
       if (facilityTypeCode !== 'STATION' && facilityTypeCode !== 'TERMINAL') continue;
       if (!location || Math.abs(location.latitudeDeg) > 85.05112878) continue;
       result.push({
-        id: asset.assetId, href: assetLink(asset.assetId), label: asset.label,
+        id: asset.assetId, href: assetLink(asset.assetId), label: asset.label, graphicalSymbolRef: asset.graphicalSymbolRef,
         kind: facilityTypeCode === 'STATION' ? 'station' : 'terminal',
         coordinates: [location.longitudeDeg, location.latitudeDeg],
       });

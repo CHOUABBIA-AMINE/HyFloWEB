@@ -1062,3 +1062,27 @@ tbody th { font-weight: 600; }
 @media (max-width: 520px) {
   .organization-management .management-inspector .org-values.organization-value-row { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Configurable facility symbols: validated monochrome geometry, not a new topology layer. */
+.facility-graphic { display: inline-block; inline-size: 1.4rem; block-size: 1.4rem; flex: 0 0 auto; vertical-align: middle; color: currentColor; }
+.facility-symbol-fallback { display: inline-grid; place-items: center; inline-size: 1.4rem; block-size: 1.4rem; color: currentColor; font-size: .85rem; font-weight: 700; vertical-align: middle; }
+.company-classified-symbol > svg.facility-graphic { display: block; inline-size: 100%; block-size: 100%; background: white; color: #263238; border-radius: inherit; }
+.company-classified-symbol > span > svg.facility-graphic, .company-layer-type-symbol > svg.facility-graphic { inline-size: 100%; block-size: 100%; }
+.gis-facility-symbol:has(>svg.facility-graphic) { inline-size: 1.4rem; block-size: 1.4rem; background: white; color: #263238; }
+.gis-facility-symbol:not(.company-classified-symbol) > svg.facility-graphic { display:block; inline-size:100%; block-size:100%; }
+.schematic-facility [data-marker] > svg.facility-graphic { inline-size: 1.45rem; block-size: 1.45rem; }
+.profile-facility-symbol { position: absolute; z-index: 1; transform: translate(-50%,50%); color: #065a51; background: white; border: 1px solid #527970; border-radius: .25rem; display: inline-grid; place-items: center; padding: 1px; }
+.profile-facility-symbol .facility-graphic { inline-size: 1.2rem; block-size: 1.2rem; }
+.symbol-preview { display:block; inline-size: 4rem; block-size: 4rem; color: #124f46; background: #fff; border: 1px solid var(--border); border-radius: .35rem; padding: .3rem; }
+.symbol-management .org-command textarea { max-inline-size: 100%; font-family: monospace; overflow-wrap: anywhere; }
+.symbol-management .org-records button { display:flex; align-items:center; gap:.4rem; flex-wrap:wrap; text-align:start; }
+.symbol-management .org-command { min-inline-size: 0; }
+.symbol-catalog-feedback { font-size: .8rem; padding: .3rem .5rem; color: var(--muted); background: var(--surface, #fff); }
+.symbol-catalog-feedback button { margin-inline-start: .4rem; }
+.facility-detail-symbol { display:flex; align-items:center; gap:.5rem; }
+
+.facility-symbol-fallback::before { content: '◆'; }
+.facility-symbol-fallback[data-fallback="compressor"]::before { content: 'C'; }
+.facility-symbol-fallback[data-fallback="pump"]::before { content: 'P'; }
+.facility-symbol-fallback[data-fallback="station"]::before { content: 'S'; }
+.facility-symbol-fallback[data-fallback="terminal"]::before { content: 'T'; }

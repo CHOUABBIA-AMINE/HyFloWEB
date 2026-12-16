@@ -1,5 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
+import { FacilitySymbol } from './FacilitySymbol';
 import type { Language, Message, Translate } from './i18n';
 import { scaledChainage, type WorkspaceRouteGeometry, type WorkspaceSegmentDetail } from './workspaceApi';
 
@@ -66,7 +67,7 @@ export function PipelineSegmentInspector({ route, language, t, assetLink, select
     onClick: () => onSelect ? onSelect(id) : setSelection({ route, language, id }),
   });
   const endpoint = (ref: WorkspaceSegmentDetail['arrivalFacility']) => ref
-    ? <Link to={assetLink(ref.assetId)}><bdi>{ref.label}</bdi></Link> : t('segmentUnknown');
+    ? <Link to={assetLink(ref.assetId)}><FacilitySymbol reference={ref.graphicalSymbolRef} /><bdi>{ref.label}</bdi></Link> : t('segmentUnknown');
   const d = active?.detail;
   const facts: [Message, ReactNode][] = d ? [
     ['assetLength', d.lengthKm + ' km'], ['segmentStart', d.startChainageKm + ' km'],

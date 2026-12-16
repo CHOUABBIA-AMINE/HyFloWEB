@@ -2,7 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 
 import type { Language, Translate } from './i18n';
 import type { useScopedSystemGeometry } from './useScopedSystemGeometry';
-import type { RouteGeometry } from './workspaceApi';
+import type { RouteGeometry, WorkspaceSegmentDetail } from './workspaceApi';
+import { FacilitySymbol, SymbolCatalogFeedback } from './FacilitySymbol';
+import { referenceKey, type SymbolReference } from './facilitySymbols';
 
 type Segment = RouteGeometry['segments'][number];
 type Sample = { km: number; m: number; bridge: boolean };
@@ -113,7 +115,31 @@ function paint(canvas: HTMLCanvasElement, plot: Plot) {
   }
 }
 
-function ProfileChart({ plot, language, t }: { plot: Plot; language: Language; t: Translate }) {
+
+type Annotation={key:string; label:string; km:number; m:number; reference:SymbolReference};
+function profileAnnotations(route:RouteGeometry & {segmentDetails?:WorkspaceSegmentDetail[]}):Annotation[]{
+  if(!route.elevationReference||!route.segmentDetails)return [];
+  const result=new Map<string,Annotation>(),ambiguous=new Set<string>();
+  for(const detail of route.segmentDetails){
+    const segment=route.segments.find(s=>s.segmentId===detail.segmentId);
+    if(!segment)continue;
+    for(const [ref,km] of [[detail.departureFacility,segment.startChainageKm],[detail.arrivalFacility,segment.endChainageKm]] as const){
+      if(!ref)continue;
+      const points=segment.points.filter(p=>p.chainageKm===km);
+      if(points.length!==1||points[0].elevationM===null)continue;
+      const m=points[0].elevationM;
+      const key=ref.assetId+':'+km;
+      const previous=result.get(key);
+      if(previous&&(previous.m!==m||referenceKey(previous.reference)!==referenceKey(ref.graphicalSymbolRef)))ambiguous.add(key);
+      // An overlapping segment may contradict the recorded height; never choose one by order.
+      if(route.segments.some(other=>other.segmentId!==segment.segmentId&&other.startChainageKm<km&&other.endChainageKm>km))ambiguous.add(key);
+      result.set(key,{key,label:ref.label,km,m,reference:ref.graphicalSymbolRef});
+    }
+  }
+  return [...result.values()].filter(item=>!ambiguous.has(item.key));
+}
+
+function ProfileChart({ plot, language, t, annotations }: { plot: Plot; language: Language; t: Translate; annotations:Annotation[] }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [hover, setHover] = useState<{ km: number; m: number; recorded: boolean }>();
   const index = useRef(0);
@@ -161,6 +187,12 @@ function ProfileChart({ plot, language, t }: { plot: Plot; language: Language; t
           setHover(Math.abs(km - near.km) * box.width / (horizontal.high - horizontal.low) < 3
             ? { ...near, recorded: true } : { km, m, recorded: false });
         }} />
+      {annotations.filter(a=>plot.samples.some(p=>p.km===a.km&&p.m===a.m)).map(a=>
+        <span key={a.key} className="profile-facility-symbol" role="img"
+          aria-label={a.label+' · '+t('recordedHeight')+' · '+a.km+' km · '+a.m+' m'} title={a.label+' · '+a.km+' km · '+a.m+' m'}
+          style={{left:100*fraction(a.km,horizontal)+'%',bottom:100*fraction(a.m,vertical)+'%'}}>
+          <FacilitySymbol reference={a.reference}/>
+        </span>)}
       {plot.interpolated && <span className="profile-key">{t('interpolatedHeight')}</span>}
       {hover && <output className="height-tip" style={{ left: fraction(hover.km, horizontal) < .5 ? 'auto' : '4px',
         right: fraction(hover.km, horizontal) < .5 ? '4px' : 'auto' }}>
@@ -176,10 +208,11 @@ function ProfileChart({ plot, language, t }: { plot: Plot; language: Language; t
 }
 
 export function NetworkElevationProfile({ route, language, t, system = false }: {
-  route: RouteGeometry; language: Language; t: Translate; system?: boolean;
+  route: RouteGeometry & {segmentDetails?:WorkspaceSegmentDetail[]}; language: Language; t: Translate; system?: boolean;
 }) {
   const segments = useMemo(() => route.segments.map(profileSegment), [route.segments]);
   const plot = useMemo(() => prepare(segments, route.elevationReference), [segments, route.elevationReference]);
+  const annotations = useMemo(()=>profileAnnotations(route),[route]);
   const partial = segments.some(({ segment, count }) => count === 0 || count < segment.points.length);
   const number = new Intl.NumberFormat(language, { maximumFractionDigits: 6 });
 
@@ -216,7 +249,7 @@ export function NetworkElevationProfile({ route, language, t, system = false }: 
         </ul>
       )}
       </details>
-      {plot ? <ProfileChart plot={plot} language={language} t={t} />
+      {plot ? <ProfileChart plot={plot} language={language} t={t} annotations={annotations} />
         : <p role="status">{t(segments.some(row => row.count) ? 'profileInsufficient' : 'elevationEmpty')}</p>}
     </section>
   );

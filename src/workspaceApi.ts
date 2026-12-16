@@ -1,3 +1,5 @@
+import { visualReference } from './facilitySymbols';
+
 type RecordValue = Record<string, unknown>;
 
 const decimalId = /^[1-9][0-9]{0,18}$/;
@@ -76,6 +78,7 @@ export function decodeGraph(value: unknown, scopeId: string) {
     return {
       nodeId: text(node.nodeId, decimalId), code: text(node.code), label: text(node.label),
       assetId: node.assetId === null ? null : text(node.assetId, facilityId),
+      graphicalSymbolRef: visualReference(node.graphicalSymbolRef),
     };
   });
   const nodeIds = new Set(nodes.map((node) => node.nodeId));
@@ -121,7 +124,7 @@ export function decodeSchematic(value: unknown, scopeId: string, pipelineId?: st
     const markerKind = text(row.markerKind);
     if (!['compressor', 'pump', 'station', 'terminal', 'other'].includes(markerKind)) invalid();
     return { assetId: longId(row.assetId, 'facility:'), code: text(row.code),
-      label: text(row.label), facilityTypeCode: text(row.facilityTypeCode), markerKind };
+      label: text(row.label), facilityTypeCode: text(row.facilityTypeCode), markerKind, graphicalSymbolRef: visualReference(row.graphicalSymbolRef) };
   });
   const ids = new Set(facilities.map(row => row.assetId));
   if (ids.size !== facilities.length) invalid();
@@ -230,7 +233,7 @@ function asset(value: unknown, company = false) {
   const row = object(value);
   return {
     assetId: text(row.assetId, facilityId), code: text(row.code), label: text(row.label),
-    facilityTypeCode: text(row.facilityTypeCode), location: assetLocation(row.location), systemScopeIds: membership(row, company),
+    facilityTypeCode: text(row.facilityTypeCode), location: assetLocation(row.location), systemScopeIds: membership(row, company), graphicalSymbolRef: visualReference(row.graphicalSymbolRef),
   };
 }
 
@@ -424,7 +427,7 @@ function mapFacilityClassification(row: RecordValue) {
   const station = row.station;
   if (typeof station !== 'boolean' || (station && facilityCategory?.code !== 'TRANSPORT')) invalid();
   const markerKind = text(row.markerKind);
-  return { facilityTypeLabel: text(row.facilityTypeLabel), facilityCategory, station,
+  return { facilityTypeLabel: text(row.facilityTypeLabel), facilityCategory, station, graphicalSymbolRef: visualReference(row.graphicalSymbolRef),
     markerKind: facilityCategory && ['compressor', 'pump', 'station', 'terminal', 'other'].includes(markerKind) ? markerKind : 'other' };
 }
 
@@ -597,7 +600,7 @@ function facilityInformation(value: unknown) {
   if (typeof row.station !== 'boolean') invalid();
   return {
     facilityTypeLabel: text(row.facilityTypeLabel), facilityCategory: nullable(row.facilityCategory, catalog),
-    station: row.station, markerKind: text(row.markerKind), assetStatus: catalog(row.assetStatus),
+    station: row.station, markerKind: text(row.markerKind), assetStatus: catalog(row.assetStatus), graphicalSymbolRef: visualReference(row.graphicalSymbolRef),
     productCodes: mapProductCodes(row.productCodes), nominalCapacity: nullable(row.nominalCapacity, finite),
     capacityUnitCode: capacityUnit(row.capacityUnitCode), ...assetDates(row),
   };
@@ -625,7 +628,7 @@ export function scaledChainage(value: string) {
 
 function segmentFacility(value: unknown) {
   const row = object(value);
-  return { assetId: longId(row.assetId, 'facility:'), ...catalog(row) };
+  return { assetId: longId(row.assetId, 'facility:'), ...catalog(row), graphicalSymbolRef: visualReference(row.graphicalSymbolRef) };
 }
 
 function segmentDetail(value: unknown, segment: ReturnType<typeof routeSegments>[number]) {
@@ -706,7 +709,7 @@ export function decodeWorkspaceComposition(value: unknown, id: string, child: st
     asOfDate,
     children: page(row.children, child, item => ({
       assetId: longId(item.assetId, 'facility:'), code: text(item.code), label: text(item.label),
-      facilityType: catalog(item.facilityType), assetStatus: catalog(item.assetStatus),
+      facilityType: catalog(item.facilityType), assetStatus: catalog(item.assetStatus), graphicalSymbolRef: visualReference(item.graphicalSymbolRef),
     }), item => item.assetId, 'facility:'),
     equipment: page(row.equipment, equipment, item => {
       const installationDate = workspaceDate(item.installationDate);

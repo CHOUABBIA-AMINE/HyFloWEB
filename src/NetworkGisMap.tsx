@@ -1,5 +1,7 @@
 import { algeriaMapPlaces } from './algeriaMapPlaces';
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { FacilitySymbol, mountFacilitySymbol, useSymbolCatalog, SymbolCatalogFeedback } from './FacilitySymbol';
+import { referenceKey, type SymbolReference } from './facilitySymbols';
 import { useNavigate } from 'react-router';
 import type { FeatureCollection, LineString, Point, Position } from 'geojson';
 import type { ExpressionSpecification, Map as MapLibreMap, Marker as MapMarker } from 'maplibre-gl';
@@ -25,6 +27,7 @@ export type FacilityMarker = {
   code?: string;
   coordinates: [number, number];
   classification?: FacilityClassification;
+  graphicalSymbolRef?: SymbolReference;
 } & ({ kind: 'station' | 'terminal'; href: string } | { kind: 'facility'; href?: never });
 const noFacilities: FacilityMarker[] = [];
 const defaultVisibility = { pipelines: true, stations: true, terminals: true, labels: true };
@@ -368,6 +371,10 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
 }) {
   const navigate = useNavigate();
   const recoveryId = useId();
+  const symbolCatalog = useSymbolCatalog(facilities.map(f => f.graphicalSymbolRef ?? f.classification?.graphicalSymbolRef));
+  const symbolCatalogRef = useRef(symbolCatalog);
+  symbolCatalogRef.current = symbolCatalog;
+  const symbolHosts = useRef(new Map<HTMLElement, {reference: SymbolReference; fallback: string | null}>());
   const presentation = useRef({ restoreCamera, captureCamera, cameraCommand, focusActive });
   presentation.current = { restoreCamera, captureCamera, cameraCommand, focusActive };
   const lastLandingCamera = useRef<LandingCamera | undefined>(undefined);
@@ -785,6 +792,7 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
           updateNetwork.current = (route, facilities) => {
             hideHover();
             networkMarkers.splice(0).forEach(marker => marker.remove());
+            symbolHosts.current.clear();
             const source = instance.getSource('route');
             if (source?.type === 'geojson') (source as import('maplibre-gl').GeoJSONSource).setData(route);
             const routeEnds = new Map<string, [number[], number[]]>();
@@ -861,15 +869,20 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
                 symbol.dataset.symbol = presentation.kind;
                 symbol.classList.add('company-classified-symbol');
                 symbol.style.background = facilityProductBorder(productCodes);
-                const glyph = document.createElement('span');
-                glyph.textContent = presentation.glyph;
-                symbol.append(glyph);
+                const definition = {reference: facility.graphicalSymbolRef ?? facility.classification.graphicalSymbolRef, fallback: presentation.glyph};
+                symbolHosts.current.set(symbol, definition);
+                mountFacilitySymbol(symbol, symbolCatalogRef.current, definition.reference, definition.fallback);
                 const details = document.createElement('bdi');
                 details.className = 'company-facility-classification';
                 details.textContent = facilityTypeLabel(facility.classification) + ' · ' +
                   facilityProductLabels(facility.classification, tr);
                 element.append(details);
                 element.setAttribute('aria-label', kindLabel + ': ' + facility.label + ' · ' + details.textContent);
+              }
+              if (!landing && facility.graphicalSymbolRef) {
+                const definition = {reference: facility.graphicalSymbolRef, fallback: null};
+                symbolHosts.current.set(symbol, definition);
+                mountFacilitySymbol(symbol, symbolCatalogRef.current, definition.reference, definition.fallback);
               }
               if (landing) {
                 element.setAttribute('aria-label', (element.getAttribute('aria-label') ?? facility.label) + (facility.code ? ' · ' + facility.code : ''));
@@ -929,6 +942,7 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
       observer?.disconnect();
       tidy();
       networkMarkers.forEach((marker) => marker.remove());
+      symbolHosts.current.clear();
       map?.remove();
       mapRef.current = null;
       retryLayers.current = null;
@@ -939,6 +953,9 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
   }, [attempt, selectable, navigate, landing ? '' : metresLabel, landing ? '' : kilometresLabel, landing ? '' : scaleLabel,
     landing ? '' : stationLabel, landing ? '' : terminalLabel, landing ? '' : facilityLabel, landing]);
 
+  useLayoutEffect(() => {
+    for (const [host, {reference, fallback}] of symbolHosts.current) mountFacilitySymbol(host, symbolCatalog, reference, fallback);
+  }, [symbolCatalog.rows]);
   useEffect(() => {
     if (landing && !landingBasemapAvailable) switchBasemap.current?.('standard');
   }, [landing, landingBasemapAvailable]);
@@ -1000,6 +1017,10 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
     }
   }, [ready, route, facilities, selectedFacility]);
 
+  const legendReference = (kind: 'station'|'terminal') => {
+    const refs = facilities.filter(f=>f.kind===kind).map(f=>f.graphicalSymbolRef);
+    return refs.length && refs.every(ref=>referenceKey(ref)===referenceKey(refs[0])) ? refs[0] : undefined;
+  };
   const showPipelines = visibility.pipelines && route.features.length > 0;
   const showStations = visibility.stations && facilities.some(({ kind }) => kind === 'station');
   const showTerminals = visibility.terminals && facilities.some(({ kind }) => kind === 'terminal');
@@ -1128,10 +1149,10 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
           <ul className="gis-legend" aria-label={t('gisLegend')}>
             {showPipelines && <li><span className="gis-legend-line" aria-hidden="true" />{t('gisPipeline')}</li>}
             {showStations && (
-              <li><span className="gis-facility-symbol" aria-hidden="true" />{t('stations')}</li>
+              <li><span className="gis-facility-symbol" aria-hidden="true"><FacilitySymbol reference={legendReference('station')} fallback={null}/></span>{t('stations')}</li>
             )}
             {showTerminals && (
-              <li><span className="gis-facility-symbol gis-facility-terminal" aria-hidden="true" />{t('terminals')}</li>
+              <li><span className="gis-facility-symbol gis-facility-terminal" aria-hidden="true"><FacilitySymbol reference={legendReference('terminal')} fallback={null}/></span>{t('terminals')}</li>
             )}
           </ul>
         )}
@@ -1145,6 +1166,7 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
       )}
       {imageryStatus}
       {mapError}
+      <SymbolCatalogFeedback t={t} refs={facilities.map(f => f.graphicalSymbolRef)} />
     </>
   );
 }

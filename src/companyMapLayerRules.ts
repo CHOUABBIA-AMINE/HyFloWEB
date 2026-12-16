@@ -1,10 +1,11 @@
 import type { Message, Translate } from './i18n';
+import { referenceKey, type SymbolReference } from './facilitySymbols';
 
 export type LayerNamespace = 'product' | 'pipeline' | 'facility';
 export type LayerChoice = { namespace: LayerNamespace; code: string | null; key: string; facility?: FacilityClassification };
 export type PipelineClassification = { pipelineTypeCode: string | null; productCode: string | null };
 export type FacilityClassification = { facilityTypeCode: string | null; productCodes: string[];
-  facilityTypeLabel: string; facilityCategory: { code: string; label: string } | null; station: boolean; markerKind: string };
+  facilityTypeLabel: string; facilityCategory: { code: string; label: string } | null; station: boolean; markerKind: string; graphicalSymbolRef?: SymbolReference };
 export type GeographicPoint = { pointId: string; kind: 'CITY' | 'INTEREST_ZONE'; label: string;
   location: { latitudeDeg: number; longitudeDeg: number }; priority: number };
 export type GeographicLayers = { cities: boolean; zones: boolean };
@@ -56,6 +57,10 @@ export function layerChoices(pipelines: readonly PipelineClassification[], facil
   const choices = new Map<string, LayerChoice>();
   function add(namespace: LayerNamespace, code: string | null, facility?: FacilityClassification) {
     const key = layerKey(namespace, code);
+    const previous = choices.get(key)?.facility;
+    if (facility && previous && referenceKey(previous.graphicalSymbolRef) !== referenceKey(facility.graphicalSymbolRef)) {
+      facility = { ...facility, graphicalSymbolRef: undefined };
+    }
     choices.set(key, { namespace, code, key, facility });
   }
   for (const row of pipelines) {

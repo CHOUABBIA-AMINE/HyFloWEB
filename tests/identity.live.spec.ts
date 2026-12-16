@@ -919,13 +919,13 @@ test('@p101-records draws the company network from recorded pipeline connections
   expect(facilityPage.items.slice(0, 3)).toEqual([
     { assetId: 'facility:' + stationId, code: 'R07_STATION', label: 'R07 station', location: { latitudeDeg: 34.015, longitudeDeg: 2.025 },
       facilityTypeCode: 'CS', productCodes: ['COND', 'PB'], facilityTypeLabel: 'Compression station',
-      facilityCategory: { code: 'TRANSPORT', label: 'Transport' }, station: true, markerKind: 'compressor' },
+      facilityCategory: { code: 'TRANSPORT', label: 'Transport' }, station: true, markerKind: 'compressor', graphicalSymbolRef: null },
     { assetId: 'facility:' + outletId, code: 'R07_OUTLET', label: 'R07 outlet', location: { latitudeDeg: 34.05, longitudeDeg: 2.077 },
       facilityTypeCode: 'DT', productCodes: ['GPL'], facilityTypeLabel: 'Distribution terminal',
-      facilityCategory: { code: 'TRANSFORMATION', label: 'Transformation' }, station: false, markerKind: 'terminal' },
+      facilityCategory: { code: 'TRANSFORMATION', label: 'Transformation' }, station: false, markerKind: 'terminal', graphicalSymbolRef: null },
     { assetId: 'facility:' + unlocatedId, code: 'R07_NO_LOCATION', label: 'R07 terminal without location', location: null,
       facilityTypeCode: 'TERMINAL', productCodes: [], facilityTypeLabel: 'Terminal', facilityCategory: { code: 'TRANSFORMATION', label: 'Transformation' },
-      station: false, markerKind: 'other' },
+      station: false, markerKind: 'other', graphicalSymbolRef: null },
   ]);
   expect(allFacilities.slice(3, 7)).toEqual([
     expect.objectContaining({ code: 'R0502_PS', facilityTypeCode: 'PS', station: true, location: null }),
@@ -2975,4 +2975,117 @@ test('Core equipment management with independent grants and retained composition
       await call(writer+'/platform-role-grants/'+catalogGrant.id+'/revoke',204,{reason});
     }
   } finally { await context.close(); }
+});
+
+
+test('P1-04E.02 configures and rereads facility symbols @p104e02',async({page,browser,baseURL})=>{
+  const password=process.env.HYFLO_P104D_CURATOR_PASSWORD,creatorPassword=process.env.HYFLO_P104E02_CREATOR_PASSWORD;
+  const ids=process.env.HYFLO_P101_FIXTURE_IDS;
+  if(!password||!creatorPassword||!ids||!/^[1-9][0-9]*(,[1-9][0-9]*){6}$/.test(ids))throw Error('Missing isolated symbol fixture');
+  const [pipelineId,,stationId]=ids.split(',');
+  const base='/platform/facility-classification';
+  const path='/management/facility-symbols';
+  const svg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle r="16" cx="32" cy="32" stroke="currentColor" fill="none"/></svg>';
+  const otherSvg=svg.replace('r="16"','r="22"');
+  const actorContext=await browser.newContext({baseURL});
+  const viewer=await actorContext.newPage();
+  async function login(target:Page,username:string,secret:string){
+    await target.goto(path);
+    await target.getByLabel('Username').fill(username);
+    await target.getByLabel('Password',{exact:true}).fill(secret);
+    await target.getByRole('button',{name:'Sign in'}).click();
+    await expect(target.locator('.symbol-management')).toBeVisible();
+  }
+  const management=(target:Page)=>target.locator('.symbol-management');
+  const editor=(target:Page)=>management(target).getByRole('form',{name:'Symbol configuration'});
+  async function submitted(target:Page,endpoint:string,method:'POST'|'PUT',label:string,status:number){
+    const received=responseFor(target,endpoint,method);
+    await editor(target).getByRole('button',{name:label,exact:true}).click();
+    const response=await received;expect(response.status()).toBe(status);
+    expect(response.headers()['cache-control']).toContain('no-store');
+    return {response,body:await response.json()};
+  }
+  async function direct(response:Response,path:string,method:'POST'|'PUT',data:object,status:number){
+    const authorization=(await response.request().allHeaders()).authorization;
+    const result=await response.request().frame().page().request.fetch(identityPath+path,{method,data,headers:{Authorization:authorization}});
+    expect(result.status()).toBe(status);
+    expect(result.headers()['cache-control']).toContain('no-store');
+  }
+  async function selectType(code:string){
+    const item=management(page).getByRole('button',{name:new RegExp('· '+code+'$')});
+    await expect(item).toBeVisible();await item.click();
+  }
+  async function assignType(code:string,symbolId:string){
+    await selectType(code);
+    await management(page).getByRole('button',{name:'Assign or clear symbol',exact:true}).click();
+    await editor(page).getByLabel('Graphical symbols',{exact:true}).selectOption(symbolId);
+    const pending=page.waitForResponse(res=>new URL(res.url()).pathname.startsWith(identityPath+base+'/types/')&&
+      new URL(res.url()).pathname.endsWith('/symbol')&&res.request().method()==='PUT');
+    await editor(page).getByRole('button',{name:'Assign or clear symbol',exact:true}).click();
+    const response=await pending;expect(response.status()).toBe(200);
+    const row=await response.json();
+    expect(row.code).toBe(code);expect(row.graphicalSymbolRef?.symbolId??null).toBe(symbolId||null);
+    return row;
+  }
+  try{
+    await login(page,'p104d-curator',password);
+    await management(page).getByRole('button',{name:'Create symbol',exact:true}).click();
+    await editor(page).getByLabel('Code',{exact:true}).fill('P104E02_SYMBOL');
+    await editor(page).getByLabel('Name (EN)').fill('Synthetic industrial symbol');
+    await editor(page).getByLabel('SVG content').fill('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><script/></svg>');
+    await expect(editor(page).getByRole('button',{name:'Create symbol',exact:true})).toBeDisabled();
+    await editor(page).getByLabel('SVG content').fill(svg);
+    await expect(editor(page).locator('[data-validated-symbol]')).toHaveCount(1);
+    const created=await submitted(page,base+'/symbols','POST','Create symbol',201);
+    const symbolId=created.body.symbolId as string;
+    expect(symbolId).toMatch(/^[1-9][0-9]*$/);
+    expect(created.body).toMatchObject({code:'P104E02_SYMBOL',version:'0',active:true,referencingTypeCount:0});
+    await direct(created.response,base+'/symbols','POST',{code:'P104E02_INVALID',nameEn:'Invalid',svgContent:'<script/>'},400);
+    await expect(management(page).getByText('Confirmed in current register',{exact:false})).toBeVisible();
+    await management(page).getByRole('button',{name:'Facility types',exact:true}).click();
+    const assigned=await assignType('CS',symbolId);
+    expect(assigned.graphicalSymbolRef).toEqual({symbolId,version:'0'});
+    await login(viewer,'p104e02-creator',creatorPassword);
+    await expect(management(viewer).getByRole('alert')).toContainText('unavailable to your account');
+    await management(viewer).getByRole('button',{name:'Facility types',exact:true}).click();
+    await management(viewer).getByRole('button',{name:'Create facility type',exact:true}).click();
+    await editor(viewer).getByLabel('Code',{exact:true}).fill('P104E02_TYPE');
+    await editor(viewer).getByLabel('Name (EN)').fill('Synthetic reusable facility type');
+    await editor(viewer).getByLabel('Graphical symbols',{exact:true}).selectOption(symbolId);
+    const reused=await submitted(viewer,base+'/types','POST','Create facility type',201);
+    expect(reused.body.graphicalSymbolRef).toEqual({symbolId,version:'0'});
+    await direct(reused.response,base+'/symbols/'+symbolId,'PUT',{nameEn:'Denied',svgContent:otherSvg,expectedVersion:'0'},403);
+    await openPath(viewer,'/network/map');
+    const marker=viewer.locator('.gis-facility[data-asset-id="facility:'+stationId+'"]');
+    await expect(marker.locator('[data-validated-symbol] circle')).toHaveAttribute('r','16');
+    await viewer.getByRole('button',{name:'Find map assets',exact:true}).click();
+    await viewer.getByRole('searchbox',{name:'Name or code'}).fill('R07_PIPE');
+    const focus=responseFor(viewer,'/network/map/focus/pipeline:'+pipelineId,'GET');
+    await viewer.getByRole('button',{name:'Filter',exact:true}).click();
+    const focused=await focus;expect(focused.status()).toBe(200);
+    expect((await focused.json()).facilityIds).toContain('facility:'+stationId);
+    await expect(marker.locator('[data-validated-symbol] circle')).toHaveAttribute('r','16');
+    await viewer.getByRole('button',{name:'Clear filter',exact:true}).first().click();
+    await management(page).getByRole('button',{name:'Graphical symbols',exact:true}).click();
+    await management(page).getByRole('button',{name:/Synthetic industrial symbol.*P104E02_SYMBOL/}).click();
+    await expect(management(page).getByRole('button',{name:'Retire symbol',exact:true})).toBeDisabled();
+    await management(page).getByRole('button',{name:'Amend symbol',exact:true}).click();
+    await editor(page).getByLabel('SVG content').fill(otherSvg);
+    const amended=await submitted(page,base+'/symbols/'+symbolId,'PUT','Amend symbol',200);
+    expect(amended.body).toMatchObject({symbolId,version:'1',referencingTypeCount:2});
+    await direct(amended.response,base+'/symbols/'+symbolId,'PUT',{nameEn:'Stale',svgContent:svg,expectedVersion:'0'},409);
+    await direct(amended.response,base+'/symbols/'+symbolId+'/retire','POST',{expectedVersion:'1'},409);
+    await openPath(viewer,'/overview');await openPath(viewer,'/network/map');
+    await expect(marker.locator('[data-validated-symbol] circle')).toHaveAttribute('r','22');
+    await management(page).getByRole('button',{name:'Facility types',exact:true}).click();
+    await assignType('CS','');await assignType('P104E02_TYPE','');
+    await management(page).getByRole('button',{name:'Graphical symbols',exact:true}).click();
+    await management(page).getByRole('button',{name:/Synthetic industrial symbol.*P104E02_SYMBOL/}).click();
+    await management(page).getByRole('button',{name:'Retire symbol',exact:true}).click();
+    const retired=await submitted(page,base+'/symbols/'+symbolId+'/retire','POST','Retire symbol',200);
+    expect(retired.body).toMatchObject({symbolId,version:'2',active:false,referencingTypeCount:0});
+    await openPath(viewer,'/overview');await openPath(viewer,'/network/map');
+    await expect(marker).toBeVisible();await expect(marker.locator('[data-validated-symbol]')).toHaveCount(0);
+    await expect(marker.locator('.gis-facility-symbol > span')).toHaveText('C');
+  }finally{await actorContext.close();}
 });

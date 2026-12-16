@@ -1,4 +1,5 @@
 import type { ApiCommand } from './identityApi';
+import { visualReference } from './facilitySymbols';
 import { appointment, calendarDate, positiveId, withQuery, type Decoder } from './organizationApi';
 
 export const root = '/facilities';
@@ -45,7 +46,7 @@ const coordinate = (limit: number) => (raw: unknown) => {
 export const lookup = fields({
   id, code: optionalText, label: optionalText, active: nullable(flag), countryId: optionalId,
   categoryId: optionalId, categoryCode: optionalText, categoryLabel: optionalText,
-  station: nullable(flag), markerKind: optionalText,
+  station: nullable(flag), markerKind: optionalText, graphicalSymbolRef: visualReference,
 });
 const summaryFields = {
   facilityId: id, code: required, name: required, version: cursor, facilityType: lookup,

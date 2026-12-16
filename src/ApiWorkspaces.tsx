@@ -1,4 +1,6 @@
 import { PipelinePhysicalDiagram } from './PipelinePhysicalDiagram';
+import { FacilitySymbol, SymbolCatalogFeedback, useFacilityCatalog } from './FacilitySymbol';
+import { referenceKey } from './facilitySymbols';
 import { productLabel } from './companyMapLayerRules';
 import { PipelineSegmentInspector } from './PipelineSegmentInspector';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -454,14 +456,16 @@ function FactGroup({ title, fields, children }: {
 
 function useAssetDenial(base: ReturnType<typeof useScopedRead>, readKey: string) {
   const { clearMapPresentation } = useWorkspace();
+  const {clear:clearSymbols,reset:resetSymbols}=useFacilityCatalog();
   const [denied, setDenied] = useState<string>();
   const onDenied = useCallback(() => {
     setDenied(readKey);
     clearMapPresentation?.();
-  }, [clearMapPresentation, readKey]);
+    clearSymbols();
+  }, [clearMapPresentation, readKey, clearSymbols]);
   const deniedBase = base.failure === 'workspaceReadDenied';
-  useLayoutEffect(() => { if (deniedBase) clearMapPresentation?.(); }, [clearMapPresentation, deniedBase]);
-  return { blocked: denied === readKey, onDenied, retry: () => { setDenied(undefined); base.retry(); } };
+  useLayoutEffect(() => { if (deniedBase) {clearMapPresentation?.();clearSymbols();} }, [clearMapPresentation, deniedBase,clearSymbols]);
+  return { blocked: denied === readKey, onDenied, retry: () => { setDenied(undefined); resetSymbols(); base.retry(); } };
 }
 
 function AssetTabStatus({ result, onDenied }: {
@@ -512,7 +516,7 @@ function AssetCompositionTab({ id, onDenied }: { id: string; onDenied: () => voi
       <section className="panel"><h2>{t('assetChildren')}</h2>
         {contents.children.items.length === 0 && <p>{t('assetNoChildren')}</p>}
         <ul className="asset-records">{contents.children.items.map(item => <li key={item.assetId}>
-          <Link to={assetLink(item.assetId)}><bdi>{item.label} · {item.code}</bdi></Link>
+          <Link to={assetLink(item.assetId)}><FacilitySymbol reference={item.graphicalSymbolRef}/><bdi>{item.label} · {item.code}</bdi></Link>
           <AssetFields language={language} t={t} fields={[[ 'kind', catalogText(item.facilityType)], ['assetStatus', catalogText(item.assetStatus)]]} />
         </li>)}</ul>
         {contents.children.nextAfterId && <button type="button" className="secondary" onClick={() => setChild(contents.children.nextAfterId)}>{t('assetNextChildren')}</button>}
@@ -751,7 +755,7 @@ function ConnectedSchematic({ scopeId, rediscover }: { scopeId: string; rediscov
           <ul>{graph.value.facilities.map(item => <li key={item.assetId}>
             <Link to={assetLink(item.assetId)} state={facilityState(item.assetId)}
               ref={item.assetId === restoredFacility ? returnLink : undefined}
-              aria-current={item.assetId === restoredFacility ? 'true' : undefined}><bdi>{item.label}</bdi></Link> · <bdi>{item.code}</bdi> · <bdi>{item.facilityTypeCode}</bdi>
+              aria-current={item.assetId === restoredFacility ? 'true' : undefined}><FacilitySymbol reference={item.graphicalSymbolRef} kind={item.markerKind}/><bdi>{item.label}</bdi></Link> · <bdi>{item.code}</bdi> · <bdi>{item.facilityTypeCode}</bdi>
           </li>)}</ul>
         </section>}
       </>}
@@ -804,7 +808,7 @@ function ScopedAssetRegister({ scopeId, title, register }: {
               <thead><tr><th scope="col">{t('asset')}</th><th scope="col">{t('reference')}</th><th scope="col">{t('kind')}</th>{page.value.company && <><th scope="col">{t('companySystemFilter')}</th><th scope="col">{t('companyLocation')}</th></>}</tr></thead>
               <tbody>{page.value.items.map((item) => (
                 <tr key={item.assetId}>
-                  <th scope="row"><Link to={assetLink(item.assetId)} state={{ scopeId, facility: item.assetId, assetRegister: register }}><bdi>{item.label}</bdi></Link></th>
+                  <th scope="row"><Link to={assetLink(item.assetId)} state={{ scopeId, facility: item.assetId, assetRegister: register }}><FacilitySymbol reference={item.graphicalSymbolRef}/><bdi>{item.label}</bdi></Link></th>
                   <td><bdi>{item.code}</bdi></td><td><bdi>{item.facilityTypeCode}</bdi></td>
                   {page.value?.company && <><td>{page.value.systemContexts.filter(row => item.systemScopeIds.includes(row.scopeId)).map(row => <div key={row.scopeId}><bdi>{row.label}</bdi></div>)}</td><td>{item.location ? t('companyLocated') : t('companyUnlocated')}</td></>}
                 </tr>
@@ -854,6 +858,8 @@ export function ApiAssetDetail({ tab = 'information' }: { tab?: typeof facilityT
     {detail && asset && id && <>
       <AssetTabs base={assetLink(id)} tab={tab} tabs={facilityTabs} state={returnContext} t={t} />
       {tab === 'information' && <>
+        <div className="facility-detail-symbol"><FacilitySymbol reference={referenceKey(asset.graphicalSymbolRef)===referenceKey(detail.information.graphicalSymbolRef)?asset.graphicalSymbolRef:undefined} kind={detail.information.markerKind} className="symbol-preview"/></div>
+        <SymbolCatalogFeedback t={t} refs={[asset.graphicalSymbolRef,detail.information.graphicalSymbolRef]}/>
         <div className="asset-groups">
           <FactGroup title="factSummary" fields={[
             ['kind', detail.information.facilityTypeLabel],

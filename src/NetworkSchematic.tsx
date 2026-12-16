@@ -3,6 +3,8 @@ import { Link } from 'react-router';
 
 import type { Translate } from './i18n';
 import { facilitySymbol } from './companyMapLayerRules';
+import { FacilitySymbol, SymbolCatalogFeedback } from './FacilitySymbol';
+import { referenceKey } from './facilitySymbols';
 import type { decodeSchematic } from './workspaceApi';
 
 type Graph = ReturnType<typeof decodeSchematic>;
@@ -155,7 +157,7 @@ function Diagram({ component, selected, choose, symbols, assetLink, facilityStat
   component: ReturnType<typeof drawing>;
   selected?: string;
   choose: (edge: Connection) => void;
-  symbols: Map<string, ReturnType<typeof facilitySymbol>>;
+  symbols: Map<string, ReturnType<typeof facilitySymbol> & {reference: Graph['facilities'][number]['graphicalSymbolRef']}>;
 } & Pick<Props, 'assetLink' | 'facilityState' | 't'>) {
   const { width, height, nodes, paths } = component;
   const viewport = useRef<HTMLDivElement>(null);
@@ -198,7 +200,7 @@ function Diagram({ component, selected, choose, symbols, assetLink, facilityStat
               style={{ left: x, top: y, width: nodeWidth, height: nodeHeight }}>
               {node.assetId && symbol ? <Link to={assetLink(node.assetId)} state={facilityState(node.assetId)}
                 className="schematic-facility" title={node.label + ' · ' + label}>
-                <span role="img" aria-label={label} data-marker={symbol.kind}>{symbol.glyph}</span>
+                <span role="img" aria-label={label} data-marker={symbol.kind}><FacilitySymbol reference={node.graphicalSymbolRef === undefined ? symbol.reference : referenceKey(node.graphicalSymbolRef) === referenceKey(symbol.reference) ? symbol.reference : undefined} fallback={symbol.glyph} /></span>
                 <bdi>{node.label}</bdi><small dir="auto">{node.code}</small>
               </Link> : <div className="schematic-junction" title={node.label}>
                 <bdi>{node.label}</bdi><small dir="auto">{node.code}</small>
@@ -214,7 +216,7 @@ function Diagram({ component, selected, choose, symbols, assetLink, facilityStat
 export function NetworkSchematic({ graph, assetLink, facilityState, endpoint, match, onSegment, t }: Props) {
   const id = useId();
   const components = useMemo(() => layoutGraph(graph), [graph]);
-  const symbols = useMemo(() => new Map(graph.facilities.map(row => [row.assetId, facilitySymbol(row.markerKind)])), [graph]);
+  const symbols = useMemo(() => new Map(graph.facilities.map(row => [row.assetId, {...facilitySymbol(row.markerKind), reference: row.graphicalSymbolRef}])), [graph]);
   const byId = new Map(graph.nodes.map(node => [node.nodeId, node]));
   const [selected, setSelected] = useState<string>();
   const active = graph.connections.find(edge => edge.connectionId === selected);
@@ -239,6 +241,7 @@ export function NetworkSchematic({ graph, assetLink, facilityState, endpoint, ma
       </header>
       {components.map(component => <Diagram key={component.nodes[0].node.nodeId} component={component}
         selected={selected} choose={choose} symbols={symbols} assetLink={assetLink} facilityState={facilityState} t={t} />)}
+      <SymbolCatalogFeedback t={t} refs={graph.facilities.map(row => row.graphicalSymbolRef)} />
       {active && <p className="graph-selection" aria-live="polite">
         <strong><bdi>{active.code}</bdi></strong> · <bdi>{active.connectionTypeCode}</bdi> · <bdi>{active.flowDirectionCode}</bdi> · {attribution(active)}
       </p>}

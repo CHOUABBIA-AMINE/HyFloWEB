@@ -208,7 +208,7 @@ start_preview 14176 18081
 export HYFLO_RUNNER_PREVIEWS=1
 
 if [[ $lane == 01 ]]; then
-  npx --no-install playwright test --config playwright.live.config.ts --grep-invert '@r07|@company|@giscompany|@p101|@p104|@p105|@p10603|@p10604|@p10605|@p10606|@p10607|@p10608'
+  npx --no-install playwright test --config playwright.live.config.ts --grep-invert '@r07|@company|@giscompany|@p101|@p104|@p104e02|@p105|@p10603|@p10604|@p10605|@p10606|@p10607|@p10608'
   exit 0
 fi
 
@@ -386,7 +386,6 @@ if (!blockRef?.startsWith('#/components/schemas/')) throw new Error('Missing wor
 checkInventory(docs.components.schemas[blockRef.split('/').at(-1)], scopedKeys);
 console.log('Synthetic HTTP map configuration and runtime OpenAPI verified.');
 NODE
-unset p104d_curator_password
 HYFLO_P101_FIXTURE_IDS="$p101_fixture_ids" \
   npx --no-install playwright test --config playwright.live.config.ts --grep '@p101-records'
 set_company_permissions network
@@ -525,6 +524,136 @@ try { await Promise.all([browser, revoke()]); }
 finally { if (!browserFinished) child.kill('SIGTERM'); }
 NODE
 unset p105_password
+p104e02_creator_password=$(openssl rand -hex 24)
+if [[ ${GITHUB_ACTIONS:-} == true ]]; then printf '::add-mask::%s\n' "$p104e02_creator_password"; fi
+HYFLO_P101_FIXTURE_IDS="$p101_fixture_ids" HYFLO_P104D_CURATOR_PASSWORD="$p104d_curator_password" \
+HYFLO_P104E02_CREATOR_PASSWORD="$p104e02_creator_password" \
+HYFLO_P104E02_CONTAINER="$mysql_id" MYSQL_PWD="$db_password" node --input-type=module <<'NODE'
+import { spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+const root='http://127.0.0.1:18080/hyflo/api';
+const reason='Synthetic P1-04E.02 isolated browser fixture';
+const company=process.env.HYFLO_P101_FIXTURE_IDS.split(',').at(-1);
+const container=process.env.HYFLO_P104E02_CONTAINER;
+const decimal=value=>/^[1-9][0-9]*$/.test(String(value));
+if(!decimal(company)||!/^[0-9a-f]{64}$/.test(container)||!process.env.MYSQL_PWD)throw Error('Missing isolated fixture context');
+function mysql(sql){
+  const result=spawnSync('docker',['exec','--env','MYSQL_PWD',container,'mysql','--protocol=tcp','--host=127.0.0.1',
+    '--user=hyflo_r02','--database=hyflo_r02','--batch','--skip-column-names','--execute='+sql],
+    {encoding:'utf8',env:process.env});
+  if(result.status!==0)throw Error('Isolated MySQL fixture operation failed');
+  return result.stdout.trim();
+}
+async function call(path,status,method='GET',body,bearer){
+  const response=await fetch(root+path,{method,headers:{...(body===undefined?{}:{'Content-Type':'application/json'}),
+    ...(bearer?{Authorization:'Bearer '+bearer}:{})},body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(12000)});
+  if(response.status!==status)throw Error(method+' '+path+': expected '+status+', got '+response.status);
+  return status===204?undefined:response.json();
+}
+function session(username,password){
+  let tokens;
+  return async(path,status,method,body)=>{
+    if(!tokens||Date.parse(tokens.sessionExpiresAt)-Date.now()<3000)
+      tokens=await call('/v1/auth/login',200,'POST',{username,password});
+    else if(Date.parse(tokens.accessExpiresAt)-Date.now()<3000)
+      tokens=await call('/v1/auth/refresh',200,'POST',{refreshToken:tokens.refreshToken});
+    return call(path,status,method,body,tokens.accessToken);
+  };
+}
+const admin=session('r02-smoke',process.env.HYFLO_R02_PASSWORD);
+const curator=session('p104d-curator',process.env.HYFLO_P104D_CURATOR_PASSWORD);
+const adminProfile=await admin('/v1/me/profile',200);
+const curatorProfile=await curator('/v1/me/profile',200);
+if(adminProfile.username!=='r02-smoke'||curatorProfile.username!=='p104d-curator'||String(curatorProfile.companyId)!==company||
+   !decimal(adminProfile.userId)||!decimal(curatorProfile.userId))throw Error('Unexpected fixture actors');
+const base='/v1/platform/facility-classification',visual='/v1/graphical-symbols';
+await admin(base+'/symbols',403);
+await curator(base+'/symbols',403);
+const codes=['platform-graphical-symbol.read','platform-graphical-symbol.configure','platform-facility-type.create'];
+const permissions=await admin('/v1/platform/permissions',200);
+async function role(code,allowed){
+  const row=await admin('/v1/platform/roles',201,'POST',{code,displayName:code,platformRole:true,reason});
+  if(!decimal(row.id))throw Error('Invalid fixture role');
+  for(const name of allowed){
+    const permission=permissions.find(p=>p.code===name&&p.platformPermission&&p.supported);
+    if(!permission||!decimal(permission.id))throw Error('Missing supported symbol capability '+name);
+    await admin('/v1/platform/roles/'+row.id+'/permissions/'+permission.id+'/associate',204,'POST',{reason});
+  }
+  return row.id;
+}
+const holder=await role('P104E02_DELEGATOR',codes);
+const symbolRole=await role('P104E02_CURATOR',codes.slice(0,2));
+const creatorRole=await role('P104E02_CREATOR',[codes[2]]);
+const grants=id=>'/v1/identity/users/'+id+'/platform-role-grants';
+await admin(grants(curatorProfile.userId),403,'POST',{roleId:symbolRole,reason});
+const verified=mysql("SELECT CONCAT(DATABASE(),':',F_00) FROM T_10_01_08 WHERE F_01='r02-smoke'");
+const bootstrap=mysql("SELECT F_00 FROM T_10_01_08 WHERE F_01='hyflo-bootstrap'");
+if(verified!=='hyflo_r02:'+adminProfile.userId||!decimal(bootstrap))throw Error('Fixture ownership mismatch');
+// Test-only equivalent of API prepareSyntheticSymbolDelegator; never a real first-grant mechanism.
+const inserted=mysql("INSERT INTO T_10_01_20 (F_01,F_04,F_05,F_08,F_09,F_10,A_01) VALUES (UTC_TIMESTAMP(6) - INTERVAL 5 SECOND,'Synthetic pre-existing symbol authority','"+randomUUID()+"',"+adminProfile.userId+","+holder+","+bootstrap+",0); SELECT ROW_COUNT()");
+if(inserted!=='1')throw Error('Synthetic grant was not inserted exactly once');
+const curatorGrant=await admin(grants(curatorProfile.userId),201,'POST',{roleId:symbolRole,reason});
+const account=await admin('/v1/identity/users?companyId='+company,201,'POST',
+  {username:'p104e02-creator',email:'p104e02-creator@example.invalid',userTypeCode:'HUMAN',reason});
+if(!decimal(account.id))throw Error('Invalid fixture creator');
+const user='/v1/identity/users/'+account.id;
+await admin(user+'/credential/initialize?companyId='+company,204,'POST',{password:process.env.HYFLO_P104E02_CREATOR_PASSWORD,reason});
+await admin(user+'/activate?companyId='+company,200,'POST',{reason});
+const creatorGrant=await admin(grants(account.id),201,'POST',{roleId:creatorRole,reason});
+await curator(base+'/symbols',200);
+const creator=session('p104e02-creator',process.env.HYFLO_P104E02_CREATOR_PASSWORD);
+await creator(base+'/symbols',403);
+await creator(visual,200);
+const docs=await curator('/api-docs',200);
+const schemaRef=(operation,status,name)=>{
+  if(!operation||!Object.values(operation.responses?.[status]?.content??{}).some(c=>c.schema?.$ref==='#/components/schemas/'+name))throw Error('Missing runtime response schema '+name);
+};
+for(const [path,method,status,name] of [
+  [visual,'get','200','GraphicalSymbolVisualPage'],
+  [base+'/symbols','get','200','GraphicalSymbolAdministrativePage'],
+  [base+'/symbols','post','201','GraphicalSymbolAdministrative'],
+  [base+'/symbols/{symbolId}','put','200','GraphicalSymbolAdministrative'],
+  [base+'/symbols/{symbolId}/retire','post','200','GraphicalSymbolAdministrative'],
+  [base+'/types','get','200','TypePage'],
+  [base+'/types','post','201','Type'],
+  [base+'/types/{typeId}/symbol','put','200','Type'],
+])schemaRef(docs.paths[path]?.[method],status,name);
+const schemas=docs.components.schemas;
+const hasType=(schema,type)=>schema&&(schema.type===type||Array.isArray(schema.type)&&schema.type.includes(type)||
+  ['oneOf','anyOf'].some(k=>schema[k]?.some(s=>s.type===type)));
+const nullable=schema=>schema&&(schema.nullable===true||hasType(schema,'null'));
+for(const name of ['GraphicalSymbolVisual','GraphicalSymbolAdministrative']){
+  const s=schemas[name];
+  if(!['symbolId','code','nameAr','nameFr','nameEn','svgContent','active','version'].every(k=>s?.required?.includes(k))||
+     !hasType(s.properties.symbolId,'string')||!hasType(s.properties.version,'string')||
+     (name==='GraphicalSymbolAdministrative')!==Object.hasOwn(s.properties,'referencingTypeCount'))throw Error('Invalid symbol schema '+name);
+}
+for(const name of ['GraphicalSymbolVisualPage','GraphicalSymbolAdministrativePage']){
+  const s=schemas[name];
+  if(!s?.required?.includes('items')||!s.required.includes('nextAfterId')||s.properties.items.maxItems!==50||
+     !nullable(s.properties.nextAfterId))throw Error('Invalid bounded symbol page '+name);
+}
+for(const name of ['Node','Asset','CompanyAsset','SharedMapFacility','SchematicFacility','SegmentFacilityReference','FacilityInformation','ChildFacility','LookupEntry','Type']){
+  const s=schemas[name];
+  if(!s?.required?.includes('graphicalSymbolRef')||!nullable(s.properties.graphicalSymbolRef))throw Error('Missing explicit nullable symbol reference '+name);
+}
+for(const name of ['GraphicalSymbolReference','GraphicalSymbolSymbolRef']){
+  const s=schemas[name];
+  if(!['symbolId','version'].every(k=>s?.required?.includes(k)&&hasType(s.properties[k],'string')))throw Error('Invalid symbol reference '+name);
+}
+const assignment=schemas.FacilityTypeSymbolAssignment;
+if(!assignment?.required?.includes('symbolId')||!assignment.required.includes('expectedVersion')||!nullable(assignment.properties.symbolId))
+  throw Error('Missing explicit nullable assignment field');
+const child=spawnSync('npx',['--no-install','playwright','test','--config','playwright.live.config.ts','--grep','@p104e02'],
+  {stdio:'inherit',env:process.env});
+if(child.status!==0)throw Error('P1-04E.02 live browser failed');
+await admin(grants(curatorProfile.userId)+'/'+curatorGrant.id+'/revoke',204,'POST',{reason});
+await admin(grants(account.id)+'/'+creatorGrant.id+'/revoke',204,'POST',{reason});
+await curator(base+'/symbols',403);
+await creator(base+'/types',403);
+console.log('Synthetic symbol delegation, revocation and runtime contract verified.');
+NODE
+unset p104d_curator_password p104e02_creator_password
 exit 0
 fi
 

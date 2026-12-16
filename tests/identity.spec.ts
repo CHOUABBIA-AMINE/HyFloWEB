@@ -2675,3 +2675,82 @@ test('W5 discards late party data, denied history and command drafts across cont
   expect(reads).toBe(4);
   expect(writes).toBe(0);
 });
+
+
+test('P1-04E.02 manages symbols and types with independent API authority',async({page})=>{
+  await mockManagementIdentity(page);
+  const path='/platform/facility-classification';
+  const svg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle r="12" cx="32" cy="32"/></svg>';
+  const symbol={symbolId:'1',code:'QA_SYMBOL',nameEn:'QA symbol',nameFr:null,nameAr:null,active:true,version:'0',svgContent:svg};
+  let admitted=false,exists=false,createdType=false;
+  const commands:string[]=[];
+  const type={typeId:'8',code:'QA_TYPE',nameEn:'QA type',nameAr:null,nameFr:null,active:true,categoryId:null,station:false,terminal:false,
+    markerKind:null,version:'0',graphicalSymbolRef:{symbolId:'1',version:'0'}};
+  await page.route(api+'/graphical-symbols',route=>route.fulfill({json:{items:exists?[symbol]:[],nextAfterId:null}}));
+  await page.route(api+path+'/symbols*',route=>{
+    const method=route.request().method();
+    if(method==='GET')return admitted?route.fulfill({json:{items:exists?[{...symbol,referencingTypeCount:createdType?1:0}]:[],nextAfterId:null}}):route.fulfill({status:403});
+    commands.push(method);
+    if(!admitted)return route.fulfill({status:403});
+    if(method==='POST'){
+      expect(route.request().postDataJSON()).toEqual({code:'QA_SYMBOL',nameEn:'QA symbol',nameAr:null,nameFr:null,svgContent:svg});
+      exists=true;return route.fulfill({status:201,json:{...symbol,referencingTypeCount:0}});
+    }
+    expect(route.request().postDataJSON().expectedVersion).toBe('0');
+    return route.fulfill({status:409});
+  });
+  await page.route(api+path+'/types*',route=>{
+    if(route.request().method()==='GET')return route.fulfill({status:403});
+    commands.push('type');
+    expect(route.request().postDataJSON()).toEqual({code:'QA_TYPE',nameEn:'QA type',nameFr:null,nameAr:null,symbolId:'1'});
+    createdType=true;return route.fulfill({status:201,json:type});
+  });
+  await page.goto('/management/facility-symbols');await signIn(page);
+  const workspace=page.locator('.symbol-management');
+  const editor=workspace.getByRole('form',{name:'Symbol configuration'});
+  const create=()=>workspace.getByRole('button',{name:'Create symbol',exact:true}).first().click();
+  async function fill(){
+    await editor.getByLabel('Code',{exact:true}).fill('QA_SYMBOL');
+    await editor.getByLabel('Name (EN)').fill('QA symbol');
+    await editor.getByLabel('SVG content').fill(svg);
+  }
+  await expect(workspace.getByRole('alert')).toContainText('unavailable to your account');
+  await create();await fill();
+  const wrap=(body:string)=>'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'+body+'</svg>';
+  for(const bad of [
+    wrap('<script/>'),wrap('<foreignObject/>'),wrap('<image href="https://example.invalid/a.svg"/>'),
+    wrap('<circle r="12" onclick="alert(1)"/>'),wrap('<circle r="12" style="fill:red"/>'),
+    wrap('<circle r="4097"/>'),wrap('<circle r="-1"/>'),wrap('<path d="L 1 2"/>'),
+    wrap('<path d="M 0 0 A 1 1 0 2 0 1 1"/>'),
+    wrap('<g>'.repeat(9)+'<circle r="1"/>'+'</g>'.repeat(9)),
+    wrap('<circle r="1"/>'.repeat(129)),wrap(' '.repeat(16385)),
+    '<!DOCTYPE svg [<!ENTITY x SYSTEM "https://example.invalid/a">]>'+wrap('&x;'),
+    '<?bad instruction?>'+wrap('<circle r="1"/>')
+  ]){
+    await editor.getByLabel('SVG content').fill(bad);
+    await expect(editor.getByRole('button',{name:'Create symbol'})).toBeDisabled();
+  }
+  expect(commands).toEqual([]);
+  await editor.getByLabel('SVG content').fill(svg);
+  await expect(editor.locator('[data-validated-symbol]')).toHaveCount(1);
+  await editor.getByRole('button',{name:'Create symbol'}).click();
+  await expect.poll(()=>commands.length).toBe(1);
+  admitted=true;
+  await workspace.getByRole('button',{name:'Refresh symbols',exact:true}).first().click();
+  await create();await fill();await editor.getByRole('button',{name:'Create symbol'}).click();
+  await expect(workspace.getByText('Confirmed in current register',{exact:false})).toBeVisible();
+  await workspace.getByRole('button',{name:/QA symbol.*QA_SYMBOL/}).click();
+  await workspace.getByRole('button',{name:'Amend symbol',exact:true}).click();
+  await editor.getByLabel('Name (EN)').fill('Updated');
+  await editor.getByRole('button',{name:'Amend symbol',exact:true}).click();
+  await expect(workspace.getByText('Configuration conflict.',{exact:false})).toBeVisible();
+  expect(commands).toEqual(['POST','POST','PUT']);
+  await workspace.getByRole('button',{name:'Facility types',exact:true}).click();
+  await workspace.getByRole('button',{name:'Create facility type',exact:true}).click();
+  await editor.getByLabel('Code',{exact:true}).fill('QA_TYPE');
+  await editor.getByLabel('Name (EN)').fill('QA type');
+  await editor.getByLabel('Graphical symbols',{exact:true}).selectOption('1');
+  await editor.getByRole('button',{name:'Create facility type',exact:true}).click();
+  await expect(workspace.getByText('Acknowledged; register readback not yet available',{exact:false})).toBeVisible();
+  expect(commands).toEqual(['POST','POST','PUT','type']);
+});

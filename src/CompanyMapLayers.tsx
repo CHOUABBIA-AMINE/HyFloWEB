@@ -2,6 +2,7 @@ import { useId, useRef, type KeyboardEvent, type ReactNode } from 'react';
 import FilterList from '@mui/icons-material/FilterList';
 import InfoOutlined from '@mui/icons-material/InfoOutlined';
 
+import { FacilitySymbol } from './FacilitySymbol';
 import { geographicSymbol, facilityProductBorder, facilitySymbol, facilityGroups, facilityTypeLabel, pipelineWidth, productColor, productLabel, typeLabel, statusPatterns, statusLabel, type LayerChoice, type GeographicLayers } from './companyMapLayerRules';
 import type { Translate } from './i18n';
 
@@ -48,7 +49,7 @@ export function CompanyMapLayers({ choices, excluded, onToggle, onReset, geograp
           style={{ backgroundColor: productColor(code) }} />}
         {namespace === 'pipeline' && <span className="company-layer-line" aria-hidden="true"
           style={{ borderTopWidth: pipelineWidth(code) }} />}
-        {symbol && <span className="company-layer-type-symbol" data-symbol={symbol.kind} aria-hidden="true">{symbol.glyph}</span>}
+        {symbol && <span className="company-layer-type-symbol" data-symbol={symbol.kind} aria-hidden="true"><FacilitySymbol reference={choice.facility?.graphicalSymbolRef} fallback={symbol.glyph} /></span>}
         <bdi>{label}</bdi>
       </label>
     );
@@ -125,7 +126,7 @@ export function CompanyMapLayers({ choices, excluded, onToggle, onReset, geograp
             const symbol = facilitySymbol(row.markerKind);
             return <div className="company-layer-choice" key={choice.key}>
               <span className="company-layer-type-symbol company-classified-symbol company-legend-facility" data-symbol={symbol.kind}
-                aria-hidden="true" style={{ background: facilityProductBorder([]) }}><span>{symbol.glyph}</span></span>
+                aria-hidden="true" style={{ background: facilityProductBorder([]) }}><span><FacilitySymbol reference={row.graphicalSymbolRef} fallback={symbol.glyph} /></span></span>
               <bdi>{t('sharedMapFacility')}: {facilityTypeLabel(row)}</bdi>
             </div>;
           })}

@@ -1,6 +1,7 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { ManagementCommand, ManagementDetail, ManagementPage, ManagementRegister } from './ManagementLayout';
-import { useOutletContext } from 'react-router';
+import { Link, useOutletContext } from 'react-router';
+import { FacilitySymbol } from './FacilitySymbol';
 import type { Message, Translate } from './i18n';
 import { IdentityApiError } from './identityApi';
 import type { WorkspaceContext } from './Shell';
@@ -49,7 +50,7 @@ export function FacilityManagement() {
   useLayoutEffect(() => { setFailure(undefined); }, [read, profile]);
   const actor = useScopedRead(read, 'facility-profile:' + revision, '/me/profile', profileDecode);
   return <ManagementPage area={t('management')} title={t('facFacilities')} className="facility-management" hint={t('facHint')}
-    actions={<button onClick={() => { setFailure(undefined); refresh(v => v + 1); }}>{t('orgRefresh')}</button>}>
+    actions={<div className="org-actions"><Link to="/management/facility-symbols">{t('symbolManagement')}</Link><button onClick={() => { setFailure(undefined); refresh(v => v + 1); }}>{t('orgRefresh')}</button></div>}>
     {failure || actor.failure ? <p role="alert">{t((failure || actor.failure)!)}</p>
       : actor.value && read ? actor.value.userTypeCode === 'HUMAN'
         ? <Admission key={actor.value.userId + ':' + actor.value.companyId + ':' + language + ':' + revision}
@@ -107,7 +108,7 @@ function Directory(scope: Scope) {
       {form}
       <ManagementRegister>{list.items.map(item => <li key={item.facilityId}>
         <button onClick={() => navigate(item.facilityId)}>{item.code} · {item.name}</button>
-        <span>{display(item.facilityType)} · {display(item.assetStatus)}</span>
+        <span><FacilitySymbol reference={item.facilityType.graphicalSymbolRef} kind={item.facilityType.markerKind}/>{display(item.facilityType)} · {display(item.assetStatus)}</span>
       </li>)}</ManagementRegister>
       {!list.items.length && <p>{t('orgEmpty')}</p>}
       <Pager {...{ after, move, t }} next={list.nextAfterId} />
@@ -120,7 +121,7 @@ function Directory(scope: Scope) {
       {saved && <p role="status">{t('orgSaved')}</p>}
       {ack && !saved && <p role="alert">{t('orgCommandUnknown')}</p>}
       <ManagementDetail as="article">
-        <h2>{row.code} · {row.name}</h2>
+        <h2><FacilitySymbol reference={row.facilityType.graphicalSymbolRef} kind={row.facilityType.markerKind}/>{row.code} · {row.name}</h2>
         <dl className="org-values">
           {([
             ['orgId', row.facilityId], ['facVersion', row.version], ['facType', display(row.facilityType)],

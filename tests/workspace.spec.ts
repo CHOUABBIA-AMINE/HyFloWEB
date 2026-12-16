@@ -5259,3 +5259,88 @@ test('W4A northern corridor shows bundled cities and landmarks with empty publis
   await expect(page.locator('.gis-place[data-point-id="13"]')).toContainText('Timgad');
   await expect(page.locator('.gis-place[data-supplement]').filter({ hasText: /Sétif|Timgad/ })).toHaveCount(0);
 });
+
+
+const symbolSvg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="20" stroke="currentColor" fill="none"/></svg>';
+const symbolDefinition=(symbolId:string,version='0',svgContent=symbolSvg)=>({
+  symbolId,code:'SYNTH_'+symbolId,nameAr:null,nameFr:null,nameEn:'Synthetic '+symbolId,svgContent,active:true,version,
+});
+test('P1-04E.02 renders reusable validated facility symbols and fences catalog refresh',async({page})=>{
+  const ref={symbolId:'51',version:'1'};
+  const cursors:(string|null)[]=[];
+  let defect:'none'|'cursor'|'hostile'='none',generation=0;
+  let attemptedRemote=false;
+  page.on('request',request=>{if(request.url().includes('symbol.invalid'))attemptedRemote=true;});
+  await page.route('**'+sharedMapApi+'/pipelines',route=>route.fulfill({json:responsePage([])}));
+  await page.route('**'+sharedMapApi+'/facilities?*',route=>route.fulfill({json:responsePage([
+    {assetId:'facility:31',code:'FAC_31',label:'First symbol site',facilityTypeCode:'CS',facilityTypeLabel:'Compression station',
+      facilityCategory:{code:'TRANSPORT',label:'Transport'},station:true,markerKind:'compressor',productCodes:['GN'],location:{latitudeDeg:34.15,longitudeDeg:2.12},graphicalSymbolRef:ref},
+    {assetId:'facility:32',code:'FAC_32',label:'Second symbol site',facilityTypeCode:'CS',facilityTypeLabel:'Compression station',
+      facilityCategory:{code:'TRANSPORT',label:'Transport'},station:true,markerKind:'compressor',productCodes:['PB'],location:{latitudeDeg:34.22,longitudeDeg:2.25},graphicalSymbolRef:ref},
+    {assetId:'facility:33',code:'FAC_33',label:'Unlocated symbol site',facilityTypeCode:'CS',facilityTypeLabel:'Compression station',
+      facilityCategory:{code:'TRANSPORT',label:'Transport'},station:true,markerKind:'compressor',productCodes:[],location:null,graphicalSymbolRef:ref},
+  ])}));
+  await page.route('**'+api+'/graphical-symbols*',route=>{
+    const after=new URL(route.request().url()).searchParams.get('afterId');
+    cursors.push(after);
+    if(after===null){
+      generation++;
+      return route.fulfill({json:responsePage(Array.from({length:50},(_,i)=>symbolDefinition(String(i+1))),'50')});
+    }
+    expect(after).toBe('50');
+    const svg=defect==='hostile'?'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><image href="https://symbol.invalid/a"/></svg>':symbolSvg;
+    return route.fulfill({json:responsePage([symbolDefinition('51',generation===1?'0':'1',svg)],defect==='cursor'?'50':null)});
+  });
+  await signIn(page,'/login');
+  const map=sharedMapRegion(page),markers=map.locator('.gis-facility svg[data-validated-symbol]');
+  await expect(markers).toHaveCount(2);
+  expect(cursors).toEqual([null,'50',null,'50']);
+  await expect(map.locator('.gis-facility')).toHaveCount(2);
+  await ensureMapPanel(page,'Legend');
+  await expect(page.getByRole('region',{name:'Legend',exact:true}).locator('[data-validated-symbol]')).toHaveCount(1);
+  await expect(markers.first().locator('circle')).toHaveAttribute('r','20');
+  const refresh=page.getByRole('button',{name:'Refresh symbols',exact:true});
+  for(const next of ['cursor','hostile'] as const){
+    defect=next;await refresh.click();
+    await expect(page.getByText('Some graphical symbols are unavailable; default representations are used.')).toBeVisible();
+    await expect(markers).toHaveCount(0);
+    await expect(map.locator('.gis-facility')).toHaveCount(2);
+    await expect(map.locator('.gis-facility-symbol > span')).toHaveText(['C','C']);
+    expect(attemptedRemote).toBe(false);
+  }
+  defect='none';await refresh.click();
+  await expect(markers).toHaveCount(2);
+  await page.getByRole('combobox',{name:'Language'}).selectOption('ar');
+  await expect(page.locator('html')).toHaveAttribute('dir','rtl');
+  await expect(page.locator('.gis-facility svg[data-validated-symbol]')).toHaveCount(2);
+  expect(attemptedRemote).toBe(false);
+});
+
+test('P1-04E.02 preserves recorded schematic and elevation symbol attribution',async({page})=>{
+  const reference={symbolId:'1',version:'0'};
+  const pipeline=mapPipeline('9','Symbol line');
+  const raw=resourceGeometry(alpha,pipeline,[elevationSegment('1','Recorded span',[[0,10],[15,20],[30,null]])]);
+  const endpoint={assetId:facility.assetId,code:facility.code,label:facility.label,graphicalSymbolRef:reference};
+  const geometry={...raw,elevationReference:'MSL',segmentDetails:raw.segmentDetails.map(detail=>({...detail,
+    departureFacility:endpoint,arrivalFacility:{...endpoint,assetId:'facility:32',label:'No recorded height'}}))};
+  await page.route('**'+workspaceNetwork+'/pipelines/9/geometry*',route=>route.fulfill({json:geometry}));
+  await page.route('**'+workspaceNetwork+'/pipelines/9/schematic',route=>{
+    const source=graph(alpha);
+    return route.fulfill({json:{...source,pipeline,
+      nodes:source.nodes.map(node=>({...node,graphicalSymbolRef:node.assetId?reference:null})),
+      facilities:source.facilities.map(item=>({...item,graphicalSymbolRef:reference})),
+      connections:source.connections.map(row=>({...row,pipelineId:'9',segmentId:'1'}))}});
+  });
+  await page.route('**'+api+'/graphical-symbols',route=>route.fulfill({json:responsePage([symbolDefinition('1')])}));
+  await signIn(page,'/network/pipelines/9/schematic');
+  await expect(page.locator('.physical-pin[data-kind="station"] [data-validated-symbol]')).toHaveCount(1);
+  await expect(page.locator('.physical-span')).toHaveCount(1);
+  await page.getByRole('button',{name:'Recorded graph',exact:true}).click();
+  await expect(page.locator('.schematic-node [data-validated-symbol]')).toHaveCount(1);
+  await expect(page.locator('.schematic-junction [data-validated-symbol]')).toHaveCount(0);
+  await page.getByRole('link',{name:'Elevation profile',exact:true}).click();
+  await expect(page.locator('.profile-facility-symbol')).toHaveCount(1);
+  await expect(page.locator('.profile-facility-symbol')).toHaveAttribute('aria-label',/Alpha station.*0 km.*10 m/);
+  await expect(page.locator('.profile-facility-symbol [data-validated-symbol]')).toHaveCount(1);
+  await expect(elevationPlot(page)).toBeVisible();
+});

@@ -1,6 +1,7 @@
 import { TopologyManagement } from './TopologyManagement';
 import { EquipmentManagement } from './EquipmentManagement';
 import { FacilityManagement } from './FacilityManagement';
+import { GraphicalSymbolManagement } from './GraphicalSymbolManagement';
 import { PartyManagement } from './PartyManagement';
 import { IdentityManagement } from './IdentityManagement';
 import { Component, useEffect, useState, type ReactNode } from 'react';
@@ -129,6 +130,7 @@ export function App() {
             <Route path="management/parties" element={<PartyManagement />} />
             <Route path="management/network" element={<TopologyManagement />} />
             <Route path="management/facilities" element={<FacilityManagement />} />
+            <Route path="management/facility-symbols" element={<GraphicalSymbolManagement />} />
             <Route path="management/equipment" element={<EquipmentManagement />} />
             <Route path="management/identity" element={<IdentityManagement />} />
             <Route path="network/pipelines/:pipelineId" element={<ApiPipelineInformation />} />
