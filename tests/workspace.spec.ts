@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 
@@ -2665,6 +2665,42 @@ test('restores a later-page schematic selection and facility focus after keyboar
 const sharedMapApi = api + '/network/map';
 const sharedMapRegion = (page: Page) => page.getByRole('region', { name: 'Geographic company network' });
 
+// Zoom-band updates rebuild the DOM markers. Resolve the current locator and read
+// the rectangle in one browser-side operation rather than sampling a stale handle.
+type MapBox = { x: number; y: number; width: number; height: number };
+async function readMapBox(locator: Locator): Promise<MapBox | null> {
+  return locator.evaluateAll(nodes => {
+    if (nodes.length !== 1 || !nodes[0].isConnected) return null;
+    const node = nodes[0];
+    const { x, y, width, height } = node.getBoundingClientRect();
+    const visibility = getComputedStyle(node).visibility;
+    return width > 0 && height > 0 && visibility !== 'hidden' && visibility !== 'collapse' &&
+      [x, y, width, height].every(Number.isFinite) ? { x, y, width, height } : null;
+  });
+}
+async function captureMapBox(locator: Locator): Promise<MapBox> {
+  const sample: { box: MapBox | null } = { box: null };
+  await expect.poll(async () => {
+    sample.box = await readMapBox(locator);
+    return sample.box !== null;
+  }, { message: 'Wait for one connected, visible map element before sampling its position' }).toBe(true);
+  if (!sample.box) throw new Error('Missing map element bounds');
+  return sample.box;
+}
+async function expectMapPosition(locator: Locator, before: MapBox) {
+  await expect.poll(async () => {
+    const after = await readMapBox(locator);
+    return after ? Math.max(Math.abs(after.x - before.x), Math.abs(after.y - before.y)) : Infinity;
+  }, { message: 'Preserve the rendered map position on both axes' }).toBeLessThan(.5);
+}
+async function expectOnlyMapIdentity(locator: Locator, attribute: 'data-asset-id' | 'data-pipeline-id', identity: string) {
+  // Count and identity are sampled atomically: no strict-mode read of an
+  // intermediate ordinary projection, and an incorrect/extra marker still fails.
+  await expect.poll(() => locator.evaluateAll((nodes, name) =>
+    nodes.map(node => node.getAttribute(name)), attribute)).toEqual([identity]);
+}
+
+
 async function ensureMapPanel(page: Page, name: string) {
   const trigger = page.getByRole('button', { name, exact: true });
   if (await trigger.getAttribute('aria-expanded') !== 'true') await trigger.click();
@@ -3247,8 +3283,7 @@ test('filters the authorized company map by recorded products and namespaced typ
   const blue = map.getByRole('button', { name: /Blue pump.*Pumping station/ });
   await expect(blue.locator('[data-symbol="pump"]')).toHaveCSS('background-color', 'rgb(0, 0, 255)');
   const anchor = map.locator('.gis-route-label[data-pipeline-id="4"]');
-  const initial = await anchor.boundingBox();
-  expect(initial).not.toBeNull();
+  const initial = await captureMapBox(anchor);
   const initialRequests = [...fixture.requests];
   await product('Crude oil (PB)').uncheck();
   await expect(map.locator('[data-pipeline-id="2"]')).toHaveCount(0);
@@ -3270,9 +3305,9 @@ test('filters the authorized company map by recorded products and namespaced typ
   await expect(multi).toHaveCount(0);
   await expect(blue).toHaveCount(0);
   await selectTypes.check();
-  const after = await anchor.boundingBox();
-  expect(after?.x).toBeCloseTo(initial!.x, 0);
-  expect(after?.y).toBeCloseTo(initial!.y, 0);
+  await expect(multi).toBeVisible();
+  await expect(blue).toBeVisible();
+  await expectMapPosition(anchor, initial);
   for (const input of await panel.locator('label:not(.company-layer-parent) > input[type=checkbox]').all()) await input.uncheck();
   await expect(page.getByRole('status')).toContainText('No drawable assets match the selected filters.');
   await expectMapFeedback(page, 'No drawable assets match the selected filters.');
@@ -3359,11 +3394,10 @@ test('renders classified line colors, widths and geometry gaps and fits only vis
   await expect(map.locator('.gis-endpoint')).toHaveCount(4);
   await fit.click();
   const band = async (id: string) => {
-    const frame = await canvas.boundingBox();
+    const frame = await captureMapBox(canvas);
     const ends = map.locator('.gis-endpoint[data-pipeline-id="' + id + '"]');
-    const start = await ends.first().boundingBox();
-    const end = await ends.last().boundingBox();
-    if (!frame || !start || !end) throw new Error('Missing rendered route endpoints');
+    const start = await captureMapBox(ends.first());
+    const end = await captureMapBox(ends.last());
     return { left: start.x + start.width / 2 - frame.x,
       right: end.x + end.width / 2 - frame.x,
       y: start.y + start.height / 2 - frame.y, height: frame.height };
@@ -3526,10 +3560,7 @@ test.describe('touch company map layers', () => {
     await arabicSearch.tap();
     await page.getByRole('searchbox', { name: 'الاسم أو الرمز' }).fill('FAC_31');
     await page.getByRole('button', { name: 'تصفية', exact: true }).tap();
-    // The focus read is asynchronous. Wait for the exclusive focused projection before
-    // using a strict single-element assertion (the ordinary map may still have three markers).
-    await expect(page.locator('.gis-facility')).toHaveCount(1);
-    await expect(page.locator('.gis-facility')).toHaveAttribute('data-asset-id', 'facility:31');
+    await expectOnlyMapIdentity(page.locator('.gis-facility'), 'data-asset-id', 'facility:31');
     await expect(page.locator('.gis-route-label')).toHaveCount(0);
     await arabicSearch.tap();
     const clear = page.getByRole('button', { name: 'مسح التصفية', exact: true });
@@ -3559,7 +3590,7 @@ test.describe('touch company map layers', () => {
     await expect(map.locator('.gis-route-label')).toHaveCount(1);
     await page.getByRole('button', { name: 'Fit network' }).tap();
     const ends = map.locator('.gis-endpoint[data-pipeline-id="1"]');
-    const a = (await ends.first().boundingBox())!, b = (await ends.last().boundingBox())!;
+    const a = await captureMapBox(ends.first()), b = await captureMapBox(ends.last());
     const x = (a.x + a.width / 2 + b.x + b.width / 2) / 2, y = a.y + a.height / 2;
     const frame = (await canvas.boundingBox())!;
     expect(y).toBeGreaterThan(frame.y);
@@ -3637,6 +3668,8 @@ test('switches the landing basemap after explicit selection while preserving the
   await product.uncheck();
   await layers.press('Escape');
   await expect(map.locator('.gis-route-label')).toHaveCount(5);
+  await expect(map.locator('.gis-facility')).toHaveCount(4);
+  await expect(map.locator('.gis-endpoint')).toHaveCount(10);
   const camera = () => map.locator('.gis-endpoint').evaluateAll(nodes =>
     nodes.map(node => (node as HTMLElement).style.transform));
   const before = await camera();
@@ -3858,6 +3891,7 @@ test('P1-04E.01 focuses only admitted recorded assets and fences focus lifecycle
   const inventory = page.getByRole('region', { name: 'Company inventory', exact: true });
   await expect(map.locator('.gis-route-label')).toHaveCount(6);
   await expect(inventory).toHaveCount(0);
+  await expect(map.locator('.gis-facility')).toHaveCount(4);
   const ordinaryReads = [...fixture.requests];
   const layers = page.getByRole('button', { name: 'Filters', exact: true });
   const trigger = page.getByRole('button', { name: 'Find map assets', exact: true });
@@ -3866,7 +3900,7 @@ test('P1-04E.01 focuses only admitted recorded assets and fences focus lifecycle
   await layers.press('Escape');
   await expect(map.locator('.gis-route-label')).toHaveCount(5);
   const marker = map.locator('.gis-facility[data-asset-id="facility:31"]');
-  const prior = await marker.boundingBox();
+  const prior = await captureMapBox(marker);
   await trigger.click();
   const search = page.getByRole('region', { name: 'Find map assets', exact: true });
   const query = search.getByRole('searchbox', { name: 'Name or code' });
@@ -3876,7 +3910,7 @@ test('P1-04E.01 focuses only admitted recorded assets and fences focus lifecycle
   expect(requests).toEqual([]);
   await filter.click();
   await expect(map.locator('.gis-route-label')).toHaveCount(1);
-  await expect(map.locator('.gis-route-label')).toHaveAttribute('data-pipeline-id', '1');
+  await expectOnlyMapIdentity(map.locator('.gis-route-label'), 'data-pipeline-id', '1');
   await expect(map.locator('.gis-facility')).toHaveCount(1);
   await expect(marker).toBeVisible();
   await expect(search.getByRole('status')).toContainText('map coverage is incomplete');
@@ -3892,13 +3926,12 @@ test('P1-04E.01 focuses only admitted recorded assets and fences focus lifecycle
   reply = { assetId: 'facility:32', facilityIds: ['facility:32'] };
   await filter.click();
   await expect(map.locator('.gis-route-label')).toHaveCount(0);
-  await expect(map.locator('.gis-facility')).toHaveAttribute('data-asset-id', 'facility:32');
+  await expectOnlyMapIdentity(map.locator('.gis-facility'), 'data-asset-id', 'facility:32');
   await trigger.click();
   await page.getByRole('button', { name: 'Clear filter', exact: true }).click();
   await expect(map.locator('.gis-route-label')).toHaveCount(5);
   await expect(map.locator('.gis-facility')).toHaveCount(4);
-  await expect.poll(async () => (await marker.boundingBox())?.x).toBeCloseTo(prior!.x, 0);
-  await expect.poll(async () => (await marker.boundingBox())?.y).toBeCloseTo(prior!.y, 0);
+  await expectMapPosition(marker, prior);
   expect(requests).toEqual(['pipeline:1', 'facility:32']);
   expect(fixture.requests).toEqual(ordinaryReads);
   expect(protectedReads).toBe(0);
@@ -3957,7 +3990,7 @@ test('P1-04E.01 focuses only admitted recorded assets and fences focus lifecycle
     await aborted;
     release?.();
     await expect(map.locator('.gis-route-label')).toHaveCount(0);
-    await expect(map.locator('.gis-facility')).toHaveAttribute('data-asset-id', 'facility:32');
+    await expectOnlyMapIdentity(map.locator('.gis-facility'), 'data-asset-id', 'facility:32');
     await search.getByRole('button', { name: 'Clear filter', exact: true }).click();
     await expect(map.locator('.gis-route-label')).toHaveCount(5);
   } finally { release?.(); }
@@ -4112,7 +4145,7 @@ test('chooses overlapping rendered lines without duplicating segments or admitti
   await expect(map.locator('.gis-route-label')).toHaveCount(2);
   await page.getByRole('button', { name: 'Fit network' }).click();
   const endpoints = map.locator('.gis-endpoint[data-pipeline-id="1"]');
-  const a = (await endpoints.first().boundingBox())!, b = (await endpoints.last().boundingBox())!;
+  const a = await captureMapBox(endpoints.first()), b = await captureMapBox(endpoints.last());
   const x = (a.x + b.x + a.width / 2 + b.width / 2) / 2, y = a.y + a.height / 2;
   await page.mouse.click(x, y);
   const chooser = page.getByRole('region', { name: 'Choose an overlapping asset' });
@@ -4198,8 +4231,13 @@ test('P1-04A click-only exclusive toolbar and transient asset labels', async ({ 
   const basemap = page.getByRole('button', { name: 'Basemap', exact: true });
   const search = page.getByRole('button', { name: 'Find map assets', exact: true });
   const target = map.locator('.gis-route-label[data-pipeline-id="1"]');
+  // The first six route markers can precede the initial-fit zoom-band update.
+  // The fourth classified facility is admitted only at zoom >= 9.
+  await expect(map.locator('.gis-facility')).toHaveCount(4);
+  const beforeZoom = await landingZoom(page);
+  expect(beforeZoom).toBeGreaterThanOrEqual(9);
+  const beforeCamera = await captureMapBox(target);
   const beforeReads = [...fixture.requests];
-  const beforeCamera = await target.boundingBox();
   await expect(map.locator('.company-map-hover-label')).toHaveCount(0);
   await target.focus();
   await expect(map.locator('.company-map-hover-label')).toHaveText('PIPE_1');
@@ -4229,10 +4267,9 @@ test('P1-04A click-only exclusive toolbar and transient asset labels', async ({ 
   await expect(search).toHaveAttribute('aria-expanded', 'true');
   await search.click();
   await expect(search).toHaveAttribute('aria-expanded', 'false');
+  await expectMapPosition(target, beforeCamera);
+  await expect.poll(() => landingZoom(page)).toBeCloseTo(beforeZoom, 4);
   expect(fixture.requests).toEqual(beforeReads);
-  const afterCamera = await target.boundingBox();
-  expect(afterCamera?.x).toBeCloseTo(beforeCamera!.x, 0);
-  expect(afterCamera?.y).toBeCloseTo(beforeCamera!.y, 0);
   await layers.click();
   await page.keyboard.press('Escape');
   await expect(layers).toBeFocused();
@@ -4306,7 +4343,7 @@ test('P1-04A draws every recorded status pattern in the actual route renderer', 
   const bands: Array<{ left: number; right: number; y: number }> = [];
   for (let i = 1; i <= codes.length; i++) {
     const ends = map.locator('.gis-endpoint[data-pipeline-id="' + i + '"]');
-    const a = (await ends.first().boundingBox())!, b = (await ends.last().boundingBox())!;
+    const a = await captureMapBox(ends.first()), b = await captureMapBox(ends.last());
     bands.push({ left: a.x + a.width / 2 - frame.x, right: b.x + b.width / 2 - frame.x, y: a.y + a.height / 2 - frame.y });
   }
   const measure = async () => {
@@ -4433,7 +4470,7 @@ test('P1-04A retains country boundaries above satellite and prioritizes capital 
   await expect(map.locator('.gis-place').filter({ hasText: 'Colliding city' })).toHaveCount(0);
   await expect(map.locator('.gis-place[data-capital="false"]').filter({ hasText: 'Major city' })).toContainText('●');
   const ends = map.locator('.gis-endpoint[data-pipeline-id="1"]');
-  const a = (await ends.first().boundingBox())!, b = (await ends.last().boundingBox())!;
+  const a = await captureMapBox(ends.first()), b = await captureMapBox(ends.last());
   const frame = (await canvas.boundingBox())!;
   const x = (a.x + a.width / 2 + b.x + b.width / 2) / 2 - frame.x;
   const disputedX = a.x + a.width / 2 + (b.x + b.width / 2 - a.x - a.width / 2) * 2 / 3 - frame.x;
@@ -4943,13 +4980,12 @@ test('P1-05 opens authorized asset tabs, restores map layers, and clears data on
   await expect(online).toHaveAttribute('aria-pressed', 'true');
   await basemap.press('Escape');
   const endpoint = map.locator('.gis-endpoint[data-pipeline-id="1"]').first();
-  const cameraPosition = await endpoint.boundingBox();
-  expect(cameraPosition).not.toBeNull();
+  const cameraPosition = await captureMapBox(endpoint);
   const restored = async () => {
     await expect.poll(async () => {
-      const position = await endpoint.boundingBox();
-      return !!position && Math.abs(position.x - cameraPosition!.x) <= 2
-        && Math.abs(position.y - cameraPosition!.y) <= 2;
+      const position = await readMapBox(endpoint);
+      return !!position && Math.abs(position.x - cameraPosition.x) <= 2
+        && Math.abs(position.y - cameraPosition.y) <= 2;
     }).toBe(true);
     await basemap.click();
     await expect(online).toHaveAttribute('aria-pressed', 'true');
@@ -5481,7 +5517,7 @@ test('P1-04E.03 simplifies map controls and preserves zoom-hidden asset access',
   await expect(page.getByRole('alert')).toHaveText('This data is unavailable to your account.');
   expect(protectedReads).toBe(1);
   await panel.getByRole('button', { name: 'Filter', exact: true }).click();
-  await expect(map.locator('.gis-facility')).toHaveAttribute('data-asset-id', 'facility:31');
+  await expectOnlyMapIdentity(map.locator('.gis-facility'), 'data-asset-id', 'facility:31');
   await expect(map.locator('.gis-route-label')).toHaveCount(0);
   await expect(panel.getByRole('button', { name: 'Clear filter', exact: true })).toBeVisible();
   await search.click();
