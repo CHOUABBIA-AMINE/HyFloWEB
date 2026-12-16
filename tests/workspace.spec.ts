@@ -5273,14 +5273,15 @@ test('W4A shows a single 437 km span and rounded smooth profiles with bounded in
 });
 
 test('W4A northern corridor shows bundled cities and landmarks with empty published pages', async ({ page }) => {
-  await page.setViewportSize({ width: 1480, height: 900 });
+  await page.setViewportSize({ width: 1480, height: 1100 });
   await page.route('**' + sharedMapApi + '/pipelines', route => route.fulfill({ json: responsePage([sharedPipeline('1')]) }));
   await page.route('**' + sharedMapApi + '/facilities?*', route => route.fulfill({ json: responsePage([]) }));
   await page.route('**' + sharedMapApi + '/pipelines/*/geometry', route => route.fulfill({ json: {
     ...sharedGeometry('1'), horizontalReference: 'EPSG:4326',
-    // Synthetic corridor centered on the existing Sétif/Timgad reference locations.
-    // Keep both labels safely inside the viewport after the zoom-8 transition.
-    segments: [{ points: [{ latitudeDeg: 35, longitudeDeg: 2.29 }, { latitudeDeg: 37, longitudeDeg: 9.59 }] }],
+    // Center the synthetic corridor between the existing Sétif and Timgad anchors.
+    // A narrower longitude span and taller viewport keep both anchors inside the
+    // map after one integer zoom step, with room for the collision-layout checks.
+    segments: [{ points: [{ latitudeDeg: 35.20, longitudeDeg: 2.95 }, { latitudeDeg: 36.47, longitudeDeg: 8.65 }] }],
   } }));
   await signIn(page, '/login');
   const map = sharedMapRegion(page);
@@ -5290,11 +5291,13 @@ test('W4A northern corridor shows bundled cities and landmarks with empty publis
   const timgad = map.locator('[data-supplement=landmark]').filter({ hasText: 'Timgad' });
   // The approved P1-04E.03 policy no longer admits rank-4 bundled localities below 8.
   const initialZoom = await landingZoom(page);
-  expect(initialZoom).toBeGreaterThanOrEqual(6);
+  // This fixture must fit in [7,8), so crossing 8 needs only one zoom step.
+  expect(initialZoom).toBeGreaterThanOrEqual(7);
   expect(initialZoom).toBeLessThan(8);
   await expect(setif).toHaveCount(0);
   await expect(timgad).toBeVisible();
   await zoomLandingAtLeast(page, 8);
+  expect(await landingZoom(page)).toBeLessThan(9);
   await expect(setif).toBeVisible();
   await expect(timgad).toBeVisible();
   await expect.poll(() => map.evaluate(el => {
