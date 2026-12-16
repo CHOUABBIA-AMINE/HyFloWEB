@@ -438,6 +438,8 @@ test('@r07 verifies and measures the live GIS handover', async ({ page, browser 
   expect(assets.status()).toBe(200);
   const assetList = await assets.json();
   expect(assetList.scopeId).toBe(payload.scopeId);
+  // Legacy wildcard-response Asset is verified against its real JSON, not an invented OpenAPI component.
+  for(const row of assetList.items)expect(row).toHaveProperty('graphicalSymbolRef',null);
   expect(assetList.items).toEqual(expect.arrayContaining([
     expect.objectContaining({ code: 'R07_STATION', facilityTypeCode: 'STATION', location: { latitudeDeg: 34.015, longitudeDeg: 2.025 } }),
     expect.objectContaining({ code: 'R07_OUTLET', facilityTypeCode: 'TERMINAL', location: { latitudeDeg: 34.05, longitudeDeg: 2.077 } }),
@@ -3045,6 +3047,29 @@ test('P1-04E.02 configures and rereads facility symbols @p104e02',async({page,br
     await management(page).getByRole('button',{name:'Facility types',exact:true}).click();
     const assigned=await assignType('CS',symbolId);
     expect(assigned.graphicalSymbolRef).toEqual({symbolId,version:'0'});
+    // Use the already-authorized isolated R07 network actor, not the symbol curator's authority.
+    const networkLogin=await page.request.post(identityPath+'/auth/login',{data:{username:account,password:smokePassword()}});
+    expect(networkLogin.status()).toBe(200);
+    const networkHeaders={Authorization:'Bearer '+(await networkLogin.json()).accessToken};
+    const contexts=await page.request.get(identityPath+'/workspace/network/contexts',{headers:networkHeaders});
+    expect(contexts.status()).toBe(200);
+    const alpha=(await contexts.json()).items.find((row:{label:string})=>row.label==='R07 Alpha');
+    expect(alpha?.contextId).toMatch(/^pipeline-system:[1-9][0-9]*$/);
+    const scope='?scopeId='+encodeURIComponent(alpha.contextId);
+    const assetId='facility:'+stationId;
+    const legacyPage=await page.request.get(identityPath+'/network/assets'+scope+'&q=R07_STATION',{headers:networkHeaders});
+    const legacyDetail=await page.request.get(identityPath+'/network/assets/'+encodeURIComponent(assetId)+scope,{headers:networkHeaders});
+    for(const response of [legacyPage,legacyDetail]){
+      expect(response.status()).toBe(200);
+      expect(response.headers()['cache-control']).toContain('no-store');
+    }
+    const listed=(await legacyPage.json()).items.find((row:{assetId:string})=>row.assetId===assetId);
+    const detailed=(await legacyDetail.json()).asset;
+    for(const row of [listed,detailed]){
+      expect(Object.keys(row).sort()).toEqual(['assetId','code','label','facilityTypeCode','location','graphicalSymbolRef'].sort());
+      expect(row.assetId).toBe(assetId);
+      expect(row.graphicalSymbolRef).toEqual({symbolId,version:'0'});
+    }
     await login(viewer,'p104e02-creator',creatorPassword);
     await expect(management(viewer).getByRole('alert')).toContainText('unavailable to your account');
     await management(viewer).getByRole('button',{name:'Facility types',exact:true}).click();

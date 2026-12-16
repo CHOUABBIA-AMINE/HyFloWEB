@@ -36,7 +36,7 @@ export function FacilitySymbolProvider({read,scope,children}: {read:Read;scope:s
         do {
           const raw=await read(pagePath(visualPath,after),request.signal);
           request.signal.throwIfAborted();
-          const result=page(raw,after,visualSymbol,row=>row.symbolId);
+          const result: {items: VisualSymbol[]; nextAfterId: string | null}=page(raw,after,visualSymbol,row=>row.symbolId);
           for(const row of result.items)rows.set(row.symbolId,row);
           after=result.nextAfterId;
         }while(after!==null);

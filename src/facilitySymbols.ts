@@ -182,7 +182,7 @@ export function validateSvg(source: unknown): Geometry {
     }
     return Object.freeze({tag,attributes:Object.freeze(attrs),children:Object.freeze(children)});
   }
-  const model=read(root,1,budget);
+  const model=read(root,1);
   function size(n:Geometry):number{
     return (n.tag==='svg'||n.tag==='g'?n.tag.length*2+5:n.tag.length+3)+Object.entries(n.attributes).reduce((sum,[k,v])=>sum+k.length+v.length+4,0)+n.children.reduce((sum,c)=>sum+size(c),0);
   }

@@ -633,7 +633,12 @@ for(const name of ['GraphicalSymbolVisualPage','GraphicalSymbolAdministrativePag
   if(!s?.required?.includes('items')||!s.required.includes('nextAfterId')||s.properties.items.maxItems!==50||
      !nullable(s.properties.nextAfterId))throw Error('Invalid bounded symbol page '+name);
 }
-for(const name of ['Node','Asset','CompanyAsset','SharedMapFacility','SchematicFacility','SegmentFacilityReference','FacilityInformation','ChildFacility','LookupEntry','Type']){
+// The accepted API's legacy wildcard-response routes do not promise a concrete OpenAPI schema.
+// Their Asset payload is checked over real HTTP in @r07 and @p104e02. If published, check it too.
+for(const path of ['/v1/network/assets','/v1/network/assets/{assetId}']){
+  if(!docs.paths[path]?.get?.responses?.['200'])throw Error('Missing legacy scoped asset operation '+path);
+}
+for(const name of ['Node','CompanyAsset','SharedMapFacility','SchematicFacility','SegmentFacilityReference','FacilityInformation','ChildFacility','LookupEntry','Type',...(schemas.Asset?['Asset']:[])]){
   const s=schemas[name];
   if(!s?.required?.includes('graphicalSymbolRef')||!nullable(s.properties.graphicalSymbolRef))throw Error('Missing explicit nullable symbol reference '+name);
 }
