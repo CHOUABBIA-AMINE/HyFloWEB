@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 
 import { parseMapRegion, regionalLinePositions } from '../src/regionalMapCamera';
-import { decodeInventory, decodeMapInventory, decodeWorkspaceInventory, type RouteGeometry } from '../src/workspaceApi';
+import { decodeInventory, decodeMapFocus, decodeMapInventory, decodeWorkspaceInventory, mapFocusPath, type RouteGeometry } from '../src/workspaceApi';
 
 const api = '/hyflo/api/v1';
 const alpha = 'pipeline-system:10';
@@ -3772,6 +3772,224 @@ test('searches loaded asset codes and retains the map on denied admission', asyn
   await expect(map.locator('.gis-route-label')).toHaveCount(6);
   await query.press('Escape');
   await expect(search).toBeHidden();
+});
+
+test('P1-04E.01 focuses only admitted recorded assets and fences focus lifecycle', async ({ page }) => {
+  test.setTimeout(60_000);
+  const high = 'pipeline:9007199254740993';
+  const large = Array.from({ length: 1001 }, (_, index) => 'facility:' + (9007199254740993n + BigInt(index)));
+  expect(mapFocusPath(high)).toBe('/network/map/focus/pipeline%3A9007199254740993');
+  expect(decodeMapFocus({ assetId: high, facilityIds: large }, high).facilityIds).toEqual(large);
+  expect(decodeMapFocus({ assetId: high, facilityIds: [] }, high).facilityIds).toEqual([]);
+  for (const value of [
+    { assetId: 'pipeline:1', facilityIds: [] }, { assetId: high }, { assetId: high, facilityIds: [], extra: true },
+    ...[['facility:0'], ['facility:-1'], ['facility:01'], ['facility:9223372036854775808'],
+      ['pipeline:1'], [31], ['facility:2', 'facility:2'], ['facility:10', 'facility:2']].map(facilityIds => ({ assetId: high, facilityIds })),
+  ]) expect(() => decodeMapFocus(value, high)).toThrow();
+  expect(() => decodeMapFocus({ assetId: 'facility:31', facilityIds: [] }, 'facility:31')).toThrow();
+  expect(() => decodeMapFocus({ assetId: 'facility:31', facilityIds: ['facility:32'] }, 'facility:31')).toThrow();
+  const fixture = await classifiedMapFixture(page);
+  const requests: string[] = [];
+  let reply: unknown = { assetId: 'pipeline:1', facilityIds: ['facility:31', 'facility:35', ...large] };
+  let code = 200;
+  let release: (() => void) | undefined;
+  let wait: Promise<void> | undefined;
+  let protectedReads = 0;
+  await page.route('**' + workspaceNetwork + '/pipelines/*/geometry*', route => {
+    protectedReads++;
+    return route.fulfill({ status: 403 });
+  });
+  await page.route('**' + sharedMapApi + '/focus/*', async route => {
+    const url = new URL(route.request().url());
+    requests.push(decodeURIComponent(url.pathname.split('/').at(-1)!));
+    expect(url.search).toBe('');
+    expect(route.request().method()).toBe('GET');
+    const captured = reply, status = code, gate = wait;
+    if (gate) await gate;
+    await route.fulfill({ status, json: captured }).catch(() => {});
+  });
+  await signIn(page, '/login');
+  const map = sharedMapRegion(page);
+  const inventory = page.getByRole('region', { name: 'Company inventory', exact: true });
+  await expect(map.locator('.gis-route-label')).toHaveCount(6);
+  const kpis = await inventory.locator('dd').allTextContents();
+  const ordinaryReads = [...fixture.requests];
+  const layers = page.getByRole('button', { name: 'Filters', exact: true });
+  const trigger = page.getByRole('button', { name: 'Find map assets', exact: true });
+  await layers.click();
+  await page.getByRole('checkbox', { name: 'Natural gas (GN)', exact: true }).uncheck();
+  await layers.press('Escape');
+  await expect(map.locator('.gis-route-label')).toHaveCount(5);
+  const marker = map.locator('.gis-facility[data-asset-id="facility:31"]');
+  const prior = await marker.boundingBox();
+  await trigger.click();
+  const search = page.getByRole('region', { name: 'Find map assets', exact: true });
+  const query = search.getByRole('searchbox', { name: 'Name or code' });
+  const filter = search.getByRole('button', { name: 'Filter', exact: true });
+  await query.fill('pipe_1');
+  await expect(search.getByRole('button', { name: 'Center', exact: true })).toBeDisabled();
+  expect(requests).toEqual([]);
+  await filter.click();
+  await expect(map.locator('.gis-route-label')).toHaveCount(1);
+  await expect(map.locator('.gis-route-label')).toHaveAttribute('data-pipeline-id', '1');
+  await expect(map.locator('.gis-facility')).toHaveCount(1);
+  await expect(marker).toBeVisible();
+  await expect(search.getByRole('status')).toContainText('map coverage is incomplete');
+  await expect(inventory.locator('dd')).toHaveText(kpis);
+  await query.fill('pipe_2');
+  await expect(search.getByText('Outside the current asset filter')).toBeVisible();
+  await expect(search.getByRole('button', { name: 'Open asset', exact: true })).toBeDisabled();
+  await layers.click();
+  await expect(page.getByRole('checkbox', { name: 'Natural gas (GN)', exact: true })).not.toBeChecked();
+  await expect(map.locator('.gis-route-label')).toHaveCount(1);
+  await trigger.click();
+  await query.fill('fac_32');
+  reply = { assetId: 'facility:32', facilityIds: ['facility:32'] };
+  await filter.click();
+  await expect(map.locator('.gis-route-label')).toHaveCount(0);
+  await expect(map.locator('.gis-facility')).toHaveAttribute('data-asset-id', 'facility:32');
+  await trigger.click();
+  await page.getByRole('button', { name: 'Clear filter', exact: true }).click();
+  await expect(map.locator('.gis-route-label')).toHaveCount(5);
+  await expect(map.locator('.gis-facility')).toHaveCount(4);
+  await expect.poll(async () => (await marker.boundingBox())?.x).toBeCloseTo(prior!.x, 0);
+  await expect.poll(async () => (await marker.boundingBox())?.y).toBeCloseTo(prior!.y, 0);
+  expect(requests).toEqual(['pipeline:1', 'facility:32']);
+  expect(fixture.requests).toEqual(ordinaryReads);
+  expect(protectedReads).toBe(0);
+
+  await trigger.click();
+  await query.fill('pipe_1');
+  reply = { assetId: 'pipeline:1', facilityIds: [] };
+  await filter.click();
+  await expect(search.getByRole('status')).toContainText('No linked facilities');
+  await expect(map.locator('.gis-route-label')).toHaveCount(1);
+  await expect(map.locator('.gis-facility')).toHaveCount(0);
+  await search.getByRole('button', { name: 'Open asset', exact: true }).click();
+  await expect(page.getByRole('alert')).toHaveText('This data is unavailable to your account.');
+  expect(protectedReads).toBe(1);
+  await search.getByRole('button', { name: 'Clear filter', exact: true }).click();
+  await query.fill('fac_35');
+  reply = { assetId: 'facility:35', facilityIds: ['facility:35'] };
+  await filter.click();
+  await expect(map.locator('.gis-route-label, .gis-facility')).toHaveCount(0);
+  await expect(search.getByText('No map location')).toBeVisible();
+  await expect(search.getByRole('status')).toContainText('map coverage is incomplete');
+  await search.getByRole('button', { name: 'Clear filter', exact: true }).click();
+
+  await query.fill('pipe_1');
+  wait = new Promise<void>(resolve => { release = resolve; });
+  reply = { assetId: 'pipeline:1', facilityIds: ['facility:31'] };
+  try {
+    const started = page.waitForRequest(request => decodeURIComponent(new URL(request.url()).pathname).endsWith('/focus/pipeline:1'));
+    await filter.click();
+    await started;
+    await expect(search.getByRole('status')).toContainText('Checking asset links');
+    const aborted = page.waitForEvent('requestfailed', request =>
+      decodeURIComponent(new URL(request.url()).pathname).endsWith('/focus/pipeline:1'));
+    await search.getByRole('button', { name: 'Clear filter', exact: true }).click();
+    await aborted;
+    release?.();
+    wait = undefined;
+    await expect(map.locator('.gis-route-label')).toHaveCount(5);
+    await expect(search.getByText('Asset filter active.')).toHaveCount(0);
+  } finally { release?.(); }
+  // Replace a pending request; a completion from the previous generation cannot win.
+  wait = new Promise<void>(resolve => { release = resolve; });
+  reply = { assetId: 'pipeline:1', facilityIds: ['facility:31'] };
+  try {
+    const before = requests.length;
+    const started = page.waitForRequest(request => decodeURIComponent(new URL(request.url()).pathname).endsWith('/focus/pipeline:1'));
+    await filter.click();
+    await started;
+    await expect.poll(() => requests.length).toBe(before + 1);
+    const aborted = page.waitForEvent('requestfailed', request =>
+      decodeURIComponent(new URL(request.url()).pathname).endsWith('/focus/pipeline:1'));
+    wait = undefined;
+    reply = { assetId: 'facility:32', facilityIds: ['facility:32'] };
+    await query.fill('fac_32');
+    await filter.click();
+    await aborted;
+    release?.();
+    await expect(map.locator('.gis-route-label')).toHaveCount(0);
+    await expect(map.locator('.gis-facility')).toHaveAttribute('data-asset-id', 'facility:32');
+    await search.getByRole('button', { name: 'Clear filter', exact: true }).click();
+    await expect(map.locator('.gis-route-label')).toHaveCount(5);
+  } finally { release?.(); }
+  await query.fill('pipe_1');
+  reply = { assetId: 'pipeline:1', facilityIds: ['facility:31', 'facility:31'] };
+  await filter.click();
+  await expect(search.getByRole('alert')).toHaveText('Asset filter unavailable. Try again.');
+  await expect(map.locator('.gis-route-label')).toHaveCount(5);
+  code = 503;
+  await filter.click();
+  await expect(search.getByRole('alert')).toHaveText('Asset filter unavailable. Try again.');
+  code = 403;
+  await filter.click();
+  await expect(map.locator('.gis-route-label, .gis-facility')).toHaveCount(0);
+  await expect(page.getByRole('status')).toContainText('Asset filter access denied');
+  code = 200;
+  await page.getByRole('button', { name: 'Retry map', exact: true }).click();
+  await expect(map.locator('.gis-route-label')).toHaveCount(6);
+  await expect(inventory.locator('dd')).toHaveText(kpis);
+  await expect(page).toHaveURL(/\/network\/map$/);
+
+  let refreshes = 0;
+  await page.route('**' + api + '/auth/refresh', route => {
+    refreshes++;
+    return route.fulfill({ json: {
+      tokenType: 'Bearer', accessToken: 'fixture-focus-renewed', refreshToken: 'fixture-focus-refresh',
+      accessExpiresAt: new Date(Date.now() + 600_000).toISOString(),
+      sessionExpiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+    } });
+  });
+  await trigger.click();
+  await query.fill('pipe_1');
+  const beforeUnauthorized = requests.length;
+  code = 401;
+  await filter.click();
+  await expect(map.locator('.gis-route-label, .gis-facility')).toHaveCount(0);
+  await expect(page.getByRole('status')).toContainText('Asset filter access denied');
+  expect(refreshes).toBe(1);
+  expect(requests.slice(beforeUnauthorized)).toEqual(['pipeline:1', 'pipeline:1']);
+  code = 200;
+  await page.getByRole('button', { name: 'Retry map', exact: true }).click();
+  await expect(map.locator('.gis-route-label')).toHaveCount(6);
+
+  // Real locale changes discard focus state; action labels remain available in RTL and narrow layouts.
+  await trigger.click();
+  await query.fill('pipe_1');
+  reply = { assetId: 'pipeline:1', facilityIds: ['facility:31'] };
+  await filter.click();
+  await expect(map.locator('.gis-route-label')).toHaveCount(1);
+  await page.getByRole('combobox', { name: 'Language' }).selectOption('fr');
+  await expect(map.locator('.gis-route-label')).toHaveCount(6);
+  await page.getByRole('button', { name: 'Rechercher sur la carte', exact: true }).click();
+  await page.getByRole('searchbox', { name: 'Nom ou code' }).fill('pipe_1');
+  const frenchFilter = page.getByRole('button', { name: 'Filtrer', exact: true });
+  await expect(frenchFilter).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Effacer le filtre', exact: true })).toHaveCount(0);
+  wait = new Promise<void>(resolve => { release = resolve; });
+  try {
+    const started = page.waitForRequest(request => decodeURIComponent(new URL(request.url()).pathname).endsWith('/focus/pipeline:1'));
+    await frenchFilter.click();
+    await started;
+    const aborted = page.waitForEvent('requestfailed', request =>
+      decodeURIComponent(new URL(request.url()).pathname).endsWith('/focus/pipeline:1'));
+    await page.getByRole('combobox', { name: 'Langue' }).selectOption('ar');
+    await aborted;
+    release?.();
+    wait = undefined;
+  } finally { release?.(); }
+  await expect(map.locator('.gis-route-label')).toHaveCount(6);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: 'البحث في الخريطة', exact: true }).click();
+  await page.getByRole('searchbox', { name: 'الاسم أو الرمز' }).fill('pipe_1');
+  await expect(page.getByRole('button', { name: 'تصفية', exact: true })).toBeVisible();
+  expect(await page.locator('.company-search-panel:visible').evaluate(element => {
+    const box = element.getBoundingClientRect();
+    return box.left >= 0 && box.right <= window.innerWidth;
+  })).toBe(true);
 });
 
 test('requires exact protected pipeline identity and independently rereads the destination', async ({ page }) => {

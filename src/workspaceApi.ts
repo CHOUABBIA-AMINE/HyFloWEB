@@ -160,6 +160,32 @@ function longId(value: unknown, prefix = '') {
       BigInt(id.slice(prefix.length)) > 9223372036854775807n) invalid();
   return id;
 }
+function mapFocusKey(value: unknown) {
+  const key = text(value);
+  return key.startsWith('pipeline:') ? longId(key, 'pipeline:') : longId(key, 'facility:');
+}
+
+export function mapFocusPath(assetId: string) {
+  return '/network/map/focus/' + encodeURIComponent(mapFocusKey(assetId));
+}
+
+export function decodeMapFocus(value: unknown, expected: string) {
+  const row = object(value);
+  if (Object.keys(row).length !== 2 || mapFocusKey(row.assetId) !== mapFocusKey(expected) ||
+      !Array.isArray(row.facilityIds)) invalid();
+  let previous = 0n;
+  const facilityIds: string[] = [];
+  for (const value of row.facilityIds) {
+    const id = longId(value, 'facility:');
+    const numeric = BigInt(id.slice('facility:'.length));
+    if (numeric <= previous) invalid();
+    previous = numeric;
+    facilityIds.push(id);
+  }
+  if (expected.startsWith('facility:') && (facilityIds.length !== 1 || facilityIds[0] !== expected)) invalid();
+  return { assetId: expected, facilityIds };
+}
+
 const companyScope = (scope: string) => scope.startsWith('company:');
 type SystemContext = { scopeId: string; label: string; latestPublishedRevision: ReturnType<typeof revision> };
 function contexts(item: RecordValue, scope: string, represented: string[]): SystemContext[] {

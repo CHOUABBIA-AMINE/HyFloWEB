@@ -202,6 +202,7 @@ const onlineCoverage: Pick<SatelliteManifest, 'minZoom' | 'maxZoom' | 'bounds'> 
 };
 type ImageryMode = keyof typeof satelliteProtocols;
 export type LandingCamera = { center: [number, number]; zoom: number; basemap: 'standard' | ImageryMode };
+export type LandingCameraCommand = { kind: 'fit' } | { kind: 'restore'; camera: LandingCamera };
 let imagerySequence = 0;
 const imageryRequests = new Map<number, { mode: ImageryMode; signal: AbortSignal }>();
 const satelliteAttribution = 'NASA Earth Observatory · MODIS Blue Marble';
@@ -340,8 +341,10 @@ async function readLayer<T>(name: string, signal: AbortSignal): Promise<T> {
   return data;
 }
 
-export function NetworkGisMap({ route, facilities = noFacilities, selected, selectedFacility, onSelect, onInspectFacility, company = false, landing = false, landingBasemapAvailable = false, places: geographicPoints = [], geographic = defaultGeographicLayers, t, children, landingControls, landingSearch, onLandingHit, landingPanel, onLandingPanelToggle, onLandingDismiss, restoreCamera, captureCamera }: {
+export function NetworkGisMap({ route, facilities = noFacilities, selected, selectedFacility, onSelect, onInspectFacility, company = false, landing = false, landingBasemapAvailable = false, places: geographicPoints = [], geographic = defaultGeographicLayers, t, children, landingControls, landingSearch, onLandingHit, landingPanel, onLandingPanelToggle, onLandingDismiss, restoreCamera, captureCamera, cameraCommand, focusActive = false }: {
   restoreCamera?: LandingCamera;
+  cameraCommand?: LandingCameraCommand;
+  focusActive?: boolean;
   captureCamera?: (value: LandingCamera) => void;
   company?: boolean;
   landing?: boolean;
@@ -365,8 +368,9 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
 }) {
   const navigate = useNavigate();
   const recoveryId = useId();
-  const presentation = useRef({ restoreCamera, captureCamera });
-  presentation.current = { restoreCamera, captureCamera };
+  const presentation = useRef({ restoreCamera, captureCamera, cameraCommand, focusActive });
+  presentation.current = { restoreCamera, captureCamera, cameraCommand, focusActive };
+  const lastLandingCamera = useRef<LandingCamera | undefined>(undefined);
   const interactions = useRef({ onSelect, onInspectFacility, onLandingHit, onLandingDismiss });
   interactions.current = { onSelect, onInspectFacility, onLandingHit, onLandingDismiss };
   const selectable = !!onSelect;
@@ -383,6 +387,7 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
   const host = useRef<HTMLDivElement>(null);
   const retryLayers = useRef<(() => void) | null>(null);
   const fitPositions = useRef<((positions: Position[]) => void) | null>(null);
+  const consumedCameraCommand = useRef<LandingCameraCommand | undefined>(undefined);
   const updateNetwork = useRef<((route: RouteLines, facilities: FacilityMarker[]) => void) | null>(null);
   const refreshPlaces = useRef<(() => void) | null>(null);
   const geographicRef = useRef({ geographicPoints, geographic });
@@ -403,6 +408,7 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
   useEffect(() => {
     const container = host.current;
     if (!container) return;
+    const rebuildCamera = lastLandingCamera.current;
     const lifetime = new AbortController();
     let layers: AbortController | undefined;
     let imagery: { controller: AbortController; generation: number } | undefined;
@@ -489,9 +495,11 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
         let selectedBasemap: LandingCamera['basemap'] = 'standard';
         const capturePresentation = () => {
           const center = instance.getCenter();
-          if (landing) presentation.current.captureCamera?.({
-            center: [center.lng, center.lat], zoom: instance.getZoom(), basemap: selectedBasemap,
-          });
+          if (landing) {
+            const camera: LandingCamera = { center: [center.lng, center.lat], zoom: instance.getZoom(), basemap: selectedBasemap };
+            lastLandingCamera.current = camera;
+            presentation.current.captureCamera?.(camera);
+          }
         };
         switchBasemap.current = (mode) => {
           selectedBasemap = mode;
@@ -886,12 +894,18 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
                 .setLngLat(facility.coordinates).addTo(instance));
             }
             const positions = visiblePositions(route, facilities, visibilityRef.current);
-            const saved = presentation.current.restoreCamera;
+            const currentPresentation = presentation.current;
+            const saved = currentPresentation.focusActive &&
+                consumedCameraCommand.current === currentPresentation.cameraCommand
+              ? rebuildCamera : currentPresentation.restoreCamera;
             if (landing && !initiallyFitted && saved && inMapRegion(saved.center)
                 && Number.isFinite(saved.zoom) && saved.zoom >= instance.getMinZoom() && saved.zoom <= instance.getMaxZoom()) {
               initiallyFitted = true;
               instance.jumpTo({ center: saved.center, zoom: saved.zoom });
               if (saved.basemap !== 'standard') switchBasemap.current?.(saved.basemap);
+            } else if (landing && !initiallyFitted && currentPresentation.focusActive) {
+              // The focused fit command, if still pending, owns the initial fit.
+              initiallyFitted = true;
             } else if (!landing || (!initiallyFitted && positions.length)) {
               fitPositions.current?.(positions);
               initiallyFitted = true;
@@ -933,6 +947,23 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
   // markers on session/parent renders. Landing labels refresh only on a real locale change.
   const landingMarkerLocale = landing ? facilityLabel : '';
   useEffect(() => { if (ready) updateNetwork.current?.(route, facilities); }, [route, facilities, ready, landingMarkerLocale]);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!landing || !ready || !map || !updateNetwork.current || !cameraCommand ||
+        consumedCameraCommand.current === cameraCommand) return;
+    consumedCameraCommand.current = cameraCommand;
+    if (cameraCommand.kind === 'fit') {
+      const positions = visiblePositions(route, facilities, visibilityRef.current);
+      if (positions.length) fitPositions.current?.(positions);
+    } else {
+      const saved = cameraCommand.camera;
+      if (inMapRegion(saved.center) && Number.isFinite(saved.zoom) &&
+          saved.zoom >= map.getMinZoom() && saved.zoom <= map.getMaxZoom()) {
+        // Restore only the camera; the user's current basemap remains independent.
+        map.jumpTo({ center: saved.center, zoom: saved.zoom });
+      }
+    }
+  }, [landing, ready, cameraCommand, route, facilities]);
   useEffect(() => { if (ready && landing) refreshPlaces.current?.(); }, [geographicPoints, geographic, ready, landing]);
   useEffect(() => {
     if (ready && landing) host.current?.querySelector('.maplibregl-ctrl-scale')?.setAttribute('aria-label', scaleLabel);

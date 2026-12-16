@@ -4,7 +4,7 @@ import Search from '@mui/icons-material/Search';
 import type { Translate } from './i18n';
 import type { MapCandidate } from './useCompanyMapSelection';
 
-export function CompanyMapAssetSearch({ candidates, overlap, dismiss, onOpen, onCenter, ready, expanded, onToggle, onClose, feedback, feedbackId, t }: {
+export function CompanyMapAssetSearch({ candidates, overlap, dismiss, onOpen, onCenter, ready, expanded, onToggle, onClose, feedback, feedbackId, focusKey, pendingKey, focusMessage, focusError, onFilter, onClear, t }: {
   candidates: readonly MapCandidate[];
   overlap: readonly string[];
   dismiss: () => void;
@@ -16,10 +16,19 @@ export function CompanyMapAssetSearch({ candidates, overlap, dismiss, onOpen, on
   onClose: () => void;
   feedback?: string;
   feedbackId?: string;
+  focusKey?: string;
+  pendingKey?: string;
+  focusMessage?: string;
+  focusError: boolean;
+  onFilter: (key: string) => void;
+  onClear: () => void;
   t: Translate;
 }) {
   const [query, setQuery] = useState('');
   const id = useId();
+  const focusId = useId();
+  const focusDescription = [feedbackId, focusMessage ? focusId : undefined].filter(Boolean).join(' ') || undefined;
+  const canClear = !!focusKey || !!pendingKey;
   const trigger = useRef<HTMLButtonElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const chooser = useRef<HTMLDivElement>(null);
@@ -45,13 +54,17 @@ export function CompanyMapAssetSearch({ candidates, overlap, dismiss, onOpen, on
   return <div className="company-map-search" onKeyDown={event => {
     if (event.key === 'Escape' && (choosing || expanded)) { event.stopPropagation(); close(); }
   }}>
-    <button type="button" ref={trigger} data-map-tool="search" aria-label={t('mapAssetSearch')} aria-describedby={feedbackId} aria-expanded={expanded || choosing}
-      aria-controls={id} data-feedback={feedbackId ? "true" : undefined} onClick={onToggle}>
+    <button type="button" ref={trigger} data-map-tool="search" aria-label={t('mapAssetSearch')} aria-describedby={focusDescription} aria-expanded={expanded || choosing}
+      aria-controls={id} data-feedback={feedbackId || focusError ? "true" : undefined} onClick={onToggle}>
       <Search fontSize="small" />
     </button>
+    {canClear && !expanded && !choosing && <button type="button" aria-describedby={focusId} onClick={onClear}>{t('mapAssetClearFilter')}</button>}
+    {focusMessage && !expanded && !choosing && <p className="sr-only" role={focusError ? 'alert' : 'status'} id={focusId}>{focusMessage}</p>}
     <div id={id} hidden={!expanded && !choosing} className="company-search-panel" role="region"
       aria-label={t(choosing ? 'mapAssetChooser' : 'mapAssetSearch')}>
       {feedback && <p className="company-control-feedback">{feedback}</p>}
+      {(expanded || choosing) && focusMessage && <p className="company-control-feedback" role={focusError ? 'alert' : 'status'} id={focusId}>{focusMessage}</p>}
+      {canClear && <button type="button" onClick={onClear}>{t('mapAssetClearFilter')}</button>}
       {choosing ? <div ref={chooser}>
         <strong>{t('mapAssetChooser')}</strong>
         <button type="button" onClick={close}>{t('mapAssetClose')}</button>
@@ -65,11 +78,13 @@ export function CompanyMapAssetSearch({ candidates, overlap, dismiss, onOpen, on
         {matches.length > 50 && <p>{t('mapAssetRefine')}</p>}
         <ul>{matches.slice(0, 50).map(item => <li key={item.key} data-candidate-key={item.key}>
           {identity(item)}
-          {item.filtered ? <small>{t('mapAssetFiltered')}</small> :
-            !item.mapped && <small>{t(item.unlocated ? 'mapAssetUnlocated' : 'mapAssetNoGeometry')}</small>}
+          {item.filtered && <small>{t(focusKey ? 'mapAssetOutsideFocus' : 'mapAssetFiltered')}</small>}
+          {!item.mapped && <small>{t(item.unlocated ? 'mapAssetUnlocated' : 'mapAssetNoGeometry')}</small>}
           <div className="company-search-actions">
             <button type="button" disabled={!ready || item.filtered || !item.mapped} onClick={() => onCenter(item.key)}>{t('mapAssetCenter')}</button>
             <button type="button" disabled={item.filtered} onClick={() => onOpen(item.key)}>{t('mapAssetOpen')}</button>
+            <button type="button" aria-pressed={focusKey === item.key} aria-busy={pendingKey === item.key}
+              disabled={pendingKey === item.key} onClick={() => onFilter(item.key)}>{t('mapAssetFilter')}</button>
           </div>
         </li>)}</ul>
       </>}
