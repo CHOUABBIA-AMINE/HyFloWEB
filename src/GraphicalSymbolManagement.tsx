@@ -195,7 +195,7 @@ function Editor({tab,mode,row,busy,t,language,onSubmit,cancel}:{
         {(uploadError||svg&&!preview)&&<p role="alert">{t('symbolInvalid')}</p>}
         {mode==='amend'&&<p>{t('symbolSharedChange')}</p>}
       </>:<>
-        <label>{t('symbolCatalog')}<select name="symbolId" defaultValue={oldRef?.symbolId??''}>
+        <label>{t('symbolCatalog')}<select name="symbolId" aria-label={t('symbolCatalog')} defaultValue={oldRef?.symbolId??''}>
           <option value="">{t('symbolDefault')}</option>
           {oldRef&&!choices.some(item=>item.symbolId===oldRef.symbolId)&&<option value={oldRef.symbolId} disabled>{t('symbolUnavailable')}</option>}
           {choices.map(item=><option key={item.symbolId} value={item.symbolId}>{api.localizedName(item,language)} · {item.code}</option>)}
