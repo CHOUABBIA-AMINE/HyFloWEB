@@ -1777,6 +1777,7 @@ test('Identity administration delegates and revokes real access @p10604', async 
   if (!password || !employee) throw new Error('Use the disposable identity runner');
   const root = page.locator('.identity');
   const button = (name: string | RegExp) => root.getByRole('button', { name, exact: true });
+  const tab = (name: string) => root.getByRole('tab', { name, exact: true });
   const view = (value: string) => root.getByRole('combobox', { name: 'View', exact: true }).selectOption(value);
   const expiry = new Date(Date.now() + 3600_000).toISOString().slice(0, 16);
   async function execute(name: string, path: string, status: number, fill?: (form: Locator) => Promise<unknown>, trigger = button(name)) {
@@ -1808,6 +1809,8 @@ test('Identity administration delegates and revokes real access @p10604', async 
   await expect(root.getByText('Current company ID: ' + actor.companyId, { exact: true })).toBeVisible();
   await expect(root.locator('input[name=companyId], input[name=company]')).toHaveCount(0);
   await expect(button('Open company')).toHaveCount(0);
+  await expect(root.getByRole('tab')).toHaveText(['Users', 'Groups', 'Roles', 'Permissions', 'Security History']);
+  await expect(tab('Users')).toHaveAttribute('aria-selected', 'true');
   const catalog = await statusCatalog;
   expect(catalog.status()).toBe(200);
   expect(new URL(catalog.url()).searchParams.get('companyId')).toBe(String(actor.companyId));
@@ -1876,7 +1879,7 @@ test('Identity administration delegates and revokes real access @p10604', async 
   await execute('Revoke', path + '/role-grants/' + direct.id + '/revoke', 204);
   expect((await check()).status()).toBe(403);
   const other = await accountSetup('id-platform');
-  await button('Groups').click();
+  await tab('Groups').click();
   const group = await execute('Create group', '/platform/groups', 201, async form => {
     await form.locator('[name=code]').fill('ID_TEST_GROUP');
     await form.locator('[name=displayName]').fill('Identity test group');
@@ -1910,7 +1913,14 @@ test('Identity administration delegates and revokes real access @p10604', async 
   expect((await check()).status()).toBe(403);
   await button('Memberships').click();
   await execute('Revoke', groupPath + '/memberships/' + membership.id + '/revoke', 204);
-  await button('Roles & permissions').click();
+  const platformCatalog = responseFor(page, '/platform/permissions', 'GET');
+  await tab('Permissions').click();
+  await view('platformPermissions');
+  const admittedCatalog = await platformCatalog;
+  expect(admittedCatalog.status()).toBe(200);
+  await expect(root.getByText('platform-role.read', { exact: true }).first()).toBeVisible();
+  await expect(root.getByRole('button', { name: /Associate permission|Remove permission|Create role/ })).toHaveCount(0);
+  await tab('Roles').click();
   await view('platformRoles');
   const role = await execute('Create role', '/platform/roles', 201, async form => {
     await form.locator('[name=code]').fill('ID_ROLE_TEST');
@@ -1923,7 +1933,7 @@ test('Identity administration delegates and revokes real access @p10604', async 
   const permission = await item.locator('dd').first().innerText();
   await execute('Associate permission', rolePath + '/permissions/' + permission + '/associate', 204, undefined,
     item.getByRole('button', { name: 'Associate permission' }));
-  await button('Users').click();
+  await tab('Users').click();
   await view('platformAccounts');
   const platformDirectory = page.waitForResponse(response => response.request().method() === 'GET' &&
     new URL(response.url()).pathname.endsWith('/v1/identity/users') &&
@@ -1939,13 +1949,13 @@ test('Identity administration delegates and revokes real access @p10604', async 
     form => form.locator('[name=roleId]').selectOption(String(role.id)));
   expect(durable).toMatchObject({ userId: other, roleId: role.id, validTo: null });
   await execute('Revoke platform grant', collection + '/' + durable.id + '/revoke', 204);
-  await button('Roles & permissions').click();
+  await tab('Roles').click();
   await view('platformRoles');
   await button(/ID_ROLE_TEST/).click();
   await button('Assigned permissions').click();
   await execute('Remove permission', rolePath + '/permissions/' + permission + '/remove', 204);
   await execute('Retire', rolePath + '/retire', 200);
-  await button('Security history').click();
+  await tab('Security History').click();
   await view('lifecycle');
   await expect(root.locator('dd').filter({ hasText: /^ACTIVE$/ }).first()).toBeVisible();
   const historyPermission = responseFor(page, '/me/permissions', 'GET');

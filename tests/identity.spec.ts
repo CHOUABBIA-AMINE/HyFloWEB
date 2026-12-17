@@ -1078,6 +1078,7 @@ const identityGrant = { ...identityInterval, id: 44, roleId: 22, roleCode: 'EDIT
 
 function identityControls(page: Page) {
   const root = page.locator('.identity');
+  const tab = (name: string) => root.getByRole('tab', { name, exact: true });
   const click = (name: string | RegExp) => root.getByRole('button', { name, exact: true }).click();
   const view = (value: string) => root.getByRole('combobox', { name: 'View', exact: true }).selectOption(value);
   async function submit(name: string, fields: Record<string, string> = {}, success = true) {
@@ -1096,13 +1097,15 @@ function identityControls(page: Page) {
       await expect(root.getByText('Server confirmed the action.')).toBeVisible();
     }
   }
-  return { root, click, view, submit };
+  return { root, tab, click, view, submit };
 }
 
 test('Identity company admission, credentials, employee links and scoped grants @p10604', async ({ page }) => {
   const company = 7;
-  await mockManagementIdentity(page, () => 'HUMAN', () => ({ userId: 8, companyId: company }));
-  const { root, click, submit } = identityControls(page);
+  let userType = 'HUMAN';
+  let tokenId = 1;
+  await mockManagementIdentity(page, () => userType, () => ({ userId: 8, companyId: company, tokenId }));
+  const { root, tab, click, submit } = identityControls(page);
   const codes = ['user.read','user.create','user.activate','user.suspend','user.reactivate','credential.initialize',
     'credential.reset','login-session.revoke','user-employee.read','user-employee.associate','user-role-grant.read',
     'user-role-grant.assign','user-role-grant.revoke','identity-catalog.read'];
@@ -1178,6 +1181,17 @@ test('Identity company admission, credentials, employee links and scoped grants 
   await expect(root.getByText('Current company ID: 7', { exact: true })).toBeVisible();
   await expect(root.locator('input[name=company], input[name=companyId]')).toHaveCount(0);
   await expect(root.getByRole('button', { name: 'Open company', exact: true })).toHaveCount(0);
+  await expect(root.getByRole('tab')).toHaveText(['Users', 'Groups', 'Roles', 'Permissions', 'Security History']);
+  await expect(tab('Users')).toHaveAttribute('aria-selected', 'true');
+  await expect(root.getByRole('tabpanel', { name: 'Users' })).toBeVisible();
+  await tab('Users').focus();
+  await tab('Users').press('ArrowRight');
+  await expect(tab('Groups')).toBeFocused();
+  await expect(tab('Users')).toHaveAttribute('aria-selected', 'true');
+  await tab('Groups').press('End');
+  await expect(tab('Security History')).toBeFocused();
+  await tab('Security History').press('Home');
+  await expect(tab('Users')).toBeFocused();
   const status = root.locator('[name=userStatusCode]');
   await expect(status.locator('option[value=ACTIVE]')).toHaveText('Enabled account');
   await expect(status.locator('option[value=SUSPENDED]')).toHaveCount(0);
@@ -1254,11 +1268,21 @@ test('Identity company admission, credentials, employee links and scoped grants 
   expect({ reads, catalogReads }).toEqual(beforePermissionFailure);
   expect(writes).toHaveLength(11);
   expect(await page.evaluate(() => JSON.stringify(sessionStorage) + JSON.stringify(localStorage))).not.toContain(password);
+  await page.getByRole('button', { name: 'Account' }).click();
+  await page.getByRole('menuitem', { name: 'Sign out' }).click();
+  userType = 'SERVICE';
+  tokenId = 2;
+  await page.goto('/management/identity');
+  await signIn(page);
+  await expect(root.getByText('Management requires a human account.')).toBeVisible();
+  await expect(root.getByRole('tab')).toHaveCount(0);
+  expect({ reads, catalogReads }).toEqual(beforePermissionFailure);
+  expect(writes).toHaveLength(11);
 });
 
 test('Identity platform commands, groups and protected history @p10604', async ({ page }) => {
   await mockManagementIdentity(page);
-  const { root, click, submit, view } = identityControls(page);
+  const { root, tab, click, submit, view } = identityControls(page);
   const group = { id: 33, code: 'CREW', enabled: true, displayName: 'Crew' };
   const role = { ...identityRole };
   const permission = { id: 1, code: 'platform-role.read', displayName: 'View roles', actionCode: 'read',
@@ -1272,15 +1296,28 @@ test('Identity platform commands, groups and protected history @p10604', async (
   let admitted = false;
   let namedPage = 0;
   let roleReads = 0;
+  const reads: string[] = [];
+  let groupHistoryMode: 'malformed' | 'denied' | 'valid' = 'malformed';
+  let holdEnglishCatalog = false;
+  let releaseEnglishCatalog!: () => void;
+  let markEnglishCatalogStarted!: () => void;
+  let markEnglishCatalogFinished!: () => void;
+  const heldCatalog = new Promise<void>(resolve => { releaseEnglishCatalog = resolve; });
+  const englishCatalogStarted = new Promise<void>(resolve => { markEnglishCatalogStarted = resolve; });
+  const englishCatalogFinished = new Promise<void>(resolve => { markEnglishCatalogFinished = resolve; });
   await page.route(api + '/me/permissions*', route => admitted
-    ? route.fulfill({ json: { companyId: 1, permissionCodes: ['user.read','role.read'] } })
+    ? route.fulfill({ json: { companyId: 1, permissionCodes: ['user.read','role.read','permission.read','identity-catalog.read','security-history.read'] } })
     : route.fulfill({ status: 403 }));
   await page.route(/\/hyflo\/api\/v1\/(platform|identity)\//, async route => {
     const request = route.request();
     const url = new URL(request.url());
     const path = url.pathname.split('/v1')[1];
-    expect(url.searchParams.get('companyId')).toBe(path.startsWith(groupGrants) || path === '/identity/users' || path === '/identity/roles' ? '1' : null);
+    const companyPath = path.startsWith(groupGrants) || path.startsWith('/identity/security-history/') ||
+      path.startsWith('/identity/roles/') ||
+      ['/identity/users','/identity/roles','/identity/permissions','/identity/actions','/identity/resource-types','/identity/user-statuses'].includes(path);
+    expect(url.searchParams.get('companyId')).toBe(companyPath ? '1' : null);
     if (request.method() === 'GET') {
+      reads.push(path);
       if (path === '/identity/users') {
         expect(admitted).toBe(true);
         expect(url.searchParams.get('userTypeCode')).toBe('HUMAN');
@@ -1307,7 +1344,44 @@ test('Identity platform commands, groups and protected history @p10604', async (
         id: 1, occurredAt: identityDate, eventCode: 'ROLE_CREATED', roleId: 22, roleCode: role.code, displayName: role.displayName,
         platformRole: true, performedByUserId: 8, permissionId: null, correlationId: 'ref', privateData: 'hidden-value',
       }] });
-      if (path.endsWith('/group-definitions')) return route.fulfill({ json: [{ id: 9007199254740992 }] });
+      if (path === '/identity/permissions' || path === '/identity/roles/55/permissions') {
+        const delayed = path === '/identity/permissions' && holdEnglishCatalog && request.headers()['accept-language'] === 'en';
+        if (delayed) {
+          markEnglishCatalogStarted();
+          await heldCatalog;
+          // An aborted previous-locale request may no longer accept a response.
+          try {
+            await route.fulfill({ json: [{ id: 1, code: 'STALE_CATALOG', displayName: 'Stale catalog',
+              actionCode: 'read', resourceTypeCode: 'user', validDefinition: true }] });
+          } catch {
+            // Cancellation is an expected outcome; stale evidence must never appear.
+          } finally { markEnglishCatalogFinished(); }
+          return;
+        }
+        return route.fulfill({ json: [{ id: 1, code: 'user.read', displayName: 'Read users',
+          actionCode: 'read', resourceTypeCode: 'user', validDefinition: true }] });
+      }
+      if (path === '/identity/actions' || path === '/identity/resource-types' || path === '/identity/user-statuses')
+        return route.fulfill({ json: [{ id: 1, code: 'CATALOG_ENTRY', displayName: 'Recorded catalog entry' }] });
+      if (path.endsWith('/group-definitions')) {
+        if (groupHistoryMode === 'denied') return route.fulfill({ status: 403 });
+        return route.fulfill({ json: groupHistoryMode === 'malformed' ? [{ id: 9007199254740992 }] : [{
+          id: 1, occurredAt: identityDate, eventCode: 'GROUP_CREATED', correlationId: 'ref', performedByUserId: 8,
+          groupId: 33, groupCode: group.code, displayName: group.displayName, enabled: true,
+        }] });
+      }
+      if (path.endsWith('/authentication')) return route.fulfill({ json: [{ id: 1, occurredAt: identityDate,
+        eventCode: 'LOGIN_RECORDED', correlationId: 'ref', userId: 11, identityProviderCode: 'LOCAL', loginSessionId: null }] });
+      if (path.endsWith('/account-lifecycle')) return route.fulfill({ json: [{ id: 1, occurredAt: identityDate,
+        eventCode: 'ACTIVATED', correlationId: 'ref', performedByUserId: 8, userId: 11, companyId: 1,
+        previousStatusCode: 'PENDING', resultingStatusCode: 'ACTIVE' }] });
+      if (path.endsWith('/employee-associations')) return route.fulfill({ json: [{ id: 1, occurredAt: identityDate,
+        eventCode: 'LINKED', correlationId: 'ref', performedByUserId: 8, userId: 11, companyId: 1,
+        previousEmployeeId: null, resultingEmployeeId: 9 }] });
+      if (path.endsWith('/capability-reconciliations')) return route.fulfill({ json: [{ id: 1, occurredAt: identityDate,
+        correlationId: 'ref', performedByUserId: 8, manifestId: 'SYNTHETIC_MANIFEST', manifestDigest: 'digest',
+        insertedActionCodes: [], insertedResourceTypeCodes: [], insertedPermissionCodes: ['user.read'] }] });
+      if (path.endsWith('/unattributed-authentication')) return route.fulfill({ json: [] });
       return route.fulfill({ json: records.get(path) ?? [] });
     }
     changes.push(path);
@@ -1346,7 +1420,24 @@ test('Identity platform commands, groups and protected history @p10604', async (
   await page.goto('/management/identity');
   await signIn(page);
   await expect(root.getByRole('alert')).toBeVisible();
-  await click('Roles & permissions');
+  const initialReads = reads.length;
+  await tab('Users').focus();
+  await tab('Users').press('ArrowRight');
+  await expect(tab('Groups')).toBeFocused();
+  await tab('Groups').press('ArrowRight');
+  await expect(tab('Roles')).toBeFocused();
+  expect(reads.length).toBe(initialReads);
+  await tab('Roles').press('Enter');
+  await expect(tab('Roles')).toHaveAttribute('aria-selected', 'true');
+  await expect(root.getByRole('tabpanel', { name: 'Roles' })).toBeVisible();
+  await expect(root.getByRole('combobox', { name: 'View' }).locator('option')).toHaveCount(2);
+  await tab('Permissions').click();
+  await expect(root.getByRole('alert')).toBeVisible();
+  await view('platformPermissions');
+  await expect(root.getByText('View roles', { exact: true }).first()).toBeVisible();
+  await expect(root.getByRole('button', { name: /Associate permission|Remove permission|Create role/ })).toHaveCount(0);
+  await expect(root.getByRole('combobox', { name: 'View' }).locator('option')).toHaveCount(5);
+  await tab('Roles').click();
   await view('platformRoles');
   await submit('Create role', { code: 'EDITOR', displayName: 'Editor', kind: 'platform' });
   await submit('Rename', { displayName: 'Reviewer' });
@@ -1355,7 +1446,7 @@ test('Identity platform commands, groups and protected history @p10604', async (
   await click('Assigned permissions');
   await submit('Remove permission');
   await submit('Retire');
-  await click('Groups');
+  await tab('Groups').click();
   await submit('Create group', { code: 'CREW', displayName: 'Crew' });
   await submit('Rename', { displayName: 'Shift' });
   await click('Memberships');
@@ -1394,7 +1485,7 @@ test('Identity platform commands, groups and protected history @p10604', async (
   await submit('Revoke');
   await submit('Retire');
   admitted = false;
-  await click('Users');
+  await tab('Users').click();
   await view('platformAccounts');
   await root.locator('[name=userId]').fill('11');
   await click('Open');
@@ -1404,16 +1495,80 @@ test('Identity platform commands, groups and protected history @p10604', async (
   await submit('Revoke sessions');
   await submit('Suspend', {}, false);
   await expect(root.getByRole('alert')).toContainText('outcome is unknown');
-  await click('Security history');
+  await expect(root.getByRole('button', { name: 'Open', exact: true })).toHaveCount(0);
+  await tab('Security History').click();
   await view('definitions');
-  await expect(root.getByText('ROLE_CREATED')).toBeVisible();
+  await expect(root.getByRole('heading', { name: 'ROLE_CREATED · #1' })).toBeVisible();
+  await expect(root.getByText('ROLE_CREATED', { exact: true })).toBeVisible();
   await expect(root.getByText('hidden-value')).toHaveCount(0);
   await view('groupEvents');
   await expect(root.getByRole('alert')).toContainText('could not be loaded');
-  await click('Groups');
+  groupHistoryMode = 'denied';
+  await click('Refresh access and records');
+  await expect(root.getByRole('alert')).toContainText('unavailable to your account');
+  groupHistoryMode = 'valid';
+  await click('Refresh access and records');
+  await expect(root.getByRole('heading', { name: 'GROUP_CREATED · #1' })).toBeVisible();
+  await view('reconciliation');
+  await expect(root.getByRole('heading', { name: 'SYNTHETIC_MANIFEST · #1' })).toBeVisible();
+  await view('unattributed');
+  await expect(root.getByRole('heading', { name: 'GROUP_CREATED · #1' })).toHaveCount(0);
+  await expect(root.getByText('No records on this page.', { exact: true })).toBeVisible();
+  admitted = true;
+  for (const [value, heading] of [['authentication','LOGIN_RECORDED'], ['lifecycle','ACTIVATED'], ['associations','LINKED']]) {
+    await view(value);
+    await expect(root.getByRole('heading', { name: heading + ' · #1' })).toBeVisible();
+  }
+  await expect(root.getByRole('form')).toHaveCount(0);
+  await tab('Permissions').click();
+  await expect(root.getByText('Read users', { exact: true })).toBeVisible();
+  for (const value of ['actions','resources','statuses']) {
+    await view(value);
+    await expect(root.getByText('Recorded catalog entry', { exact: true })).toBeVisible();
+  }
+  await expect(root.getByRole('form')).toHaveCount(0);
+  await tab('Roles').click();
+  await expect(root.getByRole('button', { name: '#55 · CREW_READER' })).toBeVisible();
+  await expect(root.getByRole('button', { name: 'Create role' })).toHaveCount(0);
+  await click('#55 · CREW_READER');
+  await click('Assigned permissions');
+  await expect(root.getByText('Read users', { exact: true })).toBeVisible();
+  await expect(root.getByRole('button', { name: /Associate permission|Remove permission/ })).toHaveCount(0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  holdEnglishCatalog = true;
+  await tab('Permissions').click();
+  await englishCatalogStarted;
+  await page.getByRole('combobox', { name: 'Language', exact: true }).selectOption('fr');
+  await expect(root.getByRole('tab')).toHaveText(['Utilisateurs','Groupes','Rôles','Droits','Historique de sécurité']);
+  await expect(root.getByText('Read users', { exact: true })).toBeVisible();
+  holdEnglishCatalog = false;
+  releaseEnglishCatalog();
+  await englishCatalogFinished;
+  await expect(root.getByText('Stale catalog', { exact: true })).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await tab('Rôles').click();
+  await page.getByRole('combobox', { name: 'Langue', exact: true }).selectOption('ar');
+  await expect(root.getByRole('tab')).toHaveText(['المستخدمون','المجموعات','الأدوار','الصلاحيات','سجل الأمان']);
+  await tab('الأدوار').focus();
+  await tab('الأدوار').press('ArrowLeft');
+  await expect(tab('الصلاحيات')).toBeFocused();
+  await expect(tab('الأدوار')).toHaveAttribute('aria-selected','true');
+  await tab('الصلاحيات').press('Space');
+  await expect(tab('الصلاحيات')).toHaveAttribute('aria-selected','true');
+  await expect.poll(() => page.evaluate(() => document.dir === 'rtl' && document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await expect.poll(() => root.getByRole('tablist').evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+  await page.getByRole('combobox', { name: 'اللغة', exact: true }).selectOption('en');
+  await expect(tab('Permissions')).toBeVisible();
+  admitted = false;
+  await tab('Groups').click();
   fail = true;
   await submit('Create group', { code: 'EXTRA', displayName: 'Extra' }, false);
   await expect(root.getByRole('alert')).toContainText('outcome is unknown');
+  expect(changes.filter(path => path === '/platform/groups')).toHaveLength(2);
+  await expect(root.getByRole('button', { name: 'Create group' })).toHaveCount(0);
+  await click('Refresh access and records');
+  await expect(root.getByRole('button', { name: 'Create group' })).toBeVisible();
   expect(changes.filter(path => path === '/platform/groups')).toHaveLength(2);
 });
 

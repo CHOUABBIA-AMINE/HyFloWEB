@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { ManagementCommand, ManagementDetail, ManagementPage, ManagementRegister } from './ManagementLayout';
 import { useOutletContext } from 'react-router';
 
@@ -22,12 +22,17 @@ type Workspace = Session & {
   readDiscovery: Session['readWorkspace'];
 };
 type Action = { op: Operation; base: string; target: string; kind?: Kind; query?: Query; context?: Context };
-const tabs: View[][] = [
-  ['users', 'direct', 'platformAccounts'],
-  ['roles', 'permissions', 'statuses', 'actions', 'resources', 'platformRoles', 'platformPermissions'],
-  ['groups'],
-  ['authentication', 'lifecycle', 'associations', 'definitions', 'groupEvents', 'reconciliation', 'unattributed'],
+const tabs: { key: string; views: View[] }[] = [
+  { key: 'users', views: ['users', 'direct', 'platformAccounts'] },
+  { key: 'groups', views: ['groups'] },
+  { key: 'roleTab', views: ['roles', 'platformRoles'] },
+  { key: 'permissionTab', views: ['permissions', 'actions', 'resources', 'statuses', 'platformPermissions'] },
+  { key: 'history', views: ['authentication', 'lifecycle', 'associations', 'definitions', 'groupEvents', 'reconciliation', 'unattributed'] },
 ];
+const historyViews: readonly View[] = tabs[4].views;
+function needsReview(message: Message | undefined) {
+  return message === 'orgCommandUnknown' || message === 'workspaceReadDenied' || message === 'orgCommandSession';
+}
 const required: Partial<Record<View, string>> = {
   users: 'user.read', direct: 'user-role-grant.read', roles: 'role.read', permissions: 'permission.read',
   statuses: 'identity-catalog.read', actions: 'permission.read', resources: 'permission.read',
@@ -63,7 +68,7 @@ function Admin({ own, ...session }: Session & { own: number }) {
   const [message, setMessage] = useState<Message>();
   useLayoutEffect(() => {
     setNavigation(previous => previous.language === language ? previous : { language, selection: { view: previous.selection.view } });
-    setMessage(undefined);
+    setMessage(previous => needsReview(previous) ? previous : undefined);
   }, [language]);
   const label = (key: string) => identityText(language, key);
   const go = useCallback((changes: Partial<Selection>, note?: Message) => {
@@ -76,23 +81,49 @@ function Admin({ own, ...session }: Session & { own: number }) {
     setRevision(value => value + 1);
     setMessage(note);
   }, [language]);
-  const current = tabs.find(group => group.includes(screen.view))!;
+  const activeIndex = tabs.findIndex(group => group.views.includes(screen.view));
+  const current = tabs[activeIndex];
+  const tabId = useId();
+  const tabList = useRef<HTMLDivElement>(null);
+  const [focusedTab, setFocusedTab] = useState<number>();
+  const blocked = needsReview(message);
+  function moveTab(event: KeyboardEvent<HTMLButtonElement>, index: number) {
+    const step = language === 'ar' ? -1 : 1;
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1
+      : event.key === 'ArrowRight' ? (index + step + tabs.length) % tabs.length
+      : event.key === 'ArrowLeft' ? (index - step + tabs.length) % tabs.length : undefined;
+    if (next === undefined) return;
+    event.preventDefault();
+    tabList.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
+  }
   return <>
-    <nav className="org-actions">{tabs.map((group, index) =>
-      <button key={index} aria-pressed={group === current} onClick={() => go({ view: group[0] })}>
-        {label(['users','roleTab','groups','history'][index])}
-      </button>)}</nav>
-    {current.length > 1 && <label>{label('view')}
-      <select value={screen.view} onChange={event => go({ view: event.target.value as View })}>
-        {current.map(view => <option key={view} value={view}>{label(view)}</option>)}
-      </select></label>}
-    <div className="org-actions">
-      {(required[screen.view] || screen.view === 'groups' || screen.view === 'platformAccounts') && <p>{t('orgCurrentCompany')}: {own}</p>}
-      <button onClick={() => go({})}>{t('orgRefresh')}</button>
+    <div className="identity-tabs" role="tablist" aria-label={t('idIdentity')} ref={tabList}
+      onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setFocusedTab(undefined); }}>
+      {tabs.map((group, index) =>
+        <button type="button" key={group.key} role="tab" id={tabId + '-' + group.key}
+          aria-controls={tabId + '-panel-' + group.key} aria-selected={index === activeIndex}
+          tabIndex={index === (focusedTab ?? activeIndex) ? 0 : -1}
+          onFocus={() => setFocusedTab(index)} onKeyDown={event => moveTab(event, index)}
+          onClick={() => { if (index !== activeIndex) go({ view: group.views[0] }); }}>
+          {label(group.key)}
+        </button>)}
     </div>
-    {!required[screen.view] && <p>{label('server')}</p>}
-    {message && <p role={message === 'orgSaved' ? 'status' : 'alert'}>{t(message)}</p>}
-    <Admission key={language + revision} {...session} {...{ screen, go, label }} />
+    {tabs.map(group => <section key={group.key} role="tabpanel" id={tabId + '-panel-' + group.key}
+      aria-labelledby={tabId + '-' + group.key} hidden={group !== current} tabIndex={0}>
+      {group === current && <>
+        {current.views.length > 1 && <label className="identity-view">{label('view')}
+          <select value={screen.view} onChange={event => go({ view: event.target.value as View })}>
+            {current.views.map(view => <option key={view} value={view}>{label(view)}</option>)}
+          </select></label>}
+        <div className="org-actions">
+          {(required[screen.view] || screen.view === 'groups' || screen.view === 'platformAccounts') && <p>{t('orgCurrentCompany')}: {own}</p>}
+          <button onClick={() => go({ view: screen.view })}>{t('orgRefresh')}</button>
+        </div>
+        {!required[screen.view] && <p>{label('server')}</p>}
+        {message && <p role={message === 'orgSaved' ? 'status' : 'alert'}>{t(message)}</p>}
+        {!blocked && <Admission key={language + revision} {...session} {...{ screen, go, label }} />}
+      </>}
+    </section>)}
   </>;
 }
 function Numeric({ name, initial }: { name: string; initial?: number }) {
@@ -248,7 +279,10 @@ function Directory(w: Workspace & { kind: keyof typeof paths }) {
         <button aria-pressed={screen.id === row.id} onClick={() => go({ id: row.id, section: undefined, system: undefined })}>{title(row)}</button>
         <span>{row.displayName ?? row.userStatusCode}</span>
         {row.id === screen.id && (kind === 'roles' || kind === 'platformRoles') && <Definition w={w} row={row} kind={kind} />}
-      </> : <Values w={w} row={row} />}>
+      </> : historyViews.includes(kind) ? <article className="identity-history-record">
+        <h3>{row.eventCode ?? row.manifestId} · #{row.id}</h3>
+        <Values w={w} row={row} />
+      </article> : <Values w={w} row={row} />}>
       {create && <Command w={w} action={{ op: create, base, kind, target: w.label(kind), query: { companyId: company }, context: { company } }} />}
     </Records>}
     {screen.id && (kind === 'users' || kind === 'groups') && <Detail w={w} kind={kind} id={screen.id} />}
@@ -271,7 +305,7 @@ function Detail({ w, kind, id }: { w: Workspace; kind: 'users' | 'groups'; id: n
       <button onClick={() => w.go({ view: 'platformAccounts', target: id, targetNamed: true })}>{w.label('platformAccounts')}</button>
     </div>
     {w.screen.section === 'association' && w.can('user-employee.read') && <Association w={w} row={row} />}
-    {w.screen.section === 'direct' && w.can('user-role-grant.read') && <Grants {...w} id={id} kind="direct" />}
+    {w.screen.section === 'direct' && w.can('user-role-grant.read') && <Grants {...w} id={id} kind="direct" targetLabel={title(row)} />}
   </ManagementDetail>;
 }
 function AccountActions({ w, id, row, targetLabel }: { w: Workspace; id: number; row?: Row; targetLabel?: string }) {
@@ -312,6 +346,7 @@ function Definition({ w, row, kind }: { w: Workspace; row: Row; kind: 'roles' | 
   const { section } = w.screen;
   const target = title(row);
   return <ManagementDetail>
+    <h2>{target}</h2>
     <Values w={w} row={row} />
     <div className="org-actions">
       {kind !== 'roles' && row.enabled && (['rename','retire'] as const).map(op =>
@@ -324,7 +359,7 @@ function Definition({ w, row, kind }: { w: Workspace; row: Row; kind: 'roles' | 
         {platform && row.enabled && <button onClick={() => w.go({ section: 'available' })}>{w.label('available')}</button>}
       </>}
     </div>
-    {group && (section === 'memberships' || section === 'groupGrants') && <Grants {...w} kind={section} id={row.id} />}
+    {group && (section === 'memberships' || section === 'groupGrants') && <Grants {...w} kind={section} id={row.id} targetLabel={target} />}
     {!group && (section === 'assigned' || (section === 'available' && platform)) && (platform || w.can('permission.read')) &&
       <Records key={section} w={w} path={section === 'assigned' ? base + '/permissions' : paths.platformPermissions}
         query={{ companyId: platform ? undefined : w.screen.company }} kind={platform ? 'platformPermissions' : 'permissions'}

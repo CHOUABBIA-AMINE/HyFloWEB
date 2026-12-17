@@ -1097,3 +1097,19 @@ tbody th { font-weight: 600; }
   .pipeline-information .record-fields { grid-template-columns: minmax(0, 1fr); }
   .pipeline-limits th, .pipeline-limits td { padding: .45rem .25rem; font-size: .85rem; }
 }
+
+/* W7: Identity-only manual tabs and readable protected history. */
+.identity .identity-tabs { display: flex; flex-wrap: wrap; gap: .15rem; min-inline-size: 0; }
+.identity .identity-tabs button { border: 0; border-block-end: 2px solid transparent; border-radius: .3rem .3rem 0 0; background: transparent; color: var(--muted); padding: .55rem .8rem; }
+.identity .identity-tabs button[aria-selected="true"] { border-block-end-color: var(--accent); background: #e8f3ef; color: var(--accent-dark); font-weight: 600; }
+.identity :is([role="tab"], [role="tabpanel"]):focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.identity [role="tabpanel"]:not([hidden]) { min-inline-size: 0; }
+.identity [role="tabpanel"] > * { margin-block: .55rem; }
+.identity .identity-view { max-inline-size: 100%; }
+.identity .identity-history-record { min-inline-size: 0; overflow-wrap: anywhere; }
+.identity .identity-history-record h3 { font-size: .95rem; margin-block: .2rem .65rem; }
+@media (max-width: 640px) {
+  .identity .identity-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); inline-size: 100%; }
+  .identity .identity-tabs button { min-block-size: 44px; min-inline-size: 0; }
+  .identity .identity-view select { inline-size: 100%; }
+}
