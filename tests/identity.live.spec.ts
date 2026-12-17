@@ -2300,6 +2300,20 @@ test('Core facility management with independent grants and recorded map readback
     const stationBefore = await call(scoped(stationPath), 200, undefined, bearer);
     expect(stationBefore.locationId).not.toBeNull();
     const click = (name: string) => button(target, name).click();
+    const tabs = target.getByRole('tablist', { name: 'Core facilities' });
+    const inspector = target.locator('.management-inspector');
+    await expect(tabs.getByRole('tab')).toHaveText(['Facilities', 'Categories', 'Types']);
+    await tabs.getByRole('tab', { name: 'Types', exact: true }).click();
+    const types = target.getByRole('tabpanel', { name: 'Types' });
+    await expect(types.locator('.org-records')).toContainText('STATION');
+    await expect(types.getByRole('button', { name: /create|amend|unlink/i })).toHaveCount(0);
+    const lookupPage = await call(scoped(root + '/lookups/facility-types'), 200, undefined, bearer);
+    await tabs.getByRole('tab', { name: 'Categories', exact: true }).click();
+    const categories = target.getByRole('tabpanel', { name: 'Categories' });
+    await expect(categories.getByText(/Categories represented by active types/)).toBeVisible();
+    const categoryIds = new Set<string>(lookupPage.items.filter((item: { categoryId: string | null }) => item.categoryId).map((item: { categoryId: string }) => item.categoryId));
+    await expect(categories.locator('.org-records li')).toHaveCount(categoryIds.size);
+    await tabs.getByRole('tab', { name: 'Facilities', exact: true }).click();
     const form = target.locator('form.org-command');
     const fill = (name: string, value: string) => form.locator('[name=' + name + ']').fill(value);
     const choose = (name: string, value: string) => form.locator('[name=' + name + ']').selectOption(value);
@@ -2373,7 +2387,7 @@ test('Core facility management with independent grants and recorded map readback
     await choose('partyId', supplier);
     await choose('partyRoleId', partyRole);
     const association = await save(row + '/parties', 201, 'POST');
-    await expect(target.locator('.org-records')).toContainText('P10605_SAMPLE');
+    await expect(inspector.locator('.org-records')).toContainText('P10605_SAMPLE');
     await click('Unlink');
     await save(row + '/parties/' + association.associationId + '/unlink', 200, 'POST');
     expect((await call(scoped(row), 200, undefined, bearer)).supplierPartyId).toBe(supplier);
@@ -2391,7 +2405,7 @@ test('Core facility management with independent grants and recorded map readback
     await click('Link product');
     await choose('productId', product);
     const linked = await save(stationPath + '/products', 201, 'POST');
-    await expect(target.locator('.org-records')).toContainText('P10606_PRODUCT');
+    await expect(inspector.locator('.org-records')).toContainText('P10606_PRODUCT');
     async function companyMapFacilities() {
       const items = [];
       let cursor: string | null = null;
@@ -2434,7 +2448,7 @@ test('Core facility management with independent grants and recorded map readback
       await call(permissionPath + '/remove', 204, { reason }, curator);
       await call(writer + '/platform-role-grants/' + catalogGrant.id + '/revoke', 204, { reason });
     }
-    await target.locator('.org-records').getByRole('button', { name: 'Unlink', exact: true }).click();
+    await inspector.locator('.org-records').getByRole('button', { name: 'Unlink', exact: true }).click();
     await save(stationPath + '/products/' + linked.associationId + '/unlink', 200, 'POST');
     await click('Record lifecycle dates');
     await fill('decommissioningDate', '2025-01-01');

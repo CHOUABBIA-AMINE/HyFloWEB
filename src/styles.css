@@ -1136,3 +1136,28 @@ tbody th { font-weight: 600; }
   .parties .party-workspace[data-party-selected="false"] .management-inspector { display: none; }
   .parties .management-workspace { grid-template-columns: minmax(0, 1fr); }
 }
+
+
+/* W9: Facility-local master/detail, read-only classification and scoped commands. */
+.facility-management .facility-tabs { display: flex; flex-wrap: wrap; gap: .15rem; min-inline-size: 0; }
+.facility-management .facility-tabs button { border: 0; border-block-end: 2px solid transparent; border-radius: .3rem .3rem 0 0; background: transparent; color: var(--muted); padding: .55rem .8rem; }
+.facility-management .facility-tabs button[aria-selected="true"] { border-block-end-color: var(--accent); background: #e8f3ef; color: var(--accent-dark); font-weight: 600; }
+.facility-management :is([role="tab"], [role="tabpanel"]):focus-visible { outline: 2px solid var(--accent-dark); outline-offset: 2px; }
+.facility-management .facility-search { display: flex; flex-wrap: wrap; align-items: end; gap: .5rem; }
+.facility-management .facility-search label { display: grid; flex: 1 1 9rem; min-inline-size: 0; }
+.facility-management .facility-search input { inline-size: 100%; min-inline-size: 0; }
+.facility-management .facility-register li { display: grid; gap: .3rem; }
+.facility-management .facility-register button[aria-pressed="true"] { border-color: var(--accent); font-weight: 600; }
+.facility-management .facility-register span { font-size: .82rem; }
+.facility-management .management-inspector, .facility-management .facility-catalog { min-inline-size: 0; overflow-wrap: anywhere; }
+.facility-management .management-inspector .org-detail { padding-inline: 0; }
+.facility-management .facility-children li, .facility-management .facility-catalog li { flex-wrap: wrap; gap: .5rem; }
+.facility-management .management-inspector .org-command { margin-block: .8rem; }
+.facility-management .org-selector { min-inline-size: 0; }
+@media (max-width: 760px) {
+  .facility-management .facility-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .facility-management .facility-tabs button { min-inline-size: 0; min-block-size: 44px; overflow-wrap: anywhere; }
+  .facility-management .facility-workspace[data-facility-selected="true"] .management-master,
+  .facility-management .facility-workspace[data-facility-selected="false"] .management-inspector { display: none; }
+  .facility-management .management-workspace { grid-template-columns: minmax(0, 1fr); }
+}

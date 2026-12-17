@@ -1916,15 +1916,37 @@ const facilityRecord = {
 const facilityPage = (items: unknown[], nextAfterId: string | null = null) => ({ items, nextAfterId });
 
 test('Core facilities use lossless scoped records and explicit versioned commands @p10606', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
   await mockManagementIdentity(page);
   await page.route(api + '/me/permissions*', route => route.fulfill({ json: { companyId: 1, permissionCodes: ['facility.read', 'facility.manage'] } }));
   let row = { ...facilityRecord };
-  const other = { ...facilityRecord, facilityId: facilitySourceId, code: 'FAC_SOURCE', name: 'Source facility', locationId: '31', location: facilityPoint };
+  const other = { ...facilityRecord, facilityId: facilitySourceId, code: 'FAC_SOURCE', name: 'Source facility', locationId: '31', location: facilityPoint,
+    facilityType: { ...facilityRef('99', 'HIST', 'Historical type'), active: false, categoryId: '98', categoryCode: 'OLD', categoryLabel: 'Historical class' } };
   let product: Record<string, unknown> | null = null;
   let party: Record<string, unknown> | null = null;
   const writes: { method: string; path: string; body: Record<string, unknown> }[] = [];
   let bad = '';
   let locale = 'en';
+  let catalogReads = 0;
+  let childReads = 0;
+  let delayLocality = false;
+  let holdChild = false;
+  let releaseChild!: () => void;
+  const heldChild = new Promise<void>(resolve => { releaseChild = resolve; });
+  let holdWrite = false;
+  let releaseWrite!: () => void;
+  const heldWrite = new Promise<void>(resolve => { releaseWrite = resolve; });
+  let releaseLocality!: () => void;
+  const heldLocality = new Promise<void>(resolve => { releaseLocality = resolve; });
+  const classifications = [
+    { ...facilityRef('1'), categoryId: '11', categoryCode: 'ST', categoryLabel: 'Station class', station: true },
+    { ...facilityRef('2'), categoryId: '11', categoryCode: 'ST', categoryLabel: 'Station class', station: false },
+    { ...facilityRef('3'), categoryId: '12', categoryCode: 'TM', categoryLabel: 'Terminal class', station: false },
+    { ...facilityRef('4'), station: null },
+  ];
+  await page.route(api + '/platform/facility-classification/**', route => {
+    throw new Error('W9 must not request classification administration: ' + route.request().url());
+  });
   await page.route(api + '/facilities**', async route => {
     const req = route.request();
     const url = new URL(req.url());
@@ -1937,6 +1959,7 @@ test('Core facilities use lossless scoped records and explicit versioned command
       expect(body.reason).toBe('Synthetic correction');
       if (path) expect(body.expectedVersion).toBe(row.version);
       writes.push({ method, path, body });
+      if (holdWrite) await heldWrite;
       const { reason, expectedVersion, ...change } = body;
       if (path.endsWith('/products') || path.endsWith('/parties')) {
         const association = { associationId: '51', facilityId, ...(path.endsWith('/products')
@@ -1962,7 +1985,16 @@ test('Core facilities use lossless scoped records and explicit versioned command
     if (path.startsWith('/lookups/')) {
       const kind = path.split('/')[2];
       expect(req.headers()['accept-language']).toBe(locale);
-      return reply(facilityPage(['1', '2'].map(id => ({ ...facilityRef(id), countryId: kind === 'localities' ? '1' : null }))));
+      if (kind === 'facility-types') {
+        catalogReads++;
+        if (bad === 'category') return reply(facilityPage([classifications[0], { ...classifications[1], categoryLabel: 'Contradiction' }]));
+        if (url.searchParams.get('afterId') === '4') return reply(facilityPage([{ ...facilityRef('5'), categoryId: '13', categoryCode: 'SECOND', categoryLabel: 'Second page' }]));
+        return reply(facilityPage(classifications, '4'));
+      }
+      const country = url.searchParams.get('countryId') || '1';
+      if (kind === 'localities' && country === '2' && delayLocality) await heldLocality;
+      return reply(facilityPage(['1', '2'].map(id => ({ ...facilityRef(id, 'CAT' + id,
+        kind === 'localities' && country === '2' ? 'Stale locality ' + id : 'Facility choice ' + id), countryId: kind === 'localities' ? country : null })))).catch(() => undefined);
     }
     if (path === '') {
       if (bad === 'numeric') return reply(facilityPage([{ ...row, facilityId: 9007199254740992 }]));
@@ -1975,17 +2007,52 @@ test('Core facilities use lossless scoped records and explicit versioned command
       return reply(facilityPage([row, other]));
     }
     if (path === '/' + facilitySourceId) return reply(other);
-    if (path === '/' + facilityId) return reply(row);
+    if (path === '/' + facilityId) return reply(bad === 'location' ? { ...row, locationId: '99' } : row);
+    childReads++;
     const association = path.endsWith('/products') ? product : party;
+    if (holdChild && path.endsWith('/products') && product) await heldChild;
     return reply(facilityPage(association ? [bad === 'parent' ? { ...association, facilityId: facilitySourceId } : association] : []));
   });
   await page.goto('/management/facilities');
   await signIn(page);
   const click = (name: string) => page.getByRole('button', { name, exact: true }).click();
+  const tabs = page.getByRole('tablist', { name: 'Core facilities' });
+  const tab = (name: string) => tabs.getByRole('tab', { name, exact: true });
+  const register = page.locator('.management-master');
+  const inspector = page.locator('.management-inspector');
+  await expect(tabs.getByRole('tab')).toHaveText(['Facilities', 'Categories', 'Types']);
+  await expect(register.getByRole('button', { name: /FAC_ONE/ })).toBeVisible();
+  expect(catalogReads).toBe(0); expect(childReads).toBe(0);
+  await tab('Facilities').focus();
+  await tab('Facilities').press('ArrowRight');
+  await expect(tab('Categories')).toBeFocused();
+  await expect(tab('Facilities')).toHaveAttribute('aria-selected', 'true');
+  await tab('Categories').press('Enter');
+  const categories = page.getByRole('tabpanel', { name: 'Categories' });
+  await expect(categories.getByText('Station class · ST', { exact: true })).toHaveCount(1);
+  await expect(categories.getByText('Terminal class · TM')).toBeVisible();
+  await expect(categories.getByText('No recorded category')).toBeVisible();
+  await expect(categories.getByRole('button', { name: /create|amend|unlink/i })).toHaveCount(0);
+  await click('Next page');
+  await expect(categories.getByText('Second page · SECOND')).toBeVisible();
+  await expect(categories.getByText('Station class · ST')).toHaveCount(0);
+  await click('First page');
+  await expect(categories.getByText('Station class · ST')).toBeVisible();
+  await tab('Categories').press('End');
+  await tab('Types').press('Space');
+  const types = page.getByRole('tabpanel', { name: 'Types' });
+  await expect(types.getByText('Facility choice 1 · CAT1', { exact: true })).toBeVisible();
+  await expect(types.getByRole('button', { name: /create|amend|unlink/i })).toHaveCount(0);
+  await tab('Types').press('Home');
+  await tab('Facilities').press('Enter');
+  expect(childReads).toBe(0);
   await page.getByLabel('Search', { exact: true }).fill(' FAC_% ');
   await click('Search');
   await click('Next page');
   await expect(page.getByRole('button', { name: /FAC_SOURCE/ })).toBeVisible();
+  await click('FAC_SOURCE · Source facility');
+  await expect(inspector.getByText('Historical type · HIST')).toBeVisible();
+  await expect(inspector.getByText('Historical class · OLD')).toBeVisible();
   await click('First page');
   async function save(title: string, method: string, path: string, fields: Record<string, string>, expected: object) {
     const form = page.getByRole('form', { name: title, exact: true });
@@ -2011,12 +2078,19 @@ test('Core facilities use lossless scoped records and explicit versioned command
   locale = 'en';
   await page.locator('.language-picker select').selectOption('en');
   await click('Create');
+  await expect(inspector.getByRole('form', { name: 'Create' })).toBeVisible();
+  await click('Cancel');
+  await expect(inspector.getByRole('form')).toHaveCount(0);
+  await click('Create');
   const initialProfile = { name: 'Created facility', nominalCapacity: '123.456', installationDate: null, commissioningDate: null,
     managerOrganizationUnitId: null, supplierPartyId: '2', facilityTypeId: '1' };
   await save('Create', 'POST', '', { code: 'FAC_CREATED', name: 'Created facility', nominalCapacity: '123.456',
     ownerOrganizationUnitId: '1', assetStatusId: '1', facilityTypeId: '1', supplierPartyId: '2' },
     { ...initialProfile, code: 'FAC_CREATED', ownerOrganizationUnitId: '1', assetStatusId: '1', parentFacilityId: null });
   const base = '/' + facilityId;
+  await expect(register.getByRole('button', { name: /FAC_CREATED/ })).toHaveAttribute('aria-pressed', 'true');
+  const masterBox = await register.boundingBox(), detailBox = await inspector.boundingBox();
+  expect(masterBox && detailBox && masterBox.x + masterBox.width <= detailBox.x).toBeTruthy();
   await click('Amend');
   await save('Amend', 'PUT', base + '/profile', { name: 'Revised facility', facilityTypeId: '2' },
     { ...initialProfile, name: 'Revised facility', facilityTypeId: '2' });
@@ -2030,13 +2104,42 @@ test('Core facilities use lossless scoped records and explicit versioned command
   await save('Change location', 'PUT', base + '/location', { mode: 'ASSIGN', sourceFacilityId: facilitySourceId },
     { mode: 'ASSIGN', sourceFacilityId: facilitySourceId, locationId: '31' });
   await click('Change location');
+  const locationForm = inspector.getByRole('form', { name: 'Change location' });
+  const country = locationForm.locator('[name=countryId]');
+  const locality = locationForm.locator('[name=localityId]');
+  await expect(locality.locator('option[value="1"]')).toHaveCount(1);
+  await locality.selectOption('1');
+  delayLocality = true;
+  const localityRequest = page.waitForRequest(r => r.url().includes('/lookups/localities') && new URL(r.url()).searchParams.get('countryId') === '2');
+  await country.selectOption('2');
+  await localityRequest;
+  await expect(locality).toHaveValue('');
+  await country.selectOption('');
+  await expect(locality).toHaveValue('');
+  releaseLocality();
+  await expect(locality.locator('option[value="1"]')).toHaveCount(1);
+  await expect(locality.locator('option').filter({ hasText: 'Stale locality' })).toHaveCount(0);
+  await locality.selectOption('1');
+  await locality.selectOption('');
   await save('Change location', 'PUT', base + '/location', { latitudeDeg: '35.125', longitudeDeg: '3.125', nameEn: 'New point' },
     { mode: 'REPLACE', replacement: { nameAr: null, nameFr: null, nameEn: 'New point', latitudeDeg: 35.125, longitudeDeg: 3.125, elevationM: 125, localityId: null } });
   await click('Change location');
   await save('Change location', 'PUT', base + '/location', { mode: 'CLEAR' }, { mode: 'CLEAR' });
   await click('Products');
   await click('Link product');
-  await save('Link product', 'POST', base + '/products', { productId: '1' }, { productId: '1' });
+  holdWrite = true; holdChild = true;
+  const productWrite = page.waitForRequest(r => r.method() === 'POST' && r.url().includes(base + '/products'));
+  const childRead = page.waitForRequest(r => r.method() === 'GET' && r.url().includes(base + '/products'));
+  const savingProduct = save('Link product', 'POST', base + '/products', { productId: '1' }, { productId: '1' });
+  await productWrite;
+  await expect(tab('Categories')).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Refresh access and records' })).toBeDisabled();
+  releaseWrite(); holdWrite = false;
+  await childRead;
+  await expect(page.getByRole('form', { name: 'Link product' })).toHaveCount(0);
+  await expect(page.getByText('Server confirmed the action.')).toHaveCount(0);
+  releaseChild(); holdChild = false;
+  await savingProduct;
   await click('Unlink');
   await save('Unlink', 'POST', base + '/products/51/unlink', {}, {});
   await click('External counterparties');
@@ -2049,11 +2152,49 @@ test('Core facilities use lossless scoped records and explicit versioned command
   await save('Record lifecycle dates', 'PUT', base + '/lifecycle', { decommissioningDate: '2025-01-01', retirementDate: '2025-02-01' },
     { decommissioningDate: '2025-01-01', retirementDate: '2025-02-01' });
   await expect(page.getByRole('button', { name: /delete/i })).toHaveCount(0);
+  await click('Amend');
+  await tab('Categories').click();
+  await expect(page.getByRole('form', { name: 'Amend' })).toHaveCount(0);
+  await tab('Facilities').click();
+  await expect(inspector.getByRole('heading', { name: /Revised facility/ })).toHaveCount(0);
+  await register.getByRole('button', { name: /FAC_CREATED/ }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await click('All facilities');
+  await expect(register).toBeVisible();
+  await register.getByRole('button', { name: /FAC_CREATED/ }).click();
+  await expect(inspector).toBeFocused();
+  locale = 'fr';
+  await page.getByRole('combobox', { name: 'Language', exact: true }).selectOption('fr');
+  await expect(page.locator('.facility-tabs').getByRole('tab')).toHaveText(['Installations','Catégories','Types']);
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  locale = 'ar';
+  await page.getByRole('combobox', { name: 'Langue', exact: true }).selectOption('ar');
+  const arabic = page.locator('.facility-tabs').getByRole('tab');
+  await expect(arabic).toHaveText(['المنشآت','الفئات','الأنواع']);
+  await arabic.nth(0).focus();
+  await arabic.nth(0).press('ArrowLeft');
+  await expect(arabic.nth(1)).toBeFocused();
+  await expect.poll(() => page.evaluate(() => document.dir === 'rtl' && document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  locale = 'en';
+  await page.locator('.language-picker select').selectOption('en');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await register.getByRole('button', { name: /FAC_CREATED/ }).click();
   product = { associationId: '51', facilityId, product: facilityRef('1') };
   bad = 'parent';
   await click('Products');
   await expect(page.getByRole('alert')).toBeVisible();
   await expect(page.getByRole('heading', { name: /Revised facility/ })).toHaveCount(0);
+  bad = 'location';
+  await click('Refresh access and records');
+  await register.getByRole('button', { name: /FAC_CREATED/ }).click();
+  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(inspector.getByRole('heading', { name: /Revised facility/ })).toHaveCount(0);
+  bad = 'category';
+  await click('Refresh access and records');
+  await tab('Categories').click();
+  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(page.getByText('Contradiction')).toHaveCount(0);
   for (const variant of ['numeric', 'cursor']) {
     bad = variant;
     await click('Refresh access and records');
@@ -2071,6 +2212,9 @@ test('Facility appointment and independent permissions fail closed without repla
   let fail = 409;
   let revoked = false;
   let delayProduct = false;
+  let delayCatalog = false;
+  let releaseCatalog!: () => void;
+  const lateCatalog = new Promise<void>(resolve => { releaseCatalog = resolve; });
   let releaseProduct!: () => void;
   const late = new Promise<void>(resolve => { releaseProduct = resolve; });
   const grant = (id: number, roleId: number, roleCode: string) => ({
@@ -2108,6 +2252,10 @@ test('Facility appointment and independent permissions fail closed without repla
       }
       facilityReads++;
       if (revoked) return route.fulfill({ status: 403, json: { private: 'Protected response' } });
+      if (path.endsWith('/lookups/facility-types') && delayCatalog) {
+        await lateCatalog;
+        return route.fulfill({ status: 403 }).catch(() => undefined);
+      }
       if (path.includes('/lookups/')) return route.fulfill({ json: facilityPage([facilityRef('1'), facilityRef('2')]) });
       if (path.endsWith('/products') && delayProduct) {
         await late;
@@ -2141,6 +2289,19 @@ test('Facility appointment and independent permissions fail closed without repla
   await click('Refresh access and records');
   await click('FAC_ONE · Synthetic facility');
   await expect(page.getByRole('button', { name: 'Amend', exact: true })).toHaveCount(0);
+  const tabs = page.getByRole('tablist', { name: 'Core facilities' });
+  await tabs.getByRole('tab', { name: 'Types', exact: true }).click();
+  await expect(page.getByRole('tabpanel', { name: 'Types' }).getByText('Facility choice 1 · CAT1')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Create', exact: true })).toHaveCount(0);
+  await tabs.getByRole('tab', { name: 'Facilities', exact: true }).click();
+  delayCatalog = true;
+  const catalogPending = page.waitForRequest(request => request.url().includes('/lookups/facility-types'));
+  await tabs.getByRole('tab', { name: 'Categories', exact: true }).click();
+  await catalogPending;
+  await tabs.getByRole('tab', { name: 'Facilities', exact: true }).click();
+  releaseCatalog(); delayCatalog = false;
+  await click('FAC_ONE · Synthetic facility');
+  await expect(page.getByRole('heading', { name: /Synthetic facility/ })).toBeVisible();
   permissions.push('facility.manage');
   for (const [index, status] of [409, 503, 200, 403].entries()) {
     fail = status;
