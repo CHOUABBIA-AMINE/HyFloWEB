@@ -11,11 +11,11 @@ function smokePassword(): string {
   return value;
 }
 
-function responseFor(page: Page, path: string, method = 'POST') {
+function responseFor(page: Page, path: string, method = 'POST', timeout = 20_000) {
   return page.waitForResponse(
     response => decodeURIComponent(new URL(response.url()).pathname) === decodeURIComponent(identityPath + path)
       && response.request().method() === method,
-    { timeout: 20_000 },
+    { timeout },
   );
 }
 
@@ -121,15 +121,19 @@ test('loads the live profile, rotates tokens, and revokes the session at logout'
 test('returns the browser to sign-in when the live session expires', async ({ page }) => {
   await page.goto('/overview');
   const login = responseFor(page, '/auth/login');
-  const refresh = responseFor(page, '/auth/refresh');
+  // The listener starts before sign-in. Its observation budget covers the
+  // 30-second fixture session, but cannot authorize a refresh past that deadline.
+  const refresh = responseFor(page, '/auth/refresh', 'POST', 35_000);
   await signIn(page, smokePassword());
   const issued = await issuedTokens(await login);
-  await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible();
-  const rotated = await issuedTokens(await refresh);
-  expect(rotated.sessionExpiresAt).toBe(issued.sessionExpiresAt);
-
   const deadline = Date.parse(issued.sessionExpiresAt);
   expect(Number.isFinite(deadline)).toBe(true);
+  await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible();
+  const refreshed = await refresh;
+  const rotated = await issuedTokens(refreshed);
+  expect(refreshed.request().timing().startTime).toBeLessThan(deadline);
+  expect(rotated.sessionExpiresAt).toBe(issued.sessionExpiresAt);
+  expect(Boolean(rotated.refreshToken && rotated.refreshToken !== issued.refreshToken)).toBe(true);
   await expect(page.getByRole('status')).toHaveText('Your session ended. Sign in again.', { timeout: 35_000 });
   await expect(page).toHaveURL(/\/login$/);
   // The client can end within one second of the absolute expiry instead of refreshing again.
@@ -1338,18 +1342,38 @@ test('@p105 reads exact asset pages and clears recorded alarms after server revo
     await expect(reader.getByRole('region', { name: 'Longitudinal elevation profile' })).toContainText('R07 west segment');
     await expect(reader.locator('.profile-details')).toHaveCount(0);
     await expect(reader.locator('.elevation-y-label')).toBeVisible();
-    const graphResponse = responseFor(reader, '/workspace' + pipeline + '/schematic', 'GET');
-    await tabs.getByRole('link', { name: '1D schematic' }).click();
+    const visitPaths = [identityPath + '/workspace' + pipeline + '/geometry',
+      identityPath + '/workspace' + pipeline + '/schematic'];
+    // Await the actual HTTP reads and the destination view before taking any
+    // request-count snapshot. The physical and evidence views share the inspector.
+    const visitSchematic = async (link: Locator, evidence: boolean) => {
+      const before = selectedReads.length;
+      const geometryRead = responseFor(reader, '/workspace' + pipeline + '/geometry', 'GET');
+      const graphRead = responseFor(reader, '/workspace' + pipeline + '/schematic', 'GET');
+      await link.click();
+      const [geometryReply, graphReply] = await Promise.all([geometryRead, graphRead]);
+      expect(geometryReply.status()).toBe(200);
+      expect(graphReply.status()).toBe(200);
+      await expect(reader).toHaveURL(url => url.pathname === pipeline + '/schematic' + (evidence ? '/evidence' : ''));
+      if (evidence) {
+        await expect(reader.getByRole('region', { name: 'Network schematic' })).toBeVisible();
+        await expect(reader.locator('.physical')).toHaveCount(0);
+      } else {
+        await expect(reader.locator('.physical-span')).toHaveCount(3);
+        await expect(reader.locator('.network-connections')).toHaveCount(0);
+      }
+      expect(selectedReads.slice(before)).toEqual(visitPaths);
+      return graphReply;
+    };
+    await visitSchematic(tabs.getByRole('link', { name: '1D schematic' }), false);
     await expect(reader.locator('.physical-span')).toHaveCount(3);
     await expect(reader.locator('.physical-pin').first()).toBeVisible();
     await expect(reader.locator('.network-connections')).toHaveCount(0);
     await expect(reader.getByRole('button',{name:'Pipeline diagram',exact:true})).toHaveCount(0);
     await expect(reader.getByRole('button',{name:'Recorded graph',exact:true})).toHaveCount(0);
-    await reader.getByRole('link', { name: 'Inspect recorded topology',exact:true }).click();
-    await expect(reader.getByRole('region', { name: 'Network schematic' })).toBeVisible();
-    await expect(reader.locator('.physical')).toHaveCount(0);
+    const graphResponse = await visitSchematic(reader.getByRole('link', { name: 'Inspect recorded topology', exact: true }), true);
     await expect(reader.getByText('R07 unlocated node', { exact: true })).toHaveCount(0);
-    const graph = await (await graphResponse).json();
+    const graph = await graphResponse.json();
     expect(graph.asOfDate).toBe(geometry.asOfDate);
     // The company-map fixture adds a second edge to the same west segment before @p105 runs.
     const westEdges = ['P104D_PROD_EDGE', 'R07_MAIN_EDGE'];
@@ -1359,11 +1383,12 @@ test('@p105 reads exact asset pages and clears recorded alarms after server revo
     const readsBeforeSelection = [...selectedReads];
     const connections = reader.getByRole('list', { name: 'Network connections' });
     for (const code of westEdges) {
-      const before = [...selectedReads];
-      await reader.getByRole('link', { name: 'Return to physical schematic', exact: true }).click();
+      await visitSchematic(reader.getByRole('link', { name: 'Return to physical schematic', exact: true }), false);
+      const physicalReads = [...selectedReads];
       await reader.locator('.physical-span').nth(1).click();
-      expect(selectedReads.slice(before.length)).toEqual([identityPath+'/workspace'+pipeline+'/geometry',identityPath+'/workspace'+pipeline+'/schematic']);
-      await reader.getByRole('link', { name: 'Inspect recorded topology', exact: true }).click();
+      await expect(selected).toHaveAttribute('data-segment-id', geometry.segmentDetails[1].segmentId);
+      expect(selectedReads).toEqual(physicalReads);
+      await visitSchematic(reader.getByRole('link', { name: 'Inspect recorded topology', exact: true }), true);
       await expect(selected).toHaveAttribute('data-segment-id', geometry.segmentDetails[1].segmentId);
       const edge = connections.getByRole('button', { name: code, exact: true });
       const localReads=[...selectedReads];
@@ -1378,8 +1403,7 @@ test('@p105 reads exact asset pages and clears recorded alarms after server revo
     await expect(selected.getByRole('link', { name: west.departureFacility.label, exact: true })).toHaveAttribute('href', facility);
     await expect(reader.locator('.schematic-evidence').getByRole('link')).toHaveCount(2);
     await expect(reader.locator('.schematic-evidence')).toContainText('Arrival');
-    expect(selectedReads).toEqual([...readsBeforeSelection,...Array.from({length:westEdges.length*2},()=>[
-      identityPath+'/workspace'+pipeline+'/geometry',identityPath+'/workspace'+pipeline+'/schematic']).flat()]);
+    expect(selectedReads).toEqual([...readsBeforeSelection, ...Array.from({ length: westEdges.length * 2 }, () => visitPaths).flat()]);
     await openPath(reader, facility);
     for (const name of ['Summary', 'Products and capacity', 'Lifecycle and location', 'Systems and revisions']) {
       await expect(reader.getByRole('heading', { name, exact: true })).toBeVisible();
