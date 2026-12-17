@@ -583,6 +583,11 @@ function assetDates(row: RecordValue) {
 
 function pipelineInformation(value: unknown) {
   const row = object(value);
+  const dates = assetDates(row);
+  const decommissioningDate = nullable(row.decommissioningDate, workspaceDate);
+  const retirementDate = nullable(row.retirementDate, workspaceDate);
+  const ordered = [dates.installationDate, dates.commissioningDate, decommissioningDate, retirementDate].filter((date): date is string => date !== null);
+  if (ordered.some((date, index) => index > 0 && ordered[index - 1] > date)) invalid();
   return {
     pipelineType: catalog(row.pipelineType), operationalStatus: catalog(row.operationalStatus),
     productCode: nullable(row.productCode, text), lengthKm: nullable(row.lengthKm, finite),
@@ -593,7 +598,7 @@ function pipelineInformation(value: unknown) {
     operatingMaxPressureBarAbsolute: nullable(row.operatingMaxPressureBarAbsolute, finite),
     operatingMinPressureBarAbsolute: nullable(row.operatingMinPressureBarAbsolute, finite),
     designCapacity: nullable(row.designCapacity, finite), operatingCapacity: nullable(row.operatingCapacity, finite),
-    capacityUnitCode: capacityUnit(row.capacityUnitCode), ...assetDates(row),
+    capacityUnitCode: capacityUnit(row.capacityUnitCode), ...dates, decommissioningDate, retirementDate,
   };
 }
 
@@ -630,7 +635,8 @@ export function scaledChainage(value: string) {
 
 function segmentFacility(value: unknown) {
   const row = object(value);
-  return { assetId: longId(row.assetId, 'facility:'), ...catalog(row), graphicalSymbolRef: visualReference(row.graphicalSymbolRef) };
+  return { assetId: longId(row.assetId, 'facility:'), ...catalog(row), graphicalSymbolRef: visualReference(row.graphicalSymbolRef),
+    localityLabel: nullable(row.localityLabel, text) };
 }
 
 function segmentDetail(value: unknown, segment: ReturnType<typeof routeSegments>[number]) {

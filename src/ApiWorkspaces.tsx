@@ -539,25 +539,42 @@ function AssetCompositionTab({ id, onDenied }: { id: string; onDenied: () => voi
   </section>;
 }
 
-function SelectedSchematic({ id, system, route, onDenied }: {
+function SelectedSchematic({ id, system, route, onDenied, evidence, returnContext }: {
   id: string; system: string; route: WorkspaceRouteGeometry; onDenied: () => void;
+  evidence: boolean; returnContext: ReturnType<typeof pipelineHistory>;
 }) {
   const { readWorkspace, t, language } = useWorkspace();
   const decode = useCallback((value: unknown) => decodeSchematic(value, system, id), [id, system, language]);
   const result = useScopedRead(readWorkspace, id, workspaceSchematicPath(id), decode);
   const graph = result.value;
-  const [segment, setSegment] = useState<string>();
-  const [recorded, setRecorded] = useState(false);
+  const location = useLocation();
   const admitted = useMemo(() => new Set(route.segmentDetails.map(row => row.segmentId)), [route]);
+  const [segment, setSegment] = useState<string | undefined>(() => {
+    const state: unknown = location.state;
+    if (!state || typeof state !== 'object' || !('schematicSelection' in state)) return undefined;
+    const selection = state.schematicSelection;
+    if (!selection || typeof selection !== 'object') return undefined;
+    if (!('pipelineId' in selection) || selection.pipelineId !== id ||
+        !('system' in selection) || selection.system !== system ||
+        !('asOfDate' in selection) || selection.asOfDate !== route.asOfDate ||
+        !('language' in selection) || selection.language !== language ||
+        !('segmentId' in selection) || typeof selection.segmentId !== 'string' ||
+        !admitted.has(selection.segmentId)) return undefined;
+    return selection.segmentId;
+  });
+  const state = { ...returnContext, schematicSelection: segment === undefined ? undefined : {
+    pipelineId: id, system, asOfDate: route.asOfDate, language, segmentId: segment,
+  } };
+  const schematicPath = pipelineLink(id) + '/schematic';
   return <>
     <AssetTabStatus result={result} onDenied={onDenied} />
     {graph && <>
-      <div className="physical-views">
-        <button aria-pressed={!recorded} onClick={() => setRecorded(false)}>{t('physicalView')}</button>
-        <button aria-pressed={recorded} onClick={() => setRecorded(true)}>{t('recordedView')}</button>
-      </div>
-      {!recorded ? <PipelinePhysicalDiagram route={route} graph={graph} t={t} language={language}
-        selectedSegmentId={segment} onSelect={setSegment} assetLink={assetLink} /> : <>
+      {!evidence ? <>
+        <PipelinePhysicalDiagram route={route} graph={graph} t={t} language={language}
+          selectedSegmentId={segment} onSelect={setSegment} assetLink={assetLink} />
+        <Link className="pipeline-evidence-link" to={schematicPath + '/evidence'} state={state}>{t('inspectRecordedTopology')}</Link>
+      </> : <>
+      <Link className="pipeline-evidence-link" to={schematicPath} state={state}>{t('returnPhysicalSchematic')}</Link>
       <p className="network-reference">{t('currentTopology')} · {t('graphDate')} <bdi>{graph.asOfDate}</bdi></p>
       <RevisionReference revision={graph.latestPublishedRevision} />
       {graph.nodes.length > 0 && <NetworkSchematic graph={graph}
@@ -580,7 +597,7 @@ function SelectedSchematic({ id, system, route, onDenied }: {
   </>;
 }
 
-export function ApiPipelineInformation({ tab = 'information' }: { tab?: typeof pipelineTabs[number] }) {
+export function ApiPipelineInformation({ tab = 'information', evidence = false }: { tab?: typeof pipelineTabs[number]; evidence?: boolean }) {
   const { readWorkspace, language, t } = useWorkspace();
   const { pipelineId } = useParams();
   const location = useLocation();
@@ -605,47 +622,48 @@ export function ApiPipelineInformation({ tab = 'information' }: { tab?: typeof p
     {info && pipelineId && <>
       <AssetTabs base={pipelineLink(pipelineId)} tab={tab} tabs={pipelineTabs} state={returnContext} t={t} />
       {tab === 'information' && recorded && <>
-        <div className="asset-groups">
+        <div className="asset-groups pipeline-information">
           <FactGroup title="factSummary" fields={[
             ['kind', recorded.pipelineType.label],
             ['assetStatus', recorded.operationalStatus.label], ['product', recorded.productCode && productName(recorded.productCode, t)],
+            ['assetInstalled', recorded.installationDate], ['assetCommissioned', recorded.commissioningDate],
+            ['netDecommissioningDate', recorded.decommissioningDate], ['netRetirementDate', recorded.retirementDate],
           ]}>
             <h3><bdi>{info.pipeline.label}</bdi></h3>
-            <p>{t('currentTopology')}</p>
-            <ContextReferences contexts={info.systemContexts} />
           </FactGroup>
           <FactGroup title="factPhysical" fields={[
             ['assetLength', recorded.lengthKm, 'km'], ['assetDiameter', recorded.nominalDiameter],
             ['assetThickness', recorded.nominalThickness], ['assetRoughness', recorded.nominalRoughness],
             ['assetMaterial', recorded.nominalConstructionMaterial],
           ]} />
-          <FactGroup title="factDesign" fields={[
-            ['assetDesignMaxPressure', recorded.designMaxPressureBarAbsolute, t('assetBarAbsolute')],
-            ['assetDesignMinPressure', recorded.designMinPressureBarAbsolute, t('assetBarAbsolute')],
-            ['assetDesignCapacity', recorded.designCapacity, 'm³/h'],
-          ]} />
-          <FactGroup title="factOperating" fields={[
-            ['assetOperatingMaxPressure', recorded.operatingMaxPressureBarAbsolute, t('assetBarAbsolute')],
-            ['assetOperatingMinPressure', recorded.operatingMinPressureBarAbsolute, t('assetBarAbsolute')],
-            ['assetOperatingCapacity', recorded.operatingCapacity, 'm³/h'],
-          ]} />
-          <FactGroup title="factLifecycle" fields={[
-            ['assetInstalled', recorded.installationDate], ['assetCommissioned', recorded.commissioningDate],
-            ['factDate', info.asOfDate], ['elevationReference', info.elevationReference ?? t('elevationUnknownReference')],
-          ]} />
-          <GeographicRouteDetails route={info} language={language} t={t} compact />
+          <section className="panel asset-detail pipeline-limits" aria-label={t('pipelineLimits')}>
+            <h2>{t('pipelineLimits')}</h2>
+            <table aria-label={t('pipelineLimits')}>
+              <thead><tr><th scope="col">{t('limitItem')}</th><th scope="col">{t('factDesign')}</th><th scope="col">{t('limitOperating')}</th></tr></thead>
+              <tbody>{([
+                ['limitMaxPressure', recorded.designMaxPressureBarAbsolute, recorded.operatingMaxPressureBarAbsolute, t('assetBarAbsolute')],
+                ['limitMinPressure', recorded.designMinPressureBarAbsolute, recorded.operatingMinPressureBarAbsolute, t('assetBarAbsolute')],
+                ['limitCapacity', recorded.designCapacity, recorded.operatingCapacity, 'm³/h'],
+              ] satisfies [Message, number | null, number | null, string][]).map(([label, design, operating, unit]) =>
+                <tr key={label}><th scope="row">{t(label)}</th>
+                  <td><bdi>{assetValue(design, language, t, unit)}</bdi></td>
+                  <td><bdi>{assetValue(operating, language, t, unit)}</bdi></td>
+                </tr>)}</tbody>
+            </table>
+          </section>
+          <GeographicRouteDetails route={info} language={language} t={t} compact pipelineProvenance />
         </div>
         <PipelineSegmentInspector key={location.key + language + pipelineId} route={info} language={language} t={t} assetLink={assetLink} />
       </>}
-      {tab === 'elevation' && <NetworkElevationProfile route={info} language={language} t={t} />}
-      {tab === 'schematic' && system && <SelectedSchematic key={location.key + language + pipelineId} route={info} id={pipelineId} system={system} onDenied={onDenied} />}
+      {tab === 'elevation' && <NetworkElevationProfile route={info} language={language} t={t} pipelineDetail />}
+      {tab === 'schematic' && system && <SelectedSchematic key={location.key + language + pipelineId} route={info} id={pipelineId} system={system} onDenied={onDenied} evidence={evidence} returnContext={returnContext} />}
       {tab === 'alarms' && <AssetAlarmTab key={pipelineId + language} id={pipelineId} facility={false} onDenied={onDenied} />}
     </>}
   </WorkspacePage>;
 }
 
-function GeographicRouteDetails({ route, language, t, compact }: {
-  compact?: boolean;
+function GeographicRouteDetails({ route, language, t, compact, pipelineProvenance = false }: {
+  compact?: boolean; pipelineProvenance?: boolean;
   route: RouteGeometry; language: string; t: Translate;
 }) {
   const reference = routeReference(route);
@@ -656,6 +674,10 @@ function GeographicRouteDetails({ route, language, t, compact }: {
       <h2>{compact ? t('mapRoute') : <bdi>{route.pipeline.label}</bdi>}</h2>
       {route.asOfDate && route.pipeline.systemScopeId && <p className="network-reference">{t('currentTopology')} · <time dateTime={route.asOfDate}>{route.asOfDate}</time></p>}
       <p className="network-reference">{t('mapDatum')} <bdi>{route.horizontalReference ?? t('mapUnknownDatum')}</bdi></p>
+      {pipelineProvenance && <>
+        <p className="network-reference">{t('elevationReference')} · <bdi>{route.elevationReference ?? t('elevationUnknownReference')}</bdi></p>
+        <ContextReferences contexts={route.systemContexts ?? []} />
+      </>}
       {reference === 'unsupported' || (!lines && route.segments.some(segment => segment.points.length > 1))
         ? <p role="status">{t('gisUnsupported')}</p>
         : !lines && <p role="status">{t('mapNoRoute')}</p>}

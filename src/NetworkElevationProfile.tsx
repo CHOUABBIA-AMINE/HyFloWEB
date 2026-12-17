@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 
 import type { Language, Translate } from './i18n';
 import type { useScopedSystemGeometry } from './useScopedSystemGeometry';
@@ -139,7 +139,7 @@ function profileAnnotations(route:RouteGeometry & {segmentDetails?:WorkspaceSegm
   return [...result.values()].filter(item=>!ambiguous.has(item.key));
 }
 
-function ProfileChart({ plot, language, t, annotations }: { plot: Plot; language: Language; t: Translate; annotations:Annotation[] }) {
+function ProfileChart({ plot, language, t, annotations, description }: { plot: Plot; language: Language; t: Translate; annotations:Annotation[]; description?: string }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [hover, setHover] = useState<{ km: number; m: number; recorded: boolean }>();
   const index = useRef(0);
@@ -160,7 +160,7 @@ function ProfileChart({ plot, language, t, annotations }: { plot: Plot; language
     </div>
     <div className="profile-plot">
       {vertical.ticks.map(n => <i key={n} style={{ bottom: fraction(n, vertical) * 100 + '%' }} />)}
-      <canvas ref={canvas} role="img" tabIndex={0} aria-label={t('elevationAxis') + ' · ' + t('chainageAxis')}
+      <canvas ref={canvas} role="img" tabIndex={0} aria-label={t('elevationAxis') + ' · ' + t('chainageAxis')} aria-describedby={description}
         onPointerLeave={() => setHover(undefined)} onBlur={() => setHover(undefined)}
         onKeyDown={event => {
           if (event.key === 'Escape') return setHover(undefined);
@@ -207,14 +207,18 @@ function ProfileChart({ plot, language, t, annotations }: { plot: Plot; language
   </div>;
 }
 
-export function NetworkElevationProfile({ route, language, t, system = false }: {
-  route: RouteGeometry & {segmentDetails?:WorkspaceSegmentDetail[]}; language: Language; t: Translate; system?: boolean;
+export function NetworkElevationProfile({ route, language, t, system = false, pipelineDetail = false }: {
+  route: RouteGeometry & {segmentDetails?:WorkspaceSegmentDetail[]}; language: Language; t: Translate; system?: boolean; pipelineDetail?: boolean;
 }) {
   const segments = useMemo(() => route.segments.map(profileSegment), [route.segments]);
   const plot = useMemo(() => prepare(segments, route.elevationReference), [segments, route.elevationReference]);
   const annotations = useMemo(()=>profileAnnotations(route),[route]);
   const partial = segments.some(({ segment, count }) => count === 0 || count < segment.points.length);
   const number = new Intl.NumberFormat(language, { maximumFractionDigits: 6 });
+  const coverageId = useId();
+  const coverageText = ({segment, count, connected}: ReturnType<typeof profileSegment>) =>
+    number.format(count) + '/' + number.format(segment.points.length) + ' ' + t('elevationSamples')
+    + (count === 0 ? ' · ' + t('elevationGap') : !connected ? ' · ' + t('elevationIsolated') : '');
 
   return (
     <section className="panel elevation-profile" aria-label={t('elevationProfile')}>
@@ -231,25 +235,31 @@ export function NetworkElevationProfile({ route, language, t, system = false }: 
           : t('noSystemPublication')}
       </p>}
       {route.elevationReference && <p className="network-reference"><bdi>{route.elevationReference}</bdi></p>}
-      <details className="profile-details">
+      {pipelineDetail ? <>
+        <p className="network-reference">{t('currentTopology')}{route.asOfDate && <> · {t('profileReadDate')} <time dateTime={route.asOfDate}>{route.asOfDate}</time></>}{!route.elevationReference && <> · {t('elevationUnknownReference')}</>}</p>
+        {partial && plot && <p role="status">{t('elevationPartial')}</p>}
+        <div className="sr-only" id={coverageId}>
+          {t('elevationCoverage')} · {route.elevationReference ?? t('elevationUnknownReference')}
+          {route.asOfDate && <> · {t('profileReadDate')} {route.asOfDate}</>}
+          {partial && <> · {t('elevationPartial')}</>}
+          {segments.map(row => <span key={row.segment.segmentId}> · <bdi>{row.segment.label}</bdi> {coverageText(row)}</span>)}
+        </div>
+      </> : <details className="profile-details">
         <summary>{t('profileDetails')}</summary>
         {!route.elevationReference && <p>{t('elevationUnknownReference')}</p>}
         {partial && plot && <p role="status">{t('elevationPartial')}</p>}
       {segments.length > 0 && (
         <ul className="map-segments" aria-label={t('elevationCoverage')}>
-          {segments.map(({ segment, count, connected }) => (
-            <li key={segment.segmentId}>
-              <bdi>{segment.label}</bdi>
-              <span>{number.format(count)}/{number.format(segment.points.length)} {t('elevationSamples')}
-                {count === 0 && <> · {t('elevationGap')}</>}
-                {count > 0 && !connected && <> · {t('elevationIsolated')}</>}
-              </span>
+          {segments.map(row => (
+            <li key={row.segment.segmentId}>
+              <bdi>{row.segment.label}</bdi>
+              <span>{coverageText(row)}</span>
             </li>
           ))}
         </ul>
       )}
-      </details>
-      {plot ? <ProfileChart plot={plot} language={language} t={t} annotations={annotations} />
+      </details>}
+      {plot ? <ProfileChart plot={plot} language={language} t={t} annotations={annotations} description={pipelineDetail ? coverageId : undefined} />
         : <p role="status">{t(segments.some(row => row.count) ? 'profileInsufficient' : 'elevationEmpty')}</p>}
     </section>
   );

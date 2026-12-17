@@ -1077,3 +1077,23 @@ tbody th { font-weight: 600; }
 .facility-symbol-fallback[data-fallback="pump"]::before { content: 'P'; }
 .facility-symbol-fallback[data-fallback="station"]::before { content: 'S'; }
 .facility-symbol-fallback[data-fallback="terminal"]::before { content: 'T'; }
+
+/* W4B: pipeline information only; shared facility/system layouts are unchanged. */
+.pipeline-information { grid-template-columns: minmax(0, 1fr); }
+.pipeline-information > .panel { min-width: 0; }
+.pipeline-information .record-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: .65rem 1.5rem; }
+.pipeline-information .record-fields > div { display: flex; flex-direction: column; align-items: start; gap: .2rem; min-width: 0; }
+.pipeline-information .record-fields dd { text-align: start; margin-inline: 0; }
+.pipeline-limits table { width: 100%; table-layout: fixed; border-collapse: collapse; margin-block-start: .75rem; }
+.pipeline-limits th, .pipeline-limits td { padding: .65rem .5rem; border-block-end: 1px solid var(--border); text-align: start; overflow-wrap: anywhere; }
+.pipeline-limits thead th { background: #e3f2ee; color: var(--accent-dark); }
+.pipeline-limits tbody th { font-weight: 600; }
+.segment-inspector .segment-body ul { max-height: none; overflow: visible; }
+.segment-inspector .segment-body { align-items: start; }
+.segment-inspector .segment-pk, .segment-inspector .segment-localities { font-size: .92rem; overflow-wrap: anywhere; }
+.segment-inspector .segment-pk > span, .segment-inspector .segment-localities > span { display: block; font-weight: 600; }
+.pipeline-evidence-link { display: inline-block; margin-block: .65rem; text-decoration: underline; }
+@media (max-width: 600px) {
+  .pipeline-information .record-fields { grid-template-columns: minmax(0, 1fr); }
+  .pipeline-limits th, .pipeline-limits td { padding: .45rem .25rem; font-size: .85rem; }
+}

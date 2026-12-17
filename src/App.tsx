@@ -137,6 +137,7 @@ export function App() {
             <Route path="network/pipelines/:pipelineId/alarms" element={<ApiPipelineInformation tab="alarms" />} />
             <Route path="network/pipelines/:pipelineId/elevation" element={<ApiPipelineInformation tab="elevation" />} />
             <Route path="network/pipelines/:pipelineId/schematic" element={<ApiPipelineInformation tab="schematic" />} />
+            <Route path="network/pipelines/:pipelineId/schematic/evidence" element={<ApiPipelineInformation tab="schematic" evidence />} />
             <Route path="network/assets/:id/alarms" element={<ApiAssetDetail tab="alarms" />} />
             <Route path="network/assets/:id/composition" element={<ApiAssetDetail tab="composition" />} />
           </>}

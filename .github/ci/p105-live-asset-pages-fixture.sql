@@ -8,6 +8,13 @@ SET @pipeline = (SELECT F_00 FROM T_30_01_07 WHERE F_01='R07_PIPE');
 SET @branch = (SELECT F_00 FROM T_30_01_07 WHERE F_01='R07_BRANCH');
 SET @station = (SELECT F_00 FROM T_30_02_04 WHERE F_01='R07_STATION');
 UPDATE T_30_01_08 SET F_18=@station, F_06=0 WHERE F_20=@pipeline AND F_01='R07_ROUTE_WEST';
+-- W4B: reuse the recorded, active synthetic P104D locality; never infer it from a point name.
+UPDATE T_10_03_07 SET F_07=(SELECT F_00 FROM T_10_03_06 WHERE F_01='P104D_CITY')
+    WHERE F_00=(SELECT F_08 FROM T_30_02_04 WHERE F_00=@station);
+-- Future lifecycle dates keep this synthetic pipeline current; zero is a recorded limit.
+UPDATE T_30_01_07 SET F_07=70,F_08=0,F_09=60,F_10=NULL,F_11=65,F_12=45,
+    F_13='2000-01-01',F_14='2000-02-01',F_15='2099-01-01',F_16='2099-12-31'
+    WHERE F_00=@pipeline;
 SET @asset_status = (SELECT F_13 FROM T_30_02_04 WHERE F_00=@station);
 SET @facility_type = (SELECT F_12 FROM T_30_02_04 WHERE F_00=@station);
 SET @revision = (SELECT F_00 FROM T_30_01_14 WHERE F_07=@system AND F_01=2 AND F_03 IS NOT NULL);

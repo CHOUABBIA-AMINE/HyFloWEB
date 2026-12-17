@@ -506,6 +506,40 @@ for (const [schema, fields] of [
 ]) {
   if (!fields.every(key => docs.components.schemas[schema]?.required?.includes(key))) throw new Error('Missing required fields in ' + schema);
 }
+// W4B: follow the running API's actual response schema, including nullable wrappers.
+const w4bSchemas = docs.components.schemas;
+const w4bAlternatives = schema => schema ? [schema, ...['oneOf','anyOf','allOf'].flatMap(key =>
+  (schema[key] ?? []).flatMap(w4bAlternatives))] : [];
+const w4bRefs = schema => [...new Set(w4bAlternatives(schema).flatMap(part => part.$ref ? [part.$ref] : []))];
+const w4bType = (schema,type) => w4bAlternatives(schema).some(part => part.type===type ||
+  (Array.isArray(part.type) && part.type.includes(type)));
+const w4bNullable = schema => w4bType(schema,'null') || w4bAlternatives(schema).some(part => part.nullable===true);
+const w4bResolve = (schema,name) => {
+  const refs=w4bRefs(schema);
+  if(refs.length!==1 || refs[0]!=='#/components/schemas/'+name || !w4bSchemas[name])
+    throw Error('Invalid W4B schema reference '+name);
+  return w4bSchemas[name];
+};
+const w4bGeometryOperation = docs.paths[workspace+'/pipelines/{pipelineId}/geometry'].get;
+const w4bGeometry = w4bResolve(Object.values(w4bGeometryOperation.responses['200'].content)
+  .find(value=>w4bRefs(value.schema).includes('#/components/schemas/WorkspaceRouteGeometry'))?.schema,'WorkspaceRouteGeometry');
+if(!w4bGeometry.required?.includes('segmentDetails') || !w4bType(w4bGeometry.properties.segmentDetails,'array'))
+  throw Error('Missing W4B composition contract');
+const w4bInfo = w4bResolve(w4bGeometry.properties.information,'PipelineInformation');
+const w4bSegment = w4bResolve(w4bGeometry.properties.segmentDetails.items,'WorkspaceSegmentDetail');
+const w4bRequiredNullableString = (schema,field,format) => {
+  const property=schema.properties?.[field];
+  if(!schema.required?.includes(field) || !w4bNullable(property) || !w4bType(property,'string') ||
+      (format && !w4bAlternatives(property).some(part=>part.format===format))) throw Error('Invalid W4B field '+field);
+};
+for(const field of ['decommissioningDate','retirementDate'])w4bRequiredNullableString(w4bInfo,field,'date');
+for(const field of ['departureFacility','arrivalFacility']){
+  if(!w4bSegment.required?.includes(field) || !w4bNullable(w4bSegment.properties[field]))throw Error('Invalid W4B endpoint '+field);
+  const endpoint=w4bResolve(w4bSegment.properties[field],'SegmentFacilityReference');
+  w4bRequiredNullableString(endpoint,'localityLabel');
+}
+const w4bManagement=w4bResolve(w4bSchemas.SegmentPage?.properties?.items?.items,'SegmentDetail');
+if(!w4bManagement.properties?.startPointKm || w4bManagement.properties.startChainageKm)throw Error('Workspace/management schema collision');
 const appointment = docs.paths['/v1/identity/users/{userId}/role-grants/alarm-reader-initialize']?.post;
 if (!appointment?.responses?.['201'] || Object.keys(docs.paths).some(path => path.startsWith(workspace) && path.includes('/telemetry'))) {
   throw new Error('Unexpected workspace appointment or telemetry OpenAPI');

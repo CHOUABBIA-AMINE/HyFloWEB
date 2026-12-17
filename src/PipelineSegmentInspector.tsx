@@ -108,7 +108,8 @@ export function PipelineSegmentInspector({ route, language, t, assetLink, select
             {gaps.has(detail.segmentId) && <p>{t('segmentGap')} · <bdi dir="ltr">{gaps.get(detail.segmentId)}</bdi></p>}
             <button type="button" {...select(detail.segmentId)}>
               <strong>{index + 1} · <bdi>{segment.label}</bdi></strong>
-              <bdi dir="ltr">{detail.startChainageKm} – {detail.endChainageKm} km</bdi>
+              <span className="segment-pk"><span>{t('segmentPkPair')}</span> <bdi dir="ltr">{detail.startChainageKm} – {detail.endChainageKm} km</bdi></span>
+              <span className="segment-localities"><span>{t('segmentLocalityPair')}</span> <bdi>{detail.departureFacility?.localityLabel ?? t('assetNotRecorded')}</bdi> – <bdi>{detail.arrivalFacility?.localityLabel ?? t('assetNotRecorded')}</bdi></span>
               <span>{segment.points.some(point => point.latitudeDeg !== segment.points[0].latitudeDeg ||
                 (point.longitudeDeg - segment.points[0].longitudeDeg) % 360 !== 0) ? t('mapDrawn') : t('mapGap')}
                 {' · '}{count.format(segment.points.length)} {t('mapPoints')}</span>

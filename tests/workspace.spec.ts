@@ -105,7 +105,7 @@ const pipelineInfo = {
   nominalConstructionMaterial: null, designMaxPressureBarAbsolute: 70, designMinPressureBarAbsolute: null,
   operatingMaxPressureBarAbsolute: null, operatingMinPressureBarAbsolute: null,
   designCapacity: 65, operatingCapacity: null, capacityUnitCode: 'CUBIC_METRE_PER_HOUR',
-  installationDate: null, commissioningDate: null,
+  installationDate: null, commissioningDate: null, decommissioningDate: null, retirementDate: null,
 };
 const facilityInfo = {
   facilityTypeLabel: 'Station', facilityCategory: null, station: true, markerKind: 'STATION',
@@ -5011,9 +5011,9 @@ test('P1-05 opens authorized asset tabs, restores map layers, and clears data on
   await route.press('Enter');
   const tabs = page.getByRole('navigation', { name: 'Views', exact: true });
   await tabs.getByRole('link', { name: '1D schematic' }).click();
-  await page.getByRole('button', { name: 'Recorded graph' }).click();
+  await page.getByRole('link', { name: 'Inspect recorded topology', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Network schematic' })).toBeVisible();
-  expect(paths.filter(path => path !== 'geometry')).toEqual(['schematic']);
+  expect(paths.filter(path => path !== 'geometry')).toEqual(['schematic', 'schematic']);
   await tabs.getByRole('link', { name: 'Alarms' }).click();
   await expect(page.getByText('Status unknown').first()).toBeVisible();
   await page.getByRole('button', { name: 'Next alarms' }).click();
@@ -5042,23 +5042,59 @@ test('W3 groups facts and selects physical intervals locally across languages', 
   const reads: string[] = [];
   await page.route('**' + workspaceNetwork + '/pipelines/*/geometry*', route => {
     reads.push('geometry');
-    return route.fulfill({ json: { ...data, segmentDetails: data.segmentDetails.map((row, i) => i !== 1 ? row : {
+    return route.fulfill({ json: { ...data, information: { ...data.information, installationDate: '2000-01-01',
+      commissioningDate: '2000-02-01', decommissioningDate: '2099-01-01', retirementDate: '2099-12-31',
+      designMinPressureBarAbsolute: 0, operatingMaxPressureBarAbsolute: 60, operatingCapacity: 45 },
+      segmentDetails: data.segmentDetails.map((row, i) => i === 2 ? { ...row,
+        arrivalFacility: { assetId: 'facility:52', code: 'OUTLET', label: 'Station B', localityLabel: null, graphicalSymbolRef: null }
+      } : i !== 1 ? row : {
       ...row, lengthKm: '9999999999999.123456', endChainageKm: '4.000000', roughnessMm: '0.000000',
-      departureFacility: { assetId: 'facility:51', code: 'INLET', label: 'Station A' },
+      departureFacility: { assetId: 'facility:51', code: 'INLET', label: 'Station A', localityLabel: 'Recorded locality', graphicalSymbolRef: null },
     }) } });
   });
   await page.route('**' + workspaceNetwork + '/assets/*', route => {
     reads.push(decodeURIComponent(new URL(route.request().url()).pathname));
     return route.fulfill({ status: 403 });
   });
+  await page.setViewportSize({ width: 1440, height: 900 });
   await signIn(page, '/network/pipelines/' + eastPipeline.pipelineId);
-  for (const name of ['Summary', 'Physical properties', 'Design', 'Operating limits', 'Lifecycle', 'Composition']) {
+  for (const name of ['Summary', 'Physical properties', 'Design and operating limits', 'Composition']) {
     await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
   }
   for (const fact of ['DN500', '70 bar(a)', '65 m³/h', '10 km', 'Overlapping intervals']) {
     await expect(page.getByText(fact, { exact: fact !== 'Overlapping intervals' })).toBeVisible();
   }
+  const summary = page.getByRole('region', { name: 'Summary', exact: true });
+  await expect(summary.getByRole('heading', { name: eastPipeline.label, exact: true })).toHaveCount(1);
+  await expect(summary).not.toContainText(eastPipeline.code);
+  await expect(summary).not.toContainText('Current topology');
+  await expect(page.getByRole('heading', { name: 'Lifecycle', exact: true })).toHaveCount(0);
+  for (const [label, value] of [['Installation date','2000-01-01'], ['Commissioning date','2000-02-01'],
+    ['Decommissioning date','2099-01-01'], ['Retirement date','2099-12-31']]) {
+    await expect(summary.locator('.record-fields > div').filter({has:page.getByText(label,{exact:true})}).locator('dd')).toHaveText(value);
+  }
+  const cards = page.locator('.pipeline-information > .panel');
+  await expect(cards).toHaveCount(4);
+  await expect(cards.last()).toContainText(data.asOfDate);
+  await expect(cards.last()).toContainText(data.systemContexts[0].label);
+  await expect(cards.last()).toContainText('Unspecified elevation reference');
+  const width = (await page.locator('.pipeline-information').boundingBox())!.width;
+  expect(await cards.evaluateAll((nodes, w) => nodes.every(node => Math.abs(node.getBoundingClientRect().width-w)<2),width)).toBe(true);
+  const fields = summary.locator('.record-fields > div');
+  expect((await fields.nth(0).boundingBox())!.y).toBe((await fields.nth(1).boundingBox())!.y);
+  const limits = page.getByRole('table', {name:'Design and operating limits'});
+  await expect(limits.getByRole('columnheader')).toHaveText(['Limit item','Design','Operating']);
+  await expect(limits.getByRole('row').nth(1).getByRole('cell')).toHaveText(['70 bar(a)','60 bar(a)']);
+  await expect(limits.getByRole('row').nth(2).getByRole('cell')).toHaveText(['0 bar(a)','Not recorded']);
+  await expect(limits.getByRole('row').nth(3).getByRole('cell')).toHaveText(['65 m³/h','45 m³/h']);
   await expect(page.getByText('Gap in chainage · 5 – 7 km')).toBeVisible();
+  const rows = page.getByRole('list', {name:'Route segments'}).getByRole('button');
+  await expect(rows).toHaveCount(4);
+  await expect(rows.locator('strong')).toHaveText(['1 · Section 9007199254740993','2 · Section 2','3 · Section 3','4 · Section 4']);
+  await expect(rows.nth(0).locator('.segment-pk')).toContainText('0 – 4.000000 km');
+  await expect(rows.nth(0).locator('.segment-localities')).toContainText('Recorded locality – Not recorded');
+  await expect(rows.nth(1).locator('.segment-localities')).toContainText('Not recorded – Not recorded');
+  await expect(rows.nth(1)).not.toContainText('Station B');
   const selected = page.locator('[data-segment-id]');
   await expect(selected).toHaveAttribute('data-segment-id', '9007199254740993');
   for (const value of ['9999999999999.123456 km', '4.000000 km', '508.000000 mm', '0.000000 mm', 'Unknown', 'No recorded points']) {
@@ -5074,17 +5110,27 @@ test('W3 groups facts and selects physical intervals locally across languages', 
   await expect(selected).toHaveAttribute('data-segment-id', '4');
   expect(reads).toEqual(['geometry']);
   await page.setViewportSize({ width: 390, height: 820 });
-  await page.getByRole('combobox', { name: 'Language' }).selectOption('ar');
+  const narrow = page.locator('.pipeline-information .record-fields > div');
+  expect((await narrow.nth(1).boundingBox())!.y).toBeGreaterThan((await narrow.nth(0).boundingBox())!.y);
+  const localePicker = page.locator('select').filter({has:page.locator('option[value="ar"]')});
+  await localePicker.selectOption('fr');
+  await expect(page.getByRole('heading',{name:'Limites de conception et de service',exact:true})).toBeVisible();
+  expect((await narrow.nth(1).boundingBox())!.y).toBeGreaterThan((await narrow.nth(0).boundingBox())!.y);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await localePicker.selectOption('ar');
   await expect(selected).toHaveAttribute('data-segment-id', '9007199254740993');
   await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
   await expect(page.locator('.segment-axis')).toHaveCSS('direction', 'ltr');
   await expect(page.locator('.segment-scale')).toBeVisible();
   expect((await buttons.first().boundingBox())!.x).toBeLessThan((await buttons.last().boundingBox())!.x);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  const narrowFields = page.locator('.pipeline-information .record-fields > div');
+  expect((await narrowFields.nth(0).boundingBox())!.x).toBe((await narrowFields.nth(1).boundingBox())!.x);
+  expect((await narrowFields.nth(1).boundingBox())!.y).toBeGreaterThan((await narrowFields.nth(0).boundingBox())!.y);
   await selected.getByRole('link', { name: 'Station A', exact: true }).click();
   await expect(page.getByRole('alert')).toBeVisible();
   await expect(selected).toHaveCount(0);
-  expect(reads).toEqual(['geometry', 'geometry', workspaceNetwork + '/assets/facility:51']);
+  expect(reads).toEqual(['geometry', 'geometry', 'geometry', workspaceNetwork + '/assets/facility:51']);
 });
 
 test('W3 rejects inconsistent segment reads and clears evidence on denial', async ({ page }) => {
@@ -5117,6 +5163,74 @@ test('W3 rejects inconsistent segment reads and clears evidence on denial', asyn
   await expect(page.getByRole('alert')).toBeVisible();
   await expect(page.getByText(/Private reach/)).toHaveCount(0);
   await expect(page.locator('.segment-inspector')).toHaveCount(0);
+});
+
+test('W4B rejects malformed additive pipeline fields and clears protected evidence', async ({ page }) => {
+  const pipeline = mapPipeline('9', 'W4B admitted line');
+  const points = Array.from({length:62}, (_,i) => ({
+    ...mapSegment(String(i+1),'W4B reach '+(i+1),[]), startChainageKm:i,endChainageKm:i+1,
+  })).reverse();
+  const base = resourceGeometry(alpha,pipeline,points);
+  const endpoint = {assetId:'facility:31',code:'STATION_31',label:'Alpha station',graphicalSymbolRef:null,localityLabel:'Actual locality'};
+  const withEndpoint = (ref: unknown) => ({...base,segmentDetails:base.segmentDetails.map((row,i)=>i===61?{...row,departureFacility:ref}:row)});
+  const withDates = (fields: object) => ({...base,information:{...base.information,...fields}});
+  const malformed = [
+    withDates({decommissioningDate:undefined}), withDates({retirementDate:undefined}),
+    withDates({decommissioningDate:'2026-02-29'}), withDates({retirementDate:2099}),
+    withDates({decommissioningDate:'2099-12-31',retirementDate:'2099-01-01'}),
+    withDates({commissioningDate:'2020-01-01',retirementDate:'2019-01-01'}),
+    withEndpoint({...endpoint,localityLabel:undefined}), withEndpoint({...endpoint,localityLabel:7}),
+    withEndpoint({...endpoint,localityLabel:'   '}), withEndpoint({...endpoint,assetId:'pipeline:31'}),
+  ];
+  let index=0, mode:'cases'|'valid'|'stale'|'deny'='cases';
+  let release!:()=>void;
+  let started!:()=>void;
+  const waiting = new Promise<void>(resolve=>{release=resolve;});
+  const pending = new Promise<void>(resolve=>{started=resolve;});
+  const data = {...withEndpoint(endpoint),information:{...base.information,decommissioningDate:'2099-01-01',retirementDate:null}};
+  await page.route('**'+workspaceNetwork+'/pipelines/9/geometry*',async route=>{
+    const locale=new URL(route.request().url()).searchParams.get('language');
+    if(mode==='cases' && index<malformed.length)return route.fulfill({json:malformed[index++]});
+    if(mode==='stale' && locale==='fr'){
+      started();await waiting;
+      return route.fulfill({json:{...data,pipeline:{...data.pipeline,label:'Stale protected W4B'}}}).catch(()=>{});
+    }
+    if(mode==='deny' || locale==='ar')return route.fulfill({status:403});
+    return route.fulfill({json:data});
+  });
+  await signIn(page,'/network/pipelines/9');
+  for(const _ of malformed){
+    await expect(page.getByRole('alert')).toHaveText('Workspace data could not be loaded.');
+    await expect(page.locator('.pipeline-information,.segment-inspector')).toHaveCount(0);
+    const response=page.waitForResponse(r=>r.url().includes('/pipelines/9/geometry?'));
+    await page.getByRole('button',{name:'Retry',exact:true}).click();
+    await response;
+  }
+  mode='valid';
+  const rows=page.getByRole('list',{name:'Route segments'}).getByRole('button');
+  await expect(rows).toHaveCount(62);
+  await expect(rows.locator('strong')).toHaveText(Array.from({length:62},(_,i)=>(i+1)+' · W4B reach '+(i+1)));
+  await expect(rows.first().locator('.segment-localities')).toContainText('Actual locality – Not recorded');
+  await expect(rows.last().locator('.segment-localities')).toContainText('Not recorded – Not recorded');
+  await expect(page.getByRole('region',{name:'Summary'})).toContainText('2099-01-01');
+  await expect(page.getByRole('region',{name:'Summary'})).toContainText('Not recorded');
+  await expect(page.locator('.segment-inspector').getByRole('button',{name:/next|page/i})).toHaveCount(0);
+  await rows.last().click();
+  await expect(page.locator('[data-segment-id]')).toHaveAttribute('data-segment-id','62');
+  mode='stale';
+  await page.getByRole('combobox',{name:'Language'}).selectOption('fr');
+  await pending;
+  await page.getByRole('combobox').filter({has:page.locator('option[value="ar"]')}).selectOption('ar');
+  release();
+  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(page.locator('.pipeline-information,.segment-inspector')).toHaveCount(0);
+  await expect(page.getByText('Stale protected W4B')).toHaveCount(0);
+  mode='deny';
+  await page.locator('select').filter({has:page.locator('option[value="en"]')}).selectOption('en');
+  await expect(page.getByRole('alert')).toHaveText('This data is unavailable to your account.');
+  mode='valid';
+  await page.getByRole('button',{name:'Retry',exact:true}).click();
+  await expect(rows).toHaveCount(62);
 });
 
 test('W4 joins only exact same-date segment references and keeps declarations independent', async ({ page }) => {
@@ -5154,7 +5268,12 @@ test('W4 joins only exact same-date segment references and keeps declarations in
   await expect(page.locator('.physical')).toContainText('Gap in chainage');
   await expect(page.locator('.physical')).toContainText('Overlapping intervals');
   await expect(page.locator('[data-span]')).toHaveCount(3);
-  await page.getByRole('button', { name: 'Recorded graph' }).click();
+  await expect(page.getByRole('button', { name: 'Pipeline diagram', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Recorded graph', exact: true })).toHaveCount(0);
+  await expect(page.locator('.network-connections')).toHaveCount(0);
+  await page.getByRole('link', { name: 'Inspect recorded topology', exact: true }).click();
+  await expect(page).toHaveURL(/\/schematic\/evidence$/);
+  await expect(page.locator('.physical')).toHaveCount(0);
   await expect(page.locator('[data-node]')).toHaveCount(2);
   await expect(page.locator('[data-edge]')).toHaveCount(4);
   await expect(list).toContainText('No segment attribution');
@@ -5165,9 +5284,9 @@ test('W4 joins only exact same-date segment references and keeps declarations in
   await expect(detail).toContainText('No recorded points');
   await expect(detail).toContainText('508.000000 mm');
   await expect(detail.getByRole('link')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Pipeline diagram' }).click();
+  await page.getByRole('link', { name: 'Return to physical schematic', exact: true }).click();
   await page.locator('.physical-span').first().click();
-  await page.getByRole('button', { name: 'Recorded graph' }).click();
+  await page.getByRole('link', { name: 'Inspect recorded topology', exact: true }).click();
   for (const code of ['LINE-1', 'LINE-2']) {
     await list.getByRole('button', { name: code }).click();
     await expect(detail).toHaveAttribute('data-segment-id', '1');
@@ -5177,10 +5296,9 @@ test('W4 joins only exact same-date segment references and keeps declarations in
   await expect(detail).toHaveAttribute('data-segment-id', id);
   await page.getByRole('button', { name: 'Zoom in' }).click();
   await page.getByRole('button', { name: 'Zoom out' }).click();
-  expect(reads).toEqual(['geometry', 'graph']);
+  expect(reads).toEqual(['geometry', 'graph', 'geometry', 'graph', 'geometry', 'graph', 'geometry', 'graph']);
   sameDate = false;
   await page.getByRole('combobox', { name: 'Language' }).selectOption('fr');
-  await page.getByRole('button', { name: 'Graphe enregistré' }).click();
   await expect(list).toContainText('Détail du tronçon indisponible');
   await expect(page.getByText(/Graphe au/)).toContainText('2026-12-05');
   await expect(page.getByText(/Données physiques au/)).toContainText(data.asOfDate);
@@ -5188,7 +5306,7 @@ test('W4 joins only exact same-date segment references and keeps declarations in
   await expect(detail).toHaveAttribute('data-segment-id', '1');
   await page.getByRole('link', { name: 'Declared only' }).click();
   await expect(page.getByRole('alert')).toBeVisible();
-  expect(reads).toEqual(['geometry', 'graph', 'geometry', 'graph', workspaceNetwork + '/assets/facility:42']);
+  expect(reads).toEqual([...Array.from({length:5}, () => ['geometry','graph']).flat(), workspaceNetwork + '/assets/facility:42']);
   await expect(detail).toHaveCount(0);
 });
 
@@ -5219,7 +5337,13 @@ test('W4 rejects malformed graph reads, retries and clears protected evidence on
     await response;
   }
   await expect(page.locator('.physical')).toContainText('Private section');
-  await page.getByRole('button', { name: 'Recorded graph' }).click();
+  // A fresh direct evidence read must not depend on previously admitted geometry/graph.
+  await openPath(page, '/network/pipelines/9/schematic/evidence');
+  await expect(page.getByRole('alert')).toHaveText('This data is unavailable to your account.');
+  await expect(page.locator('.network-schematic, .physical, .physical-facts')).toHaveCount(0);
+  // Re-admit on retry, then revoke on locale change as before.
+  index = invalid.length;
+  await page.getByRole('button', {name:'Retry', exact:true}).click();
   await page.locator('.graph-badge').click();
   await page.getByRole('combobox', { name: 'Language' }).selectOption('fr');
   await expect(page.getByRole('alert')).toHaveText('Ces données sont indisponibles pour votre compte.');
@@ -5237,7 +5361,7 @@ test('W4A draws eight physical spans with endpoint-only graph and filters unique
   const station = { ...facility, markerKind: 'station' };
   await page.route('**' + workspaceNetwork + '/pipelines/9/geometry*', route => route.fulfill({ json: {
     ...data, segmentDetails: data.segmentDetails.map((d, i) => ({ ...d,
-      arrivalFacility: i === 0 ? facility : null, departureFacility: i === 1 ? facility : null })),
+      arrivalFacility: i === 0 ? { ...facility, localityLabel: null, graphicalSymbolRef: null } : null, departureFacility: i === 1 ? { ...facility, localityLabel: null, graphicalSymbolRef: null } : null })),
   } }));
   await page.route('**' + workspaceNetwork + '/pipelines/9/schematic', route => route.fulfill({ json: {
     ...graph(alpha), pipeline, connections: [], nodes: [], facilities: [station, terminal],
@@ -5297,14 +5421,29 @@ test('W4A shows a single 437 km span and rounded smooth profiles with bounded in
     await page.getByRole('link', { name: 'Elevation profile' }).click();
     await expect(page.locator('.elevation-x-ticks bdi').last()).toHaveText(end === 437 ? '440' : '810');
     await expect(page.locator('.profile-key')).toHaveText('Interpolated');
-    await expect(page.locator('.profile-details li')).toBeHidden();
+    await expect(page.locator('.profile-details')).toHaveCount(0);
+    await expect(page.locator('.elevation-y-label')).toHaveText('Elevation (m)');
+    await expect(page.locator('.elevation-x-label')).toHaveText('Chainage (km)');
     const plot = elevationPlot(page);
+    await expect(plot).toHaveAccessibleDescription(/Elevation coverage by segment.*Reach.*usable samples/);
+    expect((await page.locator('.elevation-y-label').boundingBox())!.y).toBeLessThan((await plot.boundingBox())!.y);
+    expect((await page.locator('.elevation-x-label').boundingBox())!.y).toBeGreaterThan((await plot.boundingBox())!.y);
     await plot.hover({ position: { x: (await plot.boundingBox())!.width * 200 / (end === 437 ? 440 : 810), y: 30 } });
     await expect(page.locator('.height-tip')).toContainText('Interpolated');
     await plot.press('Escape');
     await plot.press('ArrowRight');
     await expect(page.locator('.height-tip')).toHaveText('Recorded · 0 km · 0 m');
     await expect(plot).not.toHaveAttribute('data-circle', 'true');
+  }
+  await page.setViewportSize({width:390,height:844});
+  const localePicker=page.locator('select').filter({has:page.locator('option[value="ar"]')});
+  for(const [locale,y,x] of [['en','Elevation (m)','Chainage (km)'],['fr','Altitude (m)','Chaînage (km)'],['ar','الارتفاع (م)','المسافة الطولية (كم)']]){
+    await localePicker.selectOption(locale);
+    await expect(page.locator('.elevation-y-label')).toHaveText(y);
+    await expect(page.locator('.elevation-x-label')).toHaveText(x);
+    await expect(page.getByRole('img',{name:y+' · '+x})).toBeVisible();
+    await expect(page.locator('.profile-details')).toHaveCount(0);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   }
 });
 
@@ -5417,7 +5556,7 @@ test('P1-04E.02 preserves recorded schematic and elevation symbol attribution',a
   const reference={symbolId:'1',version:'0'};
   const pipeline=mapPipeline('9','Symbol line');
   const raw=resourceGeometry(alpha,pipeline,[elevationSegment('1','Recorded span',[[0,10],[15,20],[30,null]])]);
-  const endpoint={assetId:facility.assetId,code:facility.code,label:facility.label,graphicalSymbolRef:reference};
+  const endpoint={assetId:facility.assetId,code:facility.code,label:facility.label,graphicalSymbolRef:reference,localityLabel:null};
   const geometry={...raw,elevationReference:'MSL',segmentDetails:raw.segmentDetails.map(detail=>({...detail,
     departureFacility:endpoint,arrivalFacility:{...endpoint,assetId:'facility:32',label:'No recorded height'}}))};
   await page.route('**'+workspaceNetwork+'/pipelines/9/geometry*',route=>route.fulfill({json:geometry}));
@@ -5432,7 +5571,7 @@ test('P1-04E.02 preserves recorded schematic and elevation symbol attribution',a
   await signIn(page,'/network/pipelines/9/schematic');
   await expect(page.locator('.physical-pin[data-kind="station"] [data-validated-symbol]')).toHaveCount(1);
   await expect(page.locator('.physical-span')).toHaveCount(1);
-  await page.getByRole('button',{name:'Recorded graph',exact:true}).click();
+  await page.getByRole('link',{name:'Inspect recorded topology',exact:true}).click();
   await expect(page.locator('.schematic-node [data-validated-symbol]')).toHaveCount(1);
   await expect(page.locator('.schematic-junction [data-validated-symbol]')).toHaveCount(0);
   await page.getByRole('link',{name:'Elevation profile',exact:true}).click();

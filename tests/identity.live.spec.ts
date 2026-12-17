@@ -1275,7 +1275,20 @@ test('@p105 reads exact asset pages and clears recorded alarms after server revo
     expect(geometry.segments).toHaveLength(3);
     expect(idsOf(geometry.segmentDetails)).toEqual(idsOf(geometry.segments));
     const west = geometry.segmentDetails[0];
-    expect(west.departureFacility).toMatchObject({ assetId: 'facility:' + stationId, code: 'R07_STATION' });
+    expect(west.departureFacility).toMatchObject({ assetId: 'facility:' + stationId, code: 'R07_STATION', localityLabel:'Synthetic city' });
+    expect(geometry.information).toMatchObject({
+      installationDate:'2000-01-01',commissioningDate:'2000-02-01',decommissioningDate:'2099-01-01',retirementDate:'2099-12-31',
+      designMaxPressureBarAbsolute:70,designMinPressureBarAbsolute:0,operatingMaxPressureBarAbsolute:60,
+      operatingMinPressureBarAbsolute:null,designCapacity:65,operatingCapacity:45,capacityUnitCode:'CUBIC_METRE_PER_HOUR',
+    });
+    const summary=reader.getByRole('region',{name:'Summary',exact:true});
+    for(const date of ['2000-01-01','2000-02-01','2099-01-01','2099-12-31'])await expect(summary.getByText(date,{exact:true})).toBeVisible();
+    await expect(summary).not.toContainText('R07_PIPE');
+    const limits=reader.getByRole('table',{name:'Design and operating limits'});
+    await expect(limits.getByRole('columnheader')).toHaveText(['Limit item','Design','Operating']);
+    await expect(limits.getByRole('row').nth(1).getByRole('cell')).toHaveText(['70 bar(a)','60 bar(a)']);
+    await expect(limits.getByRole('row').nth(2).getByRole('cell')).toHaveText(['0 bar(a)','Not recorded']);
+    await expect(limits.getByRole('row').nth(3).getByRole('cell')).toHaveText(['65 m³/h','45 m³/h']);
     expect(west.arrivalFacility).toBeNull();
     expect(west.roughnessMm).toMatch(/^0(?:\.0+)?$/);
     const selected = reader.getByRole('region', { name: 'Selected segment' });
@@ -1284,7 +1297,11 @@ test('@p105 reads exact asset pages and clears recorded alarms after server revo
     await expect(selected.getByText(west.roughnessMm + ' mm', { exact: true })).toBeVisible();
     const choices = reader.getByRole('list', { name: 'Route segments' }).getByRole('button');
     await expect(choices).toHaveCount(3);
+    await expect(choices.first().locator('.segment-localities')).toContainText('Synthetic city – Not recorded');
+    await expect(choices.first().locator('.segment-localities')).not.toContainText(west.departureFacility.label);
     for (const [index, detail] of geometry.segmentDetails.entries()) {
+      await expect(choices.nth(index).locator('.segment-pk')).toContainText(detail.startChainageKm+' – '+detail.endChainageKm+' km');
+      await expect(choices.nth(index).locator('.segment-localities')).toContainText((detail.departureFacility?.localityLabel??'Not recorded')+' – '+(detail.arrivalFacility?.localityLabel??'Not recorded'));
       await choices.nth(index).click();
       await expect(selected).toHaveAttribute('data-segment-id', detail.segmentId);
       for (const [label, value, unit] of [
@@ -1303,16 +1320,34 @@ test('@p105 reads exact asset pages and clears recorded alarms after server revo
     }
     expect(selectedReads).toEqual([identityPath + '/workspace' + pipeline + '/geometry']);
     expect(selectedReads.every(path => path.endsWith('/geometry'))).toBe(true);
+    const language = reader.locator('select').filter({has:reader.locator('option[value="ar"]')});
+    for(const [locale, locality] of [['fr','Ville synthétique'],['ar','Synthetic city'],['en','Synthetic city']]){
+      const localized=responseFor(reader,'/workspace'+pipeline+'/geometry','GET');
+      await language.selectOption(locale);
+      const reply=await localized;
+      expect(reply.status()).toBe(200);
+      expect(new URL(reply.url()).searchParams.get('language')).toBe(locale);
+      const localizedGeometry=await reply.json();
+      expect(localizedGeometry.segmentDetails[0].departureFacility.localityLabel).toBe(locality);
+      expect(localizedGeometry.segmentDetails[0].arrivalFacility).toBeNull();
+      await expect(reader.locator('.segment-body .segment-localities').first()).toContainText(locality);
+    }
+    expect(selectedReads).toEqual(Array(4).fill(identityPath+'/workspace'+pipeline+'/geometry'));
     const tabs = reader.getByRole('navigation', { name: 'Views', exact: true });
     await tabs.getByRole('link', { name: 'Elevation profile' }).click();
     await expect(reader.getByRole('region', { name: 'Longitudinal elevation profile' })).toContainText('R07 west segment');
+    await expect(reader.locator('.profile-details')).toHaveCount(0);
+    await expect(reader.locator('.elevation-y-label')).toBeVisible();
     const graphResponse = responseFor(reader, '/workspace' + pipeline + '/schematic', 'GET');
     await tabs.getByRole('link', { name: '1D schematic' }).click();
     await expect(reader.locator('.physical-span')).toHaveCount(3);
     await expect(reader.locator('.physical-pin').first()).toBeVisible();
     await expect(reader.locator('.network-connections')).toHaveCount(0);
-    await reader.getByRole('button', { name: 'Recorded graph' }).click();
+    await expect(reader.getByRole('button',{name:'Pipeline diagram',exact:true})).toHaveCount(0);
+    await expect(reader.getByRole('button',{name:'Recorded graph',exact:true})).toHaveCount(0);
+    await reader.getByRole('link', { name: 'Inspect recorded topology',exact:true }).click();
     await expect(reader.getByRole('region', { name: 'Network schematic' })).toBeVisible();
+    await expect(reader.locator('.physical')).toHaveCount(0);
     await expect(reader.getByText('R07 unlocated node', { exact: true })).toHaveCount(0);
     const graph = await (await graphResponse).json();
     expect(graph.asOfDate).toBe(geometry.asOfDate);
@@ -1324,14 +1359,18 @@ test('@p105 reads exact asset pages and clears recorded alarms after server revo
     const readsBeforeSelection = [...selectedReads];
     const connections = reader.getByRole('list', { name: 'Network connections' });
     for (const code of westEdges) {
-      await reader.getByRole('button', { name: 'Pipeline diagram', exact: true }).click();
+      const before = [...selectedReads];
+      await reader.getByRole('link', { name: 'Return to physical schematic', exact: true }).click();
       await reader.locator('.physical-span').nth(1).click();
-      await reader.getByRole('button', { name: 'Recorded graph' }).click();
+      expect(selectedReads.slice(before.length)).toEqual([identityPath+'/workspace'+pipeline+'/geometry',identityPath+'/workspace'+pipeline+'/schematic']);
+      await reader.getByRole('link', { name: 'Inspect recorded topology', exact: true }).click();
       await expect(selected).toHaveAttribute('data-segment-id', geometry.segmentDetails[1].segmentId);
       const edge = connections.getByRole('button', { name: code, exact: true });
+      const localReads=[...selectedReads];
       await edge.press('Enter');
       await expect(edge).toHaveAttribute('aria-pressed', 'true');
       await expect(selected).toHaveAttribute('data-segment-id', west.segmentId);
+      expect(selectedReads).toEqual(localReads);
     }
     await expect(selected.getByText(west.roughnessMm + ' mm', { exact: true })).toBeVisible();
     await expect(selected.getByText(west.outsideDiameterMm + ' mm', { exact: true })).toBeVisible();
@@ -1339,7 +1378,8 @@ test('@p105 reads exact asset pages and clears recorded alarms after server revo
     await expect(selected.getByRole('link', { name: west.departureFacility.label, exact: true })).toHaveAttribute('href', facility);
     await expect(reader.locator('.schematic-evidence').getByRole('link')).toHaveCount(2);
     await expect(reader.locator('.schematic-evidence')).toContainText('Arrival');
-    expect(selectedReads).toEqual(readsBeforeSelection);
+    expect(selectedReads).toEqual([...readsBeforeSelection,...Array.from({length:westEdges.length*2},()=>[
+      identityPath+'/workspace'+pipeline+'/geometry',identityPath+'/workspace'+pipeline+'/schematic']).flat()]);
     await openPath(reader, facility);
     for (const name of ['Summary', 'Products and capacity', 'Lifecycle and location', 'Systems and revisions']) {
       await expect(reader.getByRole('heading', { name, exact: true })).toBeVisible();
@@ -2658,7 +2698,7 @@ test('Core network management with independent grants and recorded map readback 
       await expect(page.getByRole('region', { name: 'Longitudinal elevation profile' })).toContainText('Reviewed section');
       await tabs.getByRole('link', { name: '1D schematic' }).click();
       await expect(page.locator('.physical')).toBeVisible();
-      await page.getByRole('button', { name: 'Recorded graph' }).click();
+      await page.getByRole('link', { name: 'Inspect recorded topology',exact:true }).click();
       await expect(page.getByRole('region', { name: 'Network schematic' })).toBeVisible();
       async function mapRows(kind: string) {
         const rows = [];
