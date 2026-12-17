@@ -2595,18 +2595,26 @@ test('Core network management with independent grants and recorded map readback 
     await target.locator('[data-record="' + frozen.systemId + '"] button').click();
     await expect(target.getByRole('note')).toContainText('Revision recorded');
     await expect(target.locator('[data-action]')).toHaveCount(0);
+    const networkTabs = target.locator('.net-management').getByRole('tablist');
+    await expect(networkTabs.getByRole('tab')).toHaveText(['Pipeline systems', 'Pipelines', 'Segments', 'Nodes', 'Connections']);
+    await expect(networkTabs.getByRole('tab', { name: 'Pipeline systems' })).toHaveAttribute('aria-selected', 'true');
     await target.locator('.net-management nav button').first().click();
     await call(scoped(root), 403, { code: 'P10607_DENIED', nameEn: 'Denied', pipelineSystemTypeId: type,
       ownerOrganizationUnitId: owner, operationalStatusId: status, reason }, readerAuth);
     const area = target.locator('.net-management');
     const form = area.locator('.org-command');
-    const section = (name: string) => area.locator('[data-section="' + name + '"]').click();
+    const tabNames: Record<string, string> = { systems: 'Pipeline systems', pipelines: 'Pipelines', segments: 'Segments', nodes: 'Nodes', connections: 'Connections' };
+    const section = (name: string) => tabNames[name]
+      ? area.getByRole('tab', { name: tabNames[name], exact: true }).click()
+      : area.locator('[data-section="' + name + '"]').click();
     const back = (level: number) => area.locator('nav button').nth(level).click();
     const record = (id: string) => area.locator('[data-record="' + id + '"]');
     const openRecord = (id: string) => record(id).getByRole('button').click();
+    const selectedRecord = (id: string) => area.locator('[data-selected-record="' + id + '"]');
     let version = '';
     async function save(path: string, action: string, fields: Record<string, string>, id?: string, conflict = false): Promise<string> {
-      await (id ? record(id) : area).locator('[data-action="' + action + '"]').click();
+      if (id && !(await selectedRecord(id).count())) await openRecord(id);
+      await area.locator('[data-action="' + action + '"]').click();
       for (const [name, value] of Object.entries(fields)) {
         const field = form.locator('[name="' + name + '"]');
         if (name.endsWith('Id') || name === 'from' || name === 'to') await field.selectOption(value);
@@ -2667,6 +2675,7 @@ test('Core network management with independent grants and recorded map readback 
     const dates = { installationDate: '2020-01-02', commissioningDate: '2020-02-01' };
     await save(pipe + '/lifecycle', 'lifecycle', dates);
     await section('segments');
+    await expect(area.getByRole('tabpanel', { name: 'Segments', exact: true })).toBeVisible();
     const segmentId = await save(pipe + '/segments', 'create', { code: 'P10607_SEG', name: 'Synthetic section',
       outsideDiameterMm: '500', wallThicknessMm: '10', lengthKm: '10', startPointKm: '0', endPointKm: '10', operationalStatusId: status });
     const segment = pipe + '/segments/' + segmentId;
@@ -2678,11 +2687,12 @@ test('Core network management with independent grants and recorded map readback 
     await save(segment + '/status', 'status', { operationalStatusId: reviewed });
     await save(segment + '/lifecycle', 'lifecycle', dates);
     await section('coordinates');
+    await expect(area.getByRole('tab', { name: 'Segments', exact: true })).toHaveAttribute('aria-selected', 'true');
     const coords = segment + '/coordinates';
     const first = await save(coords, 'create', { sequence: '1', latitudeDeg: '35.1234567', longitudeDeg: '3', elevationM: '200', chainageKm: '0' });
     await save(coords + '/' + first, 'correct', { elevationM: '201' }, first);
     const middle = await save(coords, 'create', { sequence: '2', latitudeDeg: '35.15', longitudeDeg: '3.03' });
-    await expect(record(middle).locator('[data-value=elevationM]')).toHaveText('Not recorded');
+    await expect(selectedRecord(middle).locator('[data-value=elevationM]')).toHaveText('Not recorded');
     const last = await save(coords, 'create', { sequence: '3', latitudeDeg: '35.17', longitudeDeg: '3.06', elevationM: '220', chainageKm: '9' });
     expect((await call(scoped(coords), 200, undefined, bearer)).items.map((r: { coordinateId: string }) => r.coordinateId))
       .toEqual([first, middle, last]);
@@ -2698,7 +2708,7 @@ test('Core network management with independent grants and recorded map readback 
       'from.name': 'Synthetic origin', 'from.facilityId': departure, to: 'new', 'to.code': 'P10607_TO',
       'to.name': 'Synthetic destination', 'to.facilityId': arrival, pipelineId: pipeId, pipelineSegmentId: segmentId,
       connectionTypeId: link, flowDirectionId: flow });
-    const origin = await record(edge).locator('[data-value=fromNodeId]').innerText();
+    const origin = await selectedRecord(edge).locator('[data-value=fromNodeId]').innerText();
     await save(connections + '/' + edge, 'correct', { pipelineSegmentId: '' }, edge);
     await save(connections + '/' + edge, 'correct', { pipelineId: pipeId, pipelineSegmentId: segmentId }, edge);
     await back(1);

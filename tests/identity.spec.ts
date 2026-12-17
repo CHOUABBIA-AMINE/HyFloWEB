@@ -2344,6 +2344,7 @@ const frozenSystem = { systemId: '1', version: '9007199254740997', revisionBlock
 
 test('Network named commands preserve parent, precision and coordinate order @p10607', async ({ page }) => {
   test.setTimeout(90000);
+  await page.setViewportSize({ width: 1440, height: 900 });
   await mockManagementIdentity(page);
   const target = page, companyId = 1, root = '/topology/systems', reason = 'Synthetic network verification';
   const owner = '1', unit = '2', type = '1', alternateType = '2', lineType = '1', alternateLine = '2';
@@ -2389,6 +2390,7 @@ test('Network named commands preserve parent, precision and coordinate order @p1
   let revision = -1n;
   let locale = 'en';
   let malformed = false;
+  const topologyReads: string[] = [];
   await page.route(api + '/me/permissions**', route => route.fulfill({ json: { companyId, permissionCodes: ['topology.read', 'topology.manage'] } }));
   await page.route(api + '/topology/**', async route => {
     const request = route.request(), url = new URL(request.url());
@@ -2407,10 +2409,13 @@ test('Network named commands preserve parent, precision and coordinate order @p1
     const parents = Object.fromEntries(['systemId', 'pipelineId', 'segmentId'].slice(0, index / 2).map((k, i) => [k, parts[2 * i + 1]]));
     const header = { ...parents, version: String(revision), revisionBlocked: false };
     if (request.method() === 'GET') {
+      topologyReads.push(path);
       const items = rows.map(row => ({ ...row, ...header }));
       if (kind === 'systems') {
         if (id === '1') return send(frozenSystem);
-        return send(id ? items[0] : facilityPage([frozenSystem, ...items]));
+        const search = url.searchParams.get('search')?.toLowerCase();
+        const systems: Record<string, any>[] = [frozenSystem, ...items];
+        return send(id ? items[0] : facilityPage(search ? systems.filter(row => String(row.code).toLowerCase().startsWith(search)) : systems));
       }
       if (id) return send(items[0]);
       if (malformed) return send({ ...header, systemId: '2', items: [], nextAfterId: null });
@@ -2457,24 +2462,83 @@ test('Network named commands preserve parent, precision and coordinate order @p1
   });
   await page.goto('/management/network');
   await signIn(page);
+  const workspace = page.locator('.net-management');
+  const tabs = workspace.getByRole('tablist').getByRole('tab');
+  await expect(tabs).toHaveText(['Pipeline systems', 'Pipelines', 'Segments', 'Nodes', 'Connections']);
+  await expect(workspace.locator('[data-record="1"] button')).toBeVisible();
+  const initialReads = topologyReads.length;
+  await tabs.nth(0).focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(tabs.nth(1)).toBeFocused();
+  await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('Enter');
+  await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
+  await expect(workspace.getByRole('tabpanel', { name: 'Pipelines', exact: true })).toContainText('Select a pipeline system first.');
+  await expect(tabs.nth(1)).toHaveAttribute('aria-controls', 'net-panel-pipelines');
+  await expect(workspace.getByRole('tabpanel', { name: 'Pipelines', exact: true })).toHaveAttribute('aria-labelledby', 'net-tab-pipelines');
+  expect(topologyReads.length).toBe(initialReads);
+  await page.keyboard.press('Home');
+  await expect(tabs.nth(0)).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(workspace.locator('[data-record="1"] button')).toBeVisible();
+  const search = workspace.locator('.management-master form');
+  await search.locator('[name=search]').fill('FROZEN%_');
+  const literal = page.waitForRequest(r => new URL(r.url()).pathname.endsWith('/topology/systems')
+    && new URL(r.url()).searchParams.get('search') === 'FROZEN%_');
+  await search.getByRole('button', { name: 'Search', exact: true }).click();
+  expect(new URL((await literal).url()).searchParams.get('afterId')).toBe('0');
+  await expect(workspace.getByText('No records on this page.', { exact: true })).toBeVisible();
+  await search.locator('[name=search]').fill('FROZEN');
+  await search.getByRole('button', { name: 'Search', exact: true }).click();
   await page.locator('[data-record="1"] button').click();
   await expect(page.getByRole('note')).toContainText('Revision recorded');
   await expect(page.locator('[data-action]')).toHaveCount(0);
+  const master = workspace.locator('.management-master');
+  const inspector = workspace.locator('.management-inspector');
+  await expect(master).toBeVisible();
+  await expect(inspector).toBeVisible();
+  const masterBox = await master.boundingBox(), detailBox = await inspector.boundingBox();
+  expect(masterBox!.x + masterBox!.width).toBeLessThan(detailBox!.x);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(master).toBeHidden();
+  await expect(inspector).toBeVisible();
+  await expect(inspector).toBeFocused();
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await workspace.getByRole('button', { name: 'Back to records', exact: true }).click();
+  await expect(master).toBeVisible();
+  await expect(master).toBeFocused();
+  await expect(inspector).toBeHidden();
   locale = 'fr';
   await page.locator('.language-picker select').selectOption(locale);
   await page.locator('[data-action=create]').click();
   await expect(page.locator('[name=pipelineSystemTypeId] option')).toHaveCount(5);
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  locale = 'ar';
+  await page.locator('.language-picker select').selectOption(locale);
+  await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'true');
+  await expect(workspace.locator('[data-record="1"] button')).toBeVisible();
+  await tabs.nth(0).focus();
+  await page.keyboard.press('ArrowLeft');
+  await expect(tabs.nth(1)).toBeFocused();
+  await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'true');
+  await expect.poll(() => page.evaluate(() => document.dir === 'rtl' && document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   locale = 'en';
   await page.locator('.language-picker select').selectOption(locale);
+  await page.setViewportSize({ width: 1440, height: 900 });
   const area = target.locator('.net-management');
   const form = area.locator('.org-command');
-  const section = (name: string) => area.locator('[data-section="' + name + '"]').click();
+  const tabNames: Record<string, string> = { systems: 'Pipeline systems', pipelines: 'Pipelines', segments: 'Segments', nodes: 'Nodes', connections: 'Connections' };
+  const section = (name: string) => tabNames[name]
+    ? area.getByRole('tab', { name: tabNames[name], exact: true }).click()
+    : area.locator('[data-section="' + name + '"]').click();
   const back = (level: number) => area.locator('nav button').nth(level).click();
   const record = (id: string) => area.locator('[data-record="' + id + '"]');
   const openRecord = (id: string) => record(id).getByRole('button').click();
+  const selectedRecord = (id: string) => area.locator('[data-selected-record="' + id + '"]');
   let version = '';
   async function save(path: string, action: string, fields: Record<string, string>, id?: string, conflict = false): Promise<string> {
-    await (id ? record(id) : area).locator('[data-action="' + action + '"]').click();
+    if (id && !(await selectedRecord(id).count())) await openRecord(id);
+    await area.locator('[data-action="' + action + '"]').click();
     for (const [name, value] of Object.entries(fields)) {
       const field = form.locator('[name="' + name + '"]');
       if (name.endsWith('Id') || name === 'from' || name === 'to') await field.selectOption(value);
@@ -2522,6 +2586,10 @@ test('Network named commands preserve parent, precision and coordinate order @p1
   await save(system + '/status', 'status', { operationalStatusId: reviewed });
   await save(system + '/lifecycle', 'lifecycle', { commissioningDate: '2020-01-01' });
   await save(system + '/product', 'product', { productId: product });
+  const beforeMissingPipeline = topologyReads.length;
+  await section('segments');
+  await expect(area.getByText('Select a pipeline in the current system first.', { exact: true })).toBeVisible();
+  expect(topologyReads.length).toBe(beforeMissingPipeline);
   await section('pipelines');
   const pipeId = await save(system + '/pipelines', 'create', { code: 'P10607_PIPE', name: 'Synthetic line', pipelineTypeId: lineType,
     ownerOrganizationUnitId: owner, operationalStatusId: status, nominalDiameter: 'DN500', lengthKm: '12' });
@@ -2550,10 +2618,11 @@ test('Network named commands preserve parent, precision and coordinate order @p1
   const first = await save(coords, 'create', { sequence: '1', latitudeDeg: '35.1234567', longitudeDeg: '3', elevationM: '200', chainageKm: '0' });
   await save(coords + '/' + first, 'correct', { elevationM: '201' }, first);
   const middle = await save(coords, 'create', { sequence: '2', latitudeDeg: '35.15', longitudeDeg: '3.03' });
-  await expect(record(middle).locator('[data-value=elevationM]')).toHaveText('Not recorded');
+  await expect(selectedRecord(middle).locator('[data-value=elevationM]')).toHaveText('Not recorded');
   const last = await save(coords, 'create', { sequence: '3', latitudeDeg: '35.17', longitudeDeg: '3.06', elevationM: '220', chainageKm: '9' });
   await area.getByRole('button', { name: 'First page' }).click();
   await expect(record(first)).toBeVisible();
+  await expect(area.locator('[data-selected-record]')).toHaveCount(0);
   await area.getByRole('button', { name: 'Next page' }).click();
   await expect(record(middle)).toBeVisible();
   await back(2);
@@ -2568,7 +2637,7 @@ test('Network named commands preserve parent, precision and coordinate order @p1
     'from.name': 'Synthetic origin', 'from.facilityId': departure, to: 'new', 'to.code': 'P10607_TO',
     'to.name': 'Synthetic destination', 'to.facilityId': arrival, pipelineId: pipeId, pipelineSegmentId: segmentId,
     connectionTypeId: link, flowDirectionId: flow });
-  const origin = await record(edge).locator('[data-value=fromNodeId]').innerText();
+  const origin = await selectedRecord(edge).locator('[data-value=fromNodeId]').innerText();
   await save(connections + '/' + edge, 'correct', { pipelineSegmentId: '' }, edge);
   await save(connections + '/' + edge, 'correct', { pipelineId: pipeId, pipelineSegmentId: segmentId }, edge);
   await back(1);
@@ -2582,6 +2651,21 @@ test('Network named commands preserve parent, precision and coordinate order @p1
   await save(links + '/' + dependent + '/unlink', 'unlink', {}, dependent, true);
   await save(links + '/' + safe + '/unlink', 'unlink', {}, safe);
   await expect(record(safe)).toHaveCount(0);
+  await back(1);
+  await openRecord('1');
+  await expect(area.getByRole('note')).toContainText('Revision recorded');
+  await expect(area.locator('[data-selected-record="1"]')).toBeVisible();
+  const beforeParentReset = topologyReads.length;
+  await section('segments');
+  await expect(area.getByText('Select a pipeline in the current system first.', { exact: true })).toBeVisible();
+  expect(topologyReads.length).toBe(beforeParentReset);
+  await section('systems');
+  await openRecord(systemId);
+  await expect(selectedRecord(systemId)).toBeVisible();
+  await section('segments');
+  await expect(area.getByText('Select a pipeline in the current system first.', { exact: true })).toBeVisible();
+  await section('systems');
+  await expect(selectedRecord(systemId)).toBeVisible();
   malformed = true;
   await back(1);
   await section('pipelines');
@@ -2601,6 +2685,8 @@ test('Network appointment and independent permissions fail closed without replay
   let delayNodes = false;
   let releaseNodes!: () => void;
   const late = new Promise<void>(resolve => { releaseNodes = resolve; });
+  let releaseWrite!: () => void;
+  const pendingWrite = new Promise<void>(resolve => { releaseWrite = resolve; });
   const grant = (id: number, roleId: number, roleCode: string) => ({
     id, roleId, userId: 10, roleCode, companyId: 1, scopeType: 'GLOBAL', validFrom: '2026-01-01T00:00:00Z',
     validTo: null, revokedAt: null, revokedBy: null, grantedBy: 8, reason: 'Synthetic correction',
@@ -2632,6 +2718,7 @@ test('Network appointment and independent permissions fail closed without replay
       expect(url.searchParams.get('companyId')).toBe('1');
       if (request.method() !== 'GET') {
         writes++;
+        if (writes === 1) await pendingWrite;
         return route.fulfill({ status: fail, json: { facilityId: '1', private: 'Protected response' } });
       }
       networkReads++;
@@ -2678,8 +2765,18 @@ test('Network appointment and independent permissions fail closed without replay
     const form = page.getByRole('form', { name: 'Change status' });
     await form.locator('[name=operationalStatusId]').selectOption('2');
     await expect(form.locator('[aria-busy=true]')).toHaveCount(0);
+    await form.getByLabel('Reason', { exact: true }).fill('Synthetic correction');
     await form.getByLabel('Confirm this change').check();
-    await submitManagement(page, 'Change status');
+    await form.getByRole('button', { name: 'Submit' }).click();
+    if (index === 0) {
+      try {
+        await expect.poll(() => writes).toBe(1);
+        await expect(page.locator('.net-management').getByRole('tab', { name: 'Nodes', exact: true })).toBeDisabled();
+        await expect(page.locator('.net-management nav button').first()).toBeDisabled();
+        await expect(page.getByRole('button', { name: 'Refresh access and records' })).toBeDisabled();
+        await expect(form.getByRole('button', { name: 'Submit' })).toBeDisabled();
+      } finally { releaseWrite(); }
+    }
     await expect(page.getByRole('alert')).toBeVisible();
     expect(writes).toBe(index + 1);
     await expect(page.getByText('Protected response')).toHaveCount(0);

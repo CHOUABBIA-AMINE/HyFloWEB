@@ -1161,3 +1161,31 @@ tbody th { font-weight: 600; }
   .facility-management .facility-workspace[data-facility-selected="false"] .management-inspector { display: none; }
   .facility-management .management-workspace { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* W10: admitted network hierarchy, with local workspace and tab presentation only. */
+.net-management .net-primary-tabs { display: flex; flex-wrap: wrap; gap: .15rem; min-inline-size: 0; margin-block: .65rem; }
+.net-management .net-primary-tabs button { border: 0; border-block-end: 2px solid transparent; border-radius: .3rem .3rem 0 0; background: transparent; color: var(--muted); padding: .55rem .8rem; min-inline-size: 0; overflow-wrap: anywhere; }
+.net-management .net-primary-tabs button[aria-selected="true"] { border-block-end-color: var(--accent); background: #e8f3ef; color: var(--accent-dark); font-weight: 600; }
+.net-management :is([role="tab"], [role="tabpanel"]):focus-visible { outline: 2px solid var(--accent-dark); outline-offset: 2px; }
+.net-management [role="tabpanel"][hidden] { display: none; }
+.net-management .net-context { flex-wrap: wrap; min-inline-size: 0; }
+.net-management .net-context button, .net-management .net-tabs button { max-inline-size: 100%; white-space: normal; overflow-wrap: anywhere; text-align: start; }
+.net-management .net-parent-prompt { border: 1px solid var(--border); border-radius: .6rem; padding: 1rem; }
+.net-management .net-register li { display: grid; gap: .3rem; min-inline-size: 0; }
+.net-management .net-register button { inline-size: 100%; min-inline-size: 0; text-align: start; white-space: normal; overflow-wrap: anywhere; }
+.net-management .net-register button[aria-pressed="true"] { border-color: var(--accent); font-weight: 600; }
+.net-management .net-register span { font-size: .82rem; }
+.net-management .net-paging { border: 0; padding: 0; margin: 0; min-inline-size: 0; }
+.net-management .management-inspector { min-inline-size: 0; overflow-wrap: anywhere; }
+.net-management .management-inspector .org-detail { padding-inline: 0; }
+.net-management .management-inspector .org-command { margin-block: .8rem; }
+.net-management .net-back { margin-block-end: .65rem; }
+.net-management .net-choice select, .net-management .net-choice input { max-inline-size: 100%; min-inline-size: 0; }
+.net-management .management-inspector .net-values { grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr)); }
+@media (max-width: 760px) {
+  .net-management .net-primary-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .net-management .net-primary-tabs button { min-block-size: 44px; }
+  .net-management .net-workspace[data-net-selected="true"] .management-master,
+  .net-management .net-workspace[data-net-selected="false"] .management-inspector { display: none; }
+  .net-management .management-workspace, .net-management .management-inspector .net-values { grid-template-columns: minmax(0, 1fr); }
+}
