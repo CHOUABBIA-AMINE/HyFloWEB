@@ -2985,6 +2985,36 @@ test('Core equipment management with independent grants and retained composition
       expect(schematicBefore.latestPublishedRevision).toBeTruthy();
 
       const area = target.locator('.equipment-management'), form = area.locator('.org-command');
+      const equipmentTabs = area.getByRole('tab');
+      await expect(equipmentTabs).toHaveText(['Equipment', 'Types']);
+      await equipmentTabs.nth(1).click();
+      await expect(equipmentTabs.nth(1)).toHaveAttribute('aria-selected', 'true');
+      const types = area.getByRole('tabpanel', { name: 'Types', exact: true });
+      const selectedType = types.locator('[data-type-record="' + type + '"] button');
+      // The synthetic catalog is bounded; use its actual continuation if needed.
+      for (let p = 0; p < 20 && !(await selectedType.count()); p++) {
+        const register = types.getByRole('region', { name: 'Equipment type register', exact: true });
+        await expect(register.locator('.eq-register')).toBeVisible();
+        if (await selectedType.count()) break;
+        const nextPage = register.getByRole('button', { name: 'Next page', exact: true });
+        if (!(await nextPage.count())) break;
+        await nextPage.click();
+        await expect(register.locator('.eq-register')).toBeVisible();
+      }
+      await selectedType.click();
+      await types.locator('[data-type-section=models]').click();
+      await expect(types.getByRole('region', { name: 'Models', exact: true }).locator('[data-catalog-record="' + model + '"]')).toContainText('MODEL-10608');
+      await types.locator('[data-type-section=definitions]').click();
+      const definitions = types.getByRole('region', { name: 'Attribute definitions', exact: true });
+      await expect(definitions.locator('[data-catalog-record="' + numeric + '"]')).toContainText('NUMERIC');
+      await expect(definitions.locator('[data-catalog-record="' + bool + '"]')).toContainText('BOOLEAN');
+      await expect(definitions.locator('[data-catalog-record="' + bool + '"] button')).toHaveCount(0);
+      await definitions.locator('[data-definition-record="' + numeric + '"]').click();
+      await expect(types.getByRole('region', { name: 'Compatible units', exact: true }).locator('[data-catalog-record="' + measure + '"]')).toContainText('bar');
+      await expect(types.locator('[data-action]')).toHaveCount(0);
+      await equipmentTabs.nth(0).click();
+      await expect(equipmentTabs.nth(0)).toHaveAttribute('aria-selected', 'true');
+
       const section = (name:string)=>area.locator('[data-section="'+name+'"]').click();
       const record = (id:string)=>area.locator('[data-record="'+id+'"]');
       let version:string|undefined, equipmentId='', row='';

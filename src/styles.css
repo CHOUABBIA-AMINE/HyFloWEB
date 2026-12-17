@@ -1189,3 +1189,30 @@ tbody th { font-weight: 600; }
   .net-management .net-workspace[data-net-selected="false"] .management-inspector { display: none; }
   .net-management .management-workspace, .net-management .management-inspector .net-values { grid-template-columns: minmax(0, 1fr); }
 }
+
+
+/* W11: equipment register and selected-type inspection; scoped to this workspace. */
+.equipment-management .eq-primary-tabs { display: flex; flex-wrap: wrap; gap: .25rem; border-block-end: 1px solid var(--border); }
+.equipment-management .eq-primary-tabs button { flex: 1 1 9rem; min-inline-size: 0; border: 0; border-block-end: 3px solid transparent; border-radius: .3rem .3rem 0 0; text-align: center; white-space: normal; overflow-wrap: anywhere; }
+.equipment-management .eq-primary-tabs button[aria-selected="true"] { border-block-end-color: var(--accent); background: #e8f3ef; color: var(--accent-dark); font-weight: 600; }
+.equipment-management [role="tabpanel"][hidden] { display: none; }
+.equipment-management :is([role="tab"], [role="tabpanel"]):focus-visible { outline: 2px solid var(--accent-dark); outline-offset: 2px; }
+.equipment-management .eq-register li { display: grid; gap: .3rem; min-inline-size: 0; }
+.equipment-management .eq-register button { inline-size: 100%; min-inline-size: 0; text-align: start; white-space: normal; overflow-wrap: anywhere; }
+.equipment-management .eq-register button[aria-pressed="true"] { border-color: var(--accent); font-weight: 600; }
+.equipment-management .eq-register span { font-size: .82rem; overflow-wrap: anywhere; }
+.equipment-management .management-inspector { min-inline-size: 0; overflow-wrap: anywhere; }
+.equipment-management .management-inspector .org-detail { padding-inline: 0; }
+.equipment-management .eq-context { flex-wrap: wrap; min-inline-size: 0; }
+.equipment-management .eq-context button { white-space: normal; text-align: start; overflow-wrap: anywhere; }
+.equipment-management .eq-catalog-rows { min-inline-size: 0; margin-block: .65rem; }
+.equipment-management .eq-catalog-rows .org-records > li { display: block; }
+.equipment-management .eq-catalog-rows .eq-catalog-rows { border-inline-start: 2px solid var(--border); padding-inline-start: .65rem; }
+.equipment-management .eq-back { margin-block-end: .65rem; }
+@media (max-width: 760px) {
+  .equipment-management .eq-primary-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .equipment-management .eq-primary-tabs button { min-block-size: 44px; }
+  .equipment-management .eq-workspace[data-eq-selected="true"] .management-master,
+  .equipment-management .eq-workspace[data-eq-selected="false"] .management-inspector { display: none; }
+  .equipment-management .management-workspace, .equipment-management .management-inspector .org-values { grid-template-columns: minmax(0, 1fr); }
+}

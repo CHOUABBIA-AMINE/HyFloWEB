@@ -2832,7 +2832,15 @@ const eqOptions: Record<string, EqRecord[]> = {
 };
 test('Equipment commands retain precision, typed values and placement history @p10608', async ({ page }) => {
   test.setTimeout(90000);
+  await page.setViewportSize({ width: 1440, height: 900 });
   await mockManagementIdentity(page);
+  let locale = 'en';
+  const otherType = '9007199254741099';
+  const catalogReads: string[] = [];
+  let releaseWrite!: () => void, releaseReadback!: () => void;
+  const heldWrite = new Promise<void>(resolve => { releaseWrite = resolve; });
+  const heldReadback = new Promise<void>(resolve => { releaseReadback = resolve; });
+  let holdReadback = false, readbackStarted = false;
   let master: EqRecord | undefined;
   const installs: EqRecord[] = [], attrs: EqRecord[] = [];
   const writes: { path: string; method: string; body: EqRecord }[] = [];
@@ -2844,18 +2852,27 @@ test('Equipment commands retain precision, typed values and placement history @p
   await page.route(api + '/equipment**', async route => {
     const req = route.request(), url = new URL(req.url()), path = url.pathname.split('/v1')[1], method = req.method();
     expect(url.searchParams.get('companyId')).toBe('1');
-    expect(req.headers()['accept-language']).toBe('en');
+    expect(req.headers()['accept-language']).toBe(locale);
     if (method === 'GET') {
       if (path.startsWith(root + '/lookups/')) {
         const catalog = path.split('/').at(-1)!;
-        if (['models','definitions'].includes(catalog)) expect(url.searchParams.get('equipmentTypeId')).toBe(eqType);
+        catalogReads.push(catalog + ':' + (url.searchParams.get('equipmentTypeId') ?? url.searchParams.get('equipmentAttributeDefinitionId') ?? '') + ':' + (url.searchParams.get('search') ?? ''));
+        if (['models','definitions'].includes(catalog)) expect([eqType, otherType]).toContain(url.searchParams.get('equipmentTypeId'));
         if (catalog === 'units') expect(url.searchParams.get('equipmentAttributeDefinitionId')).toBe('1');
         if (['pipelines','segments'].includes(catalog)) expect(url.searchParams.get('systemId')).toBe(eqSystem);
         if (catalog === 'segments') expect(url.searchParams.get('pipelineId')).toBe(eqPipeline);
-        return route.fulfill({ json: { items: eqOptions[catalog], nextAfterId: null } });
+        if (catalog === 'equipment-types') {
+          const initial = url.searchParams.get('afterId') === '0';
+          return route.fulfill({ json: { items: initial ? eqOptions[catalog] : [eqOption(otherType)], nextAfterId: initial ? eqType : null } });
+        }
+        const items = ['models','definitions'].includes(catalog) && url.searchParams.get('equipmentTypeId') === otherType ? [] : eqOptions[catalog];
+        return route.fulfill({ json: { items, nextAfterId: null } });
       }
       if (path === root) return route.fulfill({ json: { items: master ? [master] : [], nextAfterId: null } });
-      if (path === target) return route.fulfill({ json: master });
+      if (path === target) {
+        if (holdReadback) { holdReadback = false; readbackStarted = true; await heldReadback; }
+        return route.fulfill({ json: master });
+      }
       const rows = path.endsWith('/installations') ? installs : attrs;
       const key = path.endsWith('/installations') ? 'installationId' : 'valueId';
       const after = BigInt(url.searchParams.get('afterId') ?? '0');
@@ -2913,11 +2930,57 @@ test('Equipment commands retain precision, typed values and placement history @p
         if (data.assetStatusId) master.assetStatus = eqRef(String(data.assetStatusId));
       }
     }
+    if (path === target + '/profile') { await heldWrite; holdReadback = true; }
     return route.fulfill({ status: method === 'POST' ? 201 : 200, json: { equipmentId: eqId, resourceId, version: version() } });
   });
   await page.goto('/management'); await signIn(page);
   await page.getByRole('link', { name: 'Equipment', exact: true }).click();
   const area = page.locator('.equipment-management'), form = area.locator('.org-command');
+  const tabs = area.getByRole('tab');
+  await expect(tabs).toHaveText(['Equipment', 'Types']);
+  await expect(area.getByText('No records on this page.', { exact: true })).toBeVisible();
+  expect(catalogReads).toEqual([]);
+  await tabs.nth(0).focus(); await page.keyboard.press('ArrowRight');
+  await expect(tabs.nth(1)).toBeFocused();
+  await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'true');
+  expect(catalogReads).toEqual([]);
+  await page.keyboard.press('Enter');
+  await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
+  await expect(tabs.nth(1)).toHaveAttribute('aria-controls', 'eq-panel-facTypes');
+  await expect(area.getByRole('tabpanel', { name: 'Types' })).toHaveAttribute('aria-labelledby', 'eq-tab-facTypes');
+  const typeRow = (id: string) => area.locator('[data-type-record="' + id + '"] button');
+  await expect(typeRow(eqType)).toBeVisible();
+  expect(catalogReads).toEqual(['equipment-types::']);
+  await typeRow(eqType).click();
+  expect(catalogReads).toEqual(['equipment-types::']);
+  await area.locator('[data-type-section=models]').click();
+  const modelRows = area.getByRole('region', { name: 'Models', exact: true });
+  await expect(modelRows.locator('[data-catalog-record="' + eqModel + '"]')).toContainText('MODEL');
+  await expect(modelRows.locator('[data-catalog-record="' + eqModel + '"]')).toContainText('Not recorded');
+  await modelRows.locator('input[name=search]').fill('MODEL_%');
+  await modelRows.getByRole('button', { name: 'Search', exact: true }).click();
+  await expect.poll(() => catalogReads).toContain('models:' + eqType + ':MODEL_%');
+  await area.locator('[data-type-section=definitions]').click();
+  const definitionRows = area.getByRole('region', { name: 'Attribute definitions', exact: true });
+  await expect(definitionRows.locator('[data-catalog-record="2"]')).toContainText('TEXT');
+  await expect(definitionRows.locator('[data-catalog-record="2"] button')).toHaveCount(0);
+  expect(catalogReads.some(value => value.startsWith('units:'))).toBe(false);
+  await definitionRows.locator('[data-definition-record="1"]').click();
+  await expect(area.getByRole('region', { name: 'Compatible units', exact: true }).locator('[data-catalog-record="4"]')).toContainText('bar');
+  await area.getByRole('region', { name: 'Equipment type register', exact: true }).getByRole('button', { name: 'Next page', exact: true }).click();
+  await expect(typeRow(otherType)).toBeVisible();
+  await expect(area.getByRole('region', { name: 'Attribute definitions', exact: true })).toHaveCount(0);
+  await typeRow(otherType).click();
+  await expect(area.getByRole('region', { name: 'Compatible units', exact: true })).toHaveCount(0);
+  await area.locator('[data-type-section=models]').click();
+  await expect(area.getByRole('region', { name: 'Models', exact: true }).getByText('No records on this page.')).toBeVisible();
+  expect(catalogReads).toContain('models:' + otherType + ':');
+  expect(writes).toHaveLength(0);
+  await expect(area.locator('[data-action]')).toHaveCount(0);
+  await tabs.nth(1).focus(); await page.keyboard.press('Home');
+  await expect(tabs.nth(0)).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'true');
   async function save(action: string, values: Record<string,string>, child?: string) {
     await (child ? area.locator('[data-record="' + child + '"]') : area).locator('[data-action="' + action + '"]').click();
     for (const [name,value] of Object.entries(values)) {
@@ -2928,13 +2991,60 @@ test('Equipment commands retain precision, typed values and placement history @p
     await expect(form.locator('[aria-busy=true]')).toHaveCount(0);
     await form.getByLabel('Reason').fill(reason);
     await form.getByRole('checkbox').check();
+    if (action === 'profile') {
+      await form.getByLabel('Reason').fill('Changed reason');
+      await expect(form.getByRole('checkbox')).not.toBeChecked();
+      await form.getByLabel('Reason').fill(reason);
+      await form.getByRole('checkbox').check();
+    }
     await form.getByRole('button', { name: 'Submit' }).click();
+    if (action === 'profile') {
+      await expect.poll(() => writes.length).toBe(2);
+      await expect(tabs.nth(1)).toBeDisabled();
+      await expect(area.getByRole('button', { name: 'Refresh access and records' })).toBeDisabled();
+      await expect(area.getByRole('button', { name: 'All equipment' })).toBeDisabled();
+      await expect(form.getByRole('button', { name: 'Submit' })).toBeDisabled();
+      await expect(area.getByText('Server confirmed the action.', { exact: true })).toHaveCount(0);
+      releaseWrite();
+      await expect.poll(() => readbackStarted).toBe(true);
+      await expect(tabs.nth(1)).toBeDisabled();
+      await expect(area.getByText('Server confirmed the action.', { exact: true })).toHaveCount(0);
+      releaseReadback();
+    }
     await expect(area.getByText('Server confirmed the action.', { exact: true })).toBeVisible();
     await expect(form).toHaveCount(0);
   }
   await save('create', { code: 'EQ_TEST', name: 'Synthetic equipment', equipmentTypeId: eqType, equipmentModelId: eqModel,
     ownerOrganizationUnitId: '1', assetStatusId: '1', manufacturingDate: '2020-01-01' });
   expect(writes[0].body).toMatchObject({ serialNumber: null, batchNumber: null, retirementDate: null, equipmentModelId: eqModel });
+  const register = area.locator('.management-master'), inspector = area.locator('.management-inspector');
+  await expect(register).toBeVisible(); await expect(inspector).toBeVisible();
+  await expect.poll(async () => {
+    const left = await register.boundingBox(), right = await inspector.boundingBox();
+    return Boolean(left && right && right.x > left.x + left.width - 1);
+  }).toBe(true);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(register).toBeHidden(); await expect(inspector).toBeVisible();
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await area.getByRole('button', { name: 'All equipment', exact: true }).click();
+  await expect(register).toBeFocused(); await expect(inspector).toBeHidden();
+  await area.locator('[data-equipment-record="' + eqId + '"] button').click();
+  await expect(inspector).toBeFocused();
+  await expect(inspector.locator('.org-detail')).toBeVisible();
+  locale = 'fr'; await page.locator('.language-picker select').selectOption(locale);
+  await expect(tabs.nth(0)).toHaveText('Équipements');
+  await expect(area.locator('[data-equipment-record="' + eqId + '"] button')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  locale = 'ar'; await page.locator('.language-picker select').selectOption(locale);
+  await expect(tabs.nth(0)).toHaveText('المعدات');
+  await expect(area.locator('[data-equipment-record="' + eqId + '"] button')).toBeVisible();
+  await tabs.nth(0).focus(); await page.keyboard.press('ArrowLeft');
+  await expect(tabs.nth(1)).toBeFocused();
+  await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'true');
+  await expect.poll(() => page.evaluate(() => document.dir === 'rtl' && document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  locale = 'en'; await page.locator('.language-picker select').selectOption(locale);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await area.locator('[data-equipment-record="' + eqId + '"] button').click();
   await save('profile', { name: 'Revised equipment', serialNumber: 'SERIAL', manufacturingDate: '2019-01-01' });
   await save('ownership', { ownerOrganizationUnitId: eqOwner });
   await save('status', { assetStatusId: '2' });
@@ -2978,7 +3088,9 @@ test('Equipment commands retain precision, typed values and placement history @p
 test('Equipment appointment, independent admission and stale responses fail closed @p10608', async ({ page }) => {
   await mockManagementIdentity(page);
   let permissions = ['equipment.manage'], reads = 0, writes = 0, appointments = 0;
-  let status = 409, malformed = false, revoked = false, delay = false;
+  let status = 409, malformed = false, revoked = false, delay = false, delayCatalog = false, wrongModel = false;
+  let releaseCatalog!: () => void;
+  const delayedCatalog = new Promise<void>(resolve => { releaseCatalog = resolve; });
   let release!: () => void;
   const delayed = new Promise<void>(resolve => { release = resolve; });
   const grant = (id: number, roleId: number, roleCode: string) => ({
@@ -2986,7 +3098,7 @@ test('Equipment appointment, independent admission and stale responses fail clos
     validTo: null, revokedAt: null, revokedBy: null, grantedBy: 8, reason: 'Synthetic correction',
   });
   const pair = { readGrant: grant(21,4,'EQ_READ'), manageGrant: grant(22,5,'EQ_MANAGE') };
-  const master = eqMaster({ version: '9007199254741100' });
+  const master = eqMaster({ version: '9007199254741100', equipmentTypeId: '777', equipmentType: eqRef('777', false) });
   await page.route(/\/hyflo\/api\/v1\/(?:me\/permissions|platform\/roles|identity\/users|equipment)/, async route => {
     const req = route.request(), url = new URL(req.url()), path = url.pathname.split('/v1')[1];
     if (path === '/me/permissions') return route.fulfill({ json: { companyId: 1, permissionCodes: permissions } });
@@ -3010,7 +3122,12 @@ test('Equipment appointment, independent admission and stale responses fail clos
     }
     reads++;
     if (revoked) return route.fulfill({ status: 403, json: { private: 'Protected response' } });
-    if (path.includes('/lookups/')) return route.fulfill({ json: { items: eqOptions[path.split('/').at(-1)!], nextAfterId: null } });
+    if (path.includes('/lookups/')) {
+      const catalog = path.split('/').at(-1)!;
+      if (catalog === 'models' && delayCatalog) { await delayedCatalog; return route.fulfill({ status: 403 }).catch(() => undefined); }
+      const items = catalog === 'models' && wrongModel ? [{ ...eqOptions.models[0], equipmentTypeId: '7' }] : eqOptions[catalog];
+      return route.fulfill({ json: { items, nextAfterId: null } });
+    }
     if (path.endsWith('/installations')) {
       if (delay) { await delayed; return route.fulfill({ status: 403 }).catch(() => undefined); }
       return route.fulfill({ json: { equipmentId: '7', version: '0', items: [], nextAfterId: null } });
@@ -3042,6 +3159,8 @@ test('Equipment appointment, independent admission and stale responses fail clos
   permissions = ['equipment.read'];
   await click('Refresh access and records'); await click('EQ_TEST · Synthetic equipment');
   await expect(area.locator('[data-action]')).toHaveCount(0);
+  await expect(area.locator('.org-detail')).toContainText('REF_777');
+  await expect(area.locator('.org-detail')).toContainText('Inactive');
   permissions.push('equipment.manage');
   for (const [i, failure] of [409,503,200,403].entries()) {
     status = failure;
@@ -3049,8 +3168,9 @@ test('Equipment appointment, independent admission and stale responses fail clos
     await area.locator('[data-action=status]').click();
     await form.locator('[name=assetStatusId]').selectOption('2');
     await expect(form.locator('[aria-busy=true]')).toHaveCount(0);
+    await form.getByLabel('Reason', { exact: true }).fill('Synthetic correction');
     await form.getByRole('checkbox').check();
-    await submitManagement(page,'Change status');
+    await form.getByRole('button', { name: 'Submit' }).click();
     await expect(area.getByRole('alert')).toBeVisible();
     expect(writes).toBe(i+1);
     await expect(page.getByText('Protected response')).toHaveCount(0);
@@ -3067,6 +3187,24 @@ test('Equipment appointment, independent admission and stale responses fail clos
   await area.locator('[data-section=installations]').click(); await pending;
   await click('All equipment'); await click('EQ_TEST · Synthetic equipment'); release();
   await expect(area.locator('.org-detail')).toBeVisible();
+  const tabs = area.getByRole('tab');
+  await tabs.nth(1).click();
+  await expect(area.locator('[data-type-record="' + eqType + '"] button')).toBeVisible();
+  await expect(area.locator('[data-type-record="777"]')).toHaveCount(0);
+  await area.locator('[data-type-record="' + eqType + '"] button').click();
+  delayCatalog = true;
+  const catalogPending = page.waitForRequest(req => req.url().includes('/equipment/lookups/models'));
+  await area.locator('[data-type-section=models]').click(); await catalogPending;
+  await tabs.nth(0).click();
+  await click('EQ_TEST · Synthetic equipment'); releaseCatalog(); delayCatalog = false;
+  await expect(area.locator('.org-detail')).toBeVisible();
+  wrongModel = true;
+  await tabs.nth(1).click();
+  await area.locator('[data-type-record="' + eqType + '"] button').click();
+  await area.locator('[data-type-section=models]').click();
+  await expect(area.getByRole('alert')).toBeVisible();
+  await expect(area.locator('.org-detail')).toHaveCount(0);
+  wrongModel = false;
   malformed = true;
   await click('Refresh access and records'); await expect(area.getByRole('alert')).toBeVisible();
   malformed = false; revoked = true;
