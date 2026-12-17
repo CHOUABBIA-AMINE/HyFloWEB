@@ -2078,6 +2078,10 @@ test('Shared party appointment, maintenance and same-session revocation @p10605'
     await call(manager + '/platform-role-grants/' + delegation.id + '/revoke', 204, { reason });
     await call(root, 200, undefined, readerAuth);
     const click = (name: string) => button(target, name).click();
+    const tabs = target.getByRole('tablist', { name: 'External counterparties' });
+    const detail = target.locator('.management-inspector');
+    const childPanel = (name: string) => detail.getByRole('region', { name, exact: true });
+    await expect(tabs.getByRole('tab')).toHaveText(['Parties', 'Contacts', 'Roles']);
     const form = target.locator('form.org-command');
     const fill = (name: string, value: string) => form.locator('[name=' + name + ']').fill(value);
     const choose = (name: string, label: string) => form.locator('[name=' + name + ']').selectOption({ label });
@@ -2120,8 +2124,12 @@ test('Shared party appointment, maintenance and same-session revocation @p10605'
       ['Addresses', 'addresses', 'address', 'Test street', 'Updated street'],
       ['Contacts', 'contact-points', 'value', 'Test desk', 'Updated desk'],
     ]) {
-      await click(tab);
-      await click('Create');
+
+      if (tab === 'Addresses') await click(tab);
+      else await tabs.getByRole('tab', { name: tab, exact: true }).click();
+      const panel = childPanel(tab);
+      await expect(detail.getByRole('heading', { name: /P10605_SAMPLE · Revised works/ })).toBeVisible();
+      await panel.getByRole('button', { name: 'Create', exact: true }).click();
       if (key === 'address') {
         await choose('countryId', 'Test country · XQP');
         await choose('localityId', 'Test town · P10605_TOWN');
@@ -2129,13 +2137,14 @@ test('Shared party appointment, maintenance and same-session revocation @p10605'
       } else await fill('contactTypeCode', 'DESK');
       await fill(key, before);
       const child = await save(row + '/' + section, 201);
-      await expect(target.locator('.org-records')).toContainText(before);
-      await target.locator('.org-records button').click();
+      await expect(panel.locator('.org-records')).toContainText(before);
+      await panel.getByRole('button', { name: 'Amend', exact: true }).click();
       await fill(key, after);
       await save(row + '/' + section + '/' + child.id, 200, 'PUT');
-      await expect(target.locator('.org-records')).toContainText(after);
+      await expect(panel.locator('.org-records')).toContainText(after);
     }
-    await click('Role history');
+    await tabs.getByRole('tab', { name: 'Roles', exact: true }).click();
+    const history = childPanel('Role history');
     const dates = [1, 3, 6].map(days => new Date(Date.now() + days * 86400000).toISOString().slice(0, 10));
     const roles = row + '/role-assignments';
     for (const status of [201, 409]) {
@@ -2150,7 +2159,7 @@ test('Shared party appointment, maintenance and same-session revocation @p10605'
         await save(roles + '/' + interval.id + '/end', 200);
       }
     }
-    await expect(target.locator('.org-records')).toContainText(dates[1]);
+    await expect(history.locator('.org-records')).toContainText(dates[1]);
     await expect(target.getByRole('button', { name: /delete/i })).toHaveCount(0);
     await call(manager + '/platform-role-grants/' + grant.id + '/revoke', 204, { reason });
     await call(row, 403, undefined, bearer);

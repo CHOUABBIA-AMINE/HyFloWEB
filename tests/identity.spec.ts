@@ -1579,12 +1579,17 @@ const partyExample = {
 };
 
 test('External counterparties use bounded records and explicit lifecycle commands @p10605', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
   await mockManagementIdentity(page);
   let current = { ...partyExample };
   const children = new Map<string, Record<string, unknown>>();
   const writes: unknown[] = [];
   const root = '/platform/parties';
   let malformed = '';
+  const childReads: string[] = [];
+  let delayCountry = false;
+  let releaseCountry!: () => void;
+  const heldCountry = new Promise<void>(resolve => { releaseCountry = resolve; });
   await page.route(api + root + '**', async route => {
     const request = route.request();
     const url = new URL(request.url());
@@ -1606,10 +1611,9 @@ test('External counterparties use bounded records and explicit lifecycle command
       return reply(row, status);
     }
     if (path.startsWith('/lookups/')) {
-      expect(request.headers()['accept-language']).toContain('en');
-      const countryId = section === 'localities' ? 1 : null;
-      if (countryId && url.searchParams.has('countryId')) expect(url.searchParams.get('countryId')).toBe('1');
-      return reply(orgPage([1, 2].map(id => ({ id, code: 'CAT' + id, label: 'Localized ' + id, active: true, countryId }))));
+      const countryId = section === 'localities' ? Number(url.searchParams.get('countryId') || 1) : null;
+      if (countryId === 2 && delayCountry) await heldCountry;
+      return reply(orgPage([1, 2].map(id => ({ id, code: 'CAT' + id, label: (countryId === 2 ? 'Stale country ' : 'Localized ') + id, active: true, countryId })))).catch(() => undefined);
     }
     if (!path) {
       if (malformed === 'cursor') return reply(orgPage([current], 8));
@@ -1621,12 +1625,33 @@ test('External counterparties use bounded records and explicit lifecycle command
       return reply(orgPage([current], 7));
     }
     if (path === '/7') return reply(current);
+    if (path === '/19') return reply({ ...current, id: 19, code: 'PAGE2', legalName: 'Other party' });
+    childReads.push(section);
+    if (path.startsWith('/19/')) return reply(orgPage([]));
     const item = children.get(section);
     return reply(orgPage(item ? [malformed === 'parent' ? { ...item, partyId: 8 } : item] : []));
   });
   await page.goto('/management/parties');
   await signIn(page);
   const click = (name: string) => page.getByRole('button', { name, exact: true }).click();
+  const tabs = page.getByRole('tablist', { name: 'External counterparties' });
+  const tab = (name: string) => tabs.getByRole('tab', { name, exact: true });
+  const register = page.locator('.management-master');
+  const detail = page.locator('.management-inspector');
+  const childPanel = (name: string) => detail.getByRole('region', { name, exact: true });
+  await expect(tabs.getByRole('tab')).toHaveText(['Parties', 'Contacts', 'Roles']);
+  await expect(page.getByRole('tabpanel', { name: 'Parties' })).toBeVisible();
+  await tab('Parties').focus();
+  await tab('Parties').press('ArrowRight');
+  await expect(tab('Contacts')).toBeFocused();
+  await expect(tab('Parties')).toHaveAttribute('aria-selected', 'true');
+  await tab('Contacts').press('End');
+  await expect(tab('Roles')).toBeFocused();
+  await tab('Roles').press('Enter');
+  await expect(page.getByRole('tabpanel', { name: 'Roles' })).toBeVisible();
+  expect(childReads).toEqual([]);
+  await tab('Roles').press('Home');
+  await tab('Parties').press('Space');
   await page.getByLabel('Search', { exact: true }).fill(' LAB_% ');
   await click('Search');
   await click('Next page');
@@ -1650,38 +1675,120 @@ test('External counterparties use bounded records and explicit lifecycle command
     expect(writes.at(-1)).toEqual([method, path, expected]);
   }
   await click('Create');
+  await expect(detail.getByRole('form', { name: 'Create' })).toBeVisible();
+  await click('Cancel');
+  await expect(detail.getByRole('form')).toHaveCount(0);
+  await click('Create');
   const profile = { legalName: 'Example works', partyTypeId: 1, countryId: null, tradeName: null,
     registrationNumber: null, taxIdentifier: null, shortName: null };
   const create = { legalName: profile.legalName, code: 'LAB_1', partyTypeId: 1, partyStatusId: 1 };
   await command('Create', 'POST', '', create, { ...profile, ...create });
+  await expect(detail.getByRole('heading', { name: /Example works/ })).toBeVisible();
+  await expect(register.getByRole('button', { name: /Example works/ })).toHaveAttribute('aria-pressed', 'true');
+  const masterBox = await register.boundingBox(), detailBox = await detail.boundingBox();
+  expect(masterBox && detailBox && masterBox.x + masterBox.width <= detailBox.x).toBeTruthy();
+  expect(childReads).toEqual([]);
   await click('Amend');
   await command('Amend', 'PUT', '/7', { legalName: 'Changed' }, { ...profile, legalName: 'Changed' });
   await expect(page.getByRole('heading', { name: /Changed/ })).toBeVisible();
   await click('Change status');
   await command('Change status', 'POST', '/7/status', { partyStatusId: 2 }, { partyStatusId: 2 });
-  await expect(page.getByText(/Reviewed/)).toBeVisible();
+  await expect(detail.getByText(/Reviewed/)).toBeVisible();
   const address = { countryId: 1, localityId: 1, address: 'Test street', postalCode: '00123', primaryAddress: true };
   const contact = { contactTypeCode: 'DESK', value: 'Office', primaryContact: false };
   for (const [tab, section, payload, change] of [
     ['Addresses', 'addresses', address, { address: 'New street' }],
     ['Contacts', 'contact-points', contact, { value: 'New desk' }],
   ] as const) {
-    await click(tab);
-    await click('Create');
+
+    if (tab === 'Addresses') await click(tab);
+    else await tabs.getByRole('tab', { name: tab }).click();
+    const panel = childPanel(tab);
+    await expect(detail.getByRole('heading', { name: /LAB_1 · Changed/ })).toBeVisible();
+    await panel.getByRole('button', { name: 'Create', exact: true }).click();
+    if (tab === 'Addresses') expect(childReads.every(read => read === 'addresses')).toBe(true);
+    else expect(childReads.includes('role-assignments')).toBe(false);
     await command('Create', 'POST', '/7/' + section, payload, payload);
-    await page.locator('.org-records button').click();
+    await panel.getByRole('button', { name: 'Amend', exact: true }).click();
+    if (tab === 'Addresses') {
+      const form = detail.getByRole('form', { name: 'Amend' });
+      const country = form.locator('[name=countryId]');
+      const locality = form.locator('[name=localityId]');
+      await expect(locality).toHaveValue('1');
+      delayCountry = true;
+      const pending = page.waitForRequest(r => r.url().includes('/lookups/localities') && new URL(r.url()).searchParams.get('countryId') === '2');
+      await country.selectOption('2');
+      await pending;
+      await expect(locality).toHaveValue('');
+      await country.selectOption('');
+      await expect(locality).toHaveValue('');
+      await country.selectOption('1');
+      releaseCountry();
+      await expect(locality.locator('option[value="1"]')).toHaveText(/Localized/);
+      await expect(locality).toHaveValue('');
+      await expect(locality.locator('option').filter({ hasText: 'Stale country' })).toHaveCount(0);
+      await locality.selectOption('1');
+    }
     await command('Amend', 'PUT', '/7/' + section + '/16', change, { ...payload, ...change });
-    await expect(page.locator('.org-records')).toContainText(Object.values(change)[0]);
+    await expect(panel.locator('.org-records')).toContainText(Object.values(change)[0]);
   }
-  await click('Role history');
-  await click('Create');
+  await tab('Roles').click();
+  const history = childPanel('Role history');
+  await history.getByRole('button', { name: 'Create', exact: true }).click();
   const role = { partyRoleId: 1, validFrom: '2099-01-01' };
   await command('Create', 'POST', '/7/role-assignments', role, { ...role, validTo: null });
+  await expect(history).toContainText('Open interval');
   await click('Shorten interval');
+  const invalidEnd = detail.getByRole('form', { name: 'Shorten interval' });
+  await invalidEnd.locator('[name=validTo]').fill(role.validFrom);
+  await invalidEnd.getByLabel('Confirm this change').check();
+  await submitManagement(page, 'Shorten interval');
+  await expect(invalidEnd.getByRole('alert')).toBeVisible();
+  expect(writes).toHaveLength(8);
   const end = { validTo: '2099-01-03' };
   await command('Shorten interval', 'POST', '/7/role-assignments/16/end', end, end);
-  await expect(page.locator('.org-records')).toContainText(end.validTo);
+  await expect(history.locator('.org-records')).toContainText(end.validTo);
+  await history.getByRole('button', { name: 'Create', exact: true }).click();
+  await expect(detail.getByRole('form', { name: 'Create' })).toBeVisible();
+  await tab('Contacts').click();
+  await expect(detail.getByRole('form')).toHaveCount(0);
+  await expect(detail.getByRole('heading', { name: /LAB_1 · Changed/ })).toBeVisible();
+  await tab('Roles').click();
+  await expect(history.locator('.org-records')).toContainText(end.validTo);
+  await register.getByRole('button', { name: 'Next page', exact: true }).click();
+  await expect(detail.getByRole('heading', { name: /LAB_1 · Changed/ })).toHaveCount(0);
+  await register.getByRole('button', { name: /PAGE2/ }).click();
+  await expect(detail.getByRole('heading', { name: /PAGE2 · Other party/ })).toBeVisible();
+  await expect(history.getByText('No records on this page.')).toBeVisible();
+  await expect(history.getByText(/Buyer/)).toHaveCount(0);
+  await register.getByRole('button', { name: 'First page', exact: true }).click();
+  await register.getByRole('button', { name: /LAB_1 · Changed/ }).click();
+  await expect(history.locator('.org-records')).toContainText(end.validTo);
   await expect(page.getByRole('button', { name: /delete/i })).toHaveCount(0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await click('All counterparties');
+  await expect(register).toBeVisible();
+  await register.getByRole('button', { name: /LAB_1 · Changed/ }).click();
+  await expect(detail).toBeFocused();
+  await history.getByRole('button', { name: 'Create', exact: true }).click();
+  await expect(detail.getByRole('form', { name: 'Create' })).toBeVisible();
+  await page.getByRole('combobox', { name: 'Language', exact: true }).selectOption('fr');
+  await expect(detail.getByRole('form')).toHaveCount(0);
+  await expect(page.locator('.party-tabs').getByRole('tab')).toHaveText(['Contreparties','Contacts','Rôles']);
+  await expect(page.locator('.management-inspector').getByRole('heading', { name: /Changed/ })).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.getByRole('combobox', { name: 'Langue', exact: true }).selectOption('ar');
+  await expect(page.locator('.party-tabs').getByRole('tab')).toHaveText(['الأطراف','جهات الاتصال','الأدوار']);
+  const arabicTabs = page.locator('.party-tabs').getByRole('tab');
+  await arabicTabs.nth(0).focus();
+  await arabicTabs.nth(0).press('ArrowLeft');
+  await expect(arabicTabs.nth(1)).toBeFocused();
+  await expect(arabicTabs.nth(0)).toHaveAttribute('aria-selected','true');
+  await expect.poll(() => page.evaluate(() => document.dir === 'rtl' && document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.getByRole('combobox', { name: 'اللغة', exact: true }).selectOption('en');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await register.getByRole('button', { name: /LAB_1 · Changed/ }).click();
   malformed = 'parent';
   await click('Addresses');
   await expect(page.getByText('Workspace data could not be loaded.')).toBeVisible();
@@ -1755,9 +1862,10 @@ test('Party appointment is independent and denied or uncertain commands never re
   const pending = page.waitForRequest(r => r.url().includes('/addresses'));
   await click('Addresses');
   await pending;
-  await click('Contacts');
-  await expect(page.getByText('No records on this page.')).toBeVisible();
+  await page.getByRole('tab', { name: 'Contacts', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Contacts', exact: true }).getByText('No records on this page.')).toBeVisible();
   release();
+  await page.getByRole('tab', { name: 'Parties', exact: true }).click();
   for (const [index, message] of [/conflicts with current/, /Service unavailable/, /outcome is unknown/, /unavailable to your account/].entries()) {
     if (index > 1) {
       await click('Refresh access and records');
@@ -1774,11 +1882,11 @@ test('Party appointment is independent and denied or uncertain commands never re
   await click('Refresh access and records');
   await click('LAB_1 · Example works');
   // The row click starts an independent detail read. Deny only after it has rendered.
-  await expect(page.getByRole('button', { name: 'Contacts', exact: true })).toBeVisible();
+  await expect(page.locator('.management-inspector').getByRole('heading', { name: /Example works/ })).toBeVisible();
   denied = true;
   const contactResponse = page.waitForResponse(response =>
     new URL(response.url()).pathname.endsWith('/contact-points') && response.request().method() === 'GET');
-  await click('Contacts');
+  await page.getByRole('tab', { name: 'Contacts', exact: true }).click();
   expect((await contactResponse).status()).toBe(403);
   await expect(page.getByText('This data is unavailable to your account.')).toBeVisible();
   await expect(page.getByText(/Example works/)).toHaveCount(0);
