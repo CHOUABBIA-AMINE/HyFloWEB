@@ -600,7 +600,13 @@ tbody th { font-weight: 600; }
 /* All exclusive panels share the toolbar edge so their width stays within narrow views. */
 .company-map-frame :is(.company-map-layers, .company-map-basemap, .company-map-search) { position: static; }
 .company-map-frame :is(.company-layer-panel, .company-basemap-panel, .company-search-panel) { max-inline-size: calc(100vw - 1.5rem); }
-.company-map-frame .company-map-hover-label { max-inline-size: min(26rem, calc(100vw - 2rem)); white-space: normal; overflow-wrap: anywhere; }
+.company-map-frame .company-map-hover-label {
+  position: absolute; box-sizing: border-box; inline-size: max-content;
+  max-inline-size: min(26rem, calc(100% - 8px)); max-block-size: calc(100% - 8px);
+  display: flex; flex-direction: column; white-space: normal; overflow-wrap: anywhere;
+}
+.company-map-hover-label > div { max-block-size: 6lh; overflow: hidden; }
+.company-map-hover-label > strong { flex: none; }
 
 .workspace-resource-list { display: grid; gap: .75rem; list-style: none; padding: 1rem; }
 .workspace-resource-list li { display: flex; flex-wrap: wrap; gap: .5rem 1rem; justify-content: space-between; }

@@ -152,8 +152,10 @@ export function ApiCompanyMap({ profile }: { profile: AccountProfile }) {
     () => clearMapPresentation?.());
   const [hit, setHit] = useState<{ data: typeof data; excluded: ReadonlySet<string>; band: typeof band; focus: typeof focused; keys: string[] }>();
   const origin = useRef<HTMLElement | null>(null);
+  const visibleKeys = useMemo(() => new Set(candidates
+    .filter(item => item.mapped && !item.filtered && !item.zoomHidden).map(item => item.key)), [candidates]);
   const overlap = useMemo(() => hit?.data === data && hit?.excluded === excluded && hit?.band === band && hit?.focus === focused
-    ? hit.keys.filter(key => candidates.some(item => item.key === key && item.mapped && !item.filtered && !item.zoomHidden)) : [], [hit, data, excluded, candidates, band, focused]);
+    ? hit.keys.filter(key => visibleKeys.has(key)) : [], [hit, data, excluded, visibleKeys, band, focused]);
   useEffect(() => { setHit(undefined); }, [band, focused]);
   function dismiss(restoreFocus = true) {
     setHit(undefined);
@@ -172,14 +174,14 @@ export function ApiCompanyMap({ profile }: { profile: AccountProfile }) {
   function selectHits(keys: string[], source: HTMLElement) {
     setPanel(null);
     dismiss(false);
-    const visible = candidates.filter(item => keys.includes(item.key) && item.mapped && !item.filtered && !item.zoomHidden);
+    const visible = keys.filter(key => visibleKeys.has(key));
     if (!visible.length) return;
     admission.cancel();
     if (visible.length === 1) {
-      openAsset(visible[0].key);
+      openAsset(visible[0]);
     } else {
       origin.current = source;
-      setHit({ data, excluded, band, focus: focused, keys: visible.map(item => item.key) });
+      setHit({ data, excluded, band, focus: focused, keys: visible });
     }
   }
   function togglePanel(next: MapToolbarPanel) {

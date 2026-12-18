@@ -4199,9 +4199,17 @@ test('chooses overlapping rendered lines without duplicating segments or admitti
   const endpoints = map.locator('.gis-endpoint[data-pipeline-id="1"]');
   const a = await captureMapBox(endpoints.first()), b = await captureMapBox(endpoints.last());
   const x = (a.x + b.x + a.width / 2 + b.width / 2) / 2, y = a.y + a.height / 2;
+  const label = map.locator('.company-map-hover-label');
+  await page.mouse.move(x, y);
+  await expect(label).toHaveText('PIPE_1 · PIPE_2');
+  await page.mouse.move(x, y + 30);
+  await expect(label).toHaveCount(0);
+  await page.mouse.click(x, y + 30);
+  await expect(page.getByRole('region', { name: 'Choose an overlapping asset' })).toHaveCount(0);
   await page.mouse.click(x, y);
   const chooser = page.getByRole('region', { name: 'Choose an overlapping asset' });
   await expect(chooser.getByRole('listitem')).toHaveCount(2);
+  await expect(chooser.locator('li small bdi:first-child')).toHaveText(['PIPE_1', 'PIPE_2']);
   expect(reads).toEqual([]);
   await page.keyboard.press('Escape');
   await expect(chooser).toBeHidden();
@@ -4209,9 +4217,123 @@ test('chooses overlapping rendered lines without duplicating segments or admitti
   await page.getByRole('checkbox', { name: 'Natural gas (GN)', exact: true }).uncheck();
   await page.getByRole('button', { name: 'Filters', exact: true }).press('Escape');
   await expect(map.locator('.gis-route-label[data-pipeline-id="1"]')).toHaveCount(0);
+  await page.mouse.move(x, y);
+  await expect(label).toHaveText('PIPE_2');
   await page.mouse.click(x, y);
   await expect(page.getByRole('alert')).toHaveText('This data is unavailable to your account.');
   expect(reads).toEqual([workspaceNetwork + '/pipelines/2/geometry']);
+});
+
+async function coincidentMap(page: Page, dense = false) {
+  const reads: string[] = [];
+  const codes = dense ? Array.from({ length: 32 }, (_, i) => 'FACILITY_LONG_CODE_' + i) : ['NODE', 'NODE', 'SITE'];
+  const items = codes.map((code, i) => ({
+    assetId: 'facility:' + (31 + i), code, label: 'Recorded site ' + i,
+    ...(code === 'SITE' ? {
+      facilityTypeCode: 'CS', facilityTypeLabel: 'Station', facilityCategory: { code: 'TRANSPORT', label: 'Transport' },
+      station: true, markerKind: 'station',
+    } : {
+      facilityTypeCode: 'PROD', facilityTypeLabel: 'Production site', facilityCategory: { code: 'PRODUCTION', label: 'Production' },
+      station: false, markerKind: 'other',
+    }),
+    terminal: false, productCodes: [],
+    location: { latitudeDeg: 34, longitudeDeg: dense ? 1 : 2.5 },
+  }));
+  await page.route('**' + sharedMapApi + '/pipelines', route => route.fulfill({ json: responsePage([
+    { ...sharedPipeline('1'), productCode: 'GN', operationalStatusCode: 'IN_SERVICE' },
+  ]) }));
+  await page.route('**' + sharedMapApi + '/pipelines/*/geometry', route => route.fulfill({ json: {
+    ...sharedGeometry('1'), segments: [{ points: [{ latitudeDeg: 34, longitudeDeg: 1 }, { latitudeDeg: 34, longitudeDeg: 4 }] }],
+  } }));
+  await page.route('**' + sharedMapApi + '/facilities?*', route => route.fulfill({ json: responsePage(items) }));
+  for (const path of ['/assets/*', '/pipelines/*/geometry*']) {
+    await page.route('**' + workspaceNetwork + path, route => {
+      reads.push(decodeURIComponent(new URL(route.request().url()).pathname));
+      return route.fulfill({ status: 403 });
+    });
+  }
+  await signIn(page, '/login');
+  await expect(sharedMapRegion(page).locator('.gis-facility')).toHaveCount(items.length);
+  return { reads, codes };
+}
+
+test('CM-04 resolves mixed and coincident hits by identity as the pointer moves within a marker', async ({ page }) => {
+  const { reads } = await coincidentMap(page);
+  const map = sharedMapRegion(page);
+  const marker = map.locator('.gis-facility').last();
+  const label = map.locator('.company-map-hover-label');
+  const chooser = page.getByRole('region', { name: 'Choose an overlapping asset' });
+  const box = await captureMapBox(marker);
+  const x = box.x + box.width / 2, y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await expect(label).toHaveText('PIPE_1 · NODE · SITE');
+  await page.mouse.move(x, box.y + 1);
+  await expect(label).toHaveText('NODE · SITE');
+  await page.mouse.click(x, box.y + 1);
+  await expect(chooser.locator('li small bdi:last-child')).toHaveText(['facility:31', 'facility:32', 'facility:33']);
+  await page.keyboard.press('Escape');
+  await expect(marker).toBeFocused();
+  await page.mouse.move(x, y);
+  await expect(label).toHaveText('PIPE_1 · NODE · SITE');
+  await page.mouse.click(x, y);
+  await expect(label).toHaveCount(0);
+  await expect(chooser.locator('li small bdi:last-child')).toHaveText(['1', 'facility:31', 'facility:32', 'facility:33']);
+  expect(reads).toEqual([]);
+  await chooser.getByRole('listitem').nth(2).getByRole('button').click();
+  await expect(page.getByRole('alert')).toHaveText('This data is unavailable to your account.');
+  expect(reads).toEqual([workspaceNetwork + '/assets/facility:32']);
+});
+
+test('CM-04 rejects detached and zoom-hidden markers while retaining keyboard admission', async ({ page }) => {
+  const { reads } = await coincidentMap(page);
+  const map = sharedMapRegion(page);
+  const old = await map.locator('[data-asset-id="facility:33"]').elementHandle();
+  await zoomLandingBelow(page, 6);
+  await expect(map.locator('.gis-facility')).toHaveCount(2);
+  await old!.evaluate(node => (node as HTMLElement).click());
+  await old!.dispose();
+  const current = map.locator('.gis-facility').last();
+  await current.hover();
+  await expect(map.locator('.company-map-hover-label')).toHaveText('PIPE_1 · NODE');
+  await current.click();
+  const chooser = page.getByRole('region', { name: 'Choose an overlapping asset' });
+  await expect(chooser.locator('li small bdi:last-child')).toHaveText(['1', 'facility:31', 'facility:32']);
+  expect(reads).toEqual([]);
+  await page.keyboard.press('Escape');
+  await expect(current).toBeFocused();
+  await expect(map.locator('.company-map-hover-label')).toHaveText('NODE');
+  await page.keyboard.press('Enter');
+  await expect(chooser).toBeHidden();
+  await expect(page.getByRole('alert')).toHaveText('This data is unavailable to your account.');
+  expect(reads).toEqual([workspaceNetwork + '/assets/facility:32']);
+});
+
+test('CM-04 bounds dense RTL labels at the map edge and retains all chooser entries', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  const { reads, codes } = await coincidentMap(page, true);
+  await page.getByRole('combobox', { name: 'Language' }).selectOption('ar');
+  await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
+  const map = page.getByRole('region', { name: 'الشبكة الجغرافية للشركة' });
+  await expect(map.locator('.gis-facility')).toHaveCount(codes.length);
+  const marker = map.locator('.gis-facility').last();
+  await marker.hover();
+  const label = map.locator('.company-map-hover-label');
+  await expect(label.locator('strong')).toContainText('جميع الأصول');
+  await expect(label.locator('bdi')).toHaveText(['PIPE_1', ...codes]);
+  const frame = await captureMapBox(map.locator('.maplibregl-canvas'));
+  const bounds = await captureMapBox(label);
+  expect(bounds.x).toBeGreaterThanOrEqual(frame.x);
+  expect(bounds.y).toBeGreaterThanOrEqual(frame.y);
+  expect(bounds.x + bounds.width).toBeLessThanOrEqual(frame.x + frame.width);
+  expect(bounds.y + bounds.height).toBeLessThanOrEqual(frame.y + frame.height);
+  await marker.click();
+  const chooser = page.getByRole('region', { name: 'اختر أصلاً متداخلاً' });
+  await expect(chooser.locator('li small bdi:first-child')).toHaveText(['PIPE_1', ...codes]);
+  await chooser.getByRole('listitem').last().getByRole('button').focus();
+  await expect(chooser.getByRole('listitem').last().getByRole('button')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(marker).toBeFocused();
+  expect(reads).toEqual([]);
 });
 
 test('does not navigate when a pending protected asset is filtered out', async ({ page }) => {
@@ -4298,6 +4420,9 @@ test('P1-04A click-only exclusive toolbar and transient asset labels', async ({ 
   const facility = map.locator('.gis-facility[data-asset-id="facility:31"]');
   await facility.hover();
   await expect(map.locator('.company-map-hover-label')).toHaveText('FAC_31');
+  await expect(map.locator('.company-map-hover-label')).toHaveCSS('pointer-events', 'none');
+  await expect(map.locator('.company-map-hover-label bdi')).toHaveText(['FAC_31']);
+  expect(fixture.requests).toEqual(beforeReads);
   await layers.hover();
   await expect(map.locator('.company-map-hover-label')).toHaveCount(0);
   const legend = page.getByRole('button', { name: 'Legend', exact: true });

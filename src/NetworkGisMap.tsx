@@ -14,7 +14,7 @@ import FitScreen from '@mui/icons-material/FitScreen';
 import { CompanyMapBasemap } from './CompanyMapBasemap';
 import type { Translate } from './i18n';
 import { geographicSymbol, facilityProductBorder, facilityProductLabels, facilitySymbol, facilityTypeLabel, defaultGeographicLayers, type GeographicLayers, type GeographicPoint, productLabel, typeLabel,
-  statusPatterns, statusLabel, placeMinimumZoom, industrialBand, facilityZoomVisible, type MapToolbarPanel, type FacilityClassification } from './companyMapLayerRules';
+  statusPatterns, statusLabel, placeMinimumZoom, industrialBand, facilityZoomVisible, pipelineZoomVisible, type MapToolbarPanel, type FacilityClassification } from './companyMapLayerRules';
 import { inMapRegion, mapRegionInvalid, regionalBounds, regionalCenter, regionalLinePositions,
   regionalMaxZoom, regionalMinimumZoom } from './regionalMapCamera';
 
@@ -645,66 +645,114 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
           container.dataset.mapZoom = String(zoom);
           presentation.current.onLandingZoom?.(zoom);
         });
-        // Only landing selection combines line layers and DOM marker hit areas.
-        const hit = (x: number, y: number, origin: HTMLElement, forced?: string) => {
-          if (!landing || !interactions.current.onLandingHit) return;
-          interactions.current.onLandingDismiss?.();
-          const keys = new Set<string>();
-          const current = data.current;
-          const visible = new Set(current.route.features.map(feature => 'pipeline:' + feature.properties.pipelineId));
-          const visibleFacilities = new Set(current.facilities.filter(facility => presentation.current.focusActive ||
-            (facility.classification && facilityZoomVisible(facility.classification, industrialBand(instance.getZoom())))).map(facility => facility.id));
-          if (forced && (visible.has(forced) || visibleFacilities.has(forced))) keys.add(forced);
+        // Rendered tiles can lag behind a source update, even for the same pipeline ID.
+        let revision = 0;
+        let drawnRoute: RouteLines | undefined;
+        const eligibleFacility = (facility: FacilityMarker, band: ReturnType<typeof industrialBand>) =>
+          presentation.current.focusActive || (facility.classification && facilityZoomVisible(facility.classification, band));
+        const collectHits = (x: number, y: number) => {
           const frame = instance.getCanvas().getBoundingClientRect();
+          const hits = new Map<string, string>();
+          if (x < frame.left || x >= frame.right || y < frame.top || y >= frame.bottom) return hits;
+          const { route, facilities } = data.current;
+          if (route !== drawnRoute) return hits;
+          const band = industrialBand(instance.getZoom());
+          const focused = presentation.current.focusActive;
           const layers = landingStrokeIds.filter(id => instance.getLayer(id));
-          const point: [number, number] = [x - frame.left, y - frame.top];
-          if (layers.length && point[0] >= 0 && point[0] <= frame.width && point[1] >= 0 && point[1] <= frame.height) {
-            const radius = 6;
-            for (const feature of instance.queryRenderedFeatures(
-              [[point[0] - radius, point[1] - radius], [point[0] + radius, point[1] + radius]], { layers })) {
-              const key = 'pipeline:' + feature.properties.pipelineId;
-              if (visible.has(key)) keys.add(key);
+          const left = x - frame.left, top = y - frame.top;
+          const strokes = layers.length ? instance.queryRenderedFeatures(
+            [[left - 6, top - 6], [left + 6, top + 6]], { layers }) : [];
+          const ids = new Set(strokes.filter(row => row.properties.hitRevision === revision)
+            .map(row => row.properties.pipelineId));
+          // Resolve codes and order from the current admitted lists, never from tile order.
+          for (const { properties } of route.features) {
+            if (ids.has(properties.pipelineId) && (focused || pipelineZoomVisible(properties.pipelineTypeCode ?? null, band))) {
+              hits.set('pipeline:' + properties.pipelineId, properties.code ?? '');
             }
           }
-          for (const marker of container.querySelectorAll<HTMLElement>('.gis-facility[data-asset-id]')) {
-            const key = marker.dataset.assetId!;
-            if (!visibleFacilities.has(key) || !marker.getClientRects().length) continue;
-            const box = marker.getBoundingClientRect();
-            if (x >= box.left && x <= box.right && y >= box.top && y <= box.bottom) keys.add(key);
+          const markers = new Set<string>();
+          for (const node of document.elementsFromPoint(x, y)) {
+            if (!(node instanceof HTMLElement) || !node.matches('.gis-facility[data-asset-id]') || !container.contains(node)) continue;
+            const box = node.getBoundingClientRect();
+            if (x >= box.left && x < box.right && y >= box.top && y < box.bottom) markers.add(node.dataset.assetId!);
           }
-          if (keys.size) interactions.current.onLandingHit([...keys], origin);
+          for (const facility of facilities) {
+            if (markers.has(facility.id) && eligibleFacility(facility, band)) {
+              hits.set(facility.id, facility.code ?? '');
+            }
+          }
+          return hits;
+        };
+        const hit = (x: number, y: number, origin: HTMLElement) => {
+          const keys = [...collectHits(x, y).keys()];
+          interactions.current.onLandingDismiss?.();
+          if (keys.length) interactions.current.onLandingHit?.(keys, origin);
         };
         const activate = (element: HTMLElement, key: string) => {
           element.addEventListener('click', event => {
             event.stopPropagation();
             hideHover();
-            if (event.detail === 0) {
-              const facility = data.current.facilities.find(row => row.id === key);
-              if (key.startsWith('pipeline:') || (facility && (presentation.current.focusActive ||
-                  (facility.classification && facilityZoomVisible(facility.classification, industrialBand(instance.getZoom())))))) {
-                interactions.current.onLandingHit?.([key], element);
-              }
+            if (!element.isConnected) return;
+            if (event.detail !== 0) {
+              hit(event.clientX, event.clientY, element);
+              return;
             }
-            else hit(event.clientX, event.clientY, element, key.startsWith('pipeline:') ? undefined : key);
+            // Keyboard activation addresses just the focused control, even at a crossing.
+            const band = industrialBand(instance.getZoom());
+            const eligible = key.startsWith('pipeline:')
+              ? data.current.route.features.some(({ properties }) => 'pipeline:' + properties.pipelineId === key &&
+                (presentation.current.focusActive || pipelineZoomVisible(properties.pipelineTypeCode ?? null, band)))
+              : data.current.facilities.some(row => row.id === key && eligibleFacility(row, band));
+            if (eligible) interactions.current.onLandingHit?.([key], element);
           });
         };
-        let hoverLabel: MapMarker | undefined;
+        let hoverLabel: HTMLElement | undefined;
         const hideHover = () => {
           hoverLabel?.remove();
           hoverLabel = undefined;
           instance.getCanvas().style.cursor = '';
         };
-        const showAssetLabel = (label: string | undefined, at: [number, number] | import('maplibre-gl').LngLat) => {
-          if (!label || instance.isMoving()) { hideHover(); return; }
+        const showCodes = (codes: string[], x: number, y: number) => {
+          if (!codes.length || instance.isMoving()) { hideHover(); return; }
           if (!hoverLabel) {
-            const element = document.createElement('bdi');
-            element.className = 'company-map-hover-label';
-            element.setAttribute('aria-hidden', 'true');
-            hoverLabel = new Marker({ element, anchor: 'bottom', offset: [0, -12] })
-              .setLngLat(at).addTo(instance);
+            hoverLabel = document.createElement('div');
+            hoverLabel.className = 'company-map-hover-label';
+            hoverLabel.setAttribute('aria-hidden', 'true');
+            container.append(hoverLabel);
           }
-          hoverLabel.getElement().textContent = label;
-          hoverLabel.setLngLat(at);
+          const label = hoverLabel;
+          const signature = JSON.stringify(codes);
+          if (label.dataset.codes !== signature) {
+            label.dataset.codes = signature;
+            const list = document.createElement('div');
+            for (const code of codes) {
+              const item = document.createElement('bdi');
+              item.textContent = code;
+              if (list.childElementCount) list.append(' · ');
+              list.append(item);
+            }
+            label.replaceChildren(list);
+            if (list.scrollHeight > list.clientHeight) {
+              const hint = document.createElement('strong');
+              hint.textContent = translateRef.current('mapOverlapMore');
+              label.append(hint);
+            }
+          }
+          const width = label.offsetWidth, height = label.offsetHeight;
+          label.style.left = Math.max(4, Math.min(x - width / 2, container.clientWidth - width - 4)) + 'px';
+          const above = y - height - 12;
+          label.style.top = Math.max(4, Math.min(above >= 4 ? above : y + 12, container.clientHeight - height - 4)) + 'px';
+        };
+        const showAssetLabel = (code: string | undefined, at: [number, number]) => {
+          const point = instance.project(at);
+          showCodes(code ? [code] : [], point.x, point.y);
+        };
+        const hover = (event: PointerEvent) => {
+          if (event.pointerType !== 'mouse' || instance.isMoving()) { hideHover(); return; }
+          const hits = collectHits(event.clientX, event.clientY);
+          const frame = instance.getCanvas().getBoundingClientRect();
+          instance.getCanvas().style.cursor = hits.size ? 'pointer' : '';
+          showCodes([...new Set(hits.values())].filter(Boolean), event.clientX - frame.left, event.clientY - frame.top);
         };
         const pipelineLabel = (properties: RouteLines['features'][number]['properties']) => {
           const tr = translateRef.current;
@@ -718,19 +766,7 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
             hideHover();
             hit(event.originalEvent.clientX, event.originalEvent.clientY, instance.getCanvas());
           });
-          instance.getCanvas().addEventListener('pointermove', event => {
-            if (event.pointerType !== 'mouse' || instance.isMoving()) { hideHover(); return; }
-            const frame = instance.getCanvas().getBoundingClientRect();
-            const point: [number, number] = [event.clientX - frame.left, event.clientY - frame.top];
-            const layers = landingStrokeIds.filter(id => instance.getLayer(id));
-            const features = layers.length ? instance.queryRenderedFeatures(
-              [[point[0] - 6, point[1] - 6], [point[0] + 6, point[1] + 6]], { layers }) : [];
-            const properties = data.current.route.features.find(feature =>
-              feature.properties.pipelineId === features[0]?.properties.pipelineId)?.properties;
-            if (!properties) { hideHover(); return; }
-            instance.getCanvas().style.cursor = 'pointer';
-            showAssetLabel(properties.code, instance.unproject(point));
-          }, { signal: lifetime.signal });
+          instance.getCanvas().addEventListener('pointermove', hover, { signal: lifetime.signal });
           instance.getCanvas().addEventListener('pointerleave', hideHover, { signal: lifetime.signal });
           instance.on('movestart', hideHover);
           lifetime.signal.addEventListener('abort', hideHover, { once: true });
@@ -810,7 +846,15 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
             networkMarkers.splice(0).forEach(marker => marker.remove());
             symbolHosts.current.clear();
             const source = instance.getSource('route');
-            if (source?.type === 'geojson') (source as import('maplibre-gl').GeoJSONSource).setData(route);
+            if (source?.type === 'geojson') {
+              drawnRoute = route;
+              const hitRevision = ++revision;
+              (source as import('maplibre-gl').GeoJSONSource).setData(landing ? {
+                ...route, features: route.features.map(feature => ({
+                  ...feature, properties: { ...feature.properties, hitRevision },
+                })),
+              } : route);
+            }
             const routeEnds = new Map<string, [number[], number[]]>();
             for (const { geometry, properties } of route.features) {
               const previous = routeEnds.get(properties.pipelineId);
@@ -903,9 +947,8 @@ export function NetworkGisMap({ route, facilities = noFacilities, selected, sele
               if (landing) {
                 element.setAttribute('aria-label', (element.getAttribute('aria-label') ?? facility.label) + (facility.code ? ' · ' + facility.code : ''));
                 const showFacilityLabel = () => showAssetLabel(facility.code, facility.coordinates);
-                element.addEventListener('pointerenter', event => {
-                  if (event.pointerType === 'mouse') showFacilityLabel();
-                });
+                element.addEventListener('pointerenter', hover);
+                element.addEventListener('pointermove', hover);
                 element.addEventListener('pointerleave', hideHover);
                 element.addEventListener('focus', () => { if (element.matches(':focus-visible')) showFacilityLabel(); });
                 element.addEventListener('blur', hideHover);

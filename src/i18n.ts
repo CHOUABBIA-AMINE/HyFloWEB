@@ -700,6 +700,7 @@ const messages = {
   product: ['Product', 'Produit', 'المنتج'],
   mapAssetSearch: ['Find map assets', 'Rechercher sur la carte', 'البحث في الخريطة'],
   mapAssetQuery: ['Name or code', 'Nom ou code', 'الاسم أو الرمز'],
+  mapOverlapMore: ['… Click to see all assets', '… Cliquez pour voir tous les actifs', '… انقر لعرض جميع الأصول'],
   mapAssetChooser: ['Choose an overlapping asset', 'Choisir un actif superposé', 'اختر أصلاً متداخلاً'],
   mapAssetClose: ['Close', 'Fermer', 'إغلاق'],
   mapAssetNoMatches: ['No matching loaded assets.', 'Aucun actif chargé correspondant.', 'لا توجد أصول محملة مطابقة.'],
