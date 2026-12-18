@@ -1,3 +1,4 @@
+import { engineeringDisplay } from './engineeringDisplay';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 
 import type { Language, Translate } from './i18n';
@@ -139,11 +140,13 @@ function profileAnnotations(route:RouteGeometry & {segmentDetails?:WorkspaceSegm
   return [...result.values()].filter(item=>!ambiguous.has(item.key));
 }
 
-function ProfileChart({ plot, language, t, annotations, description }: { plot: Plot; language: Language; t: Translate; annotations:Annotation[]; description?: string }) {
+function ProfileChart({ plot, language, t, annotations, pipelineDetail, description }: { plot: Plot; language: Language; t: Translate; annotations:Annotation[]; pipelineDetail: boolean; description?: string }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [hover, setHover] = useState<{ km: number; m: number; recorded: boolean }>();
   const index = useRef(0);
   const number = new Intl.NumberFormat(language, { maximumFractionDigits: 8 });
+  const tick = (n: number) => pipelineDetail ? engineeringDisplay(n, language, t) : number.format(n);
+  const measure = (n: number, unit: string) => pipelineDetail ? engineeringDisplay(n, language, t, unit) : n + ' ' + unit;
   useEffect(() => {
     const node = canvas.current!;
     const observer = new ResizeObserver(() => paint(node, plot));
@@ -156,7 +159,7 @@ function ProfileChart({ plot, language, t, annotations, description }: { plot: P
   return <div className="elevation-chart" dir="ltr">
     <span className="elevation-y-label" dir="auto">{t('elevationAxis')}</span>
     <div className="elevation-y-ticks" aria-hidden="true">
-      {vertical.ticks.map(n => <bdi key={n} style={{ bottom: fraction(n, vertical) * 100 + '%' }}>{number.format(n)}</bdi>)}
+      {vertical.ticks.map(n => <bdi key={n} style={{ bottom: fraction(n, vertical) * 100 + '%' }}>{tick(n)}</bdi>)}
     </div>
     <div className="profile-plot">
       {vertical.ticks.map(n => <i key={n} style={{ bottom: fraction(n, vertical) * 100 + '%' }} />)}
@@ -189,19 +192,19 @@ function ProfileChart({ plot, language, t, annotations, description }: { plot: P
         }} />
       {annotations.filter(a=>plot.samples.some(p=>p.km===a.km&&p.m===a.m)).map(a=>
         <span key={a.key} className="profile-facility-symbol" role="img"
-          aria-label={a.label+' · '+t('recordedHeight')+' · '+a.km+' km · '+a.m+' m'} title={a.label+' · '+a.km+' km · '+a.m+' m'}
+          aria-label={a.label+' · '+t('recordedHeight')+' · '+measure(a.km, 'km')+' · '+measure(a.m, 'm')} title={a.label+' · '+measure(a.km, 'km')+' · '+measure(a.m, 'm')}
           style={{left:100*fraction(a.km,horizontal)+'%',bottom:100*fraction(a.m,vertical)+'%'}}>
           <FacilitySymbol reference={a.reference}/>
         </span>)}
       {plot.interpolated && <span className="profile-key">{t('interpolatedHeight')}</span>}
       {hover && <output className="height-tip" style={{ left: fraction(hover.km, horizontal) < .5 ? 'auto' : '4px',
         right: fraction(hover.km, horizontal) < .5 ? '4px' : 'auto' }}>
-        {t(hover.recorded ? 'recordedHeight' : 'interpolatedHeight')} · {hover.recorded ? hover.km : +hover.km.toFixed(3)} km
-        {' · '}{hover.recorded ? hover.m : +hover.m.toFixed(2)} m
+        {t(hover.recorded ? 'recordedHeight' : 'interpolatedHeight')} · {measure(hover.recorded || pipelineDetail ? hover.km : +hover.km.toFixed(3), 'km')}
+        {' · '}{measure(hover.recorded || pipelineDetail ? hover.m : +hover.m.toFixed(2), 'm')}
       </output>}
     </div>
     <div className="elevation-x-ticks" aria-hidden="true">
-      {horizontal.ticks.map(n => <bdi key={n} style={{ left: fraction(n, horizontal) * 100 + '%' }}>{number.format(n)}</bdi>)}
+      {horizontal.ticks.map(n => <bdi key={n} style={{ left: fraction(n, horizontal) * 100 + '%' }}>{tick(n)}</bdi>)}
     </div>
     <span className="elevation-x-label" dir="auto">{t('chainageAxis')}</span>
   </div>;
@@ -234,10 +237,15 @@ export function NetworkElevationProfile({ route, language, t, system = false, pi
             }).format(new Date(route.latestPublishedRevision.publishedAt))}</time></>
           : t('noSystemPublication')}
       </p>}
-      {route.elevationReference && <p className="network-reference"><bdi>{route.elevationReference}</bdi></p>}
+      {!pipelineDetail && route.elevationReference && <p className="network-reference"><bdi>{route.elevationReference}</bdi></p>}
       {pipelineDetail ? <>
-        <p className="network-reference">{t('currentTopology')}{route.asOfDate && <> · {t('profileReadDate')} <time dateTime={route.asOfDate}>{route.asOfDate}</time></>}{!route.elevationReference && <> · {t('elevationUnknownReference')}</>}</p>
-        {partial && plot && <p role="status">{t('elevationPartial')}</p>}
+        {(partial || !route.elevationReference) && <p role="status">
+          {partial && t('elevationPartial')} {!route.elevationReference && t('datumWarning')}
+        </p>}
+        <details className="engineering-evidence"><summary>{t('readEvidence')}</summary>
+          <p>{t('currentTopology')}{route.asOfDate && <> · {t('profileReadDate')} <time dateTime={route.asOfDate}>{route.asOfDate}</time></>}</p>
+          <p>{t('elevationReference')} · <bdi>{route.elevationReference ?? t('elevationUnknownReference')}</bdi></p>
+        </details>
         <div className="sr-only" id={coverageId}>
           {t('elevationCoverage')} · {route.elevationReference ?? t('elevationUnknownReference')}
           {route.asOfDate && <> · {t('profileReadDate')} {route.asOfDate}</>}
@@ -259,7 +267,7 @@ export function NetworkElevationProfile({ route, language, t, system = false, pi
         </ul>
       )}
       </details>}
-      {plot ? <ProfileChart plot={plot} language={language} t={t} annotations={annotations} description={pipelineDetail ? coverageId : undefined} />
+      {plot ? <ProfileChart plot={plot} language={language} t={t} annotations={annotations} pipelineDetail={!!pipelineDetail} description={pipelineDetail ? coverageId : undefined} />
         : <p role="status">{t(segments.some(row => row.count) ? 'profileInsufficient' : 'elevationEmpty')}</p>}
     </section>
   );

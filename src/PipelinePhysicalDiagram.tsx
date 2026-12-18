@@ -1,8 +1,9 @@
+import { engineeringDisplay } from './engineeringDisplay';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { FacilitySymbol, SymbolCatalogFeedback } from './FacilitySymbol';
 import { referenceKey, type SymbolReference } from './facilitySymbols';
-import { intervals, PipelineSegmentInspector } from './PipelineSegmentInspector';
+import { intervals, pkRange, PipelineSegmentInspector } from './PipelineSegmentInspector';
 import type { Language, Translate, Message } from './i18n';
 import type { WorkspaceRouteGeometry, decodeSchematic } from './workspaceApi';
 
@@ -43,7 +44,7 @@ function siteKind(kind: string): Message {
 }
 
 export function PipelinePhysicalDiagram(props: Props) {
-  const { route, graph, t, selectedSegmentId, onSelect, assetLink } = props;
+  const { route, graph, t, language, selectedSegmentId, onSelect, assetLink } = props;
   const { rows, first, span, ratio, lanes, gaps, overlap } = useMemo(() => intervals(route), [route]);
   const [hidden, setHidden] = useState<Layer[]>([]);
   const [zoom, setZoom] = useState(1);
@@ -82,7 +83,7 @@ export function PipelinePhysicalDiagram(props: Props) {
       [start, detail.startChainageKm, detail.departureFacility, 'segmentDeparture'],
       [end, detail.endChainageKm, detail.arrivalFacility, 'segmentArrival'],
     ] as const) {
-      const label = value.replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
+      const label = engineeringDisplay(value, language, t, 'km');
       ticks.set(pk, label);
       if (!ref) continue;
       const entry = site(ref, t(role) + ' · PK ' + label);
@@ -168,7 +169,7 @@ export function PipelinePhysicalDiagram(props: Props) {
     <SymbolCatalogFeedback t={t} refs={[...available.map(site=>site.reference),...symbols.map(pin=>pin.reference)]} />
     <p className="physical-note"><bdi dir="ltr">{t('segmentAxis')} (km)</bdi>
       {schematic && <> · {t('segmentDiscrete')}</>}{overlap && <> · {t('segmentOverlap')}</>}
-      {gaps.size > 0 && <> · {t('segmentGap')} <bdi>{[...gaps.values()].join(', ')}</bdi></>}
+      {gaps.size > 0 && <> · {t('segmentGap')} <bdi>{[...gaps.values()].map(pair => pkRange(pair, language, t)).join(', ')}</bdi></>}
     </p>
     <div className="physical-views">
       <button aria-pressed={!assets} onClick={() => setAssets(false)}>{t('physicalDetails')}</button>
@@ -183,6 +184,8 @@ export function PipelinePhysicalDiagram(props: Props) {
           </div>
         </article>)}
     </div> : <PipelineSegmentInspector {...props} compact />}
-    <small>{t('physicalDate')} {route.asOfDate} · {t('graphDate')} {graph.asOfDate}</small>
+    <details className="engineering-evidence"><summary>{t('readEvidence')}</summary>
+      <p>{t('physicalDate')} <bdi>{route.asOfDate}</bdi> · {t('graphDate')} <bdi>{graph.asOfDate}</bdi></p>
+    </details>
   </section>;
 }

@@ -1232,7 +1232,7 @@ test('@p104-selection verifies protected company-map admission', async ({ page }
   await page.getByRole('button', { name: 'Center', exact: true }).click();
   expect(protectedReads).toEqual([]);
   await page.getByRole('button', { name: 'Open asset', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'R07 pipeline', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'R07_PIPE · R07 pipeline', exact: true })).toBeVisible();
   await expect(picker).toHaveCount(0);
   expect(protectedReads.filter(read => read.path === identityPath + '/workspace/network/pipelines/' + mainId + '/geometry'))
     .toEqual(Array.from({ length: 2 }, () => ({ path: identityPath + '/workspace/network/pipelines/' + mainId + '/geometry', scope: null, status: 200 })));
@@ -1298,24 +1298,25 @@ test('@p105 reads exact asset pages and clears recorded alarms after server revo
     });
     const summary=reader.getByRole('region',{name:'Summary',exact:true});
     for(const date of ['2000-01-01','2000-02-01','2099-01-01','2099-12-31'])await expect(summary.getByText(date,{exact:true})).toBeVisible();
-    await expect(summary).not.toContainText('R07_PIPE');
+    await expect(summary.getByRole('heading', { name: 'R07_PIPE · R07 pipeline', exact: true })).toBeVisible();
+    const fixed = (value: string) => Number(value).toFixed(3);
     const limits=reader.getByRole('table',{name:'Design and operating limits'});
     await expect(limits.getByRole('columnheader')).toHaveText(['Limit item','Design','Operating']);
-    await expect(limits.getByRole('row').nth(1).getByRole('cell')).toHaveText(['70 bar(a)','60 bar(a)']);
-    await expect(limits.getByRole('row').nth(2).getByRole('cell')).toHaveText(['0 bar(a)','Not recorded']);
-    await expect(limits.getByRole('row').nth(3).getByRole('cell')).toHaveText(['65 m³/h','45 m³/h']);
+    await expect(limits.getByRole('row').nth(1).getByRole('cell')).toHaveText(['70.000 bar(a)','60.000 bar(a)']);
+    await expect(limits.getByRole('row').nth(2).getByRole('cell')).toHaveText(['0.000 bar(a)','Not recorded']);
+    await expect(limits.getByRole('row').nth(3).getByRole('cell')).toHaveText(['65.000 m³/h','45.000 m³/h']);
     expect(west.arrivalFacility).toBeNull();
     expect(west.roughnessMm).toMatch(/^0(?:\.0+)?$/);
     const selected = reader.getByRole('region', { name: 'Selected segment' });
     await expect(selected.getByRole('link', { name: west.departureFacility.label, exact: true })).toHaveAttribute('href', facility);
     await expect(selected.getByText('Unknown', { exact: true })).toBeVisible();
-    await expect(selected.getByText(west.roughnessMm + ' mm', { exact: true })).toBeVisible();
+    await expect(selected.getByText(fixed(west.roughnessMm) + ' mm', { exact: true })).toBeVisible();
     const choices = reader.getByRole('list', { name: 'Route segments' }).getByRole('button');
     await expect(choices).toHaveCount(3);
     await expect(choices.first().locator('.segment-localities')).toContainText('Synthetic city – Not recorded');
     await expect(choices.first().locator('.segment-localities')).not.toContainText(west.departureFacility.label);
     for (const [index, detail] of geometry.segmentDetails.entries()) {
-      await expect(choices.nth(index).locator('.segment-pk')).toContainText(detail.startChainageKm+' – '+detail.endChainageKm+' km');
+      await expect(choices.nth(index).locator('.segment-pk')).toContainText(fixed(detail.startChainageKm)+' – '+fixed(detail.endChainageKm)+' km');
       await expect(choices.nth(index).locator('.segment-localities')).toContainText((detail.departureFacility?.localityLabel??'Not recorded')+' – '+(detail.arrivalFacility?.localityLabel??'Not recorded'));
       await choices.nth(index).click();
       await expect(selected).toHaveAttribute('data-segment-id', detail.segmentId);
@@ -1326,7 +1327,7 @@ test('@p105 reads exact asset pages and clears recorded alarms after server revo
       ]) {
         expect(typeof value).toBe('string');
         await expect(selected.locator('div').filter({ has: reader.getByText(label, { exact: true }) })
-          .locator('dd')).toHaveText(value + ' ' + unit);
+          .locator('dd')).toHaveText(fixed(value) + ' ' + unit);
       }
       if (index === 1) {
         expect(geometry.segments[index].points).toEqual([]);
@@ -1408,8 +1409,8 @@ test('@p105 reads exact asset pages and clears recorded alarms after server revo
       await expect(selected).toHaveAttribute('data-segment-id', west.segmentId);
       expect(selectedReads).toEqual(localReads);
     }
-    await expect(selected.getByText(west.roughnessMm + ' mm', { exact: true })).toBeVisible();
-    await expect(selected.getByText(west.outsideDiameterMm + ' mm', { exact: true })).toBeVisible();
+    await expect(selected.getByText(fixed(west.roughnessMm) + ' mm', { exact: true })).toBeVisible();
+    await expect(selected.getByText(fixed(west.outsideDiameterMm) + ' mm', { exact: true })).toBeVisible();
     await expect(selected.getByText('Unknown', { exact: true })).toBeVisible();
     await expect(selected.getByRole('link', { name: west.departureFacility.label, exact: true })).toHaveAttribute('href', facility);
     await expect(reader.locator('.schematic-evidence').getByRole('link')).toHaveCount(2);

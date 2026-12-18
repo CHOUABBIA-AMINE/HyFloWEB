@@ -119,27 +119,26 @@ export function InventoryRow({ counts, language, t, asOfDate, heading }: {
 }) {
   const id = useId();
   const number = new Intl.NumberFormat(language);
-  const split = counts.pumpingStations !== undefined && counts.compressionStations !== undefined;
   const inventory = [
     { label: 'pipelineSystems', icon: AccountTree, value: counts.pipelineSystems },
     { label: 'pipelines', icon: Waves, value: counts.pipelines },
     { label: 'stations', icon: Business, value: counts.stations },
-    ...(counts.pumpingStations !== undefined && counts.compressionStations !== undefined ? [
-      { label: 'pumpingStations' as const, icon: Business, value: counts.pumpingStations },
-      { label: 'compressionStations' as const, icon: Business, value: counts.compressionStations },
-    ] : []),
   ] as const;
   return (
     <section aria-labelledby={id}>
       <h2 id={id}>{heading ? <bdi>{heading}</bdi> : t('inventory')}</h2>
-      {asOfDate && <p className="network-reference">{t('reportingDay')} · <time dateTime={asOfDate}>{new Intl.DateTimeFormat(language, {
+      {asOfDate && <details className="engineering-evidence"><summary>{t('readEvidence')}</summary><p className="network-reference">{t('reportingDay')} · <time dateTime={asOfDate}>{new Intl.DateTimeFormat(language, {
         dateStyle: 'medium', timeZone: 'UTC',
-      }).format(new Date(asOfDate))}</time></p>}
-      <div className={split ? 'inventory-grid inventory-grid-split' : 'inventory-grid'}>
+      }).format(new Date(asOfDate))}</time></p></details>}
+      <div className="inventory-grid">
         {inventory.map(({ label, icon: Icon, value }) => (
           <div className="panel summary-card" key={label}>
             <span className="summary-label"><Icon fontSize="small" aria-hidden />{t(label)}</span>
             <strong>{number.format(value)}</strong>
+            {label === 'stations' && <dl className="station-counts">
+              {(['pumpingStations', 'compressionStations'] as const).map(key =>
+                <div key={key}><dt>{t(key)}</dt><dd>{counts[key] === undefined ? t('assetNotRecorded') : number.format(counts[key])}</dd></div>)}
+            </dl>}
           </div>
         ))}
         <div className="panel summary-card">
@@ -175,7 +174,7 @@ export function Overview() {
         <section className="panel volume-row" aria-labelledby="overview-volume">
           <header className="panel-heading">
             <h2 id="overview-volume">{t('transportedVolume')}</h2>
-            <p>{t('reportingDay')} · <time dateTime={demoReportingDate}>{date.format(new Date(demoReportingDate))}</time></p>
+            <details className="engineering-evidence"><summary>{t('readEvidence')}</summary><p>{t('reportingDay')} · <time dateTime={demoReportingDate}>{date.format(new Date(demoReportingDate))}</time></p></details>
           </header>
           <dl className="volume-list">
             {[...demoVolumes].map(([key, { product, amount, unit }]) => (

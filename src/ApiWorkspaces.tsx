@@ -1,3 +1,4 @@
+import { engineeringDisplay } from './engineeringDisplay';
 import { PipelinePhysicalDiagram } from './PipelinePhysicalDiagram';
 import { FacilitySymbol, SymbolCatalogFeedback, useFacilityCatalog } from './FacilitySymbol';
 import { referenceKey } from './facilitySymbols';
@@ -575,8 +576,10 @@ function SelectedSchematic({ id, system, route, onDenied, evidence, returnContex
         <Link className="pipeline-evidence-link" to={schematicPath + '/evidence'} state={state}>{t('inspectRecordedTopology')}</Link>
       </> : <>
       <Link className="pipeline-evidence-link" to={schematicPath} state={state}>{t('returnPhysicalSchematic')}</Link>
-      <p className="network-reference">{t('currentTopology')} · {t('graphDate')} <bdi>{graph.asOfDate}</bdi></p>
-      <RevisionReference revision={graph.latestPublishedRevision} />
+      <details className="engineering-evidence"><summary>{t('readEvidence')}</summary>
+        <p>{t('currentTopology')} · {t('graphDate')} <bdi>{graph.asOfDate}</bdi> · {t('physicalDate')} <bdi>{route.asOfDate}</bdi></p>
+        <RevisionReference revision={graph.latestPublishedRevision} />
+      </details>
       {graph.nodes.length > 0 && <NetworkSchematic graph={graph}
         match={edge => edge.pipelineId === route.pipeline.pipelineId && graph.asOfDate === route.asOfDate
           && edge.segmentId && admitted.has(edge.segmentId) ? edge.segmentId : undefined}
@@ -589,7 +592,6 @@ function SelectedSchematic({ id, system, route, onDenied, evidence, returnContex
           <Link to={assetLink(row.assetId)}><bdi>{graph.facilities.find(item => item.assetId === row.assetId)?.label}</bdi></Link>
         </li>)}</ul>
       </section>}
-      <p className="network-reference">{t('physicalDate')} <bdi>{route.asOfDate}</bdi></p>
       <PipelineSegmentInspector compact route={route} language={language} t={t} assetLink={assetLink}
         selectedSegmentId={segment} onSelect={setSegment} />
       </>}
@@ -610,6 +612,7 @@ export function ApiPipelineInformation({ tab = 'information', evidence = false }
   const system = info?.pipeline.systemScopeId;
   const returnContext = system && history?.scopeId === system && history.pipelineId === pipelineId ? history : undefined;
   const recorded = info?.information;
+  const display = (value: string | number | null, unit?: string) => engineeringDisplay(value, language, t, unit);
 
   return <WorkspacePage title={t('pipelineInformation')}>
     <nav className="network-views" aria-label={t('networkViews')}>
@@ -629,12 +632,12 @@ export function ApiPipelineInformation({ tab = 'information', evidence = false }
             ['assetInstalled', recorded.installationDate], ['assetCommissioned', recorded.commissioningDate],
             ['netDecommissioningDate', recorded.decommissioningDate], ['netRetirementDate', recorded.retirementDate],
           ]}>
-            <h3><bdi>{info.pipeline.label}</bdi></h3>
+            <h3><bdi>{info.pipeline.code}</bdi>{info.pipeline.label !== info.pipeline.code && <> · <bdi>{info.pipeline.label}</bdi></>}</h3>
           </FactGroup>
           <FactGroup title="factPhysical" fields={[
-            ['assetLength', recorded.lengthKm, 'km'], ['assetDiameter', recorded.nominalDiameter],
-            ['assetThickness', recorded.nominalThickness], ['assetRoughness', recorded.nominalRoughness],
-            ['assetMaterial', recorded.nominalConstructionMaterial],
+            ['assetLength', display(recorded.lengthKm, 'km')], ['assetMaterial', recorded.nominalConstructionMaterial],
+            ['assetDiameter', display(recorded.nominalDiameter)], ['assetThickness', display(recorded.nominalThickness)],
+            ['assetRoughness', display(recorded.nominalRoughness)],
           ]} />
           <section className="panel asset-detail pipeline-limits" aria-label={t('pipelineLimits')}>
             <h2>{t('pipelineLimits')}</h2>
@@ -646,12 +649,19 @@ export function ApiPipelineInformation({ tab = 'information', evidence = false }
                 ['limitCapacity', recorded.designCapacity, recorded.operatingCapacity, 'm³/h'],
               ] satisfies [Message, number | null, number | null, string][]).map(([label, design, operating, unit]) =>
                 <tr key={label}><th scope="row">{t(label)}</th>
-                  <td><bdi>{assetValue(design, language, t, unit)}</bdi></td>
-                  <td><bdi>{assetValue(operating, language, t, unit)}</bdi></td>
+                  <td><bdi>{display(design, unit)}</bdi></td>
+                  <td><bdi>{display(operating, unit)}</bdi></td>
                 </tr>)}</tbody>
             </table>
           </section>
-          <GeographicRouteDetails route={info} language={language} t={t} compact pipelineProvenance />
+          <details className="engineering-evidence">
+            <summary>{t('readEvidence')}</summary>
+            <p>{t('currentTopology')} · <bdi>{info.asOfDate}</bdi></p>
+            <p>{t('mapDatum')} <bdi>{info.horizontalReference ?? t('mapUnknownDatum')}</bdi></p>
+            <p>{t('elevationReference')} · <bdi>{info.elevationReference ?? t('elevationUnknownReference')}</bdi></p>
+            <RouteCoverage route={info} t={t} />
+            <ContextReferences contexts={info.systemContexts ?? []} />
+          </details>
         </div>
         <PipelineSegmentInspector key={location.key + language + pipelineId} route={info} language={language} t={t} assetLink={assetLink} />
       </>}
@@ -662,26 +672,26 @@ export function ApiPipelineInformation({ tab = 'information', evidence = false }
   </WorkspacePage>;
 }
 
-function GeographicRouteDetails({ route, language, t, compact, pipelineProvenance = false }: {
-  compact?: boolean; pipelineProvenance?: boolean;
-  route: RouteGeometry; language: string; t: Translate;
-}) {
+function RouteCoverage({ route, t }: { route: RouteGeometry; t: Translate }) {
   const reference = routeReference(route);
   const lines = geographicRouteLines(route);
+  if (reference === 'unsupported' || (!lines && route.segments.some(segment => segment.points.length > 1))) {
+    return <p role="status">{t('gisUnsupported')}</p>;
+  }
+  return lines ? null : <p role="status">{t('mapNoRoute')}</p>;
+}
+
+function GeographicRouteDetails({ route, language, t }: {
+  route: RouteGeometry; language: string; t: Translate;
+}) {
   const number = new Intl.NumberFormat(language);
   return (
     <section className="panel network-map" aria-label={t('mapRoute')}>
-      <h2>{compact ? t('mapRoute') : <bdi>{route.pipeline.label}</bdi>}</h2>
+      <h2><bdi>{route.pipeline.label}</bdi></h2>
       {route.asOfDate && route.pipeline.systemScopeId && <p className="network-reference">{t('currentTopology')} · <time dateTime={route.asOfDate}>{route.asOfDate}</time></p>}
       <p className="network-reference">{t('mapDatum')} <bdi>{route.horizontalReference ?? t('mapUnknownDatum')}</bdi></p>
-      {pipelineProvenance && <>
-        <p className="network-reference">{t('elevationReference')} · <bdi>{route.elevationReference ?? t('elevationUnknownReference')}</bdi></p>
-        <ContextReferences contexts={route.systemContexts ?? []} />
-      </>}
-      {reference === 'unsupported' || (!lines && route.segments.some(segment => segment.points.length > 1))
-        ? <p role="status">{t('gisUnsupported')}</p>
-        : !lines && <p role="status">{t('mapNoRoute')}</p>}
-      {!compact && route.segments.length > 0 && <ul className="map-segments" aria-label={t('mapSegments')}>
+      <RouteCoverage route={route} t={t} />
+      {route.segments.length > 0 && <ul className="map-segments" aria-label={t('mapSegments')}>
         {route.segments.map(segment => <li key={segment.segmentId}>
           <bdi>{segment.label}</bdi>
           <span>{segment.points.some(point => point.latitudeDeg !== segment.points[0]?.latitudeDeg ||

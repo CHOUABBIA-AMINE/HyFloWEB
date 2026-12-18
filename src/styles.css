@@ -112,8 +112,6 @@ svg { flex: none; }
 .overview-rows > section > h2 { margin-block-end: .65rem; }
 .inventory-grid, .assignment-grid { display: grid; gap: 1rem; }
 .inventory-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.inventory-grid-split { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-@media (min-width: 1450px) { .inventory-grid-split { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
 .assignment-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .summary-card { display: grid; align-content: start; gap: .65rem; padding: 1.05rem; min-block-size: 102px; text-decoration: none; color: var(--ink); }
 a.summary-card:hover { border-color: var(--accent); }
@@ -1230,3 +1228,22 @@ tbody th { font-weight: 600; }
 .company-category-children, .company-station-types { padding-inline-start: .85rem; border-inline-start: 1px solid var(--border); }
 .company-category-children[hidden] { display: none; }
 .company-category .company-layer-choice, .company-category bdi { min-inline-size: 0; overflow-wrap: anywhere; }
+
+.station-counts { margin: 0; display: grid; gap: .25rem; font-size: .88rem; }
+.station-counts div { display: flex; flex-wrap: wrap; gap: .25rem; justify-content: space-between; }
+.station-counts dt { color: var(--muted); }
+.station-counts dd { margin: 0; font-weight: 650; }
+.engineering-evidence { margin-block: .65rem; overflow-wrap: anywhere; }
+.engineering-evidence summary { cursor: pointer; color: var(--accent-dark); font-weight: 600; }
+.segment-pages { display: flex; align-items: center; flex-wrap: wrap; gap: .65rem; margin-block: 1rem; }
+.segment-pages label { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
+.segment-pages select { width: auto; padding: .4rem; }
+@media (min-width: 601px) {
+  .pipeline-information .record-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (min-width: 1100px) {
+  .pipeline-information > :first-child .record-fields { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .pipeline-information > :nth-child(2) .record-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .pipeline-information > :first-child .record-fields > :nth-child(4),
+  .pipeline-information > :nth-child(2) .record-fields > :nth-child(3) { grid-column-start: 1; }
+}

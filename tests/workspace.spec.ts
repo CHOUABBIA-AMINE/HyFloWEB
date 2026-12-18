@@ -1,3 +1,5 @@
+import { engineeringDisplay } from '../src/engineeringDisplay';
+import { translator } from '../src/i18n';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -147,6 +149,12 @@ test('shows authorized inventory blocks and follows an independently read schema
     return route.fulfill({ json: resourceAsset(facility) });
   });
   await signIn(page);
+  const overview = page.getByRole('region', { name: 'Alpha' });
+  await expect(overview.locator('.inventory-grid .summary-card')).toHaveCount(4);
+  await expect(overview.locator('.station-counts dd')).toHaveText(['2','3']);
+  await expect(overview.locator('time')).toBeHidden();
+  await overview.locator('summary').click();
+  await expect(overview.locator('time')).toBeVisible();
   await expect(page.getByRole('region', { name: 'Alpha' }).locator('strong, dd')).toHaveText(['1', '1', '5', '2', '3', '0', '1']);
   await expect(page.getByRole('region', { name: 'Beta' }).locator('strong, dd')).toHaveText(['1', '0', '0', '0', '0', '0', '0']);
   await page.getByRole('button', { name: 'Network', exact: true }).click();
@@ -1119,7 +1127,8 @@ test('fits the system and selects a route from the geographic layer or keyboard'
   await information.press('Enter');
   await expect(page.getByRole('heading', { name: 'Pipeline information' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'East pipeline' })).toBeVisible();
-  await expect(page.getByText(eastPipeline.code, { exact: true })).toHaveCount(0);
+  await expect(page.getByText(eastPipeline.code, { exact: true })).toBeVisible();
+  await page.locator('.pipeline-information summary').click();
   await expect(page.getByText('Latest published system revision', { exact: false })).toContainText('2');
   await page.goBack();
   await expect(choosePipeline(page)).toHaveValue(eastPipeline.pipelineId);
@@ -2249,6 +2258,7 @@ test('validates direct pipeline information against resource identity and author
   scenario = 'empty';
   await retry.click();
   await expect(page.getByRole('heading', { name: 'East pipeline' })).toBeVisible();
+  await page.locator('.pipeline-information summary').click();
   await expect(page.getByText('No drawable route for this pipeline.')).toBeVisible();
   await expect(page.getByText('Unspecified elevation reference')).toBeVisible();
   await expect(page.getByText('Segment count · 0')).toBeVisible();
@@ -5180,8 +5190,8 @@ test('P1-05 opens authorized asset tabs, restores map layers, and clears data on
   };
   await route.focus();
   await route.press('Enter');
-  await expect(page.getByText('65 m³/h')).toBeVisible();
-  await expect(page.getByText('70 bar(a)')).toBeVisible();
+  await expect(page.getByText('65.000 m³/h')).toBeVisible();
+  await expect(page.getByText('70.000 bar(a)')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Telemetry' })).toBeDisabled();
   expect(paths.every(path => path === 'geometry')).toBe(true);
   await page.goBack();
@@ -5248,12 +5258,12 @@ test('W3 groups facts and selects physical intervals locally across languages', 
   for (const name of ['Summary', 'Physical properties', 'Design and operating limits', 'Composition']) {
     await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
   }
-  for (const fact of ['DN500', '70 bar(a)', '65 m³/h', '10 km', 'Overlapping intervals']) {
+  for (const fact of ['DN500', '70.000 bar(a)', '65.000 m³/h', '10.000 km', 'Overlapping intervals']) {
     await expect(page.getByText(fact, { exact: fact !== 'Overlapping intervals' })).toBeVisible();
   }
   const summary = page.getByRole('region', { name: 'Summary', exact: true });
-  await expect(summary.getByRole('heading', { name: eastPipeline.label, exact: true })).toHaveCount(1);
-  await expect(summary).not.toContainText(eastPipeline.code);
+  await expect(summary.getByRole('heading', { name: eastPipeline.code + ' · ' + eastPipeline.label, exact: true })).toHaveCount(1);
+  await expect(summary.getByText(eastPipeline.code, {exact:true})).toHaveCount(1);
   await expect(summary).not.toContainText('Current topology');
   await expect(page.getByRole('heading', { name: 'Lifecycle', exact: true })).toHaveCount(0);
   for (const [label, value] of [['Installation date','2000-01-01'], ['Commissioning date','2000-02-01'],
@@ -5261,30 +5271,43 @@ test('W3 groups facts and selects physical intervals locally across languages', 
     await expect(summary.locator('.record-fields > div').filter({has:page.getByText(label,{exact:true})}).locator('dd')).toHaveText(value);
   }
   const cards = page.locator('.pipeline-information > .panel');
-  await expect(cards).toHaveCount(4);
-  await expect(cards.last()).toContainText(data.asOfDate);
-  await expect(cards.last()).toContainText(data.systemContexts[0].label);
-  await expect(cards.last()).toContainText('Unspecified elevation reference');
+  await expect(cards).toHaveCount(3);
+  await expect(page.locator('.pipeline-information .network-map')).toHaveCount(0);
+  const evidence = page.locator('.pipeline-information details');
+  await expect(evidence.getByText(data.asOfDate,{exact:true})).toBeHidden();
+  await evidence.locator('summary').press('Enter');
+  await expect(evidence.getByText(data.asOfDate,{exact:true})).toBeVisible();
+  await expect(evidence).toContainText(data.systemContexts[0].label);
+  await expect(evidence).toContainText('Unspecified elevation reference');
   const width = (await page.locator('.pipeline-information').boundingBox())!.width;
   expect(await cards.evaluateAll((nodes, w) => nodes.every(node => Math.abs(node.getBoundingClientRect().width-w)<2),width)).toBe(true);
   const fields = summary.locator('.record-fields > div');
   expect((await fields.nth(0).boundingBox())!.y).toBe((await fields.nth(1).boundingBox())!.y);
+  for (const [index, split] of [3, 2].entries()) {
+    const boxes = await cards.nth(index).locator('.record-fields > div').evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect()));
+    expect(boxes.map(b => b.y)).toEqual([...Array(split).fill(boxes[0].y), ...Array(split+1).fill(boxes[split].y)]);
+    expect(boxes[split].y).toBeGreaterThan(boxes[0].y);
+    expect(boxes[split].x).toBe(boxes[0].x);
+  }
+  await page.setViewportSize({width:800,height:900});
+  expect((await fields.nth(0).boundingBox())!.y).toBe((await fields.nth(1).boundingBox())!.y);
+  expect((await fields.nth(2).boundingBox())!.y).toBeGreaterThan((await fields.nth(0).boundingBox())!.y);
   const limits = page.getByRole('table', {name:'Design and operating limits'});
   await expect(limits.getByRole('columnheader')).toHaveText(['Limit item','Design','Operating']);
-  await expect(limits.getByRole('row').nth(1).getByRole('cell')).toHaveText(['70 bar(a)','60 bar(a)']);
-  await expect(limits.getByRole('row').nth(2).getByRole('cell')).toHaveText(['0 bar(a)','Not recorded']);
-  await expect(limits.getByRole('row').nth(3).getByRole('cell')).toHaveText(['65 m³/h','45 m³/h']);
-  await expect(page.getByText('Gap in chainage · 5 – 7 km')).toBeVisible();
+  await expect(limits.getByRole('row').nth(1).getByRole('cell')).toHaveText(['70.000 bar(a)','60.000 bar(a)']);
+  await expect(limits.getByRole('row').nth(2).getByRole('cell')).toHaveText(['0.000 bar(a)','Not recorded']);
+  await expect(limits.getByRole('row').nth(3).getByRole('cell')).toHaveText(['65.000 m³/h','45.000 m³/h']);
+  await expect(page.getByText('Gap in chainage · 5.000 – 7.000 km')).toBeVisible();
   const rows = page.getByRole('list', {name:'Route segments'}).getByRole('button');
   await expect(rows).toHaveCount(4);
   await expect(rows.locator('strong')).toHaveText(['1 · Section 9007199254740993','2 · Section 2','3 · Section 3','4 · Section 4']);
-  await expect(rows.nth(0).locator('.segment-pk')).toContainText('0 – 4.000000 km');
+  await expect(rows.nth(0).locator('.segment-pk')).toContainText('0.000 – 4.000 km');
   await expect(rows.nth(0).locator('.segment-localities')).toContainText('Recorded locality – Not recorded');
   await expect(rows.nth(1).locator('.segment-localities')).toContainText('Not recorded – Not recorded');
   await expect(rows.nth(1)).not.toContainText('Station B');
   const selected = page.locator('[data-segment-id]');
   await expect(selected).toHaveAttribute('data-segment-id', '9007199254740993');
-  for (const value of ['9999999999999.123456 km', '4.000000 km', '508.000000 mm', '0.000000 mm', 'Unknown', 'No recorded points']) {
+  for (const value of ['9999999999999.123 km', '4.000 km', '508.000 mm', '0.000 mm', 'Unknown', 'No recorded points']) {
     await expect(selected.getByText(value, { exact: true })).toBeVisible();
   }
   const buttons = page.locator('.segment-axis button');
@@ -5395,15 +5418,44 @@ test('W4B rejects malformed additive pipeline fields and clears protected eviden
   }
   mode='valid';
   const rows=page.getByRole('list',{name:'Route segments'}).getByRole('button');
-  await expect(rows).toHaveCount(62);
-  await expect(rows.locator('strong')).toHaveText(Array.from({length:62},(_,i)=>(i+1)+' · W4B reach '+(i+1)));
+  await expect(rows).toHaveCount(10);
   await expect(rows.first().locator('.segment-localities')).toContainText('Actual locality – Not recorded');
-  await expect(rows.last().locator('.segment-localities')).toContainText('Not recorded – Not recorded');
   await expect(page.getByRole('region',{name:'Summary'})).toContainText('2099-01-01');
   await expect(page.getByRole('region',{name:'Summary'})).toContainText('Not recorded');
-  await expect(page.locator('.segment-inspector').getByRole('button',{name:/next|page/i})).toHaveCount(0);
+  const strip = page.locator('.segment-axis button');
+  await expect(strip).toHaveCount(62);
+  const nav = page.locator('.segment-pages');
+  const size = nav.locator('select');
+  const selected = page.locator('[data-segment-id]');
+  const labels: string[] = [];
+  for (let i=0; i<7; i++) {
+    if (i) await nav.getByText('Next page').click();
+    await expect(rows).toHaveCount(i===6 ? 2 : 10);
+    labels.push(...await rows.locator('strong').allTextContents());
+  }
+  expect(labels).toEqual(Array.from({length:62},(_,i)=>(i+1)+' · W4B reach '+(i+1)));
+  await expect(rows.last().locator('.segment-localities')).toContainText('Not recorded – Not recorded');
+  await expect(nav.getByText('Next page')).toBeDisabled();
+  await expect(selected).toHaveAttribute('data-segment-id','1');
   await rows.last().click();
-  await expect(page.locator('[data-segment-id]')).toHaveAttribute('data-segment-id','62');
+  await nav.getByText('Previous page').click();
+  await expect(selected).toHaveAttribute('data-segment-id','62');
+  await size.selectOption('5');
+  await expect(rows).toHaveCount(5);
+  await expect(nav.getByText('Previous page')).toBeDisabled();
+  await expect(selected).toHaveAttribute('data-segment-id','62');
+  await size.selectOption('20');
+  await expect(rows).toHaveCount(20);
+  await strip.first().press('Enter');
+  await strip.last().press('Enter');
+  await expect(rows).toHaveCount(2);
+  await expect(selected).toHaveAttribute('data-segment-id','62');
+  await page.getByRole('combobox',{name:'Language'}).selectOption('fr');
+  await expect(nav.getByText('Page suivante')).toBeVisible();
+  await expect(size).toHaveValue('10');
+  await expect(selected).toHaveAttribute('data-segment-id','1');
+  await page.locator('select').filter({has:page.locator('option[value="en"]')}).selectOption('en');
+  await expect(rows).toHaveCount(10);
   mode='stale';
   await page.getByRole('combobox',{name:'Language'}).selectOption('fr');
   await pending;
@@ -5417,7 +5469,20 @@ test('W4B rejects malformed additive pipeline fields and clears protected eviden
   await expect(page.getByRole('alert')).toHaveText('This data is unavailable to your account.');
   mode='valid';
   await page.getByRole('button',{name:'Retry',exact:true}).click();
-  await expect(rows).toHaveCount(62);
+  await expect(rows).toHaveCount(10);
+  await expect(strip).toHaveCount(62);
+  await expect(selected).toHaveAttribute('data-segment-id','1');
+  await expect(rows.first()).not.toContainText(/\d+ recorded points/);
+  await expect(selected).not.toContainText(/\d+ recorded points/);
+  await page.route('**'+workspaceNetwork+'/pipelines/9/schematic', route => route.fulfill({json:{
+    ...graph(alpha), pipeline, nodes: [], connections: [], facilities: [],
+  }}));
+  await page.getByRole('link', {name:'1D schematic'}).click();
+  await expect(page.locator('.physical-span')).toHaveCount(62);
+  await expect(page.locator('.physical svg text').last()).toHaveText('PK 62.000 km');
+  await page.locator('.physical .engineering-evidence summary').press('Enter');
+  await expect(page.locator('.physical .engineering-evidence p')).toBeVisible();
+  await expect(page.locator('.physical .engineering-evidence p')).toContainText(data.asOfDate);
 });
 
 test('W4 joins only exact same-date segment references and keeps declarations independent', async ({ page }) => {
@@ -5469,7 +5534,7 @@ test('W4 joins only exact same-date segment references and keeps declarations in
   await page.locator('.graph-badge').first().click();
   await expect(detail).toHaveAttribute('data-segment-id', id);
   await expect(detail).toContainText('No recorded points');
-  await expect(detail).toContainText('508.000000 mm');
+  await expect(detail).toContainText('508.000 mm');
   await expect(detail.getByRole('link')).toHaveCount(0);
   await page.getByRole('link', { name: 'Return to physical schematic', exact: true }).click();
   await page.locator('.physical-span').first().click();
@@ -5487,6 +5552,8 @@ test('W4 joins only exact same-date segment references and keeps declarations in
   sameDate = false;
   await page.getByRole('combobox', { name: 'Language' }).selectOption('fr');
   await expect(list).toContainText('Détail du tronçon indisponible');
+  await page.locator('.engineering-evidence summary').click();
+  await expect(page.getByText(/Graphe au/)).toBeVisible();
   await expect(page.getByText(/Graphe au/)).toContainText('2026-12-05');
   await expect(page.getByText(/Données physiques au/)).toContainText(data.asOfDate);
   await list.getByRole('button', { name: 'LINE-0' }).click();
@@ -5560,7 +5627,7 @@ test('W4A draws eight physical spans with endpoint-only graph and filters unique
   const paths = diagram.locator('[data-span] path');
   await expect(paths).toHaveCount(8);
   expect(await paths.evaluateAll(rows => rows.every(el => el.getBoundingClientRect().width >= 80))).toBe(true);
-  await expect(diagram.locator('svg text').last()).toHaveText('PK 808.5');
+  await expect(diagram.locator('svg text').last()).toHaveText('PK 808.500 km');
   const pin = diagram.locator('.physical-pin');
   await expect(pin).toHaveCount(1);
   expect((await pin.locator('svg').boundingBox())!.height).toBeGreaterThan(16);
@@ -5604,9 +5671,15 @@ test('W4A shows a single 437 km span and rounded smooth profiles with bounded in
     if (id === '9') await signIn(page, path);
     else await openPath(page, path);
     await expect(page.locator('.physical-span')).toHaveCount(1);
-    await expect(page.locator('.physical svg text').last()).toHaveText('PK ' + end);
+    await expect(page.locator('.physical svg text').last()).toHaveText('PK ' + end.toFixed(3) + ' km');
     await page.getByRole('link', { name: 'Elevation profile' }).click();
-    await expect(page.locator('.elevation-x-ticks bdi').last()).toHaveText(end === 437 ? '440' : '810');
+    await expect(page.getByText('Partial elevation coverage. Elevation datum missing.', {exact:true})).toBeVisible();
+    const evidence = page.locator('.engineering-evidence');
+    await expect(evidence.locator('time')).toBeHidden();
+    await evidence.locator('summary').press('Enter');
+    await expect(evidence.locator('time')).toHaveText(data.asOfDate);
+    await expect(evidence.locator('time')).toBeVisible();
+    await expect(page.locator('.elevation-x-ticks bdi').last()).toHaveText(end === 437 ? '440.000' : '810.000');
     await expect(page.locator('.profile-key')).toHaveText('Interpolated');
     await expect(page.locator('.profile-details')).toHaveCount(0);
     await expect(page.locator('.elevation-y-label')).toHaveText('Elevation (m)');
@@ -5619,7 +5692,7 @@ test('W4A shows a single 437 km span and rounded smooth profiles with bounded in
     await expect(page.locator('.height-tip')).toContainText('Interpolated');
     await plot.press('Escape');
     await plot.press('ArrowRight');
-    await expect(page.locator('.height-tip')).toHaveText('Recorded · 0 km · 0 m');
+    await expect(page.locator('.height-tip')).toHaveText('Recorded · 0.000 km · 0.000 m');
     await expect(plot).not.toHaveAttribute('data-circle', 'true');
   }
   await page.setViewportSize({width:390,height:844});
@@ -5774,7 +5847,7 @@ test('P1-04E.02 preserves recorded schematic and elevation symbol attribution',a
   await expect(page.locator('.schematic-junction [data-validated-symbol]')).toHaveCount(0);
   await page.getByRole('link',{name:'Elevation profile',exact:true}).click();
   await expect(page.locator('.profile-facility-symbol')).toHaveCount(1);
-  await expect(page.locator('.profile-facility-symbol')).toHaveAttribute('aria-label',/Alpha station.*0 km.*10 m/);
+  await expect(page.locator('.profile-facility-symbol')).toHaveAttribute('aria-label',/Alpha station.*0\.000 km.*10\.000 m/);
   await expect(page.locator('.profile-facility-symbol [data-validated-symbol]')).toHaveCount(1);
   await expect(elevationPlot(page)).toBeVisible();
 });
@@ -5906,4 +5979,16 @@ test('P1-04E.03 simplifies map controls and preserves zoom-hidden asset access',
   expect(focusReads).toBe(1);
   expect(protectedReads).toBe(1);
   expect(initial.every(url => !url.endsWith('/inventory'))).toBe(true);
+});
+
+test('W4C preserves decimal ties, designations and nonzero indications', () => {
+  const display = (value: number | string | null) => engineeringDisplay(value, 'en', translator('en'), 'mm');
+  expect(display('9007199254740993.9995')).toBe('9007199254740994.000 mm');
+  expect(display('-0.0005')).toBe('-0.001 mm');
+  expect(display('1.2345')).toBe('1.235 mm');
+  expect(display(1e-7)).toBe('0.000 mm (rounded from a nonzero value)');
+  expect(display('0.000000')).toBe('0.000 mm');
+  expect(display(null)).toBe('Not recorded');
+  expect(display('DN500')).toBe('DN500');
+  expect(engineeringDisplay('1.23449','fr',translator('fr'),'km')).toBe('1,234 km');
 });

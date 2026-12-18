@@ -2,6 +2,13 @@ export const languages = ['en', 'fr', 'ar'] as const;
 export type Language = (typeof languages)[number];
 
 const messages = {
+  roundedNonzero: ['rounded from a nonzero value', 'valeur non nulle arrondie', 'قيمة غير صفرية بعد التقريب'],
+  readEvidence: ['Source and dates', 'Source et dates', 'المصدر والتواريخ'],
+  segmentPageSize: ['Segments per page', 'Tronçons par page', 'المقاطع في الصفحة'],
+  segmentPrevious: ['Previous page', 'Page précédente', 'الصفحة السابقة'],
+  segmentNext: ['Next page', 'Page suivante', 'الصفحة التالية'],
+  segmentPage: ['Page', 'Page', 'الصفحة'],
+  datumWarning: ['Elevation datum missing.', 'Référence altimétrique manquante.', 'مرجع الارتفاع مفقود.'],
   symbolManagement: ["Facility symbols","Symboles des installations","رموز المنشآت"],
   symbolManagementHint: ["Configure reusable industrial symbols and assign them explicitly to facility types.","Configurez les symboles industriels réutilisables et associez-les explicitement aux types d’installation.","هيّئ الرموز الصناعية القابلة لإعادة الاستخدام واربطها صراحةً بأنواع المنشآت."],
   symbolCatalog: ["Graphical symbols","Symboles graphiques","الرموز الرسومية"],
