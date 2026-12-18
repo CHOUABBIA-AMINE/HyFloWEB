@@ -128,7 +128,7 @@ export function mountFacilitySymbol(host:HTMLElement,catalog:Pick<Catalog,'rows'
 export function SymbolCatalogFeedback({t,refs}:{t:WorkspaceContext['t'];refs:readonly SymbolReference[]}){
   const catalog=useSymbolCatalog(refs);
   const missing=refs.some(ref=>ref!=null&&!resolveGeometry(catalog,ref));
-  if(!refs.some(ref=>ref!=null)||catalog.status==='idle'||catalog.status==='loading')return null;
+  if(!missing||catalog.status==='idle'||catalog.status==='loading')return null;
   return <div className="symbol-catalog-feedback">{missing&&<span role="status">{t('symbolUnavailable')}{' '}</span>}
     <button type="button" onClick={catalog.refresh}>{t('symbolRefresh')}</button></div>;
 }

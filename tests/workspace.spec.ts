@@ -5687,7 +5687,7 @@ const symbolDefinition=(symbolId:string,version='0',svgContent=symbolSvg)=>({
 test('P1-04E.02 renders reusable validated facility symbols and fences catalog refresh',async({page})=>{
   const ref={symbolId:'51',version:'1'};
   const cursors:(string|null)[]=[];
-  let defect:'none'|'cursor'|'hostile'='none',generation=0;
+  let defect:'none'|'cursor'|'hostile'|'denied'='cursor',generation=0;
   let attemptedRemote=false;
   page.on('request',request=>{if(request.url().includes('symbol.invalid'))attemptedRemote=true;});
   await page.route('**'+sharedMapApi+'/pipelines',route=>route.fulfill({json:responsePage([])}));
@@ -5704,6 +5704,7 @@ test('P1-04E.02 renders reusable validated facility symbols and fences catalog r
     cursors.push(after);
     if(after===null){
       generation++;
+      if(defect==='denied')return route.fulfill({status:403});
       return route.fulfill({json:responsePage(Array.from({length:50},(_,i)=>symbolDefinition(String(i+1))),'50')});
     }
     expect(after).toBe('50');
@@ -5714,16 +5715,13 @@ test('P1-04E.02 renders reusable validated facility symbols and fences catalog r
   const map=sharedMapRegion(page),markers=map.locator('.gis-facility svg[data-validated-symbol]');
   await expect(page.getByRole('button',{name:'Find map assets',exact:true})).toBeVisible();
   await zoomLandingAtLeast(page,6);
-  await expect(markers).toHaveCount(2);
-  expect(cursors).toEqual([null,'50',null,'50']);
-  await expect(map.locator('.gis-facility')).toHaveCount(2);
-  await ensureMapPanel(page,'Legend');
-  await expect(page.getByRole('region',{name:'Legend',exact:true}).locator('[data-validated-symbol]')).toHaveCount(1);
-  await expect(markers.first().locator('circle')).toHaveAttribute('r','20');
   const refresh=page.getByRole('button',{name:'Refresh symbols',exact:true});
-  for(const next of ['cursor','hostile'] as const){
+  const notice=page.getByText('Some graphical symbols are unavailable; default representations are used.');
+  await expect(notice).toBeVisible();
+  expect(cursors).toEqual([null,'50']);
+  for(const next of ['hostile','denied'] as const){
     defect=next;await refresh.click();
-    await expect(page.getByText('Some graphical symbols are unavailable; default representations are used.')).toBeVisible();
+    await expect(notice).toBeVisible();
     await expect(markers).toHaveCount(0);
     await expect(map.locator('.gis-facility')).toHaveCount(2);
     await expect(map.locator('.gis-facility-symbol > span')).toHaveText(['C','C']);
@@ -5731,6 +5729,13 @@ test('P1-04E.02 renders reusable validated facility symbols and fences catalog r
   }
   defect='none';await refresh.click();
   await expect(markers).toHaveCount(2);
+  await expect(refresh).toHaveCount(0);
+  await expect(notice).toHaveCount(0);
+  expect(cursors).toEqual([null,'50',null,'50',null,null,'50']);
+  await ensureMapPanel(page,'Legend');
+  await expect(page.getByRole('region',{name:'Legend',exact:true}).locator('[data-validated-symbol]')).toHaveCount(1);
+  await expect(markers.first().locator('circle')).toHaveAttribute('r','20');
+  await expect(map.locator('.gis-facility')).toHaveCount(2);
   await page.getByRole('combobox',{name:'Language'}).selectOption('ar');
   await expect(page.locator('html')).toHaveAttribute('dir','rtl');
   await expect(page.getByRole('button',{name:'البحث في الخريطة',exact:true})).toBeVisible();
@@ -5754,8 +5759,14 @@ test('P1-04E.02 preserves recorded schematic and elevation symbol attribution',a
       facilities:source.facilities.map(item=>({...item,graphicalSymbolRef:reference})),
       connections:source.connections.map(row=>({...row,pipelineId:'9',segmentId:'1'}))}});
   });
-  await page.route('**'+api+'/graphical-symbols',route=>route.fulfill({json:responsePage([symbolDefinition('1')])}));
+  let unavailable=true;
+  await page.route('**'+api+'/graphical-symbols',route=>unavailable?route.fulfill({status:503}):route.fulfill({json:responsePage([symbolDefinition('1')])}));
   await signIn(page,'/network/pipelines/9/schematic');
+  const retry=page.getByRole('button',{name:'Refresh symbols',exact:true});
+  await expect(retry).toBeVisible();
+  await expect(page.locator('.physical-pin [data-validated-symbol]')).toHaveCount(0);
+  unavailable=false;await retry.click();
+  await expect(retry).toHaveCount(0);
   await expect(page.locator('.physical-pin[data-kind="station"] [data-validated-symbol]')).toHaveCount(1);
   await expect(page.locator('.physical-span')).toHaveCount(1);
   await page.getByRole('link',{name:'Inspect recorded topology',exact:true}).click();
