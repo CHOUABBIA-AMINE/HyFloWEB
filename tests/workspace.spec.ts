@@ -4217,8 +4217,13 @@ test('chooses overlapping rendered lines without duplicating segments or admitti
   await page.getByRole('checkbox', { name: 'Natural gas (GN)', exact: true }).uncheck();
   await page.getByRole('button', { name: 'Filters', exact: true }).press('Escape');
   await expect(map.locator('.gis-route-label[data-pipeline-id="1"]')).toHaveCount(0);
-  await page.mouse.move(x, y);
-  await expect(label).toHaveText('PIPE_2');
+  // Filtering updates DOM labels before MapLibre finishes replacing rendered tiles.
+  // Reissue actual pointer movement while waiting for the current revision to be hittable.
+  await expect.poll(async () => {
+    await page.mouse.move(x, y + 30);
+    await page.mouse.move(x, y);
+    return label.allTextContents();
+  }).toEqual(['PIPE_2']);
   await page.mouse.click(x, y);
   await expect(page.getByRole('alert')).toHaveText('This data is unavailable to your account.');
   expect(reads).toEqual([workspaceNetwork + '/pipelines/2/geometry']);
