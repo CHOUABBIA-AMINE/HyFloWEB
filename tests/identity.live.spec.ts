@@ -579,7 +579,9 @@ test('@r07 verifies and measures the live GIS handover', async ({ page, browser 
   expect(new URL(authorizedInformation.url()).search).toBe('?language=en');
   await expect(page.getByRole('heading', { name: 'R07 branch pipeline' })).toBeVisible();
   expect((await authorizedInformation.json()).pipeline.code).toBe('R07_BRANCH');
-  await expect(page.getByText('R07_BRANCH', { exact: true })).toHaveCount(0);
+  const summary = page.getByRole('region', { name: 'Summary', exact: true });
+  await expect(summary.getByRole('heading', { name: 'R07_BRANCH · R07 branch pipeline', exact: true })).toBeVisible();
+  await expect(summary.getByText('R07_BRANCH', { exact: true })).toHaveCount(1);
   await page.getByRole('link', { name: 'Back to system map' }).click();
   await expect(pipelineSelector).toHaveValue(branch.pipelineId);
   await informationLink.click();
@@ -767,7 +769,9 @@ test('@giscompany real company GIS, multi-page membership and revocation', async
   }
   await page.getByRole('link', { name: 'Pipeline information', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'R0745 pipeline 1' })).toBeVisible();
-  await expect(page.getByText('No published system revision', { exact: false })).toBeVisible();
+  const evidence = page.locator('.pipeline-information .engineering-evidence');
+  await evidence.locator('summary').click();
+  await expect(evidence.getByText('No published system revision', { exact: false })).toBeVisible();
   await page.getByRole('link', { name: 'Elevation', exact: true }).click();
   await expect(pipeline).toHaveValue(selectedPipelineId);
   await expect(page.getByRole('region', { name: 'Longitudinal elevation profile', exact: true }).getByRole('heading', { name: 'R0745 pipeline 1', exact: true })).toBeVisible();

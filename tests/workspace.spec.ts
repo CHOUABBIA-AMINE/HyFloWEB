@@ -2479,7 +2479,10 @@ test('company GIS traverses 102 routes and 53 facilities, filters membership and
   await choosePipeline(page).selectOption('2');
   await page.getByRole('link', { name: 'Pipeline information', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Company route 2' })).toBeVisible();
-  await expect(page.getByText('Represented 2', { exact: true }).last()).toBeVisible();
+  const evidence = page.locator('.pipeline-information .engineering-evidence');
+  await expect(evidence.locator('summary')).toHaveText('Source and dates');
+  await evidence.locator('summary').press('Enter');
+  await expect(evidence.getByText('Represented 2', { exact: true })).toBeVisible();
   await page.getByRole('link', { name: 'Elevation', exact: true }).click();
   await expect(page.getByRole('combobox', { name: 'Pipeline', exact: true })).toHaveValue('2');
   await page.goBack();

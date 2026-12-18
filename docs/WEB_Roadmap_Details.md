@@ -4293,3 +4293,11 @@ Overview combines the authoritative station total and its two subcounts. Reporti
 Engineering values use localized three-decimal presentation with exact decimal-string rounding and a nonzero indication when rounding would show zero. Geometry, stored values, authorization, API contracts, seeds, workflows, dependencies and the shared roadmap are unchanged.
 
 Local validation on Node 24.24.0 passed TypeScript and Vite build with a chunk-size warning. All 23 focused Playwright checks passed using demo, intercepted API responses and formatter cases. Coverage includes 62 segments across seven pages and the full schematic, keyboard selection, language reset, responsive fields, provenance, missing datum, partial coverage and stale or denied reads. Live identity tests were type-checked only. Development acceptance requires successful executable CI on the published SHA. W4D-A API preflight awaits separate selection after acceptance. Owner visual and functional review remains deferred to W4D-B.
+
+### W4C — GIS regression repair — 2026-12-18
+
+Owner Fail selects repair of [HyFloWEB Build #313](https://github.com/CHOUABBIA-AMINE/HyFloWEB/actions/runs/50341059176) on `0ab8bba636caac0789a5393673438715cbc92611`. Exact message `test(network): align GIS handover assertions with W4C pipeline evidence`. Three updates only, in `tests/identity.live.spec.ts`, `tests/workspace.spec.ts` and this append. No creates or deletes.
+
+The live-identity-02 R07 test still required zero occurrences of the admitted branch code. It now verifies the exact combined heading and a single code in Summary. The live-identity-03 company GIS test and verify company GIS test checked hidden revision and membership text. Both now open the contextual disclosure and check visibility within it. Retain the raw response, access, revocation and navigation assertions. No application, API, fixture, dependency, workflow or pin changes.
+
+Local TypeScript verification and eight focused intercepted browser tests passed, including the 102-route company GIS scenario and all four company Network denial cases. Playwright discovery confirmed both live cases. Live execution awaits exact-SHA CI. W4C remains pending development acceptance and W4D-A remains unselected.
