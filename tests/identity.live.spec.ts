@@ -1036,6 +1036,15 @@ test('@p101-records draws the company network from recorded pipeline connections
   await expect(panel.getByRole('group', { name: 'Products', exact: true }).getByRole('checkbox', { name: 'Unclassified', exact: true })).toBeChecked();
   const facilityGroup = panel.getByRole('group', { name: 'Facility Types', exact: true });
   const allTypes = facilityGroup.getByRole('checkbox', { name: 'Select all', exact: true });
+  const transportCategory = facilityGroup.getByRole('checkbox', { name: 'Transport', exact: true });
+  await expect(transportCategory).toBeChecked();
+  await expect(facilityGroup.getByRole('checkbox', { name: 'Stations', exact: true })).toBeChecked();
+  await transportCategory.uncheck();
+  await expect(station).toHaveCount(0);
+  await expect(mainTarget).toHaveCount(1);
+  await expect(branchTarget).toHaveCount(1);
+  await transportCategory.check();
+  await expect(station).toBeVisible();
   await expect(allTypes).toBeChecked();
   await expect(facilityGroup.getByRole('checkbox', { name: /Production site/ })).toBeChecked();
   await expect(facilityGroup.getByRole('checkbox', { name: /Distribution terminal/ })).toBeChecked();
@@ -1084,6 +1093,8 @@ test('@p101-records draws the company network from recorded pipeline connections
   for (let i = 0; i < 9; i++) await zoomOut.click();
   await expect(zone).toHaveCount(0);
   await expect(station).toHaveCount(0);
+  await expect(mainTarget).toHaveCount(1);
+  await expect(branchTarget).toHaveCount(1);
   await expect(outlet).toHaveCount(1);
   await page.getByRole('button', { name: 'Fit network', exact: true }).click();
   await expect(city).toHaveAttribute('data-point-id', placePage.items[0].pointId);

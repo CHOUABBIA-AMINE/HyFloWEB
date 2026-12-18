@@ -1,9 +1,9 @@
-import { useId, useRef, type KeyboardEvent, type ReactNode } from 'react';
+import { useId, useRef, useState, useMemo, type KeyboardEvent, type ReactNode } from 'react';
 import FilterList from '@mui/icons-material/FilterList';
 import InfoOutlined from '@mui/icons-material/InfoOutlined';
 
 import { FacilitySymbol } from './FacilitySymbol';
-import { geographicSymbol, facilityProductBorder, facilitySymbol, facilityTypeLabel, pipelineWidth, productColor, productLabel, typeLabel, statusPatterns, statusLabel, type LayerChoice, type GeographicLayers, type IndustrialBand } from './companyMapLayerRules';
+import { facilityGroups, geographicSymbol, facilityProductBorder, facilitySymbol, facilityTypeLabel, pipelineWidth, productColor, productLabel, typeLabel, statusPatterns, statusLabel, type LayerChoice, type GeographicLayers, type IndustrialBand } from './companyMapLayerRules';
 import type { Translate } from './i18n';
 
 export function CompanyMapLayers({ choices, excluded, onToggle, onReset, geographic, onGeographic, open, legendOpen, onTogglePanel, onToggleLegend, onClose, available, feedback, feedbackId, band, focusActive, t }: {
@@ -26,6 +26,27 @@ export function CompanyMapLayers({ choices, excluded, onToggle, onReset, geograp
   t: Translate;
 }) {
   const panelId = useId();
+  const categories = useMemo(() => {
+    const groups = facilityGroups(choices);
+    const counts = new Map<string, number>();
+    for (const group of groups) {
+      const label = group.code === null ? t('mapUncategorized') : group.label;
+      counts.set(label, (counts.get(label) ?? 0) + 1);
+    }
+    return groups.map(group => ({
+      ...group,
+      name: group.code === null ? t('mapUncategorized') :
+        counts.get(group.label) === 1 ? group.label : group.label + ' (' + group.code + ')',
+    }));
+  }, [choices, t]);
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string | null>>(new Set());
+  function toggleCategory(code: string | null) {
+    setCollapsed(previous => {
+      const next = new Set(previous);
+      if (!next.delete(code)) next.add(code);
+      return next;
+    });
+  }
   const legendId = useId();
   const legendTrigger = useRef<HTMLButtonElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -87,7 +108,35 @@ export function CompanyMapLayers({ choices, excluded, onToggle, onReset, geograp
           return <fieldset key={group.namespace}>
             <legend>{t(group.label)}</legend>
             {parentControl(t('mapSelectAll'), entries)}
-            {entries.map(choiceControl)}
+            {group.namespace !== 'facility' ? entries.map(choiceControl) : categories.length > 0 && <>
+              <div className="company-category-actions">
+                <button type="button" onClick={() => setCollapsed(new Set())}>{t('mapExpandAll')}</button>
+                <button type="button" onClick={() => setCollapsed(new Set(categories.map(item => item.code)))}>
+                  {t('mapCollapseAll')}
+                </button>
+              </div>
+              {categories.map(({ code, name, children }, index) => {
+                const id = panelId + '-category-' + index;
+                const expanded = !collapsed.has(code);
+                const stations = children.filter(item => item.facility?.station);
+                return <div className="company-category" key={JSON.stringify(code)}>
+                  <div className="company-category-heading">
+                    <button type="button" aria-expanded={expanded} aria-controls={id}
+                      aria-label={t('mapToggleCategory') + ': ' + name} onClick={() => toggleCategory(code)}>
+                      <span aria-hidden="true">{expanded ? '−' : '+'}</span>
+                    </button>
+                    {parentControl(name, children)}
+                  </div>
+                  <div id={id} role="group" aria-label={name} hidden={!expanded} className="company-category-children">
+                    {code === 'TRANSPORT' && <>
+                      {parentControl(t('mapStationsGroup'), stations)}
+                      <div className="company-station-types">{stations.map(choiceControl)}</div>
+                    </>}
+                    {children.filter(item => !item.facility?.station).map(choiceControl)}
+                  </div>
+                </div>;
+              })}
+            </>}
           </fieldset>;
         })}
         <fieldset>

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 
 import { parseMapRegion, regionalLinePositions } from '../src/regionalMapCamera';
-import { industrialBand, facilityMinimumBand, facilityZoomVisible, placeMinimumZoom, type FacilityClassification } from '../src/companyMapLayerRules';
+import { facilityGroups, facilityVisible, layerChoices, pipelineZoomVisible, industrialBand, facilityMinimumBand, facilityZoomVisible, placeMinimumZoom, type FacilityClassification } from '../src/companyMapLayerRules';
 import { decodeInventory, decodeMapFocus, decodeMapInventory, decodeMapFacilities, decodeWorkspaceInventory, mapFocusPath, type RouteGeometry } from '../src/workspaceApi';
 
 const api = '/hyflo/api/v1';
@@ -3228,6 +3228,18 @@ async function classifiedMapFixture(page: Page) {
 }
 
 test('filters the authorized company map by recorded products and namespaced types without reloading or moving the camera', async ({ page }) => {
+  test.setTimeout(60_000);
+  const sample = (category: string | null, code: string | null): FacilityClassification => ({
+    facilityCategory: category === null ? null : { code: category, label: 'Shared' },
+    facilityTypeCode: code, facilityTypeLabel: 'Same', productCodes: ['GN'],
+    station: false, terminal: false, markerKind: 'other',
+  });
+  const first = sample('NEW_A', 'X'), second = sample('NEW_B', 'X');
+  const missing = sample(null, null), literal = sample(null, 'NULL');
+  const grouped = facilityGroups(layerChoices([], [first, second, first, missing, literal]));
+  expect(grouped.map(group => [group.code, group.children.length])).toEqual([['NEW_A', 1], ['NEW_B', 1], [null, 2]]);
+  const hidden = new Set([grouped[0].children[0].key, grouped[2].children.find(child => child.code === null)!.key]);
+  expect([first, second, missing, literal].map(row => facilityVisible(row, hidden))).toEqual([false, true, false, true]);
   const fixture = await classifiedMapFixture(page);
   await signIn(page, '/login');
   const map = sharedMapRegion(page);
@@ -3295,6 +3307,33 @@ test('filters the authorized company map by recorded products and namespaced typ
   await expect(multi).toHaveCount(0);
   const facilityTypes = panel.getByRole('group', { name: 'Facility Types', exact: true });
   const selectTypes = facilityTypes.getByRole('checkbox', { name: 'Select all', exact: true });
+  const category = facilityTypes.getByRole('checkbox', { name: 'Transport', exact: true });
+  const stations = facilityTypes.getByRole('checkbox', { name: 'Stations', exact: true });
+  const disclosure = facilityTypes.getByRole('button', { name: 'Toggle category: Transport' });
+  await expect(facilityTypes.getByRole('checkbox', { name: 'Uncategorized', exact: true })).toBeChecked();
+  await expect(category).toHaveJSProperty('indeterminate', true);
+  await expect(stations).toHaveJSProperty('indeterminate', true);
+  await disclosure.press('Enter');
+  await expect(disclosure).toHaveAttribute('aria-expanded', 'false');
+  await expect(stations).toBeHidden();
+  await disclosure.press('Tab');
+  await expect(category).toBeFocused();
+  await category.press('Space');
+  await expect(multi).toBeVisible();
+  await category.uncheck();
+  await expect(blue).toHaveCount(0);
+  await expect(map.locator('[data-asset-id="facility:33"]')).toHaveCount(1);
+  await facilityTypes.getByRole('button', { name: 'Collapse all' }).click();
+  await expect(facilityTypes.getByRole('checkbox', { name: /Production site/ })).toBeHidden();
+  await facilityTypes.getByRole('button', { name: 'Expand all' }).click();
+  await expect(stations).not.toBeChecked();
+  await stations.check();
+  await expect(category).toBeChecked();
+  await product('Condensate (COND)').uncheck();
+  await expect(multi).toHaveCount(0);
+  await product('Condensate (COND)').check();
+  await expect(multi).toBeVisible();
+  await panel.getByRole('checkbox', { name: /Facility: Compression station/ }).uncheck();
   await expect(selectTypes).toHaveJSProperty('indeterminate', true);
   await expect(facilityTypes.getByRole('checkbox', { name: /Production site/ })).toBeChecked();
   await expect(facilityTypes.getByRole('checkbox', { name: /Distribution terminal/ })).toBeChecked();
@@ -3341,6 +3380,7 @@ test('filters the authorized company map by recorded products and namespaced typ
   const frenchMap = page.getByRole('region', { name: 'Réseau géographique de l’entreprise' });
   await expect(frenchMap.locator('.gis-route-label')).toHaveCount(6);
   await expect(frenchMap.getByRole('button', { name: /Multi product.*Station de compression/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Tout déplier', exact: true })).toBeVisible();
   await frenchGas.uncheck();
   await expect(frenchMap.locator('.gis-route-label')).toHaveCount(5);
   await expect(frenchMap.locator('[data-pipeline-id="1"]')).toHaveCount(0);
@@ -3360,6 +3400,12 @@ test('filters the authorized company map by recorded products and namespaced typ
   await expect(arabicMap.locator('[data-pipeline-id="1"]')).toHaveCount(0);
   await arabicGas.check();
   await expect(arabicMap.locator('.gis-route-label')).toHaveCount(6);
+  await page.setViewportSize({ width: 375, height: 740 });
+  await page.getByRole('button', { name: 'طي الكل', exact: true }).click();
+  await expect(page.getByRole('checkbox', { name: 'المحطات', exact: true })).toBeHidden();
+  await page.getByRole('button', { name: 'توسيع الكل', exact: true }).click();
+  await expect(page.getByRole('checkbox', { name: 'المحطات', exact: true })).toBeChecked();
+  expect(await page.locator('.company-layer-panel:visible').evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
   expect(fixture.locales).toEqual(['en', 'fr', 'ar']);
   expect(fixture.requests.length).toBe(initialRequests.length * 3);
 });
@@ -3897,6 +3943,8 @@ test('P1-04E.01 focuses only admitted recorded assets and fences focus lifecycle
   const trigger = page.getByRole('button', { name: 'Find map assets', exact: true });
   await layers.click();
   await page.getByRole('checkbox', { name: 'Natural gas (GN)', exact: true }).uncheck();
+  const production = page.getByRole('checkbox', { name: 'Production', exact: true });
+  await production.uncheck();
   await layers.press('Escape');
   await expect(map.locator('.gis-route-label')).toHaveCount(5);
   const marker = map.locator('.gis-facility[data-asset-id="facility:31"]');
@@ -3931,6 +3979,10 @@ test('P1-04E.01 focuses only admitted recorded assets and fences focus lifecycle
   await page.getByRole('button', { name: 'Clear filter', exact: true }).click();
   await expect(map.locator('.gis-route-label')).toHaveCount(5);
   await expect(map.locator('.gis-facility')).toHaveCount(4);
+  await layers.click();
+  await expect(production).not.toBeChecked();
+  await production.check();
+  await layers.press('Escape');
   await expectMapPosition(marker, prior);
   expect(requests).toEqual(['pipeline:1', 'facility:32']);
   expect(fixture.requests).toEqual(ordinaryReads);
@@ -4873,13 +4925,18 @@ test('W1 retains disabled Stations for a nonstation Transport category and other
   const panel = page.getByRole('region', { name: 'Filters', exact: true });
   const types = panel.getByRole('group', { name: 'Facility Types', exact: true });
   await expect(types.getByRole('checkbox', { name: 'Select all', exact: true })).toBeChecked();
-  await expect(panel.getByRole('checkbox', { name: 'Stations', exact: true })).toHaveCount(0);
+  const emptyStations = panel.getByRole('checkbox', { name: 'Stations', exact: true });
+  await expect(emptyStations).toBeDisabled();
+  await expect(emptyStations).not.toBeChecked();
+  await expect(emptyStations).toHaveJSProperty('indeterminate', false);
   const transport = types.getByRole('checkbox', { name: /Facility: Transport terminal/ });
   await expect(transport).toBeEnabled();
   await expect(transport).toBeChecked();
   await transport.uncheck();
   await expect(map.locator('.gis-facility[data-asset-id="facility:31"]')).toHaveCount(0);
   await expect(map.locator('.gis-facility[data-asset-id="facility:32"]')).toHaveCount(1);
+  await expect(types.getByRole('checkbox', { name: 'Transport', exact: true })).not.toBeChecked();
+  await expect(emptyStations).toBeDisabled();
   await transport.check();
   await expect(map.locator('.gis-facility')).toHaveCount(2);
   expect(requests).toEqual(before);
@@ -5584,6 +5641,16 @@ test('P1-04E.02 preserves recorded schematic and elevation symbol attribution',a
 
 test('P1-04E.03 applies exact industrial and geographic visibility boundaries', () => {
   expect([5.99, 6, 6.01, 8.99, 9, 9.01].map(industrialBand)).toEqual([1, 2, 2, 2, 3, 3]);
+  const synthetic = new Map<string, 2 | 3>([['SECONDARY_A', 2], ['SECONDARY_B', 3]]);
+  for (const zoom of [5.99, 6, 6.01, 8.99, 9, 9.01]) {
+    const current = industrialBand(zoom);
+    for (const code of ['GAS_TRANSMISSION', 'LIQUID_TRANSMISSION', null, 'UNKNOWN']) {
+      expect(pipelineZoomVisible(code, current)).toBe(true);
+    }
+    expect(pipelineZoomVisible('SECONDARY_A', current, synthetic)).toBe(zoom >= 6);
+    expect(pipelineZoomVisible('SECONDARY_B', current, synthetic)).toBe(zoom >= 9);
+    expect(pipelineZoomVisible('SECONDARY_B_EXTRA', current, synthetic)).toBe(true);
+  }
   const base: FacilityClassification = { facilityTypeCode: 'TEST', productCodes: [], facilityTypeLabel: 'Test',
     facilityCategory: { code: 'TRANSPORT', label: 'Transport' }, station: false, terminal: false, markerKind: 'terminal' };
   for (const category of ['PRODUCTION', 'TRANSFORMATION', 'TRANSPORT', 'OTHER', null]) {
@@ -5649,6 +5716,10 @@ test('P1-04E.03 simplifies map controls and preserves zoom-hidden asset access',
   const search = page.getByRole('button', { name: 'Find map assets', exact: true });
   await search.click();
   const panel = page.getByRole('region', { name: 'Find map assets', exact: true });
+  await expect(map.locator('.gis-route-label[data-pipeline-id="1"]')).toHaveCount(1);
+  await panel.getByRole('searchbox').fill('PIPE_1');
+  await expect(panel.getByRole('button', { name: 'Center', exact: true })).toBeEnabled();
+  await expect(panel.getByText('Hidden at this zoom. Use Filter to reveal.')).toHaveCount(0);
   await panel.getByRole('searchbox').fill('FAC_31');
   await expect(panel.getByText('Hidden at this zoom. Use Filter to reveal.')).toBeVisible();
   await expect(panel.getByRole('button', { name: 'Center', exact: true })).toBeDisabled();
@@ -5683,6 +5754,8 @@ test('P1-04E.03 simplifies map controls and preserves zoom-hidden asset access',
   await expect(map.locator('.gis-facility')).toHaveCount(1);
   const filters = await ensureMapPanel(page, 'Filters');
   const types = page.getByRole('group', { name: 'Facility Types', exact: true });
+  await expect(types.getByRole('checkbox', { name: 'Stations', exact: true })).toBeChecked();
+  await expect(map.locator('.gis-route-label[data-pipeline-id="1"]')).toHaveCount(1);
   await types.getByRole('checkbox', { name: 'Select all', exact: true }).uncheck();
   await expect(map.locator('.gis-facility')).toHaveCount(0);
   await types.getByRole('checkbox', { name: 'Select all', exact: true }).check();

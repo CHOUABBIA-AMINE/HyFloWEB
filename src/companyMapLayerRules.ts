@@ -50,13 +50,34 @@ export function typeLabel(namespace: 'pipeline' | 'facility', code: string | nul
 export function layerKey(namespace: LayerNamespace, code: string | null): string {
   return JSON.stringify([namespace, code]);
 }
+function facilityKey(row: FacilityClassification) {
+  return JSON.stringify(['facility', row.facilityCategory?.code ?? null, row.facilityTypeCode]);
+}
+
+export function facilityGroups(choices: readonly LayerChoice[]) {
+  const groups = new Map<string | null, { code: string | null; label: string; children: LayerChoice[] }>();
+  for (const choice of choices) {
+    if (!choice.facility) continue;
+    const category = choice.facility.facilityCategory;
+    const code = category?.code ?? null;
+    let group = groups.get(code);
+    if (!group) {
+      group = { code, label: category?.label ?? '', children: [] };
+      groups.set(code, group);
+    }
+    group.children.push(choice);
+  }
+  return [...groups.values()].sort((a, b) =>
+    a.code === b.code ? 0 : a.code === null ? 1 : b.code === null ? -1 : a.code.localeCompare(b.code));
+}
+
 function facilityProducts(codes: readonly string[]): readonly (string | null)[] {
   return codes.length ? codes : [null];
 }
 export function layerChoices(pipelines: readonly PipelineClassification[], facilities: readonly FacilityClassification[]) {
   const choices = new Map<string, LayerChoice>();
   function add(namespace: LayerNamespace, code: string | null, facility?: FacilityClassification) {
-    const key = layerKey(namespace, code);
+    const key = facility ? facilityKey(facility) : layerKey(namespace, code);
     const previous = choices.get(key)?.facility;
     if (facility && previous && referenceKey(previous.graphicalSymbolRef) !== referenceKey(facility.graphicalSymbolRef)) {
       facility = { ...facility, graphicalSymbolRef: undefined };
@@ -83,13 +104,20 @@ export function pipelineVisible(row: PipelineClassification, excluded: ReadonlyS
   return !excluded.has(layerKey('product', row.productCode)) && !excluded.has(layerKey('pipeline', row.pipelineTypeCode));
 }
 export function facilityVisible(row: FacilityClassification, excluded: ReadonlySet<string>): boolean {
-  return !excluded.has(layerKey('facility', row.facilityTypeCode)) &&
+  return !excluded.has(facilityKey(row)) &&
     facilityProducts(row.productCodes).some(code => !excluded.has(layerKey('product', code)));
 }
 // Band 1 takes precedence over independent station and terminal roles.
 export type IndustrialBand = 1 | 2 | 3;
 export function industrialBand(zoom: number): IndustrialBand {
   return zoom < 6 ? 1 : zoom < 9 ? 2 : 3;
+}
+// Only exact catalog codes can opt into a higher minimum. Unknown lines stay visible.
+const pipelineBands: ReadonlyMap<string, IndustrialBand> = new Map([
+  ['GAS_TRANSMISSION', 1], ['LIQUID_TRANSMISSION', 1],
+]);
+export function pipelineZoomVisible(code: string | null, band: IndustrialBand, policy = pipelineBands): boolean {
+  return code === null || (policy.get(code) ?? 1) <= band;
 }
 export function facilityMinimumBand(row: FacilityClassification): IndustrialBand {
   if (row.facilityCategory?.code === 'PRODUCTION' || row.facilityCategory?.code === 'TRANSFORMATION') return 1;

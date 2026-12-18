@@ -4,10 +4,10 @@ import { useOutletContext } from 'react-router';
 import { CompanyMapAssetSearch } from './CompanyMapAssetSearch';
 import { useCompanyMapSelection, type MapCandidate } from './useCompanyMapSelection';
 import { CompanyMapLayers } from './CompanyMapLayers';
-import { defaultGeographicLayers, type GeographicLayers, facilityVisible, facilityZoomVisible, industrialBand, layerChoices, pipelineVisible, pipelineWidth, productColor, statusPattern, type MapToolbarPanel } from './companyMapLayerRules';
+import { defaultGeographicLayers, type GeographicLayers, facilityVisible, facilityZoomVisible, industrialBand, layerChoices, pipelineVisible, pipelineZoomVisible, pipelineWidth, productColor, statusPattern, type MapToolbarPanel } from './companyMapLayerRules';
 import type { AccountProfile } from './identityApi';
 import { NetworkGisMap, type LandingCamera, type LandingCameraCommand, type RouteLines } from './NetworkGisMap';
-import type { WorkspaceContext } from './Shell';
+import type { MapPresentation, WorkspaceContext } from './Shell';
 import { useCompanyMap } from './useCompanyMap';
 import { SymbolCatalogFeedback, useFacilityCatalog } from './FacilitySymbol';
 import { useCompanyMapFocus } from './useCompanyMapFocus';
@@ -18,7 +18,9 @@ const emptyExclusions: ReadonlySet<string> = new Set();
 export function ApiCompanyMap({ profile }: { profile: AccountProfile }) {
   const { readWorkspace, t, language, readMapPresentation, saveMapPresentation, clearMapPresentation } = useOutletContext<WorkspaceContext>();
   const { data: admittedData, retry, previouslyAvailable } = useCompanyMap(readWorkspace, profile, language);
-  const [restore, setRestore] = useState(() => readMapPresentation?.());
+  const [savedPresentation, setRestore] = useState<{ profile: AccountProfile; value?: MapPresentation } | undefined>(
+    () => ({ profile, value: readMapPresentation?.() }));
+  const restore = savedPresentation?.profile === profile ? savedPresentation.value : undefined;
   const camera = useRef<LandingCamera | undefined>(undefined);
   const [band, setBand] = useState(() => industrialBand(restore?.camera?.zoom ?? 0));
   const [filters, setFilters] = useState<{ profile: AccountProfile; excluded: ReadonlySet<string>; geographic: GeographicLayers }>();
@@ -104,23 +106,24 @@ export function ApiCompanyMap({ profile }: { profile: AccountProfile }) {
   const excluded = localFilters?.excluded ?? savedExclusions;
   const geographic = localFilters?.geographic ?? (authorized ? restore?.geographic : undefined) ?? defaultGeographicLayers;
   useEffect(() => {
-    if (data?.denied) {
+    if (data?.denied || (filters && filters.profile !== profile) || (savedPresentation && savedPresentation.profile !== profile)) {
       setFilters(undefined);
       setRestore(undefined);
       clearMapPresentation?.();
     }
-  }, [data?.denied, clearMapPresentation]);
+  }, [data?.denied, filters, savedPresentation, profile, clearMapPresentation]);
   const route = useMemo<RouteLines>(() => ({
     type: 'FeatureCollection',
     features: (data?.features ?? []).filter(({ properties }) =>
       focused ? focused.assetId === 'pipeline:' + properties.pipelineId :
+        pipelineZoomVisible(properties.pipelineTypeCode ?? null, band) &&
         pipelineVisible({ pipelineTypeCode: properties.pipelineTypeCode ?? null, productCode: properties.productCode ?? null }, excluded))
       .map(feature => ({ ...feature, properties: { ...feature.properties,
         routeColor: productColor(feature.properties.productCode ?? null),
         routeWidth: pipelineWidth(feature.properties.pipelineTypeCode ?? null),
         statusPattern: statusPattern(feature.properties.operationalStatusCode),
       } })),
-  }), [data, excluded, focused]);
+  }), [data, excluded, focused, band]);
   const facilities = useMemo(() => (data?.facilities ?? []).filter(facility =>
     focused ? linked.has(facility.id) : facility.classification !== undefined && facilityVisible(facility.classification, excluded) && facilityZoomVisible(facility.classification, band)),
     [data, excluded, focused, linked, band]);
@@ -131,7 +134,7 @@ export function ApiCompanyMap({ profile }: { profile: AccountProfile }) {
     return [
       ...data.pipelines.map(row => ({ key: 'pipeline:' + row.pipelineId, kind: 'pipeline' as const,
         id: row.pipelineId, code: row.code, label: row.label, filtered: focused ? focused.assetId !== 'pipeline:' + row.pipelineId : !pipelineVisible(row, excluded),
-        mapped: routes.has(row.pipelineId), unlocated: false })),
+        zoomHidden: !focused && !pipelineZoomVisible(row.pipelineTypeCode, band), mapped: routes.has(row.pipelineId), unlocated: false })),
       ...data.assets.map(row => ({ key: row.assetId, kind: 'facility' as const,
         id: row.assetId, code: row.code, label: row.label, filtered: focused ? !linked.has(row.assetId) : !facilityVisible(row, excluded),
         zoomHidden: !focused && !facilityZoomVisible(row, band), mapped: markers.has(row.assetId), unlocated: row.location === null })),
@@ -247,7 +250,7 @@ export function ApiCompanyMap({ profile }: { profile: AccountProfile }) {
           focusError={focus.status === 'mapFocusUnavailable'} onFilter={filterAsset} onClear={clearFocus}
           expanded={panel === 'search'} onToggle={() => togglePanel('search')} onClose={() => setPanel(null)}
           onCenter={center} ready={ready} feedback={admissionMessage} feedbackId={admissionMessage ? admissionId : undefined} t={t} />}
-        landingControls={<CompanyMapLayers key={`layers:${language}`} choices={choices} excluded={excluded} open={panel === 'filters'}
+        landingControls={<CompanyMapLayers key={JSON.stringify([language, profile.username, focusDenied || !!data?.denied])} choices={choices} excluded={excluded} open={panel === 'filters'}
           legendOpen={panel === 'legend'} available={authorized} feedbackId={status ? feedbackId : undefined}
           feedback={status && <div className="company-control-feedback"><p>{status}</p>{canRetry && <button type="button" onClick={retryMap}>{t('gisRetry')}</button>}</div>}
           onTogglePanel={() => togglePanel('filters')} onToggleLegend={() => togglePanel('legend')} onClose={() => setPanel(null)}

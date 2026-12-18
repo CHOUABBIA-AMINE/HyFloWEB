@@ -1216,3 +1216,11 @@ tbody th { font-weight: 600; }
   .equipment-management .eq-workspace[data-eq-selected="false"] .management-inspector { display: none; }
   .equipment-management .management-workspace, .equipment-management .management-inspector .org-values { grid-template-columns: minmax(0, 1fr); }
 }
+
+.company-category-actions, .company-category-heading { display: flex; align-items: center; gap: .4rem; }
+.company-category-actions { flex-wrap: wrap; margin-block-end: .3rem; }
+.company-category { border-block-start: 1px solid var(--border); padding-block: .25rem; min-inline-size: 0; }
+.company-category-heading button { flex: none; min-inline-size: 2rem; min-block-size: 2rem; }
+.company-category-children, .company-station-types { padding-inline-start: .85rem; border-inline-start: 1px solid var(--border); }
+.company-category-children[hidden] { display: none; }
+.company-category .company-layer-choice, .company-category bdi { min-inline-size: 0; overflow-wrap: anywhere; }
