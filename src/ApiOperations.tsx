@@ -172,7 +172,6 @@ function SystemWorkspace(props:Admission&{system:string;setLocked:(v:boolean)=>v
     {notice&&<p role={notice==='telSaved'?'status':'alert'}>{t(notice)}</p>}
     {uncertain&&<div className="tel-actions"><button disabled={pending} onClick={()=>void submit()}>{t('telRetrySame')}</button>
       <button disabled={pending} onClick={()=>{frozen.current=undefined;setUncertain(false);setNotice('telConflict');setDraft(api.emptyDraft());if(readAllowed)refreshHistory();}}>{t('telAbandon')}</button></div>}
-    {notice==='telConflict'&&<button onClick={props.refresh}>{t('orgRefresh')}</button>}
     {ack&&<section className="panel"><h2>{t('telReceipt')}</h2><p><bdi>#{ack.id} · {ack.numericValue} · {ack.sourceTimestamp}</bdi></p><p>{t('telPending')}</p></section>}
     {readAllowed&&<section className="panel tel-history"><h2>{t('telHistory')}</h2><Status result={history} t={t}/>
       {history.value&&<>{!history.value.items.length?<p role="status">{t('telEmpty')}</p>:<div className="table-scroll"><table><thead><tr>

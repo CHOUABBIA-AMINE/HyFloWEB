@@ -6258,9 +6258,14 @@ test('R09 captures exact manual observations and verifies recorded readback',asy
   responseStatus=409;await page.getByRole('button',{name:'Record observation'}).click();
   await expect(page.getByRole('alert')).toContainText('Submission conflict');
   expect(attempts[3]).not.toEqual(attempts[2]);
+  await expect(page.getByRole('button',{name:'Record observation'})).toBeDisabled();
+  const refresh=page.getByRole('button',{name:'Refresh access and records',exact:true});
+  await expect(refresh).toHaveCount(1);
+  await expect(refresh).toBeEnabled();
   paged=true;
-  await page.getByRole('button',{name:'Refresh access and records',exact:true}).click();
+  await refresh.click();
   await expect(page.locator('.tel-history tbody tr')).toHaveCount(50);
+  expect(attempts).toHaveLength(4);
   await page.locator('.tel-history').getByRole('button',{name:'Next page',exact:true}).click();
   await expect(page.locator('.tel-history tbody tr')).toHaveCount(1);
   await expect(page.locator('.tel-history tbody')).toContainText(String(BigInt(r09Observation.id)+50n));
