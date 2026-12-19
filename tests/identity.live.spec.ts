@@ -3299,3 +3299,96 @@ test('P1-04E.02 configures and rereads facility symbols @p104e02',async({page,br
     await expect(marker.locator('.gis-facility-symbol > span')).toHaveText('C');
   }finally{await actorContext.close();}
 });
+
+test('@r09 records and rereads a scoped manual observation with independent access', async ({page,browser,baseURL})=>{
+  test.setTimeout(90_000);
+  const password=process.env.HYFLO_R09_PASSWORD,fixture=process.env.HYFLO_R09_FIXTURE;
+  if(!password||!fixture||!baseURL)throw Error('Missing isolated R09 browser fixture');
+  const f=JSON.parse(fixture) as {company:number;system:number;empty:number;pointId:string;bindingId:string;unit:string;accepted:string;good:string;
+    actors:Record<string,{userId:number;roleId:number;grantId:number;username:string}>};
+  const root='/telemetry/systems/'+f.system,query='?companyId='+f.company;
+  async function login(target:Page,user:string,secret:string){
+    await target.goto(baseURL+'/operations');
+    await target.getByLabel('Username').fill(user);
+    await target.getByLabel('Password',{exact:true}).fill(secret);
+    await target.getByRole('button',{name:'Sign in'}).click();
+    await expect(target.getByRole('heading',{name:'Operations',exact:true})).toBeVisible();
+    await target.getByLabel('Pipeline system',{exact:true}).selectOption('pipeline-system:'+f.system);
+  }
+  await login(page,f.actors.capture.username,password);
+  await expect(page.getByText('No recorded observations.',{exact:true})).toBeVisible();
+  await page.getByLabel('Measurement point',{exact:true}).selectOption(f.pointId);
+  const observedAt=new Date(Date.now()-60000).toISOString();
+  await page.getByLabel('Observation time (UTC, ISO 8601)').fill(observedAt);
+  await page.getByLabel('Value',{exact:true}).fill('63.125000001');
+  await page.getByLabel('Physical quantity basis').selectOption('pressure');
+  await page.getByLabel('Pressure basis',{exact:true}).selectOption('ABSOLUTE');
+  let original:unknown,recordedId:string|undefined,posts=0;
+  const target=baseURL+identityPath+root+'/observations'+query;
+  // Forward the actual first mutation to the API, then drop only its browser response.
+  // No intercepted fixture response is used for a protected read or acknowledged write.
+  await page.route(target,async route=>{
+    if(route.request().method()!=='POST')return route.continue();
+    posts++;
+    if(posts!==1)return route.continue();
+    original=route.request().postDataJSON();
+    const response=await route.fetch({maxRetries:0});
+    expect(response.status()).toBe(201);
+    const raw=await response.json();
+    recordedId=raw.id;
+    expect(raw).toMatchObject({pointId:f.pointId,bindingId:f.bindingId,numericValue:'63.125000001',qualificationState:'PENDING',sourceKind:'MANUAL'});
+    await route.abort('failed');
+  });
+  await page.getByRole('button',{name:'Record observation'}).click();
+  await expect(page.getByRole('button',{name:'Retry same submission'})).toBeVisible();
+  const replay=responseFor(page,root+'/observations','POST');
+  await page.getByRole('button',{name:'Retry same submission'}).click();
+  const replayResponse=await replay;
+  expect(replayResponse.status()).toBe(200);
+  expect(replayResponse.request().postDataJSON()).toEqual(original);
+  expect((await replayResponse.json()).id).toBe(recordedId);
+  await expect(page.getByText('Measurement recorded by the API.',{exact:true})).toBeVisible();
+  await expect(page.locator('.tel-history tbody')).toContainText('63.125000001');
+  await expect(page.locator('.tel-detail')).toContainText(recordedId!);
+  expect(posts).toBe(2);
+  await page.unroute(target);
+  await page.reload();
+  // Existing session is intentionally memory-only; reload requires a fresh sign-in.
+  await expect(page.getByLabel('Username').or(page.getByRole('heading',{name:'Operations',exact:true}))).toBeVisible();
+  if(await page.getByLabel('Username').isVisible())await login(page,f.actors.capture.username,password);
+  else await page.getByLabel('Pipeline system',{exact:true}).selectOption('pipeline-system:'+f.system);
+  await expect(page.locator('.tel-history tbody')).toContainText('63.125000001');
+  await expect(page.locator('.tel-history tbody tr')).toHaveCount(1);
+  const apiRoot='http://127.0.0.1:18080/hyflo/api/v1';
+  async function token(username:string,secret:string){
+    const response=await page.request.post(apiRoot+'/auth/login',{data:{username,password:secret}});
+    expect(response.status()).toBe(200);return (await response.json()).accessToken as string;
+  }
+  const assessor=await token(f.actors.assessor.username,password);
+  const assessment=await page.request.post(apiRoot+root+'/observations/'+recordedId+'/assessment'+query,{
+    headers:{Authorization:'Bearer '+assessor},data:{validationStatusId:f.accepted,qualityFlagId:f.good,reason:'Synthetic independent assessment'}});
+  expect(assessment.status()).toBe(201);
+  const qualified=await assessment.json();
+  expect(qualified).toMatchObject({id:recordedId,qualificationState:'ACCEPTED',numericValue:'63.125000001'});
+  const reader=await browser.newPage({baseURL});
+  try{
+    await login(reader,f.actors.reader.username,password);
+    await expect(reader.locator('.tel-history tbody')).toContainText('Accepted');
+    await expect(reader.locator('.tel-history tbody')).toContainText('MANUAL');
+    await expect(reader.locator('.tel-history tbody')).toContainText('GOOD');
+    await expect(reader.getByRole('button',{name:'Record observation'})).toHaveCount(0);
+    await reader.getByLabel('Pipeline system',{exact:true}).selectOption('pipeline-system:'+f.empty);
+    await expect(reader.getByText('No recorded observations.',{exact:true})).toBeVisible();
+    await reader.getByLabel('Pipeline system',{exact:true}).selectOption('pipeline-system:'+f.system);
+    await expect(reader.locator('.tel-history tbody')).toContainText('63.125000001');
+    const admin=await token(account,smokePassword());
+    const revoked=await page.request.post(apiRoot+'/identity/users/'+f.actors.reader.userId+'/role-grants/'+f.actors.reader.grantId+'/revoke'+query,{headers:{Authorization:'Bearer '+admin}});
+    expect(revoked.status()).toBe(204);
+    await reader.getByRole('button',{name:'Observation details #'+recordedId}).click();
+    await expect(reader.getByRole('alert')).toHaveText('This data is unavailable to your account.');
+    await expect(reader.locator('.tel-history tbody')).toHaveCount(0);
+    await reader.getByRole('button',{name:'Refresh access and records',exact:true}).click();
+    await expect(reader.getByRole('alert')).toHaveText('This data is unavailable to your account.');
+    await expect(reader.locator('.tel-history tbody')).toHaveCount(0);
+  }finally{await reader.close();}
+});

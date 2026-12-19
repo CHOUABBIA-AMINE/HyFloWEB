@@ -6174,3 +6174,158 @@ test('W4D-B discards a superseded placement read and admits a fresh retry', asyn
   await expect(page.locator('[data-profile-reach="33"]')).toContainText('Current reach');
   await expect(page.getByText('Delayed reach',{exact:true})).toHaveCount(0);
 });
+
+const r09Point = { pointId:'9007199254740993',bindingId:'9007199254740994',companyId:'1',pipelineSystemId:'10',code:'R09_PRESSURE',label:'Discharge pressure',active:true,
+  effectiveFrom:'2026-01-01T00:00:00Z',effectiveTo:null,source:{id:'3',code:'MANUAL_STATION',label:'Manual station',active:true},
+  metric:{id:'4',code:'PRESSURE_TEST',label:'Pressure',active:true},unit:{id:'5',code:'BAR',label:'bar',active:true},sourceKind:'MANUAL' };
+const r09Time='2026-02-01T04:00:00.123456Z';
+const r09Observation={id:'9007199254740995',companyId:'1',pipelineSystemId:'10',pointId:r09Point.pointId,bindingId:r09Point.bindingId,
+  sourceId:'3',sourceKind:'MANUAL',sourceCode:'MANUAL_STATION',metricId:'4',unitId:'5',sourceTimestamp:r09Time,
+  recordedAt:'2026-02-01T04:01:00Z',receivedAt:'2026-02-01T04:01:00Z',numericValue:'123456789012345.123456789',
+  pressureBasis:'ABSOLUTE',volumeBasis:null,referenceTemperatureK:null,referencePressureBarAbsolute:null,notes:null,
+  recordedByActorId:'2',assessment:null,trustedReadingId:null,qualificationState:'PENDING'};
+async function r09Admission(page:Page,permissions:()=>string[]){
+  await page.route('**'+api+'/me/profile',route=>route.fulfill({json:{userId:2,companyId:1,username:'workspace',email:null,userTypeCode:'HUMAN',userStatusCode:'ACTIVE'}}));
+  await page.route('**'+api+'/me/permissions?*',route=>route.fulfill({json:{companyId:1,permissionCodes:permissions()}}));
+  await page.route('**'+api+'/me/operating-scopes*',route=>{
+    const cursor=BigInt(new URL(route.request().url()).searchParams.get('afterId')??'0');
+    return route.fulfill({json:responsePage([{scopeId:alpha,label:'Alpha'},{scopeId:beta,label:'Beta'}].filter(s=>BigInt(s.scopeId.split(':')[1])>cursor))});
+  });
+}
+async function r09Fill(page:Page,value=r09Observation.numericValue){
+  await page.getByLabel('Measurement point',{exact:true}).selectOption(r09Point.pointId);
+  await page.getByLabel('Observation time (UTC, ISO 8601)').fill(r09Time);
+  await page.getByLabel('Value',{exact:true}).fill(value);
+  await page.getByLabel('Physical quantity basis').selectOption('pressure');
+  await page.getByLabel('Pressure basis',{exact:true}).selectOption('ABSOLUTE');
+}
+test('R09 captures exact manual observations and verifies recorded readback',async({page})=>{
+  await r09Admission(page,()=>['telemetry.read','telemetry.capture']);
+  const attempts:object[]=[];let saved=false;let responseStatus=200;let paged=false;
+  await page.route('**'+api+'/telemetry/systems/**',async route=>{
+    const u=new URL(route.request().url());expect(u.searchParams.get('companyId')).toBe('1');
+    if(u.pathname.endsWith('/points'))return route.fulfill({json:responsePage([r09Point])});
+    if(route.request().method()==='POST'){
+      attempts.push(route.request().postDataJSON());
+      if(attempts.length===1){saved=true;return route.abort('failed');}
+      if(responseStatus!==200&&responseStatus!==201)return route.fulfill({status:responseStatus});
+      saved=true;return route.fulfill({status:responseStatus,json:r09Observation});
+    }
+    if(u.pathname.endsWith('/observations')){
+      if(paged){
+        const after=u.searchParams.get('afterId');
+        const rows=Array.from({length:50},(_,i)=>({...r09Observation,id:String(BigInt(r09Observation.id)+BigInt(i))}));
+        if(after)return route.fulfill({json:responsePage([{...r09Observation,id:String(BigInt(r09Observation.id)+50n)}])});
+        return route.fulfill({json:responsePage(rows,rows[49].id)});
+      }
+      return route.fulfill({json:responsePage(saved?[r09Observation]:[])});
+    }
+    return route.fulfill({json:r09Observation});
+  });
+  await signIn(page,'/operations');
+  await expect(page.getByRole('heading',{name:'Operations',exact:true})).toBeVisible();
+  await expect(page.getByText('No recorded observations.',{exact:true})).toBeVisible();
+  await r09Fill(page);
+  await page.getByRole('button',{name:'Record observation'}).click();
+  await expect(page.getByRole('button',{name:'Retry same submission'})).toBeVisible();
+  await expect(page.getByLabel('Pipeline system',{exact:true})).toBeDisabled();
+  expect(attempts).toHaveLength(1);
+  expect(attempts[0]).toMatchObject({pointId:r09Point.pointId,bindingId:r09Point.bindingId,numericValue:r09Observation.numericValue,sourceTimestamp:r09Time,
+    unitId:'5',pressureBasis:'ABSOLUTE',volumeBasis:null,referenceTemperatureK:null,referencePressureBarAbsolute:null,notes:null,submissionId:expect.stringMatching(/^[0-9a-f-]{36}$/)});
+  await page.getByRole('button',{name:'Retry same submission'}).click();
+  await expect(page.getByText('Measurement recorded by the API.',{exact:true})).toBeVisible();
+  expect(attempts[1]).toEqual(attempts[0]);
+  await expect(page.locator('.tel-history tbody')).toContainText(r09Observation.numericValue+' bar');
+  await expect(page.locator('.tel-detail')).toContainText(r09Time);
+  await r09Fill(page,'1e2');
+  await page.getByRole('button',{name:'Record observation'}).click();
+  await expect(page.getByRole('alert')).toContainText('Invalid measurement');
+  expect(attempts).toHaveLength(2);
+  await page.getByLabel('Value',{exact:true}).fill('12.5');
+  await page.getByLabel('Physical quantity basis').selectOption('volume');
+  await page.getByLabel('Volume / volumetric flow basis').selectOption('STANDARD');
+  await expect(page.getByLabel('Reference temperature (K)')).toHaveValue('');
+  await expect(page.getByLabel('Absolute reference pressure (bar)')).toHaveValue('');
+  await page.getByLabel('Reference temperature (K)').fill('288.15');
+  await page.getByLabel('Absolute reference pressure (bar)').fill('1.01325');
+  responseStatus=400;
+  await page.getByRole('button',{name:'Record observation'}).click();
+  await expect.poll(()=>attempts.length).toBe(3);
+  await expect(page.getByRole('alert')).toContainText('Invalid measurement');
+  expect(attempts[2]).toMatchObject({pressureBasis:null,volumeBasis:'STANDARD',referenceTemperatureK:'288.15',referencePressureBarAbsolute:'1.01325'});
+  responseStatus=409;await page.getByRole('button',{name:'Record observation'}).click();
+  await expect(page.getByRole('alert')).toContainText('Submission conflict');
+  expect(attempts[3]).not.toEqual(attempts[2]);
+  paged=true;
+  await page.getByRole('button',{name:'Refresh access and records',exact:true}).click();
+  await expect(page.locator('.tel-history tbody tr')).toHaveCount(50);
+  await page.locator('.tel-history').getByRole('button',{name:'Next page',exact:true}).click();
+  await expect(page.locator('.tel-history tbody tr')).toHaveCount(1);
+  await expect(page.locator('.tel-history tbody')).toContainText(String(BigInt(r09Observation.id)+50n));
+  await page.locator('.language-picker select').selectOption('ar');
+  await expect(page.locator('html')).toHaveAttribute('dir','rtl');
+  await expect(page.locator('.tel-history tbody')).toContainText(r09Observation.numericValue);
+});
+test('R09 fences telemetry admission and clears protected observations on denial',async({page})=>{
+  let permissions=['telemetry.read'];let calls=0,observationReads=0;let mode='valid';let release:()=>void=()=>{};
+  await r09Admission(page,()=>permissions);
+  await page.route('**'+api+'/telemetry/systems/**',async route=>{
+    calls++;const u=new URL(route.request().url());
+    if(mode==='denied')return route.fulfill({status:403});
+    if(u.pathname.endsWith('/points')){
+      if(u.pathname.includes('/20/'))return route.fulfill({json:responsePage([])});
+      return route.fulfill({json:responsePage(mode==='empty'?[]:[mode==='binding'?{...r09Point,bindingId:12}:r09Point])});
+    }
+    if(u.pathname.endsWith('/observations')&&route.request().method()==='GET'){
+      observationReads++;
+      if(mode==='slow'&&u.pathname.includes('/10/')){
+        await new Promise<void>(resolve=>{release=resolve;});
+        return route.fulfill({json:responsePage([r09Observation])}).catch(()=>{});
+      }
+      if(u.pathname.includes('/20/'))return route.fulfill({json:responsePage([])});
+      if(mode==='cursor')return route.fulfill({json:responsePage([r09Observation],r09Observation.id)});
+      return route.fulfill({json:responsePage(mode==='empty'?[]:[mode==='bad'?{...r09Observation,companyId:'2'}:mode==='contradictory'?{...r09Observation,qualificationState:'ACCEPTED'}:r09Observation])});
+    }
+    return route.fulfill({json:r09Observation});
+  });
+  await signIn(page,'/operations');
+  await expect(page.locator('.tel-history tbody')).toContainText(r09Observation.numericValue);
+  await expect(page.getByRole('button',{name:'Record observation'})).toHaveCount(0);
+  mode='bad';await page.getByRole('button',{name:'Refresh access and records',exact:true}).click();
+  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(page.locator('.tel-history tbody')).toHaveCount(0);
+  for(const malformed of ['contradictory','cursor','binding']){
+    mode=malformed;await page.getByRole('button',{name:'Refresh access and records',exact:true}).click();
+    await expect(page.getByRole('alert')).toBeVisible();
+    if(malformed!=='binding')await expect(page.locator('.tel-history tbody')).toHaveCount(0);
+    else await expect(page.getByLabel('Filter by measurement point')).toHaveCount(0);
+  }
+  mode='slow';
+  const slow=page.waitForRequest(req=>req.url().includes('/systems/10/observations')&&req.method()==='GET');
+  await page.getByRole('button',{name:'Refresh access and records',exact:true}).click();
+  await slow;
+  await page.getByLabel('Pipeline system',{exact:true}).selectOption(beta);
+  await expect(page.getByText('No recorded observations.',{exact:true})).toBeVisible();
+  release();
+  await expect(page.locator('.tel-history tbody')).toHaveCount(0);
+  mode='empty';await page.getByRole('button',{name:'Refresh access and records',exact:true}).click();
+  await expect(page.getByText('No recorded observations.',{exact:true})).toBeVisible();
+  mode='valid';await page.getByRole('button',{name:'Refresh access and records',exact:true}).click();
+  await expect(page.locator('.tel-history tbody')).toContainText(r09Observation.numericValue);
+  mode='denied';await page.getByRole('button',{name:'Observation details #'+r09Observation.id}).click();
+  await expect(page.getByRole('alert')).toHaveText('This data is unavailable to your account.');
+  await expect(page.locator('.tel-history tbody')).toHaveCount(0);
+  permissions=[];const before=calls;
+  await page.getByRole('button',{name:'Refresh access and records',exact:true}).click();
+  await expect(page.getByRole('alert')).toHaveText('This data is unavailable to your account.');
+  expect(calls).toBe(before);
+  permissions=['telemetry.capture'];mode='valid';const readsBefore=observationReads;
+  await page.getByRole('button',{name:'Refresh access and records',exact:true}).click();
+  await expect(page.getByLabel('Measurement point',{exact:true})).toBeVisible();
+  await expect(page.locator('.tel-history')).toHaveCount(0);
+  expect(observationReads).toBe(readsBefore);
+  await r09Fill(page,'63');
+  mode='denied';await page.getByRole('button',{name:'Record observation'}).click();
+  await expect(page.getByRole('alert')).toHaveText('This data is unavailable to your account.');
+  await expect(page.getByLabel('Measurement point',{exact:true})).toHaveCount(0);
+});

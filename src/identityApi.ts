@@ -115,12 +115,12 @@ export interface ApiCommand {
   path: string;
   method: 'POST' | 'PUT';
   body?: object;
-  expectedStatus: 200 | 201 | 204;
+  expectedStatus: 200 | 201 | 204 | readonly [200, 201];
 }
 
 export async function sendApiCommand(command: ApiCommand, access: string, signal: AbortSignal, language: Language): Promise<unknown> {
   const response = await request(command.path, { ...command, access, signal, language });
-  if (response.status !== command.expectedStatus) throw new Error('Unexpected command response status');
+  if (typeof command.expectedStatus === 'number' ? response.status !== command.expectedStatus : !command.expectedStatus.some(status => status === response.status)) throw new Error('Unexpected command response status');
   if (response.status === 204) return null;
   return response.json();
 }

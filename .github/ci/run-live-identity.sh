@@ -211,7 +211,7 @@ start_preview 14176 18081
 export HYFLO_RUNNER_PREVIEWS=1
 
 if [[ $lane == 01 ]]; then
-  npx --no-install playwright test --config playwright.live.config.ts --grep-invert '@r07|@company|@giscompany|@p101|@p104|@p104e02|@p105|@p10603|@p10604|@p10605|@p10606|@p10607|@p10608'
+  npx --no-install playwright test --config playwright.live.config.ts --grep-invert '@r07|@company|@giscompany|@p101|@p104|@p104e02|@p105|@p10603|@p10604|@p10605|@p10606|@p10607|@p10608|@r09'
   exit 0
 fi
 
@@ -745,6 +745,107 @@ await creator(base+'/types',403);
 console.log('Synthetic symbol delegation, revocation and runtime contract verified.');
 NODE
 unset p104d_curator_password p104e02_creator_password
+echo 'Preparing isolated R09 Telemetry browser fixture.'
+MYSQL_PWD="$db_password" docker exec -i --env MYSQL_PWD "$mysql_id" \
+  mysql --protocol=tcp --host=127.0.0.1 --user=hyflo_r02 --database=hyflo_r02 \
+  < .github/ci/r09-live-telemetry-fixture.sql
+r09_password=$(openssl rand -hex 24)
+if [[ ${GITHUB_ACTIONS:-} == true ]]; then printf '::add-mask::%s\n' "$r09_password"; fi
+HYFLO_R09_PASSWORD="$r09_password" HYFLO_R09_MYSQL="$mysql_id" MYSQL_PWD="$db_password" node --input-type=module <<'NODE'
+import { spawnSync } from 'node:child_process';
+const root='http://127.0.0.1:18080/hyflo/api';
+const reason='Synthetic R09 browser fixture';
+function sql(statement){
+  const result=spawnSync('docker',['exec','--env','MYSQL_PWD',process.env.HYFLO_R09_MYSQL,'mysql','--protocol=tcp','--host=127.0.0.1','--user=hyflo_r02','--database=hyflo_r02','--batch','--skip-column-names','--execute',statement],{encoding:'utf8',env:process.env});
+  if(result.status!==0)throw Error('R09 isolated fixture SQL failed');
+  return result.stdout.trim();
+}
+function id(value){if(!/^[1-9][0-9]*$/.test(String(value))||!Number.isSafeInteger(Number(value)))throw Error('Invalid synthetic identity');return Number(value);}
+async function call(path,status,method='GET',body,bearer){
+  const response=await fetch(root+path,{method,headers:{...(body===undefined?{}:{'Content-Type':'application/json'}),...(bearer?{Authorization:'Bearer '+bearer}:{})},body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(15000)});
+  if(response.status!==status)throw Error(method+' '+path+' returned '+response.status+', expected '+status);
+  return status===204?undefined:response.json();
+}
+function session(username,password){
+  let tokens;
+  return async(path,status,method,body)=>{
+    if(!tokens||Date.parse(tokens.sessionExpiresAt)-Date.now()<5000)tokens=await call('/v1/auth/login',200,'POST',{username,password});
+    else if(Date.parse(tokens.accessExpiresAt)-Date.now()<5000)tokens=await call('/v1/auth/refresh',200,'POST',{refreshToken:tokens.refreshToken});
+    return call(path,status,method,body,tokens.accessToken);
+  };
+}
+const admin=session('r02-smoke',process.env.HYFLO_R02_PASSWORD);
+const profile=await admin('/v1/me/profile',200);
+const company=id(profile.companyId),adminId=id(profile.userId),scope='?companyId='+company;
+if(sql("SELECT CONCAT(DATABASE(),':',F_00) FROM T_10_01_08 WHERE F_01='r02-smoke'")!=='hyflo_r02:'+adminId)throw Error('R09 fixture not isolated');
+await admin('/v1/platform/capabilities/reconcile',200,'POST',{reason});
+const permissions=await admin('/v1/platform/permissions',200);
+async function role(code,codes){
+  const row=await admin('/v1/platform/roles',201,'POST',{code,displayName:code,platformRole:false,reason});
+  const roleId=id(row.id);
+  for(const code of codes){
+    const p=permissions.find(p=>p.code===code&&!p.platformPermission&&p.supported);
+    if(!p)throw Error('Missing R09 capability '+code);
+    await admin('/v1/platform/roles/'+roleId+'/permissions/'+id(p.id)+'/associate',204,'POST',{reason});
+  }
+  return roleId;
+}
+const actors={};
+for(const [actor,capability] of [['config','configure'],['capture','capture'],['reader','read'],['assessor','qualify']]){
+  const username='r09-'+actor;
+  const account=await admin('/v1/identity/users'+scope,201,'POST',{username,email:username+'@example.invalid',userTypeCode:'HUMAN',reason});
+  const userId=id(account.id),user='/v1/identity/users/'+userId;
+  await admin(user+'/credential/initialize'+scope,204,'POST',{password:process.env.HYFLO_R09_PASSWORD,reason});
+  await admin(user+'/activate'+scope,200,'POST',{reason});
+  const roleId=await role('R09_'+capability.toUpperCase(),['telemetry.'+capability]);
+  const grant=await admin(user+'/role-grants/telemetry-initialize'+scope+'&capability=telemetry.'+capability,201,'POST',{roleId,reason});
+  actors[actor]={userId,roleId,grantId:id(grant.id),username};
+}
+// Only disposable synthetic ordinary roles: no product default or actual user grant changes.
+const networkRole=await role('R09_NETWORK',['network.read','operating-scope.read']);
+function ordinaryGrant(user,role){
+  sql("INSERT INTO T_10_01_15 (F_01,F_04,F_05,F_06,F_08,F_09,F_10,A_01) VALUES (UTC_TIMESTAMP(6)-INTERVAL 1 SECOND,'Synthetic R09 scope fixture','GLOBAL',"+company+","+id(user)+","+id(role)+","+adminId+",0)");
+}
+for(const actor of Object.values(actors))ordinaryGrant(actor.userId,networkRole);
+ordinaryGrant(actors.capture.userId,actors.reader.roleId);
+const config=session(actors.config.username,process.env.HYFLO_R09_PASSWORD);
+const system=id(sql("SELECT F_00 FROM T_30_01_06 WHERE F_01='R09_MEASUREMENT'"));
+const empty=id(sql("SELECT F_00 FROM T_30_01_06 WHERE F_01='R09_EMPTY'"));
+const base='/v1/telemetry/systems/'+system;
+const manual=String(id(sql("SELECT F_00 FROM T_40_01_01 WHERE F_01='MANUAL'")));
+const metric=String(id(sql("SELECT F_00 FROM T_10_03_12 WHERE F_01='R09_PRESSURE'")));
+const unit=String(id(sql("SELECT F_00 FROM T_10_03_03 WHERE F_01='R09_BAR'")));
+const source=await config(base+'/sources'+scope,201,'POST',{code:'R09_MANUAL',nameEn:'Manual station',sourceNatureId:manual,reason});
+const from=new Date(Date.now()-3600000).toISOString();
+const point=await config(base+'/points'+scope,201,'POST',{code:'R09_POINT',nameEn:'Discharge pressure',sourceId:String(id(source.id)),metricId:metric,unitId:unit,effectiveFrom:from,reason});
+const docs=await admin('/api-docs',200);
+const prefix='/v1/telemetry/systems/{pipelineSystemId}';
+function schema(operation,status){
+  const content=Object.values(operation?.responses?.[status]?.content??{}).find(c=>c.schema?.$ref);
+  if(!content)throw Error('Missing R09 response schema '+status);
+  return docs.components.schemas[content.schema.$ref.split('/').at(-1)];
+}
+for(const suffix of ['/points','/observations','/observations/{readingId}'])schema(docs.paths[prefix+suffix]?.get,'200');
+const post=docs.paths[prefix+'/observations']?.post;
+for(const status of ['200','201']){
+  const response=schema(post,status);
+  for(const field of ['id','pointId','bindingId','numericValue','unitId','companyId','pipelineSystemId'])
+    if(response?.properties?.[field]?.type!=='string'&&!response?.properties?.[field]?.types?.includes('string'))throw Error('R09 response field mismatch '+field);
+}
+const requestRef=post?.requestBody?.content?.['application/json']?.schema?.$ref;
+const request=docs.components.schemas[requestRef?.split('/').at(-1)];
+for(const field of ['pointId','bindingId','numericValue','unitId','submissionId'])
+  if(request?.properties?.[field]?.type!=='string'&&!request?.properties?.[field]?.types?.includes('string'))throw Error('R09 request field mismatch '+field);
+const accepted=String(id(sql("SELECT F_00 FROM T_40_01_05 WHERE F_01='ACCEPTED'")));
+const good=String(id(sql("SELECT F_00 FROM T_40_01_04 WHERE F_01='GOOD'")));
+const child=spawnSync('npx',['--no-install','playwright','test','--config','playwright.live.config.ts','--grep','@r09'],{
+  stdio:'inherit',env:{...process.env,HYFLO_R09_FIXTURE:JSON.stringify({company,system,empty,pointId:String(id(point.pointId)),bindingId:String(id(point.bindingId)),unit,accepted,good,actors})}});
+if(child.status!==0)throw Error('R09 live browser failed');
+if(sql("SELECT COUNT(*) FROM T_40_01_11 r JOIN T_40_01_09 b ON b.F_00=r.F_24 WHERE b.F_00="+id(point.bindingId))!=='1')throw Error('R09 duplicate raw measurement');
+if(sql("SELECT COUNT(*) FROM T_20_02_01 WHERE F_01='telemetry' AND F_02='observation.capture'")!=='1')throw Error('R09 duplicate capture audit');
+console.log('R09 real manual capture, exact retry, independent read and revocation verified.');
+NODE
+unset r09_password
 exit 0
 fi
 

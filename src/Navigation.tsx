@@ -45,6 +45,7 @@ const apiEntries: readonly (Destination | Group)[] = [
     { path: '/network', label: 'topology', icon: AccountTree, end: true },
     { path: '/network/assets', label: 'table', icon: FactCheck },
   ] },
+  { path: '/operations', label: 'operations', icon: Insights },
   { path: '/engineering', label: 'engineering', icon: Engineering },
   { id: 'management', label: 'management', icon: People, children: [
     { path: '/management', label: 'managementOrg', icon: Apartment, end: true },

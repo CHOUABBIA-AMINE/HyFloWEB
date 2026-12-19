@@ -64,3 +64,7 @@ export function useOperatingScopes(profile: AccountProfile | undefined, read: Re
   const items = [...systems.items, ...companies.items];
   return { items, systems, companies, error: systems.error ?? companies.error };
 }
+
+export function useSystemOperatingScopes(profile: AccountProfile | undefined, read: ReadScopes) {
+  return useScopeSource(profile, read);
+}

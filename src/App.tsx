@@ -1,3 +1,4 @@
+import { ApiOperations } from './ApiOperations';
 import { TopologyManagement } from './TopologyManagement';
 import { EquipmentManagement } from './EquipmentManagement';
 import { FacilityManagement } from './FacilityManagement';
@@ -144,8 +145,8 @@ export function App() {
           <Route path="network/assets" element={demoMode ? <Network assetsOnly /> : <ApiAssetRegister />} />
           <Route path="network/assets/:id" element={demoMode ? <AssetRecord /> : <ApiAssetDetail />} />
           <Route path="engineering" element={demoMode ? <Engineering /> : <ApiAssetRegister engineering />} />
+          <Route path="operations" element={demoMode ? <Operations /> : <ApiOperations />} />
           {demoMode && <>
-            <Route path="operations" element={<Operations />} />
             <Route path="work" element={<Work />} />
             <Route path="notifications" element={<Updates />} />
           </>}
