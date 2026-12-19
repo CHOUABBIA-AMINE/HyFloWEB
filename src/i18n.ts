@@ -41,6 +41,8 @@ const messages = {
   telSource: ["Source","Source","المصدر"],
   telQualification: ["Qualification","Qualification","التأهيل"],
   telHistorical: ["Current label unavailable; recorded ID retained.","Libellé actuel indisponible ; identifiant enregistré conservé.","التسمية الحالية غير متاحة؛ تم الاحتفاظ بالمعرف المسجل."],
+  telSystemId: ["Pipeline system ID","Identifiant du système de transport","معرّف نظام الأنابيب"],
+  telRecordedBy: ["Recording actor ID","Identifiant de l’auteur de la saisie","معرّف منفّذ التسجيل"],
   telBinding: ["Binding ID","ID de liaison","معرف الربط"],
   telUnit: ["Unit reference","Référence d’unité","مرجع الوحدة"],
   telRecorded: ["Recorded at (UTC)","Enregistré à (UTC)","وقت التسجيل (UTC)"],

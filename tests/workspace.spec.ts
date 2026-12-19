@@ -6224,6 +6224,8 @@ test('R09 captures exact manual observations and verifies recorded readback',asy
   });
   await signIn(page,'/operations');
   await expect(page.getByRole('heading',{name:'Operations',exact:true})).toBeVisible();
+  await expect(page.getByRole('combobox',{name:'Pipeline system',exact:true})).toHaveValue(alpha);
+  await expect(page.getByRole('combobox',{name:'Measurement point',exact:true})).toBeVisible();
   await expect(page.getByText('No recorded observations.',{exact:true})).toBeVisible();
   await r09Fill(page);
   await page.getByRole('button',{name:'Record observation'}).click();

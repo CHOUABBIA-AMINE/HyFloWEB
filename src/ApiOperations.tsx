@@ -62,7 +62,7 @@ function SystemAdmission(props:Admission) {
   const system=chosen?.scopeId.slice('pipeline-system:'.length);
   return <>
     <section className="panel tel-toolbar">
-      <label>{t('telSystem')}<select value={chosen?.scopeId??''} disabled={locked||systems.loading||!!systems.error} onChange={e=>setSelected(e.target.value)}>
+      <label>{t('telSystem')}<select aria-label={t('telSystem')} value={chosen?.scopeId??''} disabled={locked||systems.loading||!!systems.error} onChange={e=>setSelected(e.target.value)}>
         {!chosen&&<option value="">{t('telChoose')}</option>}
         {admittedSystems.map(s=><option key={s.scopeId} value={s.scopeId}>{s.label}</option>)}
       </select></label>
@@ -141,10 +141,10 @@ function SystemWorkspace(props:Admission&{system:string;setLocked:(v:boolean)=>v
   return <>
     <section className="panel tel-points"><h2>{t('telPoints')}</h2><Status result={points} t={t}/>
       {points.value&&<>{!points.value.items.length&&<p role="status">{t('telNoPoints')}</p>}
-        {captureAllowed&&<label>{t('telPoint')}<select value={selection} disabled={locked||points.loading||!!points.failure} onChange={e=>{select(e.target.value);setDraft(api.emptyDraft());setNotice(undefined);setAck(undefined);}}>
+        {captureAllowed&&<label>{t('telPoint')}<select aria-label={t('telPoint')} value={selection} disabled={locked||points.loading||!!points.failure} onChange={e=>{select(e.target.value);setDraft(api.emptyDraft());setNotice(undefined);setAck(undefined);}}>
           <option value="">{t('telChoose')}</option>{points.value.items.filter(p=>p.active&&p.source.active&&p.metric.active&&p.unit.active).map(p=><option key={p.pointId} value={p.pointId}>{p.label} · {p.unit.label}</option>)}
         </select></label>}
-        {readAllowed&&<label>{t('telFilter')}<select disabled={locked||points.loading} value={filter??''} onChange={e=>{setFilter(e.target.value||undefined);setAfter('0');setDetail(undefined);}}>
+        {readAllowed&&<label>{t('telFilter')}<select aria-label={t('telFilter')} disabled={locked||points.loading} value={filter??''} onChange={e=>{setFilter(e.target.value||undefined);setAfter('0');setDetail(undefined);}}>
           <option value="">{t('telAll')}</option>{points.value.items.map(p=><option key={p.pointId} value={p.pointId}>{p.label}</option>)}
         </select></label>}
         <Pager after={pointAfter} next={points.value.nextAfterId} move={v=>{movePoints(v);setFilter(undefined);setAfter('0');setDetail(undefined);}} t={t} disabled={locked||points.loading}/>
@@ -155,12 +155,12 @@ function SystemWorkspace(props:Admission&{system:string;setLocked:(v:boolean)=>v
       <form onSubmit={submit}><fieldset disabled={locked||notice==='telConflict'}>
         <label>{t('telTimestamp')}<input dir="ltr" required placeholder="2026-12-19T04:00:00Z" value={draft.timestamp} onChange={e=>change('timestamp',e.target.value)}/></label>
         <label>{t('value')}<input dir="ltr" inputMode="decimal" required value={draft.value} onChange={e=>change('value',e.target.value)}/></label>
-        <label>{t('telCategory')}<select required value={draft.category} onChange={e=>change('category',e.target.value)}>
+        <label>{t('telCategory')}<select aria-label={t('telCategory')} required value={draft.category} onChange={e=>change('category',e.target.value)}>
           <option value="">{t('telChoose')}</option><option value="none">{t('telNeither')}</option><option value="pressure">{t('telPressure')}</option><option value="volume">{t('telVolume')}</option>
         </select></label>
-        {draft.category==='pressure'&&<label>{t('telPressure')}<select required value={draft.pressure} onChange={e=>change('pressure',e.target.value)}><option value="">{t('telChoose')}</option>
+        {draft.category==='pressure'&&<label>{t('telPressure')}<select aria-label={t('telPressure')} required value={draft.pressure} onChange={e=>change('pressure',e.target.value)}><option value="">{t('telChoose')}</option>
           <option value="ABSOLUTE">{t('telAbsolute')}</option><option value="GAUGE">{t('telGauge')}</option><option value="DIFFERENTIAL">{t('telDifferential')}</option></select></label>}
-        {draft.category==='volume'&&<label>{t('telVolume')}<select required value={draft.volume} onChange={e=>change('volume',e.target.value)}><option value="">{t('telChoose')}</option><option value="ACTUAL">{t('telActual')}</option><option value="STANDARD">{t('telStandard')}</option></select></label>}
+        {draft.category==='volume'&&<label>{t('telVolume')}<select aria-label={t('telVolume')} required value={draft.volume} onChange={e=>change('volume',e.target.value)}><option value="">{t('telChoose')}</option><option value="ACTUAL">{t('telActual')}</option><option value="STANDARD">{t('telStandard')}</option></select></label>}
         {draft.category==='volume'&&draft.volume==='STANDARD'&&<>
           <label>{t('telTemperature')}<input required dir="ltr" inputMode="decimal" value={draft.temperature} onChange={e=>change('temperature',e.target.value)}/></label>
           <label>{t('telReferencePressure')}<input required dir="ltr" inputMode="decimal" value={draft.referencePressure} onChange={e=>change('referencePressure',e.target.value)}/></label></>}
@@ -192,11 +192,11 @@ function SystemWorkspace(props:Admission&{system:string;setLocked:(v:boolean)=>v
 function stateLabel(o:api.Observation):Message {return o.qualificationState==='ACCEPTED'?'telAccepted':o.qualificationState==='REJECTED'?'telRejected':'telPending';}
 function ObservationDetail({record:o,t}:{record:api.Observation;t:Translate}){
   const a=o.assessment;
-  const fields:[Message,string|null][]=[['orgId',o.id],['companyId',o.companyId],['pipelineSystemId',o.pipelineSystemId],['telPoint',o.pointId],
+  const fields:[Message,string|null][]=[['orgId',o.id],['orgCompanyId',o.companyId],['telSystemId',o.pipelineSystemId],['telPoint',o.pointId],
     ['telBinding',o.bindingId],['telSource',o.sourceKind+' · '+o.sourceCode+' · #'+o.sourceId],['metric',o.metricId],['telUnit',o.unitId],['value',o.numericValue],
     ['observedAt',o.sourceTimestamp],['telRecorded',o.recordedAt],['telReceived',o.receivedAt],['telPressure',o.pressureBasis],['telVolume',o.volumeBasis],
-    ['telTemperature',o.referenceTemperatureK],['telReferencePressure',o.referencePressureBarAbsolute],['telNotes',o.notes],['performedByUserId',o.recordedByActorId],
+    ['telTemperature',o.referenceTemperatureK],['telReferencePressure',o.referencePressureBarAbsolute],['telNotes',o.notes],['telRecordedBy',o.recordedByActorId],
     ['telQualification',t(stateLabel(o))],['telAssessment',a?.id??null],['telAssessor',a?.assessedByActorId??null],['telAssessed',a?.assessedAt??null],
-    ['quality',a?.qualityFlagCode??null],['telStatusId',a?.validationStatusId??null],['telQualityId',a?.qualityFlagId??null],['reason',a?.reason??null],['telTrusted',o.trustedReadingId]];
+    ['quality',a?.qualityFlagCode??null],['telStatusId',a?.validationStatusId??null],['telQualityId',a?.qualityFlagId??null],['orgReason',a?.reason??null],['telTrusted',o.trustedReadingId]];
   return <dl className="record-fields">{fields.map(([key,value])=><div key={key}><dt>{t(key)}</dt><dd><bdi>{value??'—'}</bdi></dd></div>)}</dl>;
 }

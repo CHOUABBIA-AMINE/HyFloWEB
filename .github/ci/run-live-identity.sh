@@ -818,6 +818,28 @@ const unit=String(id(sql("SELECT F_00 FROM T_10_03_03 WHERE F_01='R09_BAR'")));
 const source=await config(base+'/sources'+scope,201,'POST',{code:'R09_MANUAL',nameEn:'Manual station',sourceNatureId:manual,reason});
 const from=new Date(Date.now()-3600000).toISOString();
 const point=await config(base+'/points'+scope,201,'POST',{code:'R09_POINT',nameEn:'Discharge pressure',sourceId:String(id(source.id)),metricId:metric,unitId:unit,effectiveFrom:from,reason});
+// Verify actual ordinary-user admission before the browser runs; no synthetic response substitution.
+for(const [actor,expected] of [['capture',['telemetry.capture','telemetry.read']],['reader',['telemetry.read']]]){
+  const user=session(actors[actor].username,process.env.HYFLO_R09_PASSWORD);
+  const own=await user('/v1/me/profile',200);
+  if(own.companyId!==company||own.userId!==actors[actor].userId||own.userTypeCode!=='HUMAN'||own.userStatusCode!=='ACTIVE')
+    throw Error('R09 '+actor+' profile admission mismatch');
+  const grants=await user('/v1/me/permissions'+scope,200);
+  if(grants.companyId!==company||!Array.isArray(grants.permissionCodes)||
+     JSON.stringify(grants.permissionCodes.filter(code=>code.startsWith('telemetry.')).sort())!==JSON.stringify(expected))
+    throw Error('R09 '+actor+' telemetry capability mismatch');
+  // Use the authoritative first page to check both registered synthetic systems.
+  const first=await user('/v1/me/operating-scopes',200);
+  if(!first.items?.some(item=>item.scopeId==='pipeline-system:'+system)||
+     !first.items?.some(item=>item.scopeId==='pipeline-system:'+empty))
+    throw Error('R09 '+actor+' operating scope admission mismatch');
+  const admitted=await user(base+'/points'+scope+'&language=en',200);
+  if(!admitted.items?.some(item=>item.pointId===String(point.pointId)&&item.bindingId===String(point.bindingId)))
+    throw Error('R09 '+actor+' point admission mismatch');
+  const observations=await user(base+'/observations'+scope,200);
+  if(!Array.isArray(observations.items)||observations.items.length!==0)
+    throw Error('R09 '+actor+' initial observation state mismatch');
+}
 const docs=await admin('/api-docs',200);
 const prefix='/v1/telemetry/systems/{pipelineSystemId}';
 function schema(operation,status){

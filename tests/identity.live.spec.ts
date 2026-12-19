@@ -3313,7 +3313,10 @@ test('@r09 records and rereads a scoped manual observation with independent acce
     await target.getByLabel('Password',{exact:true}).fill(secret);
     await target.getByRole('button',{name:'Sign in'}).click();
     await expect(target.getByRole('heading',{name:'Operations',exact:true})).toBeVisible();
-    await target.getByLabel('Pipeline system',{exact:true}).selectOption('pipeline-system:'+f.system);
+    const systemSelector=target.getByRole('combobox',{name:'Pipeline system',exact:true});
+    await expect(systemSelector).toBeVisible();
+    await expect(systemSelector.locator('option[value="pipeline-system:'+f.system+'"]')).toHaveCount(1);
+    await systemSelector.selectOption('pipeline-system:'+f.system);
   }
   await login(page,f.actors.capture.username,password);
   await expect(page.getByText('No recorded observations.',{exact:true})).toBeVisible();
