@@ -1247,3 +1247,20 @@ tbody th { font-weight: 600; }
   .pipeline-information > :first-child .record-fields > :nth-child(4),
   .pipeline-information > :nth-child(2) .record-fields > :nth-child(3) { grid-column-start: 1; }
 }
+
+/* W4D-B: derived coordinates are separate from recorded PK; no implied joins in raw intervals. */
+.branch-feedback { margin-block: .5rem; padding: .6rem .8rem; border-inline-start: 3px solid #b15b16; background: #fffaf0; }
+.branch-feedback p { margin-block: 0 .45rem; }
+.branch-board, .branch-profile { margin-block: .8rem; min-inline-size: 0; max-inline-size: 100%; }
+.branch-board .physical-scroll { max-inline-size: 100%; }
+.branch-contextual-span { position: absolute; font-size: .82rem; text-align: center; color: var(--muted); }
+.branch-pin { transform: translateX(-50%); }
+.branch-legend { display: flex; flex-wrap: wrap; gap: .35rem 1rem; padding-inline-start: 1.2rem; font-size: .85rem; }
+.branch-profile h3 { margin-block: .7rem .35rem; font-size: .95rem; }
+.pipeline-elevation-chart { grid-template-columns: 1.6rem max-content minmax(0,1fr); }
+.pipeline-elevation-chart .elevation-y-label { grid-column: 1; grid-row: 1; writing-mode: vertical-rl; transform: rotate(180deg); align-self: center; }
+.pipeline-elevation-chart .elevation-y-ticks { grid-column: 2; grid-row: 1; }
+.pipeline-elevation-chart .profile-plot { grid-column: 3; grid-row: 1; min-width: 0; }
+.pipeline-elevation-chart .elevation-x-ticks { grid-column: 3; grid-row: 2; }
+.pipeline-elevation-chart .elevation-x-label { grid-column: 3; grid-row: 3; }
+@media (max-width: 480px) { .pipeline-elevation-chart { grid-template-columns: 1.3rem max-content minmax(0,1fr); } }

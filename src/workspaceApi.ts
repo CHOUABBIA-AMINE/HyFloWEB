@@ -1,3 +1,4 @@
+import { decodePlacementCompany, decodePlacementEnvelope, projectBranches, sameRevision, type AdmittedEdge, type BranchProjection, type PlacementEnvelope, type ReachPlacement } from './branchPlacement';
 import { visualReference } from './facilitySymbols';
 
 type RecordValue = Record<string, unknown>;
@@ -765,4 +766,107 @@ export function workspaceAlarmsPath(id: string, language: AssetLanguage, facilit
   const params = new URLSearchParams({ language });
   if (cursor) params.set('afterId', longId(cursor));
   return path + '/alarms?' + params;
+}
+
+// W4D-B: protected placement evidence is admitted independently of geometry.
+export function workspacePlacementsPath(id: string) {
+  return workspacePipelinePath(id) + '/placements';
+}
+
+type PlacementGraph = ReturnType<typeof decodeSchematic>;
+export type MeasuredPlacement = { kind: 'ready'; projection: BranchProjection; geometries: ReadonlyMap<string, WorkspaceRouteGeometry> } |
+  { kind: 'empty' | 'malformed' };
+type PlacementRead = (path: string, signal: AbortSignal, language?: AssetLanguage) => Promise<unknown>;
+
+export async function readMeasuredPlacement(read: PlacementRead, signal: AbortSignal, route: WorkspaceRouteGeometry,
+  username: string, language: AssetLanguage, selectedGraph?: PlacementGraph): Promise<MeasuredPlacement> {
+  const pipelineId = route.pipeline.pipelineId;
+  const system = route.pipeline.systemScopeId;
+  const context = route.systemContexts.find(row => row.scopeId === system);
+  if (!system || !context) return { kind: 'malformed' };
+  const [profile, raw] = await Promise.all([read('/me/profile', signal), read(workspacePlacementsPath(pipelineId), signal)]);
+  signal.throwIfAborted();
+  let envelope: PlacementEnvelope;
+  try {
+    envelope = decodePlacementEnvelope(raw, { companyId: decodePlacementCompany(profile, username), pipelineId,
+      systemScopeId: system, asOfDate: route.asOfDate, publishedRevision: context.latestPublishedRevision });
+  } catch { return { kind: 'malformed' }; }
+  if (!envelope.placements.length) return { kind: 'empty' };
+  const graphMatches = (graph: PlacementGraph) => graph.asOfDate === envelope.asOfDate &&
+    sameRevision(graph.latestPublishedRevision, envelope.publishedRevision);
+  const geometryMatches = (candidate: WorkspaceRouteGeometry) => candidate.pipeline.systemScopeId === system &&
+    candidate.asOfDate === envelope.asOfDate && candidate.systemContexts.some(row => row.scopeId === system &&
+      sameRevision(row.latestPublishedRevision, envelope.publishedRevision));
+  const readGraph = async (path: string, selected?: string): Promise<PlacementGraph | undefined> => {
+    const rawGraph = await read(path, signal);
+    signal.throwIfAborted();
+    try {
+      const graph = decodeSchematic(rawGraph, system, selected);
+      return graphMatches(graph) ? graph : undefined;
+    } catch { return undefined; }
+  };
+  const graph = selectedGraph ?? await readGraph(workspaceSchematicPath(pipelineId), pipelineId);
+  if (!graph || !graphMatches(graph) || graph.pipeline?.pipelineId !== pipelineId) return { kind: 'malformed' };
+  const selectedEdges = new Map(graph.connections.map(edge => [edge.connectionId, edge]));
+  // The placement response never authorizes another read. Only ancestors of a selected,
+  // independently admitted edge may be resolved against a separately admitted system graph.
+  const rows = new Map(envelope.placements.map(row => [row.connectionId, row]));
+  const edgeMatches = (edge: AdmittedEdge | undefined, row: ReachPlacement) => !!edge &&
+    edge.pipelineId === row.pipelineId && edge.segmentId === row.segmentId && edge.from === row.fromNodeId && edge.to === row.toNodeId;
+  const ancestors = new Set<string>();
+  for (const row of envelope.placements) {
+    if (row.pipelineId !== pipelineId || !edgeMatches(selectedEdges.get(row.connectionId), row)) continue;
+    const visited = new Set<string>([row.connectionId]);
+    let current = row;
+    while (current.parentConnectionId !== null && !visited.has(current.parentConnectionId)) {
+      const parent = rows.get(current.parentConnectionId);
+      if (!parent) break;
+      visited.add(parent.connectionId);
+      if (parent.pipelineId !== pipelineId) ancestors.add(parent.connectionId);
+      current = parent;
+    }
+  }
+  const edges: AdmittedEdge[] = [...graph.connections];
+  const geometries = new Map<string, WorkspaceRouteGeometry>([[pipelineId, route]]);
+  if (ancestors.size) {
+    const systemGraph = await readGraph(scopedPath('/network/schematic', system)!);
+    if (systemGraph) {
+      const byId = new Map(systemGraph.connections.map(edge => [edge.connectionId, edge]));
+      const parents = new Set<string>();
+      for (const ancestor of ancestors) {
+        const row = rows.get(ancestor)!;
+        const edge = byId.get(ancestor);
+        if (!edge || !edgeMatches(edge, row)) continue;
+        edges.push(edge);
+        parents.add(row.pipelineId);
+      }
+      // Graph decoder bounds the total graph to 500 edges. Four concurrent reads,
+      // no pagination or broad company scan; one geometry per referenced pipeline.
+      const ids = [...parents];
+      let next = 0;
+      await Promise.all(Array.from({ length: Math.min(4, ids.length) }, async () => {
+        while (next < ids.length) {
+          signal.throwIfAborted();
+          const parentId = ids[next++];
+          const rawGeometry = await read(workspaceGeometryPath(parentId, language), signal);
+          signal.throwIfAborted();
+          try {
+            const candidate = decodeWorkspaceGeometry(rawGeometry, parentId);
+            if (geometryMatches(candidate)) geometries.set(parentId, candidate);
+          } catch { /* Withhold this unadmitted ancestor, including all dependent joins. */ }
+        }
+      }));
+    }
+  }
+  const bounds = [...geometries.values()].flatMap(geometry => geometry.segmentDetails.map(detail => ({
+    pipelineId: geometry.pipeline.pipelineId, segmentId: detail.segmentId,
+    startChainageKm: detail.startChainageKm, endChainageKm: detail.endChainageKm,
+  })));
+  try {
+    const projection = projectBranches(envelope.placements, edges, bounds, pipelineId);
+    // Do not retain unrelated parent geometries in the returned presentation state.
+    const admitted = new Set([pipelineId, ...projection.ancestors.map(reach => reach.row.pipelineId)]);
+    for (const parentId of geometries.keys()) if (!admitted.has(parentId)) geometries.delete(parentId);
+    return { kind: 'ready', projection, geometries };
+  } catch { return { kind: 'malformed' }; }
 }

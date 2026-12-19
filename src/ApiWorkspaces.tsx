@@ -21,6 +21,7 @@ import {
   appendWorkspacePage, decodeWorkspaceAsset, decodeWorkspaceContexts, decodeWorkspaceGeometry,
   decodeWorkspaceInventory, workspaceAssetPath, workspaceContextId, workspaceGeometryPath, workspacePagePath,
   decodeWorkspaceAlarms, decodeWorkspaceComposition, workspaceAlarmsPath, workspaceCompositionPath, workspaceSchematicPath,
+  workspacePlacementsPath, readMeasuredPlacement, type MeasuredPlacement,
 } from './workspaceApi';
 import { InventoryRow, useWorkspace } from './Workspaces';
 
@@ -540,6 +541,48 @@ function AssetCompositionTab({ id, onDenied }: { id: string; onDenied: () => voi
   </section>;
 }
 
+function useMeasuredPlacement(route: WorkspaceRouteGeometry, selectedGraph: ReturnType<typeof decodeSchematic> | undefined, enabled: boolean) {
+  const { readWorkspace, profile, language } = useWorkspace();
+  const read = useCallback((_path: string, signal: AbortSignal) => {
+    if (!readWorkspace || !profile) throw new Error('Missing admitted session');
+    return readMeasuredPlacement(readWorkspace, signal, route, profile.username, language, selectedGraph);
+  }, [readWorkspace, profile, language, route, selectedGraph]);
+  // The read returns an already admitted local projection, never raw transport data.
+  const decode = useCallback((value: unknown) => value as MeasuredPlacement, []);
+  const id = route.pipeline.pipelineId;
+  return useScopedRead(enabled && readWorkspace && profile ? read : undefined, id,
+    enabled ? workspacePlacementsPath(id) : undefined, decode);
+}
+
+function MeasuredPlacementFeedback({ result, onDenied }: {
+  result: ReturnType<typeof useMeasuredPlacement>; onDenied: () => void;
+}) {
+  const { t } = useWorkspace();
+  const denied = result.failure === 'workspaceReadDenied';
+  useLayoutEffect(() => { if (denied) onDenied(); }, [denied, onDenied]);
+  if (denied) return null;
+  if (result.loading) return <p role="status">{t('workspaceReadLoading')}</p>;
+  const unavailable = result.failure === 'workspaceReadUnavailable';
+  const malformed = result.value?.kind === 'malformed';
+  const projection = result.value?.kind === 'ready' ? result.value.projection : undefined;
+  const partial = projection && (projection.rejectedConnectionIds.length || projection.unplacedSegmentIds.length || projection.partialSegmentIds.length);
+  const message = unavailable ? 'branchUnavailable' : malformed ? 'branchMalformed' : result.value?.kind === 'empty' ? 'branchEmpty'
+    : partial ? 'branchPartial' : undefined;
+  return message ? <div className="branch-feedback" aria-live="polite"><p>{t(message)}</p>
+    <button type="button" className="secondary" onClick={result.retry}>{t('branchRetry')}</button>
+  </div> : null;
+}
+
+function SelectedElevation({ route, onDenied }: { route: WorkspaceRouteGeometry; onDenied: () => void }) {
+  const { language, t } = useWorkspace();
+  const result = useMeasuredPlacement(route, undefined, true);
+  return <>
+    <MeasuredPlacementFeedback result={result} onDenied={onDenied} />
+    {!result.loading && result.failure !== 'workspaceReadDenied' && <NetworkElevationProfile route={route} language={language} t={t} pipelineDetail
+      placement={result.value?.kind === 'ready' ? result.value : undefined} />}
+  </>;
+}
+
 function SelectedSchematic({ id, system, route, onDenied, evidence, returnContext }: {
   id: string; system: string; route: WorkspaceRouteGeometry; onDenied: () => void;
   evidence: boolean; returnContext: ReturnType<typeof pipelineHistory>;
@@ -548,6 +591,7 @@ function SelectedSchematic({ id, system, route, onDenied, evidence, returnContex
   const decode = useCallback((value: unknown) => decodeSchematic(value, system, id), [id, system, language]);
   const result = useScopedRead(readWorkspace, id, workspaceSchematicPath(id), decode);
   const graph = result.value;
+  const placement = useMeasuredPlacement(route, graph, !evidence && !!graph);
   const location = useLocation();
   const admitted = useMemo(() => new Set(route.segmentDetails.map(row => row.segmentId)), [route]);
   const [segment, setSegment] = useState<string | undefined>(() => {
@@ -571,8 +615,10 @@ function SelectedSchematic({ id, system, route, onDenied, evidence, returnContex
     <AssetTabStatus result={result} onDenied={onDenied} />
     {graph && <>
       {!evidence ? <>
-        <PipelinePhysicalDiagram route={route} graph={graph} t={t} language={language}
-          selectedSegmentId={segment} onSelect={setSegment} assetLink={assetLink} />
+        <MeasuredPlacementFeedback result={placement} onDenied={onDenied} />
+        {!placement.loading && placement.failure !== 'workspaceReadDenied' && <PipelinePhysicalDiagram route={route} graph={graph} t={t} language={language}
+          placement={placement.value?.kind === 'ready' ? placement.value : undefined}
+          selectedSegmentId={segment} onSelect={setSegment} assetLink={assetLink} />}
         <Link className="pipeline-evidence-link" to={schematicPath + '/evidence'} state={state}>{t('inspectRecordedTopology')}</Link>
       </> : <>
       <Link className="pipeline-evidence-link" to={schematicPath} state={state}>{t('returnPhysicalSchematic')}</Link>
@@ -665,7 +711,7 @@ export function ApiPipelineInformation({ tab = 'information', evidence = false }
         </div>
         <PipelineSegmentInspector key={location.key + language + pipelineId} route={info} language={language} t={t} assetLink={assetLink} />
       </>}
-      {tab === 'elevation' && <NetworkElevationProfile route={info} language={language} t={t} pipelineDetail />}
+      {tab === 'elevation' && <SelectedElevation key={location.key + language + pipelineId} route={info} onDenied={onDenied} />}
       {tab === 'schematic' && system && <SelectedSchematic key={location.key + language + pipelineId} route={info} id={pipelineId} system={system} onDenied={onDenied} evidence={evidence} returnContext={returnContext} />}
       {tab === 'alarms' && <AssetAlarmTab key={pipelineId + language} id={pipelineId} facility={false} onDenied={onDenied} />}
     </>}

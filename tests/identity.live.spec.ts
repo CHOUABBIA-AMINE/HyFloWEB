@@ -1227,7 +1227,16 @@ test('@p104-selection verifies protected company-map admission', async ({ page }
     expect(protectedReads).toEqual([{ path: identityPath + '/workspace/network/pipelines/' + mainId + '/geometry', scope: null, status: 403 }]);
     const direct = responseFor(page, '/workspace/network/pipelines/' + mainId + '/geometry', 'GET');
     await page.evaluate(path => { history.pushState(null, '', path); window.dispatchEvent(new PopStateEvent('popstate')); }, '/network/pipelines/' + mainId);
-    await assertWorkspaceDenial(await direct);
+    const directReply=await direct;
+    await assertWorkspaceDenial(directReply);
+    const authorization=(await directReply.request().allHeaders()).authorization;
+    const placementDenial=await page.request.get(new URL(directReply.url()).origin+identityPath+'/workspace/network/pipelines/'+mainId+'/placements',
+      {headers:{Authorization:authorization}});
+    expect(placementDenial.status()).toBe(403);
+    expect(placementDenial.headers()['cache-control']).toContain('no-store');
+    const problem=await placementDenial.json();
+    expect(problem).toMatchObject({code:'ACCESS_DENIED',detail:'Access denied'});
+    for(const field of ['companyId','systemScopeId','pipelineId','placements','publishedRevision'])expect(problem).not.toHaveProperty(field);
     await expect(page.getByText('R07_PIPE', { exact: true })).toHaveCount(0);
     return;
   }
@@ -1354,7 +1363,12 @@ test('@p105 reads exact asset pages and clears recorded alarms after server revo
     }
     expect(selectedReads).toEqual(Array(4).fill(identityPath+'/workspace'+pipeline+'/geometry'));
     const tabs = reader.getByRole('navigation', { name: 'Views', exact: true });
+    const elevationPlacements=responseFor(reader,'/workspace'+pipeline+'/placements','GET');
     await tabs.getByRole('link', { name: 'Elevation profile' }).click();
+    const placementReply=await elevationPlacements;
+    expect(placementReply.status()).toBe(200);
+    expect(await placementReply.json()).toMatchObject({pipelineId,asOfDate:geometry.asOfDate,placements:[]});
+    await expect(reader.getByText(/No measured placements/)).toBeVisible();
     await expect(reader.getByRole('region', { name: 'Longitudinal elevation profile' })).toContainText('R07 west segment');
     await expect(reader.locator('.profile-details')).toHaveCount(0);
     await expect(reader.locator('.elevation-y-label')).toBeVisible();
@@ -1366,10 +1380,12 @@ test('@p105 reads exact asset pages and clears recorded alarms after server revo
       const before = selectedReads.length;
       const geometryRead = responseFor(reader, '/workspace' + pipeline + '/geometry', 'GET');
       const graphRead = responseFor(reader, '/workspace' + pipeline + '/schematic', 'GET');
+      const placementRead = evidence ? undefined : responseFor(reader, '/workspace' + pipeline + '/placements', 'GET');
       await link.click();
       const [geometryReply, graphReply] = await Promise.all([geometryRead, graphRead]);
       expect(geometryReply.status()).toBe(200);
       expect(graphReply.status()).toBe(200);
+      if(placementRead){const reply=await placementRead;expect(reply.status()).toBe(200);expect(await reply.json()).toMatchObject({pipelineId,asOfDate:geometry.asOfDate,placements:[]});}
       await expect(reader).toHaveURL(url => url.pathname === pipeline + '/schematic' + (evidence ? '/evidence' : ''));
       if (evidence) {
         await expect(reader.getByRole('region', { name: 'Network schematic' })).toBeVisible();
@@ -1378,7 +1394,7 @@ test('@p105 reads exact asset pages and clears recorded alarms after server revo
         await expect(reader.locator('.physical-span')).toHaveCount(3);
         await expect(reader.locator('.network-connections')).toHaveCount(0);
       }
-      expect(selectedReads.slice(before)).toEqual(visitPaths);
+      expect(selectedReads.slice(before)).toEqual(evidence?visitPaths:[...visitPaths,identityPath+'/workspace'+pipeline+'/placements']);
       return graphReply;
     };
     await visitSchematic(tabs.getByRole('link', { name: '1D schematic' }), false);
@@ -1419,7 +1435,7 @@ test('@p105 reads exact asset pages and clears recorded alarms after server revo
     await expect(selected.getByRole('link', { name: west.departureFacility.label, exact: true })).toHaveAttribute('href', facility);
     await expect(reader.locator('.schematic-evidence').getByRole('link')).toHaveCount(2);
     await expect(reader.locator('.schematic-evidence')).toContainText('Arrival');
-    expect(selectedReads).toEqual([...readsBeforeSelection, ...Array.from({ length: westEdges.length * 2 }, () => visitPaths).flat()]);
+    expect(selectedReads).toEqual([...readsBeforeSelection, ...Array.from({ length: westEdges.length }, () => [...visitPaths,identityPath+'/workspace'+pipeline+'/placements',...visitPaths]).flat()]);
     await openPath(reader, facility);
     for (const name of ['Summary', 'Products and capacity', 'Lifecycle and location', 'Systems and revisions']) {
       await expect(reader.getByRole('heading', { name, exact: true })).toBeVisible();

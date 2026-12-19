@@ -3,12 +3,14 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 
 import type { Language, Translate } from './i18n';
 import type { useScopedSystemGeometry } from './useScopedSystemGeometry';
-import type { RouteGeometry, WorkspaceSegmentDetail } from './workspaceApi';
+import type { RouteGeometry, WorkspaceSegmentDetail, WorkspaceRouteGeometry, MeasuredPlacement } from './workspaceApi';
+import { plottingKm, plottingNumber, projectPk, projectGeometryPk, type ProjectedReach } from './branchPlacement';
+type ReadyPlacement = Extract<MeasuredPlacement, {kind:'ready'}>;
 import { FacilitySymbol, SymbolCatalogFeedback } from './FacilitySymbol';
 import { referenceKey, type SymbolReference } from './facilitySymbols';
 
 type Segment = RouteGeometry['segments'][number];
-type Sample = { km: number; m: number; bridge: boolean };
+type Sample = { km: number; m: number; bridge: boolean; rawKm?: number; connectionId?: string; series?: number };
 type Axis = { low: number; high: number; ticks: number[] };
 type Curve = { a: Sample; b: Sample; c1: number; c2: number };
 
@@ -62,7 +64,7 @@ function axis(values: number[], horizontal = false): Axis {
   return { low, high, ticks: [...ticks, high] };
 }
 
-function prepare(segments: ReturnType<typeof profileSegment>[], reference: string | null) {
+function prepare(segments: ReturnType<typeof profileSegment>[], reference: string | null, joinAllowed = true) {
   const runs: Sample[][] = [];
   const sorted = [...segments].sort((a,b) => a.segment.startChainageKm - b.segment.startChainageKm);
   let frontier = -Infinity, previousUnambiguous = false;
@@ -72,7 +74,7 @@ function prepare(segments: ReturnType<typeof profileSegment>[], reference: strin
     const end = last?.at(-1);
     const start = pieces[0]?.[0];
     // Never cross a branch, a reversed interval, an empty segment or an unknown datum.
-    const join = reference && previous?.runs.length === 1 && pieces.length === 1 &&
+    const join = joinAllowed && reference && previous?.runs.length === 1 && pieces.length === 1 &&
       previous.segment.endChainageKm === segment.startChainageKm && frontier === segment.startChainageKm &&
       previousUnambiguous && segment.endChainageKm > segment.startChainageKm &&
       (sorted[index + 1]?.segment.startChainageKm ?? Infinity) >= segment.endChainageKm;
@@ -107,7 +109,8 @@ function paint(canvas: HTMLCanvasElement, plot: Plot) {
   context.lineWidth = 2.25;
   context.lineCap = 'round';
   for (const { a, b, c1, c2 } of plot.curves) {
-    context.strokeStyle = b.bridge ? '#b15b16' : '#007463';
+    context.strokeStyle = b.bridge ? '#b15b16' : ['#007463','#355369','#7a5195','#a94f27','#3266a8'][b.series === undefined ? 0 : b.series % 5];
+    context.setLineDash(b.series === undefined || b.series % 2 === 0 ? [] : [5,3]);
     context.beginPath();
     context.moveTo(x(a.km), y(a.m));
     const dx = (x(b.km) - x(a.km)) / 3;
@@ -117,7 +120,7 @@ function paint(canvas: HTMLCanvasElement, plot: Plot) {
 }
 
 
-type Annotation={key:string; label:string; km:number; m:number; reference:SymbolReference};
+type Annotation={key:string; label:string; km:number; rawKm?:number; m:number; reference:SymbolReference};
 function profileAnnotations(route:RouteGeometry & {segmentDetails?:WorkspaceSegmentDetail[]}):Annotation[]{
   if(!route.elevationReference||!route.segmentDetails)return [];
   const result=new Map<string,Annotation>(),ambiguous=new Set<string>();
@@ -140,9 +143,9 @@ function profileAnnotations(route:RouteGeometry & {segmentDetails?:WorkspaceSegm
   return [...result.values()].filter(item=>!ambiguous.has(item.key));
 }
 
-function ProfileChart({ plot, language, t, annotations, pipelineDetail, description }: { plot: Plot; language: Language; t: Translate; annotations:Annotation[]; pipelineDetail: boolean; description?: string }) {
+function ProfileChart({ plot, language, t, annotations, pipelineDetail, description, derived = false }: { plot: Plot; language: Language; t: Translate; annotations:Annotation[]; pipelineDetail: boolean; description?: string; derived?: boolean }) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const [hover, setHover] = useState<{ km: number; m: number; recorded: boolean }>();
+  const [hover, setHover] = useState<{ km: number; m: number; recorded: boolean; rawKm?: number; connectionId?: string }>();
   const index = useRef(0);
   const number = new Intl.NumberFormat(language, { maximumFractionDigits: 8 });
   const tick = (n: number) => pipelineDetail ? engineeringDisplay(n, language, t) : number.format(n);
@@ -156,14 +159,14 @@ function ProfileChart({ plot, language, t, annotations, pipelineDetail, descript
     return () => observer.disconnect();
   }, [plot]);
   const { horizontal, vertical } = plot;
-  return <div className="elevation-chart" dir="ltr">
+  return <div className={'elevation-chart'+(pipelineDetail?' pipeline-elevation-chart':'')} dir="ltr">
     <span className="elevation-y-label" dir="auto">{t('elevationAxis')}</span>
     <div className="elevation-y-ticks" aria-hidden="true">
       {vertical.ticks.map(n => <bdi key={n} style={{ bottom: fraction(n, vertical) * 100 + '%' }}>{tick(n)}</bdi>)}
     </div>
     <div className="profile-plot">
       {vertical.ticks.map(n => <i key={n} style={{ bottom: fraction(n, vertical) * 100 + '%' }} />)}
-      <canvas ref={canvas} role="img" tabIndex={0} aria-label={t('elevationAxis') + ' · ' + t('chainageAxis')} aria-describedby={description}
+      <canvas ref={canvas} role="img" tabIndex={0} aria-label={t('elevationAxis') + ' · ' + t(derived ? 'branchDerivedAxis' : 'chainageAxis')} aria-describedby={description}
         onPointerLeave={() => setHover(undefined)} onBlur={() => setHover(undefined)}
         onKeyDown={event => {
           if (event.key === 'Escape') return setHover(undefined);
@@ -183,39 +186,145 @@ function ProfileChart({ plot, language, t, annotations, pipelineDetail, descript
             const m = v ** 3 * a.m + 3 * v * v * u * c1 + 3 * v * u * u * c2 + u ** 3 * b.m;
             const near = u < .5 ? a : b;
             const distance = Math.abs(1 - fraction(m, vertical) - (event.clientY - box.top) / box.height);
-            return { m, near, distance };
+            return { m, near, distance, rawKm: a.rawKm!==undefined&&b.rawKm!==undefined ? a.rawKm+u*(b.rawKm-a.rawKm) : undefined };
           }).sort((a,b) => a.distance - b.distance)[0];
-          const { near, m } = projected;
+          const { near, m, rawKm } = projected;
           index.current = plot.samples.indexOf(near);
           setHover(Math.abs(km - near.km) * box.width / (horizontal.high - horizontal.low) < 3
-            ? { ...near, recorded: true } : { km, m, recorded: false });
+            ? { ...near, recorded: true } : { km, m, rawKm, connectionId: near.connectionId, recorded: false });
         }} />
       {annotations.filter(a=>plot.samples.some(p=>p.km===a.km&&p.m===a.m)).map(a=>
         <span key={a.key} className="profile-facility-symbol" role="img"
-          aria-label={a.label+' · '+t('recordedHeight')+' · '+measure(a.km, 'km')+' · '+measure(a.m, 'm')} title={a.label+' · '+measure(a.km, 'km')+' · '+measure(a.m, 'm')}
+          aria-label={a.label+' · '+t('recordedHeight')+' · '+measure(a.rawKm??a.km, 'km')+' · '+measure(a.m, 'm')} title={a.label+' · '+measure(a.rawKm??a.km, 'km')+' · '+measure(a.m, 'm')}
           style={{left:100*fraction(a.km,horizontal)+'%',bottom:100*fraction(a.m,vertical)+'%'}}>
           <FacilitySymbol reference={a.reference}/>
         </span>)}
       {plot.interpolated && <span className="profile-key">{t('interpolatedHeight')}</span>}
       {hover && <output className="height-tip" style={{ left: fraction(hover.km, horizontal) < .5 ? 'auto' : '4px',
         right: fraction(hover.km, horizontal) < .5 ? '4px' : 'auto' }}>
-        {t(hover.recorded ? 'recordedHeight' : 'interpolatedHeight')} · {measure(hover.recorded || pipelineDetail ? hover.km : +hover.km.toFixed(3), 'km')}
+        {t(hover.recorded ? 'recordedHeight' : 'interpolatedHeight')} · {derived?'PK ':''}{measure(hover.rawKm??(hover.recorded || pipelineDetail ? hover.km : +hover.km.toFixed(3)), 'km')}
+        {derived&&<> · {t('branchDerivedAxis')} {measure(hover.km,'km')} · <bdi>{hover.connectionId}</bdi></>}
         {' · '}{measure(hover.recorded || pipelineDetail ? hover.m : +hover.m.toFixed(2), 'm')}
       </output>}
     </div>
     <div className="elevation-x-ticks" aria-hidden="true">
       {horizontal.ticks.map(n => <bdi key={n} style={{ left: fraction(n, horizontal) * 100 + '%' }}>{tick(n)}</bdi>)}
     </div>
-    <span className="elevation-x-label" dir="auto">{t('chainageAxis')}</span>
+    <span className="elevation-x-label" dir="auto">{t(derived?'branchDerivedAxis':'chainageAxis')}</span>
   </div>;
 }
 
-export function NetworkElevationProfile({ route, language, t, system = false, pipelineDetail = false }: {
-  route: RouteGeometry & {segmentDetails?:WorkspaceSegmentDetail[]}; language: Language; t: Translate; system?: boolean; pipelineDetail?: boolean;
+function measuredProfile(route: WorkspaceRouteGeometry, reach: ProjectedReach) {
+  const original=route.segments.find(row=>row.segmentId===reach.row.segmentId)!;
+  const detail=route.segmentDetails.find(row=>row.segmentId===reach.row.segmentId)!;
+  const result=profileSegment(original);
+  const runs:Sample[][]=[];
+  for(const run of result.runs){
+    let current:Sample[]=[];
+    const flush=()=>{
+      if(!current.length)return;
+      if(current[0].km>current.at(-1)!.km){
+        const reversed=current.slice().reverse();
+        current=reversed.map((point,i)=>({...point,bridge:i>0&&reversed[i-1].bridge}));
+      }
+      // Never join separate runs or numeric projections that became indistinguishable.
+      let piece:Sample[]=[];
+      for(const sample of current){
+        if(piece.length&&sample.km<=piece.at(-1)!.km){runs.push(piece);piece=[];}
+        piece.push(piece.length?sample:{...sample,bridge:false});
+      }
+      if(piece.length)runs.push(piece);
+      current=[];
+    };
+    for(const point of run){
+      const position=projectGeometryPk(reach,point.km);
+      if(position===null){flush();continue;}
+      const km=plottingNumber(position);
+      if(km===null){flush();continue;}
+      current.push({...point,km,rawKm:point.km,connectionId:reach.row.connectionId});
+    }
+    flush();
+  }
+  const annotations:Annotation[]=[];
+  if(route.elevationReference){
+    for(const [ref,pk] of [[detail.departureFacility,detail.startChainageKm],[detail.arrivalFacility,detail.endChainageKm]] as const){
+      if(!ref)continue;
+      const projected=projectPk(reach,pk);
+      if(projected===null)continue;
+      const at=original.points.filter(point=>point.chainageKm===Number(pk)&&point.elevationM!==null);
+      if(at.length!==1||projectGeometryPk(reach,Number(pk))!==projected)continue;
+      const km=plottingNumber(projected);
+      if(km===null)continue;
+      annotations.push({key:reach.row.connectionId+':'+ref.assetId+':'+pk,label:ref.label,
+        km,rawKm:Number(pk),m:at[0].elevationM!,reference:ref.graphicalSymbolRef});
+    }
+  }
+  return {runs,annotations,label:original.label};
+}
+
+function MeasuredElevationBoards({ placement, route, language, t }: {
+  placement: ReadyPlacement; route: RouteGeometry; language: Language; t: Translate;
+}) {
+  const chartId=useId();
+  const groups=new Map<string,ProjectedReach[]>();
+  for(const reach of [...placement.projection.reaches,...placement.projection.ancestors]){
+    const rows=groups.get(reach.rootConnectionId)??[];rows.push(reach);groups.set(reach.rootConnectionId,rows);
+  }
+  return <div className="measured-elevation" aria-label={t('branchMeasured')}>
+    {[...groups].map(([root,rows],index)=>{
+      // A common axis is allowed only for independently matching vertical reference.
+      const qualified=rows.filter(reach=>{
+        const geometry=placement.geometries.get(reach.row.pipelineId)!;
+        return !!route.elevationReference&&geometry.elevationReference===route.elevationReference;
+      });
+      const pieces=qualified.map((reach,series)=>{
+        const piece=measuredProfile(placement.geometries.get(reach.row.pipelineId)!,reach);
+        return {...piece,reach,runs:piece.runs.map(run=>run.map(point=>({...point,series})))};
+      });
+      const curves=pieces.flatMap(piece=>piece.runs.flatMap(smooth));
+      const samples=pieces.flatMap(piece=>piece.runs.flat());
+      const plot:Plot|null=curves.length?{samples,curves,horizontal:axis(samples.map(point=>point.km),true),
+        vertical:axis(samples.map(point=>point.m)),interpolated:curves.some(curve=>curve.b.bridge)}:null;
+      return <section className="branch-profile" key={root} data-root={root} aria-label={t('branchComponent')+' '+(index+1)}>
+        <h3>{t('branchComponent')} {index+1} · {t('branchDerivedAxis')}</h3>
+        <p>{t(rows.some(reach=>reach.row.chainageBasis==='CUMULATIVE')?'branchAbsoluteOrigin':'branchRelativeOrigin')}</p>
+        <ul className="branch-legend" dir="auto" id={chartId+'-'+root}>
+          {rows.map(reach=>{
+            const geometry=placement.geometries.get(reach.row.pipelineId)!;
+            const label=geometry.segments.find(segment=>segment.segmentId===reach.row.segmentId)!.label;
+            return <li key={reach.row.connectionId} data-profile-reach={reach.row.connectionId} data-plot-entry={plottingKm(reach.entry)} data-plot-exit={plottingKm(reach.exit)}>
+              <bdi>{label}</bdi> · {reach.row.pipelineId!==route.pipeline.pipelineId?t('branchAncestor')+' · ':''}
+              <bdi>PK {engineeringDisplay(reach.row.entryKm,language,t,'km')} – {engineeringDisplay(reach.row.exitKm,language,t,'km')}</bdi>
+              {reach.row.parentTieKm!==null&&<> · {t('branchJunction')} <bdi>{engineeringDisplay(reach.row.parentTieKm,language,t,'km')}</bdi></>}
+              {' · '+t('branchSourceVersion')+' '}<bdi>{reach.row.sourceVersion}</bdi> · <time dateTime={reach.row.recordedAt}><bdi>{reach.row.recordedAt}</bdi></time>
+              {!qualified.includes(reach)?<> · {t('datumWarning')}</>:<> · {pieces.find(piece=>piece.reach===reach)?.runs.flat().length??0} {t('elevationSamples')}</>}
+            </li>;
+          })}
+        </ul>
+        {plot?<ProfileChart plot={plot} language={language} t={t} annotations={pieces.flatMap(piece=>piece.annotations)} pipelineDetail derived description={chartId+'-'+root}/>:
+          <p>{t('profileInsufficient')}</p>}
+      </section>;
+    })}
+  </div>;
+}
+
+export function NetworkElevationProfile({ route, language, t, system = false, pipelineDetail = false, placement }: {
+  route: RouteGeometry & {segmentDetails?:WorkspaceSegmentDetail[]}; language: Language; t: Translate; system?: boolean; pipelineDetail?: boolean; placement?: ReadyPlacement;
 }) {
   const segments = useMemo(() => route.segments.map(profileSegment), [route.segments]);
-  const plot = useMemo(() => prepare(segments, route.elevationReference), [segments, route.elevationReference]);
-  const annotations = useMemo(()=>profileAnnotations(route),[route]);
+  const measured = !!(pipelineDetail && placement?.projection.reaches.length);
+  const fallback = useMemo(()=>{
+    if (!measured || !route.elevationReference || !placement) return segments;
+    const ids=new Set([...placement.projection.unplacedSegmentIds,...placement.projection.partialSegmentIds]);
+    return segments.filter(row=>ids.has(row.segment.segmentId));
+  },[segments,measured,route.elevationReference,placement]);
+  const plot = useMemo(() => prepare(fallback, route.elevationReference, !pipelineDetail), [fallback, route.elevationReference,pipelineDetail]);
+  const annotations = useMemo(()=>{
+    if (!measured || !route.elevationReference) return profileAnnotations(route);
+    const ids=new Set(fallback.map(row=>row.segment.segmentId));
+    return profileAnnotations({...route,segments:route.segments.filter(row=>ids.has(row.segmentId)),
+      segmentDetails:route.segmentDetails?.filter(row=>ids.has(row.segmentId))});
+  },[route, fallback, measured]);
   const partial = segments.some(({ segment, count }) => count === 0 || count < segment.points.length);
   const number = new Intl.NumberFormat(language, { maximumFractionDigits: 6 });
   const coverageId = useId();
@@ -267,8 +376,10 @@ export function NetworkElevationProfile({ route, language, t, system = false, pi
         </ul>
       )}
       </details>}
+      {measured&&placement&&<MeasuredElevationBoards placement={placement} route={route} language={language} t={t} />}
+      {pipelineDetail&&fallback.length>0&&<p className="physical-note">{t('branchUnplaced')}</p>}
       {plot ? <ProfileChart plot={plot} language={language} t={t} annotations={annotations} pipelineDetail={!!pipelineDetail} description={pipelineDetail ? coverageId : undefined} />
-        : <p role="status">{t(segments.some(row => row.count) ? 'profileInsufficient' : 'elevationEmpty')}</p>}
+        : (!measured||fallback.length>0)&&<p role="status">{t(fallback.some(row => row.count) ? 'profileInsufficient' : 'elevationEmpty')}</p>}
     </section>
   );
 }

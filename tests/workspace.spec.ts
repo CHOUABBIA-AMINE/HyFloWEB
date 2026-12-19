@@ -1,3 +1,4 @@
+import { decodePlacementCompany, decodePlacementEnvelope, projectBranches, projectPk, projectGeometryPk, type ReachPlacement } from '../src/branchPlacement';
 import { engineeringDisplay } from '../src/engineeringDisplay';
 import { translator } from '../src/i18n';
 import { expect, test, type Locator, type Page } from '@playwright/test';
@@ -47,6 +48,10 @@ test.beforeEach(async ({ page }) => {
     { contextId: alpha, label: 'Alpha' }, { contextId: beta, label: 'Beta' },
   ]) }));
   await page.route('**' + workspaceNetwork + '/assets/*', route => route.fulfill({ status: 403 }));
+  await page.route('**' + workspaceNetwork + '/pipelines/*/placements', route => {
+    const pipelineId=new URL(route.request().url()).pathname.split('/').at(-2)!;
+    return route.fulfill({json:{companyId:'1',systemScopeId:alpha,pipelineId,asOfDate:context(alpha).asOfDate,publishedRevision:revision,placements:[]}});
+  });
   await page.route('**' + workspaceNetwork + '/pipelines/*/geometry*', route => route.fulfill({ status: 403 }));
   await page.route('**' + api + '/network/pipelines?*', route => {
     const scope = new URL(route.request().url()).searchParams.get('scopeId')!;
@@ -62,7 +67,7 @@ test.beforeEach(async ({ page }) => {
     accessExpiresAt: new Date(Date.now() + 600_000).toISOString(),
     sessionExpiresAt: new Date(Date.now() + 3_600_000).toISOString(),
   } }));
-  await page.route('**' + api + '/me/profile', (route) => route.fulfill({ json: { username: 'workspace', email: null } }));
+  await page.route('**' + api + '/me/profile', (route) => route.fulfill({ json: { username: 'workspace', email: null, companyId: 1 } }));
   await page.route('**' + api + '/me/operating-scopes', (route) => route.fulfill({ json: {
     items: [{ scopeId: alpha, label: 'Alpha' }, { scopeId: beta, label: 'Beta' }], nextAfterId: null,
   } }));
@@ -5689,7 +5694,7 @@ test('W4A shows a single 437 km span and rounded smooth profiles with bounded in
     await expect(page.locator('.elevation-x-label')).toHaveText('Chainage (km)');
     const plot = elevationPlot(page);
     await expect(plot).toHaveAccessibleDescription(/Elevation coverage by segment.*Reach.*usable samples/);
-    expect((await page.locator('.elevation-y-label').boundingBox())!.y).toBeLessThan((await plot.boundingBox())!.y);
+    expect((await page.locator('.elevation-y-label').boundingBox())!.x).toBeLessThan((await plot.boundingBox())!.x);
     expect((await page.locator('.elevation-x-label').boundingBox())!.y).toBeGreaterThan((await plot.boundingBox())!.y);
     await plot.hover({ position: { x: (await plot.boundingBox())!.width * 200 / (end === 437 ? 440 : 810), y: 30 } });
     await expect(page.locator('.height-tip')).toContainText('Interpolated');
@@ -5994,4 +5999,178 @@ test('W4C preserves decimal ties, designations and nonzero indications', () => {
   expect(display(null)).toBe('Not recorded');
   expect(display('DN500')).toBe('DN500');
   expect(engineeringDisplay('1.23449','fr',translator('fr'),'km')).toBe('1,234 km');
+});
+
+// W4D-B controlled fixtures. These are not survey or live database evidence.
+test('W4D-B validates exact placement context and preserves arbitrary branch ancestry', () => {
+  const make = (connectionId:string,overrides:Partial<ReachPlacement>={}):ReachPlacement=>({pipelineId:'9',connectionId,segmentId:connectionId,
+    fromNodeId:'10',toNodeId:'11',startChainageKm:'0',endChainageKm:'10',root:true,parentConnectionId:null,junctionNodeId:null,parentTieKm:null,
+    entryKm:'0',exitKm:'10',chainageBasis:'LOCAL',orientation:1,sourceVersion:'1',recordedAt:'2026-12-18T12:00:00.123456789Z',...overrides});
+  const root=make('1',{pipelineId:'8',exitKm:'0.700002'});
+  const split=make('2',{pipelineId:'8',root:false,parentConnectionId:'1',junctionNodeId:'11',fromNodeId:'11',toNodeId:'12',
+    parentTieKm:'0.700002',entryKm:'0.700002',exitKm:'1',chainageBasis:'CUMULATIVE'});
+  const child=make('3',{root:false,parentConnectionId:'2',junctionNodeId:'11',fromNodeId:'11',toNodeId:'13',
+    parentTieKm:'0.700002',entryKm:'1',exitKm:'0',orientation:-1});
+  const rows=[child,split,root];
+  const expected={companyId:'1',systemScopeId:alpha,pipelineId:'9',asOfDate:'2026-12-18',publishedRevision:revision};
+  const envelope={...expected,placements:rows};
+  const accepted=decodePlacementEnvelope(envelope,expected);
+  expect(accepted.placements).toEqual(rows);
+  expect(decodePlacementCompany({username:'workspace',companyId:1},'workspace')).toBe('1');
+  expect(()=>decodePlacementCompany({username:'workspace',companyId:9007199254740992},'workspace')).toThrow();
+  for(const fields of [{companyId:'2'},{systemScopeId:beta},{pipelineId:'8'},{asOfDate:'2026-12-19'},
+    {publishedRevision:null},{publishedRevision:undefined},{placements:[child,child]},{placements:[{...child,orientation:0}]},
+    {placements:[{...child,entryKm:'1e-6'}]},{placements:[{...child,connectionId:3}]},{placements:[{...child,recordedAt:'2026-02-30T00:00:00Z'}]}]){
+    expect(()=>decodePlacementEnvelope({...envelope,...fields},expected)).toThrow();
+  }
+  const project=(placements:ReachPlacement[],edges=placements.map(row=>({connectionId:row.connectionId,pipelineId:row.pipelineId,
+    segmentId:row.segmentId,from:row.fromNodeId,to:row.toNodeId})),bounds=placements.map(row=>({pipelineId:row.pipelineId,
+    segmentId:row.segmentId,startChainageKm:row.startChainageKm,endChainageKm:row.endChainageKm})))=>projectBranches(placements,edges,bounds,'9');
+  const p=project(rows);
+  expect(p.reaches.map(row=>[row.entry,row.exit])).toEqual([[700002n,-299998n]]);
+  expect(p.ancestors).toHaveLength(2);
+  expect(projectPk(p.reaches[0],'0.5')).toBe(200002n);
+  expect(projectGeometryPk(p.reaches[0],.50000001)).toBeNull();
+  expect(project(rows,[]).reaches).toEqual([]);
+  expect(project(rows,undefined,[]).reaches).toEqual([]);
+  expect(project([{...child,parentTieKm:'0.700003'},split,root]).reaches).toEqual([]);
+  expect(project([{...child,fromNodeId:'12'},split,root]).reaches).toEqual([]);
+  expect(project([{...child,segmentId:'99'},split,root],rows.map(row=>({connectionId:row.connectionId,pipelineId:row.pipelineId,
+    segmentId:row.segmentId,from:row.fromNodeId,to:row.toNodeId}))).reaches).toEqual([]);
+  expect(project([child,{...split,parentConnectionId:'3'},root]).reaches).toEqual([]);
+  expect(projectBranches([],[],[{pipelineId:'9',segmentId:'9',startChainageKm:'0',endChainageKm:'10'}],'9').unplacedSegmentIds).toEqual(['9']);
+});
+
+test('W4D-B projects true measured junctions in both views and fences unavailable evidence',async({page})=>{
+  const pipeline=mapPipeline('9','Measured network');
+  const parentPipeline=mapPipeline('8','Admitted upstream');
+  const segment=(id:string,label:string,pairs:[number,number][])=>({...elevationSegment(id,label,pairs),startChainageKm:pairs[0][0],endChainageKm:pairs.at(-1)![0]});
+  const selected={...resourceGeometry(alpha,pipeline,[segment('1','Mainline',[[0,20],[4,40],[10,80]]),
+    segment('2','Reversed branch',[[0,25],[3,40]]),segment('3','Nested branch',[[0,25],[2,35]]),
+    segment('4','Second branch',[[0,80],[2,84]]),segment('5','Independent root',[[30,50],[32,55]]),
+    segment('6','Unplaced reach',[[40,10],[42,12]])]),elevationReference:'MSL'};
+  const upstream={...resourceGeometry(alpha,parentPipeline,[segment('8','Upstream',[[100,10],[110,20]])]),elevationReference:'MSL'};
+  const make=(connectionId:string,segmentId:string,fromNodeId:string,toNodeId:string,entryKm:string,exitKm:string,
+    fields:Partial<ReachPlacement>={}):ReachPlacement=>{
+    const g=(fields.pipelineId==='8'?upstream:selected).segmentDetails.find(row=>row.segmentId===segmentId)!;
+    return {pipelineId:'9',connectionId,segmentId,fromNodeId,toNodeId,startChainageKm:g.startChainageKm,endChainageKm:g.endChainageKm,
+      root:true,parentConnectionId:null,junctionNodeId:null,parentTieKm:null,entryKm,exitKm,chainageBasis:'LOCAL',orientation:1,
+      sourceVersion:'1',recordedAt:'2026-12-18T12:00:00Z',...fields};
+  };
+  const attach=(parentConnectionId:string,junctionNodeId:string,parentTieKm:string):Partial<ReachPlacement>=>({root:false,parentConnectionId,junctionNodeId,parentTieKm});
+  const placements=[make('100','8','10','11','100','110',{pipelineId:'8',chainageBasis:'CUMULATIVE'}),
+    make('101','1','11','12','0','4',attach('100','11','110')),make('102','1','12','13','4','10',attach('101','12','4')),
+    make('103','2','12','14','3','0',{...attach('101','12','4'),orientation:-1}),
+    make('104','3','14','15','0','2',{...attach('103','14','0'),orientation:-1}),
+    make('105','4','13','16','0','2',attach('102','13','10')),
+    make('106','2','12','14','3','0',{...attach('101','12','4'),orientation:-1}),
+    make('107','5','20','21','30','32',{chainageBasis:'CUMULATIVE'})];
+  const response={companyId:'1',systemScopeId:alpha,pipelineId:'9',asOfDate:selected.asOfDate,publishedRevision:revision,placements};
+  const makeGraph=(selectedOnly:boolean)=>{
+    const rows=selectedOnly?placements.filter(row=>row.pipelineId==='9'):placements;
+    const ids=[...new Set(rows.flatMap(row=>[row.fromNodeId,row.toNodeId]))];
+    return {...context(alpha),source:'CURRENT_RECORDS',pipeline:selectedOnly?pipeline:null,facilities:[],endpointAttachments:[],
+      nodes:ids.map(nodeId=>({nodeId,code:'N'+nodeId,label:'Node '+nodeId,assetId:null})),
+      connections:rows.map(row=>({connectionId:row.connectionId,code:'C'+row.connectionId,fromNodeId:row.fromNodeId,toNodeId:row.toNodeId,
+        connectionTypeCode:'PIPE',flowDirectionCode:'FORWARD',pipelineId:row.pipelineId,segmentId:row.segmentId}))};
+  };
+  let mode:'ready'|'wrong'|'empty'|'ancestorMissing'|'deny'='ready';
+  let reads=0,ancestorReads=0;
+  await page.route('**'+workspaceNetwork+'/pipelines/9/geometry*',route=>route.fulfill({json:selected}));
+  await page.route('**'+workspaceNetwork+'/pipelines/8/geometry*',route=>{ancestorReads++;return route.fulfill({json:upstream});});
+  await page.route('**'+workspaceNetwork+'/pipelines/9/schematic',route=>route.fulfill({json:makeGraph(true)}));
+  await page.route('**'+api+'/network/schematic?*',route=>{
+    const g=makeGraph(false);
+    return route.fulfill({json:mode==='ancestorMissing'?{...g,connections:g.connections.filter(row=>row.pipelineId!=='8')}:g});
+  });
+  await page.route('**'+workspaceNetwork+'/pipelines/9/placements',route=>{
+    reads++;expect(route.request().headers().authorization).toBe('Bearer fixture-workspace-token');
+    if(mode==='deny')return route.fulfill({status:403});
+    return route.fulfill({json:{...response,...(mode==='wrong'?{companyId:'2'}:mode==='empty'?{placements:[]}:{} )}});
+  });
+  await signIn(page,'/network/pipelines/9');
+  await expect(page.getByRole('heading',{name:'Measured network',exact:false}).first()).toBeVisible();
+  expect(reads).toBe(0);
+  await page.getByRole('link',{name:'Elevation profile',exact:true}).click();
+  await expect(page.locator('.branch-profile')).toHaveCount(2);
+  await expect(page.locator('[data-profile-reach="103"]')).toHaveAttribute('data-plot-entry','114.000000');
+  await expect(page.locator('[data-profile-reach="103"]')).toHaveAttribute('data-plot-exit','111.000000');
+  await expect(page.locator('[data-profile-reach="104"]')).toHaveAttribute('data-plot-entry','111.000000');
+  await expect(page.locator('[data-profile-reach="105"]')).toHaveAttribute('data-plot-entry','120.000000');
+  await expect(page.locator('[data-profile-reach="106"]')).toHaveCount(1);
+  await expect(page.locator('[data-profile-reach="100"]')).toHaveCount(1);
+  await expect(page.locator('.branch-feedback')).toContainText('Incomplete measured placement');
+  expect(ancestorReads).toBe(1);
+  await page.getByRole('link',{name:'1D schematic',exact:true}).click();
+  await expect(page.locator('.branch-board')).toHaveCount(2);
+  await expect(page.locator('[data-junction="103"]')).toHaveAttribute('data-parent-connection','101');
+  await expect(page.locator('[data-junction="103"]')).toHaveAttribute('data-plot-km','114.000000');
+  await expect(page.locator('[data-junction="105"]')).toHaveAttribute('data-plot-km','120.000000');
+  await expect(page.locator('[data-measured-reach="106"]')).toHaveCount(1);
+  await expect(page.locator('[data-connection-id="103"]')).toBeVisible();
+  await page.locator('[data-connection-id="103"]').press('Enter');
+  await expect(page.locator('[data-segment-id]')).toHaveAttribute('data-segment-id','2');
+  await expect(page.locator('.physical [data-span="6"]')).toHaveCount(1);
+  const before=reads;
+  await page.getByRole('link',{name:'Inspect recorded topology',exact:true}).click();
+  await expect(page.locator('.network-schematic')).toBeVisible();
+  expect(reads).toBe(before);
+  mode='wrong';
+  await page.getByRole('link',{name:'Return to physical schematic',exact:true}).click();
+  await expect(page.locator('.branch-feedback')).toContainText('Invalid measured placement');
+  await expect(page.locator('.branch-board')).toHaveCount(0);
+  mode='ancestorMissing';
+  await page.getByRole('button',{name:'Retry measured placements'}).click();
+  await expect(page.locator('[data-measured-reach="107"]')).toHaveCount(1);
+  await expect(page.locator('[data-measured-reach="101"]')).toHaveCount(0);
+  mode='empty';
+  await page.getByRole('button',{name:'Retry measured placements'}).click();
+  await expect(page.locator('.branch-feedback')).toContainText('No measured placements');
+  await expect(page.locator('.branch-board')).toHaveCount(0);
+  mode='ready';
+  await page.getByRole('button',{name:'Retry measured placements'}).click();
+  await expect(page.locator('.branch-board')).toHaveCount(2);
+  await expect(page.locator('.branch-provenance').first()).toContainText('Source version');
+  await page.getByRole('combobox',{name:'Language'}).selectOption('ar');
+  await expect(page.locator('.branch-board')).toHaveCount(2);
+  await expect(page.locator('.measured-branches')).toHaveAttribute('dir','ltr');
+  await page.locator('select').filter({has:page.locator('option[value="en"]')}).selectOption('en');
+  await expect(page.locator('.branch-board')).toHaveCount(2);
+  mode='deny';
+  await openPath(page,'/network/pipelines/9/elevation');
+  await expect(page.getByRole('alert')).toHaveText('This data is unavailable to your account.');
+  await expect(page.locator('.elevation-profile,.branch-board,.physical')).toHaveCount(0);
+});
+
+
+test('W4D-B discards a superseded placement read and admits a fresh retry', async ({page})=>{
+  const pipeline=mapPipeline('9','Delayed branch'), other=mapPipeline('10','Current branch');
+  const first=resourceGeometry(alpha,pipeline,[elevationSegment('1','Delayed reach',[[0,10],[30,20]])]);
+  const second=resourceGeometry(alpha,other,[elevationSegment('2','Current reach',[[0,20],[30,30]])]);
+  const make=(id:string,segmentId:string):ReachPlacement=>({pipelineId:id,connectionId:'33',segmentId,fromNodeId:'21',toNodeId:'22',startChainageKm:'0',endChainageKm:'30',
+    root:true,parentConnectionId:null,junctionNodeId:null,parentTieKm:null,entryKm:'0',exitKm:'30',chainageBasis:'LOCAL',orientation:1,sourceVersion:'1',recordedAt:'2026-12-18T12:00:00Z'});
+  const payload=(id:string,placements:ReachPlacement[])=>({companyId:'1',systemScopeId:alpha,pipelineId:id,asOfDate:first.asOfDate,publishedRevision:revision,placements});
+  await page.route('**'+workspaceNetwork+'/pipelines/9/geometry*',route=>route.fulfill({json:first}));
+  await page.route('**'+workspaceNetwork+'/pipelines/10/geometry*',route=>route.fulfill({json:second}));
+  let release!:()=>void, started!:()=>void;
+  const pending=new Promise<void>(resolve=>{release=resolve;}), startedRead=new Promise<void>(resolve=>{started=resolve;});
+  await page.route('**'+workspaceNetwork+'/pipelines/9/placements',async route=>{
+    started();await pending;await route.fulfill({json:payload('9',[make('9','1')])}).catch(()=>{});
+  });
+  let empty=true;
+  await page.route('**'+workspaceNetwork+'/pipelines/10/placements',route=>route.fulfill({json:payload('10',empty?[]:[make('10','2')])}));
+  await page.route('**'+workspaceNetwork+'/pipelines/10/schematic',route=>{
+    const g=graph(alpha);return route.fulfill({json:{...g,pipeline:other,connections:[{...g.connections[0],connectionId:'33',pipelineId:'10',segmentId:'2'}]}});
+  });
+  await signIn(page,'/network/pipelines/9/elevation');
+  await startedRead;
+  await openPath(page,'/network/pipelines/10/elevation');
+  await expect(page.locator('.branch-feedback')).toContainText('No measured placements');
+  release();
+  await expect(page.locator('.branch-profile')).toHaveCount(0);
+  await expect(page.getByText('Delayed reach',{exact:true})).toHaveCount(0);
+  empty=false;
+  await page.getByRole('button',{name:'Retry measured placements'}).click();
+  await expect(page.locator('[data-profile-reach="33"]')).toContainText('Current reach');
+  await expect(page.getByText('Delayed reach',{exact:true})).toHaveCount(0);
 });

@@ -488,6 +488,7 @@ const workspace = '/v1/workspace/network';
 for (const [path, schema, params] of [
   ['/pipelines/{pipelineId}/geometry', 'WorkspaceRouteGeometry', ['pipelineId', 'language']],
   ['/pipelines/{pipelineId}/schematic', 'Schematic', ['pipelineId']],
+  ['/pipelines/{pipelineId}/placements', 'WorkspacePlacements', ['pipelineId']],
   ['/pipelines/{pipelineId}/alarms', 'AssetAlarmPage', ['pipelineId', 'language', 'afterId']],
   ['/assets/{assetId}', 'WorkspaceAssetDetail', ['assetId', 'language']],
   ['/assets/{assetId}/composition', 'WorkspaceComposition', ['assetId', 'language', 'afterFacilityId', 'afterInstallationId']],
@@ -538,6 +539,24 @@ for(const field of ['departureFacility','arrivalFacility']){
   const endpoint=w4bResolve(w4bSegment.properties[field],'SegmentFacilityReference');
   w4bRequiredNullableString(endpoint,'localityLabel');
 }
+const placementSchema = w4bSchemas.WorkspacePlacements;
+if (!placementSchema?.required?.includes('placements') || !w4bType(placementSchema.properties?.placements,'array'))
+  throw Error('Missing required placement array');
+const reachSchema = w4bResolve(placementSchema.properties.placements.items,'ReachPlacement');
+for (const field of ['companyId','systemScopeId','pipelineId','asOfDate']) {
+  if (!w4bType(placementSchema.properties?.[field],'string')) throw Error('Invalid placement context '+field);
+}
+for (const field of ['pipelineId','connectionId','segmentId','fromNodeId','toNodeId','startChainageKm','endChainageKm','entryKm','exitKm','chainageBasis','sourceVersion','recordedAt']) {
+  if (!w4bType(reachSchema.properties?.[field],'string')) throw Error('Invalid reach field '+field);
+}
+for (const field of ['parentConnectionId','junctionNodeId','parentTieKm']) {
+  if (!w4bNullable(reachSchema.properties?.[field]) || !w4bType(reachSchema.properties?.[field],'string')) throw Error('Invalid nullable reach field '+field);
+}
+if (!w4bType(reachSchema.properties?.root,'boolean') || !w4bType(reachSchema.properties?.orientation,'integer')) throw Error('Invalid reach orientation/root contract');
+const placementRevisionRefs=w4bRefs(placementSchema.properties?.publishedRevision);
+if(placementRevisionRefs.length!==1||!placementRevisionRefs[0].startsWith('#/components/schemas/'))throw Error('Invalid placement revision reference');
+const placementRevision=w4bSchemas[placementRevisionRefs[0].split('/').at(-1)];
+if(!w4bType(placementRevision?.properties?.revisionId,'string')||!w4bType(placementRevision?.properties?.revisionNumber,'integer')||!w4bType(placementRevision?.properties?.publishedAt,'string'))throw Error('Invalid placement revision shape');
 const w4bManagement=w4bResolve(w4bSchemas.SegmentPage?.properties?.items?.items,'SegmentDetail');
 if(!w4bManagement.properties?.startPointKm || w4bManagement.properties.startChainageKm)throw Error('Workspace/management schema collision');
 const appointment = docs.paths['/v1/identity/users/{userId}/role-grants/alarm-reader-initialize']?.post;
