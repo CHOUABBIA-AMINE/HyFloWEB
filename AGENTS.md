@@ -9,3 +9,7 @@
 ## Authorized execution stopping rule — owner approved 2026-12-10
 
 Once an eligible registered implementation is authorized, execute it rather than returning a plan, prerequisite recap or asking for repeated approval. Stop only when (1) the authorized implementation is completed, published and applicable exact-SHA CI has started; (2) a concrete technical blocker is encountered and documented, with the failed operation, evidence, remaining work and recovery path; or (3) a material governance or architectural conflict genuinely requires an owner decision, with the conflicting rules and decision stated explicitly. Task size alone is not a technical blocker. Never claim unfinished work is complete, weaken acceptance, publish incomplete work, or advance automatically. Existing exact-scope, guarded-main and CI gates remain mandatory. If execution is interrupted by an actual platform limit, report the precise observed limitation and preserve completed work where possible; do not invent a blocker. This rule does not authorize bypassing prerequisite CI or executing additional registered stages.
+
+## Frontend source architecture
+
+- Follow [ARCHITECTURE.md](docs/ARCHITECTURE.md) for source ownership and dependency direction in subsequent work. Keep the existing stack and entrypoint; do not extend transitional dependency exceptions or undertake broader architectural remediation without a separately registered scope. Preserve business ownership and all existing governance above.

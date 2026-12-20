@@ -1,0 +1,88 @@
+import { useLayoutEffect, useRef, useState } from 'react';
+
+import { IdentityApiError } from '../../../api/client/identityApi';
+import { decodeRouteGeometry, scopedPath, type RouteGeometry } from '../../../processes/workspace/workspaceApi';
+
+type Read = (path: string, signal: AbortSignal) => Promise<unknown>;
+type Failure = 'workspaceReadDenied' | 'workspaceReadUnavailable';
+type Result = { route: RouteGeometry; failure?: never } | { route?: never; failure: Failure };
+type Batch = { key: string; scope: string; read: Read; routes: Map<string, Result>; loading: boolean };
+
+export function useScopedSystemGeometry(read: Read | undefined, scopeId: string | undefined, ids: string[] | undefined, membership?: Record<string, string>, protectBatch = false) {
+  const key = ids && scopeId ? JSON.stringify([...new Set(ids)].map(id => [id, membership?.[id] ?? null])) : undefined;
+  const [attempt, setAttempt] = useState(0);
+  const [batch, setBatch] = useState<Batch>();
+  const cache = useRef<Batch | undefined>(undefined);
+  const [deniedRead, setDeniedRead] = useState<Read>();
+  const denied = !!read && deniedRead === read;
+  const current = key && batch?.key === key && batch.scope === scopeId && batch?.read === read ? batch : undefined;
+
+  useLayoutEffect(() => {
+    if (denied || !read || !scopeId) {
+      cache.current = undefined;
+      setBatch(undefined);
+      return;
+    }
+    if (!key) return;
+    const scope = scopeId;
+    const fetchGeometry = read;
+    const entries: [string, string | null][] = JSON.parse(key);
+    const pipelines = entries.map(([id]) => id);
+    const expected = new Map(entries);
+    const request = new AbortController();
+    const prior = cache.current;
+    const routes = new Map<string, Result>();
+    if (prior?.scope === scopeId && prior.read === read) {
+      for (const id of pipelines) {
+        const existing = prior.routes.get(id);
+        if (existing?.route && (existing.route.pipeline.systemScopeId ?? null) === expected.get(id)) routes.set(id, existing);
+      }
+    }
+    const saved = prior?.scope === scope && prior.read === read
+      ? new Map(prior.routes) : new Map<string, Result>();
+    const pending = pipelines.filter(id => !routes.has(id));
+    const update = (loading: boolean) => {
+      if (request.signal.aborted) return;
+      const next = { key, scope, read: fetchGeometry, routes: new Map(routes), loading };
+      for (const [id, result] of routes) if (result.route) saved.set(id, result);
+      cache.current = { ...next, routes: saved };
+      setBatch(next);
+    };
+    update(pending.length > 0);
+    let next = 0;
+    async function worker() {
+      while (!request.signal.aborted && next < pending.length) {
+        const id = pending[next++];
+        const path = scopedPath('/network/pipelines/' + encodeURIComponent(id) + '/geometry', scope)!;
+        try {
+          const raw = await fetchGeometry(path, request.signal);
+          if (request.signal.aborted) return;
+          const route = decodeRouteGeometry(raw, scope, id);
+          if (scope.startsWith('company:') && route.pipeline.systemScopeId !== expected.get(id)) throw new Error('Changed pipeline membership');
+          routes.set(id, { route });
+        } catch (error) {
+          if (request.signal.aborted || (error instanceof DOMException && error.name === 'AbortError')) return;
+          const denied = error instanceof IdentityApiError && [401, 403].includes(error.status);
+          if (denied && (protectBatch || scope.startsWith('company:'))) {
+            request.abort();
+            cache.current = undefined;
+            setBatch(undefined);
+            setDeniedRead(() => fetchGeometry);
+            return;
+          }
+          routes.set(id, { failure: denied ? 'workspaceReadDenied' : 'workspaceReadUnavailable' });
+        }
+        update(true);
+      }
+    }
+    void Promise.all(Array.from({ length: Math.min(4, pending.length) }, worker)).then(() => update(false));
+    return () => request.abort();
+  }, [key, scopeId, read, attempt, protectBatch, denied]);
+
+  return {
+    routes: denied ? undefined : current?.routes,
+    denied,
+    loading: !!key && (current?.loading ?? true),
+    retry: () => { setDeniedRead(undefined); setAttempt(value => value + 1); },
+  };
+}

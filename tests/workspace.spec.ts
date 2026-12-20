@@ -1,13 +1,13 @@
-import { decodePlacementCompany, decodePlacementEnvelope, projectBranches, projectPk, projectGeometryPk, type ReachPlacement } from '../src/branchPlacement';
-import { engineeringDisplay } from '../src/engineeringDisplay';
-import { translator } from '../src/i18n';
+import { decodePlacementCompany, decodePlacementEnvelope, projectBranches, projectPk, projectGeometryPk, type ReachPlacement } from '../src/modules/topology/elevation/branchPlacement';
+import { engineeringDisplay } from '../src/shared/presentation/engineeringDisplay';
+import { translator } from '../src/shared/i18n/i18n';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 
-import { parseMapRegion, regionalLinePositions } from '../src/regionalMapCamera';
-import { facilityGroups, facilityVisible, layerChoices, pipelineZoomVisible, industrialBand, facilityMinimumBand, facilityZoomVisible, placeMinimumZoom, type FacilityClassification } from '../src/companyMapLayerRules';
-import { decodeInventory, decodeMapFocus, decodeMapInventory, decodeMapFacilities, decodeWorkspaceInventory, mapFocusPath, type RouteGeometry } from '../src/workspaceApi';
+import { parseMapRegion, regionalLinePositions } from '../src/modules/topology/map/regionalMapCamera';
+import { facilityGroups, facilityVisible, layerChoices, pipelineZoomVisible, industrialBand, facilityMinimumBand, facilityZoomVisible, placeMinimumZoom, type FacilityClassification } from '../src/modules/topology/map/companyMapLayerRules';
+import { decodeInventory, decodeMapFocus, decodeMapInventory, decodeMapFacilities, decodeWorkspaceInventory, mapFocusPath, type RouteGeometry } from '../src/processes/workspace/workspaceApi';
 
 const api = '/hyflo/api/v1';
 const alpha = 'pipeline-system:10';

@@ -1,0 +1,158 @@
+import { ApiOperations } from '../processes/operations/ApiOperations';
+import { TopologyManagement } from '../modules/topology/management/TopologyManagement';
+import { EquipmentManagement } from '../modules/assets/equipment/EquipmentManagement';
+import { FacilityManagement } from '../modules/assets/facility/FacilityManagement';
+import { GraphicalSymbolManagement } from '../features/facility-symbols/GraphicalSymbolManagement';
+import { PartyManagement } from '../modules/party/PartyManagement';
+import { IdentityManagement } from '../modules/identity/IdentityManagement';
+import { Component, useEffect, useState, type ReactNode } from 'react';
+import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router';
+
+import { ApiCompanyMap, companyMapPath } from '../processes/company-map/ApiCompanyMap';
+import { demoOperator } from '../demo/demo';
+import { languages, translator, type Language, type Translate } from '../shared/i18n/i18n';
+import { LoginPage } from './auth/LoginPage';
+import { ApiAssetDetail, ApiAssetRegister, ApiNetwork, ApiOverview, ApiPipelineInformation } from '../processes/workspace/ApiWorkspaces';
+import { OrganizationManagement } from '../modules/organization/OrganizationManagement';
+import { Shell } from '../shell/Shell';
+import { useApiSession } from './auth/useApiSession';
+import { IdentityApiError } from '../api/client/identityApi';
+import { ApiScopeRegister, AssetRecord, Engineering, Missing, Network, Operations, Overview, Profile, ScopeRegister, Updates, Work } from '../processes/workspace/Workspaces';
+
+const demoMode = import.meta.env.VITE_HYFLO_AUTH !== 'api';
+
+const sessionKey = 'hyflow-demo-session';
+const localeKey = 'hyflow-locale';
+const scopeKey = 'hyflow-demo-scope';
+
+function readPreference(key: string) {
+  try {
+    return sessionStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function storePreference(key: string, value: string | null) {
+  try {
+    if (value === null) sessionStorage.removeItem(key);
+    else sessionStorage.setItem(key, value);
+  } catch {
+    // The current view still works when browser storage is unavailable.
+  }
+}
+
+class RuntimeBoundary extends Component<{ children: ReactNode; t: Translate }, { failed: boolean }> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return (
+      <main className="standalone">
+        <h1>{this.props.t('runtimeProblem')}</h1>
+        <button className="primary" onClick={() => window.location.reload()}>{this.props.t('retry')}</button>
+      </main>
+    );
+  }
+}
+
+export function App() {
+  const [demoEntered, setDemoEntered] = useState(() => demoMode && readPreference(sessionKey) === 'entered');
+  const api = useApiSession();
+  const entered = demoMode ? demoEntered : Boolean(api.profile);
+  const [language, setLanguage] = useState<Language>(
+    () => languages.find((option) => option === readPreference(localeKey)) ?? 'en',
+  );
+  const location = useLocation();
+  const navigate = useNavigate();
+  const t = translator(language);
+
+  useEffect(() => {
+    document.documentElement.lang = language;
+    document.documentElement.dir = language === 'ar' ? 'rtl' : 'ltr';
+    storePreference(localeKey, language);
+  }, [language]);
+
+  useEffect(() => { storePreference(scopeKey, null); }, []);
+
+  const landingPath = demoMode ? '/overview' : companyMapPath;
+  const returnTo = (location.state as { returnTo?: unknown } | null)?.returnTo;
+  const entryDestination = typeof returnTo === 'string' && returnTo.startsWith('/') &&
+    !returnTo.startsWith('//') && !returnTo.includes('\\') ? returnTo : landingPath;
+
+  async function enter(username: string, password: string) {
+    if (!demoMode) {
+      try {
+        await api.signIn(username, password);
+      } catch (error) {
+        if (error instanceof IdentityApiError && error.status === 429) return 'loginRateLimited';
+        if (error instanceof IdentityApiError && [400, 401].includes(error.status)) return 'loginRejected';
+        return 'loginUnavailable';
+      }
+    } else {
+      if (username !== demoOperator.username || password !== demoOperator.password) return 'invalidLogin';
+      storePreference(sessionKey, 'entered');
+      setDemoEntered(true);
+    }
+  }
+
+  const signOut = () => {
+    if (demoMode) {
+      storePreference(sessionKey, null);
+      storePreference(scopeKey, null);
+      setDemoEntered(false);
+    } else {
+      void api.signOut();
+    }
+    void navigate('/login', { replace: true });
+  };
+
+  return (
+    <RuntimeBoundary t={t}>
+      <Routes>
+        <Route path="/login" element={entered ? <Navigate to={entryDestination} replace /> : (
+          <LoginPage language={language} onLanguage={setLanguage} onSignIn={enter} demoMode={demoMode} closing={api.closing} notice={api.notice} t={t} />
+        )} />
+        <Route element={entered ? (
+          <Shell language={language} onLanguage={setLanguage} onSignOut={signOut} demoMode={demoMode} readScopes={api.readOperatingScopes} readCompanyScopes={api.readCompanyOperatingScopes} profile={api.profile} readWorkspace={demoMode ? undefined : api.readWorkspace} commandWorkspace={demoMode ? undefined : api.commandWorkspace} t={t} />
+        ) : <Navigate to="/login" replace state={{ returnTo: location.pathname + location.search + location.hash }} />}>
+          <Route index element={<Navigate to={landingPath} replace />} />
+          {!demoMode && api.profile && <Route path={companyMapPath} element={<ApiCompanyMap profile={api.profile} />} />}
+          <Route path="overview" element={demoMode ? <Overview /> : <ApiOverview />} />
+          <Route path="administration" element={demoMode ? <ScopeRegister /> : <ApiScopeRegister />} />
+          <Route path="profile" element={<Profile account={api.profile} />} />
+          <Route path="network" element={demoMode ? <Network /> : <ApiNetwork />} />
+          {!demoMode && <>
+            <Route path="management" element={<OrganizationManagement />} />
+            <Route path="management/parties" element={<PartyManagement />} />
+            <Route path="management/network" element={<TopologyManagement />} />
+            <Route path="management/facilities" element={<FacilityManagement />} />
+            <Route path="management/facility-symbols" element={<GraphicalSymbolManagement />} />
+            <Route path="management/equipment" element={<EquipmentManagement />} />
+            <Route path="management/identity" element={<IdentityManagement />} />
+            <Route path="network/pipelines/:pipelineId" element={<ApiPipelineInformation />} />
+            <Route path="network/pipelines/:pipelineId/alarms" element={<ApiPipelineInformation tab="alarms" />} />
+            <Route path="network/pipelines/:pipelineId/elevation" element={<ApiPipelineInformation tab="elevation" />} />
+            <Route path="network/pipelines/:pipelineId/schematic" element={<ApiPipelineInformation tab="schematic" />} />
+            <Route path="network/pipelines/:pipelineId/schematic/evidence" element={<ApiPipelineInformation tab="schematic" evidence />} />
+            <Route path="network/assets/:id/alarms" element={<ApiAssetDetail tab="alarms" />} />
+            <Route path="network/assets/:id/composition" element={<ApiAssetDetail tab="composition" />} />
+          </>}
+          <Route path="network/assets" element={demoMode ? <Network assetsOnly /> : <ApiAssetRegister />} />
+          <Route path="network/assets/:id" element={demoMode ? <AssetRecord /> : <ApiAssetDetail />} />
+          <Route path="engineering" element={demoMode ? <Engineering /> : <ApiAssetRegister engineering />} />
+          <Route path="operations" element={demoMode ? <Operations /> : <ApiOperations />} />
+          {demoMode && <>
+            <Route path="work" element={<Work />} />
+            <Route path="notifications" element={<Updates />} />
+          </>}
+          <Route path="*" element={<Missing />} />
+        </Route>
+      </Routes>
+    </RuntimeBoundary>
+  );
+}
