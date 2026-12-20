@@ -4457,3 +4457,76 @@ No other paths, package/dependency change, API source, shared roadmap, demo fixt
 The two IdentityAuthorizationIT monitoring scenarios in shard D cover versioned pressure thresholds for qualified manual observations, tolerance boundaries, in-range and triggering results, observation lineage, deduplicated alarm admission, concurrent replay, authority and rollback. Shard G passed OperationPersistenceIT.roundTripsAllOperationModelsUsingSyntheticEvidence after the #416 assertion repair. Both invalid owner/binding updates must produce MySQL HY000/3819 for T_40_02_03_CK_02. Runtime constraints remain unchanged.
 
 **Publication.** `docs(roadmap): record R10 API development acceptance` updates only docs/WEB_API_ROADMAP.md in both repositories (R10 status only), appends both platform detail registers and appends API docs/ROADMAP.md. No source changes. Phase 1 remains open. No WEB alarm workflow, industrial qualification, SITE acceptance, live OT, release or deployment is claimed. After both documentation checks pass, the next separately selected stage is R11 API envelope registration for My Alarms, personal count and acknowledgment under R03 and R10. R11 implementation remains unselected.
+
+
+### WEB-ARCH-01 — behavior-preserving frontend source organization — 2026-12-20
+
+**IN PROGRESS — owner-selected architecture-only registration.** Owner explicitly approved the architectural principles and reorganization of existing HyFloWEB files without changing behavior, with no new framework dependencies. This is a local WEB structural remediation independent of the shared functional roadmap numbering: no R12, module delivery, new dependencies or broader decomposition selected. Current WEB main `7da79906bf6988250a7658b9aed32368335c16f2` (parent `fde22880d96e72bcb14123766cd6cf2dbeb431bd`, tree `60b741232f179e05300a5558693ab098c1e0033f`), [Build #327](https://github.com/CHOUABBIA-AMINE/HyFloWEB/actions/runs/50596080397) SUCCESS (documentation). Current API main `db93338f3f7886cba1eab99dfdb0cb63e6e46d63`, [Build #423](https://github.com/CHOUABBIA-AMINE/HyFloAPI/actions/runs/50607354852) SUCCESS; R11 formal acceptance and R12 registration remain distinct unselected stages. Preserve existing live API pin `1172ba838b901480fc30bbe8670e90d88f015ac5`; no API repository or shared roadmap mutation. Retain owner-defined Phase 1 and other outstanding gates.
+
+**Design and scope.** Adopt a modular frontend monolith inspired by the canonical HidraWEB architecture (independent project; no copied implementation or backend contract), with application/bootstrap/auth orchestration in app, persistent navigation and layout in shell, central wire/auth adapter in api, business-owned UI and adapters in modules, operational composition in processes, cross-cutting operating context and symbol capability in features, reusable feedback in components, common localization/presentation/hooks in shared, existing unmodified CSS in design-system, and explicit demo fixtures in demo. No microfrontends, generated-client tooling, routing/state/form/library changes, new aliases, new framework, package or version changes. Keep React/Vite/TypeScript/MUI/MapLibre/React Router/Playwright exactly as now. Preserve entrypoint `src/main.tsx`, filenames, existing public exports, route paths, navigation, subscriptions, effects, state, request formats, authorization, demo/API behavior, labels, styling, map assets/semantics and all existing business logic. Keep each present file whole; no page decomposition, barrel creation, migration of auth/session implementation, API refactor, optimization or dependency-direction remediation. Target direction app/shell -> processes -> modules/features -> API/shared/components/design-system; current imports/cycles and mixed workspace API are explicit transitional exceptions, preserved by this move. Business ownership remains APIs' authority. Future new files follow the new boundaries; unrelated legacy dependency fixes or shared split require separate scope. No claim of exhaustive architecture enforcement or industrial acceptance.
+
+**Exact executable file scope (56 create / 4 update / 55 delete, counted without rename detection; 55 one-to-one moves).** Move all source files except entrypoint exactly as follows:
+
+| Existing path (DELETE) | Destination (CREATE) |
+|---|---|
+| `src/algeriaMapPlaces.ts` | `src/modules/topology/map/algeriaMapPlaces.ts` |
+| `src/ApiCompanyMap.tsx` | `src/processes/company-map/ApiCompanyMap.tsx` |
+| `src/ApiOperations.tsx` | `src/processes/operations/ApiOperations.tsx` |
+| `src/ApiWorkspaces.tsx` | `src/processes/workspace/ApiWorkspaces.tsx` |
+| `src/App.tsx` | `src/app/App.tsx` |
+| `src/branchPlacement.ts` | `src/modules/topology/elevation/branchPlacement.ts` |
+| `src/CompanyMapAssetSearch.tsx` | `src/processes/company-map/CompanyMapAssetSearch.tsx` |
+| `src/CompanyMapBasemap.tsx` | `src/modules/topology/map/CompanyMapBasemap.tsx` |
+| `src/companyMapLayerRules.ts` | `src/modules/topology/map/companyMapLayerRules.ts` |
+| `src/CompanyMapLayers.tsx` | `src/processes/company-map/CompanyMapLayers.tsx` |
+| `src/demo.ts` | `src/demo/demo.ts` |
+| `src/Dialog.tsx` | `src/components/feedback/Dialog.tsx` |
+| `src/engineeringDisplay.ts` | `src/shared/presentation/engineeringDisplay.ts` |
+| `src/EquipmentManagement.tsx` | `src/modules/assets/equipment/EquipmentManagement.tsx` |
+| `src/equipmentManagementApi.ts` | `src/modules/assets/equipment/equipmentManagementApi.ts` |
+| `src/FacilityManagement.tsx` | `src/modules/assets/facility/FacilityManagement.tsx` |
+| `src/facilityManagementApi.ts` | `src/modules/assets/facility/facilityManagementApi.ts` |
+| `src/FacilitySymbol.tsx` | `src/features/facility-symbols/FacilitySymbol.tsx` |
+| `src/facilitySymbols.ts` | `src/features/facility-symbols/facilitySymbols.ts` |
+| `src/graphicalSymbolApi.ts` | `src/features/facility-symbols/graphicalSymbolApi.ts` |
+| `src/GraphicalSymbolManagement.tsx` | `src/features/facility-symbols/GraphicalSymbolManagement.tsx` |
+| `src/i18n.ts` | `src/shared/i18n/i18n.ts` |
+| `src/identityApi.ts` | `src/api/client/identityApi.ts` |
+| `src/IdentityManagement.tsx` | `src/modules/identity/IdentityManagement.tsx` |
+| `src/identityManagementApi.ts` | `src/modules/identity/identityManagementApi.ts` |
+| `src/LoginPage.tsx` | `src/app/auth/LoginPage.tsx` |
+| `src/ManagementLayout.tsx` | `src/shell/ManagementLayout.tsx` |
+| `src/Navigation.tsx` | `src/shell/Navigation.tsx` |
+| `src/NetworkElevationProfile.tsx` | `src/modules/topology/elevation/NetworkElevationProfile.tsx` |
+| `src/NetworkGisMap.tsx` | `src/modules/topology/map/NetworkGisMap.tsx` |
+| `src/NetworkMap.tsx` | `src/modules/topology/map/NetworkMap.tsx` |
+| `src/NetworkSchematic.tsx` | `src/modules/topology/diagram/NetworkSchematic.tsx` |
+| `src/NetworkSystemMap.tsx` | `src/modules/topology/map/NetworkSystemMap.tsx` |
+| `src/organizationApi.ts` | `src/modules/organization/organizationApi.ts` |
+| `src/OrganizationManagement.tsx` | `src/modules/organization/OrganizationManagement.tsx` |
+| `src/PartyManagement.tsx` | `src/modules/party/PartyManagement.tsx` |
+| `src/partyManagementApi.ts` | `src/modules/party/partyManagementApi.ts` |
+| `src/PipelinePhysicalDiagram.tsx` | `src/modules/topology/diagram/PipelinePhysicalDiagram.tsx` |
+| `src/PipelineSegmentInspector.tsx` | `src/modules/topology/diagram/PipelineSegmentInspector.tsx` |
+| `src/ProfileMenu.tsx` | `src/shell/ProfileMenu.tsx` |
+| `src/regionalMapCamera.ts` | `src/modules/topology/map/regionalMapCamera.ts` |
+| `src/Shell.tsx` | `src/shell/Shell.tsx` |
+| `src/styles.css` | `src/design-system/styles.css` |
+| `src/telemetryApi.ts` | `src/modules/telemetry/api/telemetryApi.ts` |
+| `src/TopologyManagement.tsx` | `src/modules/topology/management/TopologyManagement.tsx` |
+| `src/topologyManagementApi.ts` | `src/modules/topology/management/topologyManagementApi.ts` |
+| `src/useApiSession.ts` | `src/app/auth/useApiSession.ts` |
+| `src/useCompanyMap.ts` | `src/processes/company-map/useCompanyMap.ts` |
+| `src/useCompanyMapFocus.ts` | `src/processes/company-map/useCompanyMapFocus.ts` |
+| `src/useCompanyMapSelection.ts` | `src/processes/company-map/useCompanyMapSelection.ts` |
+| `src/useOperatingScopes.ts` | `src/features/operating-context/useOperatingScopes.ts` |
+| `src/useScopedRead.ts` | `src/shared/hooks/useScopedRead.ts` |
+| `src/useScopedSystemGeometry.ts` | `src/modules/topology/elevation/useScopedSystemGeometry.ts` |
+| `src/workspaceApi.ts` | `src/processes/workspace/workspaceApi.ts` |
+| `src/Workspaces.tsx` | `src/processes/workspace/Workspaces.tsx` |
+
+CREATE also `docs/ARCHITECTURE.md` (architectural principles, actual folder responsibility, dependency direction, transitional exceptions, no new framework/dependency and explicit no-behavior-change rules). UPDATE only `src/main.tsx` (two import paths), `tests/workspace.spec.ts` (six existing source import declarations; assertions and selectors unchanged), `AGENTS.md` (enforce architecture for subsequent work and link canonical architecture; retain existing governance), and `docs/WEB_Roadmap_Details.md` (append execution evidence only). Other three test files, package.json/lock, Vite/TypeScript/Playwright/config, public assets, index.html, GitHub workflows/CI scripts, SQL fixtures, shared roadmap, API source and API pin remain byte-identical. All moved files with no affected imports remain byte-identical; all other moved source bytes unchanged except mechanically necessary relative import specifiers. CSS has no relative URL/import references on the inspected baseline; preserve its bytes. No path alias or re-export workaround. If changed main or unexpected path references necessitate an expanded scope, stop and reconcile before mutation.
+
+**Acceptance.** At refreshed exact WEB main verify registered 55:55 bijective path map, root src contains only main.tsx, all static/dynamic relative import/export specifiers and affected test imports resolve to the same prior module identity, no stale source paths, and reverse-normalization of path changes restores exact original file contents including all non-import bytes. Check exact Git tree changes without rename inference; unchanged dependencies, CI, API pin, tests and assets verified by blob equality; no test removal, fixture edits or weakened selectors. Existing Vite production TypeScript build and full controlled browser suite plus all four live Identity lanes against unchanged pin must pass at replacement exact SHA; no new local toolchain required. Retain existing controlled and real API/MySQL case inventory; compare exact prior accepted executable evidence and case names during acceptance. CI success establishes software regression evidence, not owner visual/SITE/production acceptance. No new runtime feature or dependency and no R12 commencement.
+
+**Registration and publication.** WEB only 0 create / 1 update / 0 delete: append this implementation envelope to `docs/WEB_Roadmap_Details.md`; registration message `docs(roadmap): register WEB-ARCH-01 source organization`. No source moves until this registration's applicable Documentation CI is successful and owner selects the registered executable via Next. Executable message `refactor(web): organize existing source by architectural responsibility`; publish only to existing main with expected-head guard, exact tree/path/blob/message checks; confirm applicable full CI queued/started and stop. Separate development acceptance only after green full CI. No dependency adoption, shared roadmap renumbering, wider source split, WEB alarm workflow, release, deployment, or automatic advancement.
