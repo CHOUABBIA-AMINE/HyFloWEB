@@ -1,5 +1,5 @@
 import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
-import { ManagementCommand, ManagementDetail, ManagementPage, ManagementRegister, ManagementToolbar, ManagementWorkspace } from '../../../shell/ManagementLayout';
+import { ManagementCommand, ManagementDetail, ManagementPage, ManagementRegister, ManagementWorkspace } from '../../../shell/ManagementLayout';
 import { Link, useOutletContext } from 'react-router';
 import { FacilitySymbol } from '../../../features/facility-symbols/FacilitySymbol';
 import type { Message, Translate } from '../../../shared/i18n/i18n';
@@ -8,10 +8,11 @@ import type { WorkspaceContext } from '../../../shell/Shell';
 import { companyPermissions, managementProfile, withQuery, type Decoder } from '../../organization/organizationApi';
 import { useScopedRead } from '../../../shared/hooks/useScopedRead';
 import * as api from './facilityManagementApi';
+import './facilityManagement.css';
 
 type Read = NonNullable<WorkspaceContext['readWorkspace']>;
 type Send = NonNullable<WorkspaceContext['commandWorkspace']>;
-type Scope = { read: Read; send?: Send; company: string; t: Translate; language: WorkspaceContext['language']; stop: (message: Message) => void; writable: boolean; setWritePending: (pending: boolean) => void };
+type Scope = { read: Read; send?: Send; company: string; t: Translate; language: WorkspaceContext['language']; stop: (message: Message) => void; writable: boolean; setWritePending: (pending: boolean) => void; draftGuard: { current: () => boolean } };
 type Edit = { action: api.Action; association?: api.Association };
 const labels: Record<api.Action, Message> = {
   create: 'orgCreate', profile: 'orgAmend', ownership: 'facOwnership', status: 'partyChange', parent: 'facParent',
@@ -21,7 +22,16 @@ const labels: Record<api.Action, Message> = {
 const facilityKey = (row: api.Summary) => row.facilityId;
 const lookupKey = (row: api.Lookup) => row.id;
 const associationKey = (row: api.Association) => row.associationId;
-const display = (ref: api.Lookup) => [ref.label, ref.code].filter(Boolean).join(' · ') || '#' + ref.id;
+const display = (ref: api.Lookup, t: Translate) => ref.label?.trim() || t('facLabelUnavailable');
+const referenceLabel = (id: string | null | undefined, label: string | null | undefined, t: Translate) => id ? label?.trim() || t('facLabelUnavailable') : null;
+const recordedUnit = (code: string | null, t: Translate) => code === api.capacityUnitCode ? 'm³/h' : code ? t('facUnitUnavailable') : '';
+
+function Values({ fields, t }: { fields: [Message, string | number | null | undefined][]; t: Translate }) {
+  return <dl className="fac-values">{fields.map(([label, value]) => <div key={label}><dt>{t(label)}</dt><dd>{value ?? '—'}</dd></div>)}</dl>;
+}
+function EditButton({ label, disabled, onClick }: { label: string; disabled: boolean; onClick: () => void }) {
+  return <button type="button" className="fac-edit-button" aria-label={label} title={label} disabled={disabled} onClick={onClick}><span aria-hidden="true">✎</span></button>;
+}
 const profileDecode = (value: unknown) => managementProfile(value);
 
 function useRows<T>(scope: Scope, url: string | undefined, decode: Decoder<T>, key: (row: T) => string, after: string,
@@ -33,9 +43,9 @@ function useRows<T>(scope: Scope, url: string | undefined, decode: Decoder<T>, k
   return state.value;
 }
 
-function Pager({ after, next, move, t, disabled = false }: { after: string; next: string | null; move: (cursor: string) => void; t: Translate; disabled?: boolean }) {
+function Pager({ after, next, move, t, disabled = false, previous }: { after: string; next: string | null; move: (cursor: string) => void; t: Translate; disabled?: boolean; previous?: string }) {
   return <div className="org-actions">
-    {after !== '0' && <button type="button" disabled={disabled} onClick={() => move('0')}>{t('orgFirst')}</button>}
+    {after !== '0' && <button type="button" disabled={disabled} onClick={() => move(previous ?? '0')}>{t(previous === undefined ? 'orgFirst' : 'facPreviousPage')}</button>}
     {next && <button type="button" disabled={disabled} onClick={() => move(next)}>{t('orgNext')}</button>}
   </div>;
 }
@@ -47,15 +57,16 @@ export function FacilityManagement() {
   const [revision, refresh] = useState(0);
   const [failure, setFailure] = useState<Message>();
   const [writePending, setWritePending] = useState(false);
+  const draftGuard = useRef<() => boolean>(() => true);
   const stop = useCallback((note: Message) => setFailure(note), []);
   useLayoutEffect(() => { setFailure(undefined); setWritePending(false); }, [read, profile]);
   const actor = useScopedRead(read, 'facility-profile:' + revision, '/me/profile', profileDecode);
   return <ManagementPage area={t('management')} title={t('facFacilities')} className="facility-management management-enterprise" hint={t('facHint')}
-    actions={<div className="org-actions"><Link to="/management/facility-symbols" aria-disabled={writePending} onClick={event => { if (writePending) event.preventDefault(); }}>{t('symbolManagement')}</Link><button disabled={writePending} onClick={() => { setFailure(undefined); refresh(v => v + 1); }}>{t('orgRefresh')}</button></div>}>
+    actions={<div className="org-actions"><Link to="/management/facility-symbols" aria-disabled={writePending} onClick={event => { if (writePending || !draftGuard.current()) event.preventDefault(); }}>{t('symbolManagement')}</Link><button disabled={writePending} onClick={() => { if (draftGuard.current()) { setFailure(undefined); refresh(v => v + 1); } }}>{t('orgRefresh')}</button></div>}>
     {failure || actor.failure ? <p role="alert">{t((failure || actor.failure)!)}</p>
       : actor.value && read ? actor.value.userTypeCode === 'HUMAN'
         ? <Admission key={actor.value.userId + ':' + actor.value.companyId + ':' + language + ':' + revision}
-          {...{ read, t, language, stop, setWritePending }} send={commandWorkspace} company={actor.value.companyId} />
+          {...{ read, t, language, stop, setWritePending, draftGuard }} send={commandWorkspace} company={actor.value.companyId} />
         : <p role="alert">{t('orgHumanOnly')}</p>
       : actor.loading ? <p role="status">{t('workspaceReadLoading')}</p> : <p>{t('workspaceReadDenied')}</p>}
   </ManagementPage>;
@@ -76,7 +87,7 @@ type Ack = { facilityId: string; version: string; associationId: string | null; 
 
 function categoryText(ref: api.Lookup, t: Translate) {
   if (!ref.categoryId) return t('facUnclassified');
-  return [ref.categoryLabel, ref.categoryCode].filter(Boolean).join(' · ') || '#' + ref.categoryId;
+  return ref.categoryLabel?.trim() || t('facLabelUnavailable');
 }
 
 function Classification({ scope, tab }: { scope: Scope; tab: 'facCategories' | 'facTypes' }) {
@@ -105,14 +116,14 @@ function Classification({ scope, tab }: { scope: Scope; tab: 'facCategories' | '
     {!page ? <p role="status">{t('workspaceReadLoading')}</p> : <>
       {tab === 'facCategories' ? <>
         <ManagementRegister>{page.categories.map(type => <li key={type.categoryId!}>
-          <strong>{categoryText(type, t)}</strong><span>#{type.categoryId}</span>
+          <strong title={type.categoryCode ?? undefined}>{categoryText(type, t)}</strong>
         </li>)}</ManagementRegister>
         {!page.categories.length && <p>{t('orgEmpty')}</p>}
         {page.items.some(type => !type.categoryId) && <p>{t('facUnclassified')}</p>}
       </> : <>
         <ManagementRegister>{page.items.map(type => <li key={type.id}>
-          <strong><FacilitySymbol reference={type.graphicalSymbolRef} kind={type.markerKind}/>{display(type)}</strong>
-          <span>#{type.id} · {categoryText(type, t)} · {t(type.station === true ? 'facStationYes' : type.station === false ? 'facStationNo' : 'facStationUnknown')}{type.markerKind ? ' · ' + type.markerKind : ''}</span>
+          <strong><FacilitySymbol reference={type.graphicalSymbolRef} kind={type.markerKind}/>{display(type, t)}</strong>
+          <span>{categoryText(type, t)} · {t(type.station === true ? 'facStationYes' : type.station === false ? 'facStationNo' : 'facStationUnknown')}</span>
         </li>)}</ManagementRegister>
         {!page.items.length && <p>{t('orgEmpty')}</p>}
       </>}
@@ -125,7 +136,11 @@ function Directory(scope: Scope) {
   const { read, company, t, stop, writable, language, setWritePending } = scope;
   const [search, setSearch] = useState('');
   const [after, move] = useState('0');
+  const [history, setHistory] = useState<string[]>([]);
   const [childAfter, moveChild] = useState('0');
+  const [childHistory, setChildHistory] = useState<string[]>([]);
+  const childPositions = useRef<Record<api.Section, { after: string; history: string[] }>>({ products: { after: '0', history: [] }, parties: { after: '0', history: [] } });
+  const dirty = useRef(false);
   const [selected, select] = useState<string>();
   const [section, open] = useState<api.Section>();
   const [tab, setTab] = useState<Tab>('facTab');
@@ -160,16 +175,39 @@ function Directory(scope: Scope) {
     else if (focusPane.current === 'register') master.current?.focus();
     focusPane.current = undefined;
   });
+  function mayDiscard() {
+    if (busy) return false;
+    if (dirty.current && !window.confirm(t('facDiscardDraft'))) return false;
+    dirty.current = false;
+    return true;
+  }
+  useLayoutEffect(() => {
+    scope.draftGuard.current = mayDiscard;
+    return () => { scope.draftGuard.current = () => true; };
+  });
   function reset() {
-    setEdit(undefined); setAck(undefined); setConflict(false); open(undefined); moveChild('0');
+    dirty.current = false;
+    setEdit(undefined); setAck(undefined); setConflict(false); open(undefined); moveChild('0'); setChildHistory([]);
+    childPositions.current = { products: { after: '0', history: [] }, parties: { after: '0', history: [] } };
   }
   function navigate(id?: string, cursor = after) {
-    if (busy) return;
+    if (!mayDiscard()) return false;
     reset(); select(id); move(cursor); focusPane.current = id ? 'detail' : 'register';
+    return true;
+  }
+  function pageMove(cursor: string) {
+    if (!navigate(undefined, cursor)) return;
+    setHistory(items => cursor === items.at(-1) ? items.slice(0, -1) : [...items, after]);
   }
   function activate(next: Tab) {
-    if (busy || next === tab) return;
-    reset(); select(undefined); setTab(next);
+    if (next === tab || !mayDiscard()) return;
+    reset(); select(undefined); setTab(next); move('0'); setHistory([]);
+  }
+  function activateChild(child: api.Section) {
+    if (section === child || !mayDiscard()) return;
+    if (section) childPositions.current[section] = { after: childAfter, history: childHistory };
+    setEdit(undefined); setAck(undefined); setConflict(false); open(child);
+    moveChild(childPositions.current[child].after); setChildHistory(childPositions.current[child].history);
   }
   function moveTab(event: KeyboardEvent<HTMLButtonElement>, index: number) {
     if (busy) return;
@@ -182,35 +220,38 @@ function Directory(scope: Scope) {
     tabList.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
   }
   function begin(next: Edit) {
-    if (busy) return;
+    if (!mayDiscard()) return;
+    if (!['product', 'party', 'unlink-product', 'unlink-party'].includes(next.action)) open(undefined);
     setAck(undefined); setConflict(false); setEdit(next);
   }
   function done(result: Ack) {
-    setEdit(undefined); select(result.facilityId); moveChild('0'); refresh(v => v + 1); setAck(result); setConflict(false);
+    dirty.current = false;
+    setEdit(undefined); select(result.facilityId); moveChild('0'); setChildHistory([]); refresh(v => v + 1); setAck(result); setConflict(false);
     if (result.action === 'create') focusPane.current = 'detail';
   }
-  function stale() { setEdit(undefined); setAck(undefined); setConflict(true); refresh(v => v + 1); }
+  function stale() { dirty.current = false; setEdit(undefined); setAck(undefined); setConflict(true); refresh(v => v + 1); }
   const form = writable && edit && (edit.action === 'create' || row) && <Editor key={edit.action + ':' + row?.version + ':' + edit.association?.associationId}
-    {...{ scope, edit, row, done, stale }} setBusy={markBusy} close={() => { setEdit(undefined); focusPane.current = selected ? 'detail' : 'register'; }} />;
+    {...{ scope, edit, row, done, stale }} setBusy={markBusy} markDirty={() => { dirty.current = true; }} close={() => { if (mayDiscard()) { setEdit(undefined); focusPane.current = selected ? 'detail' : 'register'; } }} />;
   const register = <>
-    <ManagementToolbar title={t('facTab')} actions={writable && list && <button type="button" disabled={busy} onClick={() => {
-      navigate(); begin({ action: 'create' }); focusPane.current = 'detail';
-    }}>{t('orgCreate')}</button>}>
+    <div className="fac-register-tools">
+      {writable && list && <button type="button" disabled={busy} onClick={() => {
+        if (navigate()) { begin({ action: 'create' }); focusPane.current = 'detail'; }
+      }}>{t('facNewFacility')}</button>}
       <form className="org-actions facility-search" onSubmit={event => {
         event.preventDefault(); if (busy) return;
-        navigate(undefined, '0'); setSearch(String(new FormData(event.currentTarget).get('search')).trim());
+        if (navigate(undefined, '0')) { setHistory([]); setSearch(String(new FormData(event.currentTarget).get('search')).trim()); }
       }}>
-        <label>{t('orgSearch')}<input name="search" defaultValue={search} maxLength={160} disabled={busy} /></label>
+        <input name="search" type="search" aria-label={t('orgSearch')} placeholder={t('facSearch')} defaultValue={search} maxLength={160} disabled={busy} />
         <button disabled={busy}>{t('orgSearch')}</button>
       </form>
-    </ManagementToolbar>
+    </div>
     {list ? <>
       <ManagementRegister className="facility-register">{list.items.map(item => <li key={item.facilityId}>
-        <button type="button" disabled={busy} aria-pressed={item.facilityId === selected} onClick={() => navigate(item.facilityId)}>{item.code} · {item.name}</button>
-        <span><FacilitySymbol reference={item.facilityType.graphicalSymbolRef} kind={item.facilityType.markerKind}/>{display(item.facilityType)} · {display(item.assetStatus)}</span>
+        <button type="button" title={item.code} disabled={busy} aria-pressed={item.facilityId === selected} onClick={() => navigate(item.facilityId)}>{item.name}</button>
+        {list.items.filter(other => other.name === item.name).length > 1 && <small className="fac-disambiguator">{t('orgCode')}: {item.code}</small>}
       </li>)}</ManagementRegister>
       {!list.items.length && <p>{t('orgEmpty')}</p>}
-      <Pager {...{ after, t }} disabled={busy} next={list.nextAfterId} move={cursor => navigate(undefined, cursor)} />
+      <Pager {...{ after, t }} disabled={busy} next={list.nextAfterId} previous={history.at(-1)} move={pageMove} />
     </> : <p role="status">{t('workspaceReadLoading')}</p>}
   </>;
   const content = <>
@@ -222,33 +263,56 @@ function Directory(scope: Scope) {
         !children?.items.some(item => item.associationId === ack.associationId) && <p>{t('facLinkPage')}</p>}
       {ack && !saved && <p role="status">{t('workspaceReadLoading')}</p>}
       <ManagementDetail as="article">
-        <h2><FacilitySymbol reference={row.facilityType.graphicalSymbolRef} kind={row.facilityType.markerKind}/>{row.code} · {row.name}</h2>
-        <dl className="org-values">
-          {([
-            ['orgId', row.facilityId], ['facVersion', row.version], ['facType', display(row.facilityType)],
-            ['facCategory', categoryText(row.facilityType, t)],
-            ['orgStatus', display(row.assetStatus)], ['assetNominalCapacity', row.nominalCapacity && [row.nominalCapacity, row.capacityUnitCode].filter(Boolean).join(' ')],
-            ['facOwner', row.ownerLabel ?? '#' + row.ownerOrganizationUnitId],
-            ['facManager', row.managerOrganizationUnitId && (row.managerLabel ?? '#' + row.managerOrganizationUnitId)],
-            ['facSupplier', row.supplierPartyId && (row.supplierLabel ?? '#' + row.supplierPartyId)],
-            ['orgParent', row.parentFacilityId && (row.parentLabel ?? '#' + row.parentFacilityId)],
-            ['facInstalled', row.installationDate], ['facCommissioned', row.commissioningDate],
-            ['facDecommissioned', row.decommissioningDate], ['facRetired', row.retirementDate],
-            ['companyLocation', row.locationId], ['facLatitude', row.location?.latitudeDeg], ['facLongitude', row.location?.longitudeDeg],
-            ['elevationAxis', row.location?.elevationM], ['partyLocality', row.location?.localityId],
-          ] as [Message, string | number | null | undefined][]).map(([label, value]) =>
-            <div key={label}><dt>{t(label)}</dt><dd>{value ?? '—'}</dd></div>)}
-        </dl>
-        {writable && <div className="org-actions">{(['profile', 'ownership', 'status', 'parent', 'lifecycle', 'location'] as const).map(action =>
-          <button type="button" key={action} disabled={busy || Boolean(ack && !saved)} onClick={() => { open(undefined); moveChild('0'); begin({ action }); }}>{t(labels[action])}</button>)}</div>}
+        <header className="fac-record-header">
+          <h2><FacilitySymbol reference={row.facilityType.graphicalSymbolRef} kind={row.facilityType.markerKind}/>{row.name}</h2>
+          {edit?.action !== 'status' && <div className="fac-status-line"><span className="fac-status">{display(row.assetStatus, t)}</span>
+            {writable && <EditButton label={t(labels.status)} disabled={busy || Boolean(ack && !saved)} onClick={() => begin({ action: 'status' })}/>}</div>}
+        </header>
+        {edit?.action === 'status' && <section className="fac-section">{form}</section>}
+        <section className="fac-section" data-fac-section="profile">
+          <div className="fac-section-heading"><h3>{t('facProfileSection')}</h3>
+            {writable && edit?.action !== 'profile' && <EditButton label={t(labels.profile)} disabled={busy || Boolean(ack && !saved)} onClick={() => begin({ action: 'profile' })}/>}</div>
+          {edit?.action === 'profile' ? form : <>
+            <Values t={t} fields={[
+              ['facType', display(row.facilityType, t)], ['facCategory', categoryText(row.facilityType, t)],
+              ['assetNominalCapacity', row.nominalCapacity ? [row.nominalCapacity, recordedUnit(row.capacityUnitCode, t)].filter(Boolean).join(' ') : null],
+              ['facInstalled', row.installationDate], ['facCommissioned', row.commissioningDate],
+              ['facManager', referenceLabel(row.managerOrganizationUnitId, row.managerLabel, t)],
+              ['facSupplier', referenceLabel(row.supplierPartyId, row.supplierLabel, t)],
+            ]}/>
+          </>}
+        </section>
+        {([
+          ['ownership', 'facOwnershipSection', [['facOwner', referenceLabel(row.ownerOrganizationUnitId, row.ownerLabel, t)]]],
+          ['parent', 'facHierarchySection', [['orgParent', referenceLabel(row.parentFacilityId, row.parentLabel, t)]]],
+          ['lifecycle', 'facLifecycleSection', [['facDecommissioned', row.decommissioningDate], ['facRetired', row.retirementDate]]],
+          ['location', 'facLocationSection', [
+            ['facLocationName', row.location?.[language === 'ar' ? 'nameAr' : language === 'fr' ? 'nameFr' : 'nameEn'] || row.location?.nameEn || row.location?.nameFr || row.location?.nameAr],
+            ['facLatitude', row.location?.latitudeDeg], ['facLongitude', row.location?.longitudeDeg], ['elevationAxis', row.location?.elevationM],
+            ['partyLocality', row.location?.localityId ? t('facLabelUnavailable') : null],
+          ]],
+        ] as [api.Action, Message, [Message, string | number | null | undefined][]][]).map(([action, heading, fields]) =>
+          <section className="fac-section" key={action} data-fac-section={action}>
+            <div className="fac-section-heading"><h3>{t(heading)}</h3>
+              {writable && edit?.action !== action && <EditButton label={t(labels[action])} disabled={busy || Boolean(ack && !saved)} onClick={() => begin({ action })}/>}</div>
+            {edit?.action === action ? form : <Values t={t} fields={fields}/>}
+          </section>)}
+        <details className="fac-technical"><summary>{t('facTechnicalDetails')}</summary>
+          <Values t={t} fields={[
+            ['orgCode', row.code], ['orgId', row.facilityId], ['facVersion', row.version],
+            ['companyLocation', row.locationId], ['facLocalityIdentifier', row.location?.localityId],
+            ['facTypeIdentifier', row.facilityType.id], ['facStatusIdentifier', row.assetStatus.id],
+            ['facOwnerIdentifier', row.ownerOrganizationUnitId], ['facManagerIdentifier', row.managerOrganizationUnitId],
+            ['facSupplierIdentifier', row.supplierPartyId], ['facParentIdentifier', row.parentFacilityId],
+          ]}/>
+        </details>
       </ManagementDetail>
-      {!section && form}
       <div className="org-actions">{(['products', 'parties'] as const).map(child =>
         <button type="button" key={child} disabled={busy || Boolean(ack && !saved)} aria-pressed={section === child} onClick={() => {
-          reset(); open(child);
+          activateChild(child);
         }}>{t(child === 'products' ? 'mapProducts' : 'partyParties')}</button>)}</div>
       {section && <Children {...{ scope, section, form }} after={childAfter} result={children}
-        blocked={busy || Boolean(ack && !saved)} move={cursor => { setEdit(undefined); setAck(undefined); moveChild(cursor); }} edit={begin} />}
+        blocked={busy || Boolean(ack && !saved)} previous={childHistory.at(-1)} move={cursor => { if (!mayDiscard()) return; setEdit(undefined); setAck(undefined); setChildHistory(items => cursor === items.at(-1) ? items.slice(0, -1) : [...items, childAfter]); moveChild(cursor); }} edit={begin} />}
     </> : <p role="status">{t('workspaceReadLoading')}</p>}
   </>;
   return <>
@@ -270,10 +334,10 @@ function Directory(scope: Scope) {
   </>;
 }
 
-function Children({ scope, section, after, result, move, edit, form, blocked }: {
+function Children({ scope, section, after, result, move, edit, form, blocked, previous }: {
   scope: Scope; section: api.Section; after: string;
   result?: { items: api.Association[]; nextAfterId: string | null };
-  move: (cursor: string) => void; edit: (value: Edit) => void; form: React.ReactNode; blocked: boolean;
+  move: (cursor: string) => void; edit: (value: Edit) => void; form: React.ReactNode; blocked: boolean; previous?: string;
 }) {
   const { t, writable } = scope;
   if (!result) return <p role="status">{t('workspaceReadLoading')}</p>;
@@ -282,11 +346,11 @@ function Children({ scope, section, after, result, move, edit, form, blocked }: 
     {writable && <button type="button" disabled={blocked} onClick={() => edit({ action })}>{t(labels[action])}</button>}
     {form}
     <ManagementRegister className="facility-children">{result.items.map(item => <li key={item.associationId}>
-      <span>{'product' in item ? display(item.product) : display(item.party) + ' · ' + display(item.partyRole)}</span>
+      <span>{'product' in item ? display(item.product, t) : display(item.party, t) + ' · ' + display(item.partyRole, t)}</span>
       {writable && <button type="button" disabled={blocked} onClick={() => edit({ action: 'product' in item ? 'unlink-product' : 'unlink-party', association: item })}>{t('facUnlink')}</button>}
     </li>)}</ManagementRegister>
     {!result.items.length && <p>{t('orgEmpty')}</p>}
-    <Pager {...{ after, move, t }} disabled={blocked} next={result.nextAfterId} />
+    <Pager {...{ after, move, t }} disabled={blocked} next={result.nextAfterId} previous={previous} />
   </section>;
 }
 
@@ -303,34 +367,33 @@ function Choice({ scope, catalog, name, label, optional = false, initial, countr
   const decode = useMemo<Decoder<Option>>(() => raw => {
     if (catalog === 'facilities') {
       const row = api.summary(raw);
-      return { id: row.facilityId, label: row.code + ' · ' + row.name };
+      return { id: row.facilityId, label: row.name };
     }
     const row = api.lookup(raw);
     if (row.active === false || !row.code || !row.label || (catalog === 'localities' && country && row.countryId !== country))
       throw new Error('Invalid facility lookup');
-    return { id: row.id, label: display(row) };
-  }, [catalog, country]);
+    return { id: row.id, label: display(row, t) };
+  }, [catalog, country, t]);
   const key = useCallback((row: Option) => row.id, []);
   const data = useRows(scope, catalog === 'facilities' ? api.root : api.root + '/lookups/' + catalog, decode, key, after,
     { search: searchable ? search : undefined, countryId: country });
   const options = data?.items.filter(item => item.id !== exclude) ?? [];
   return <fieldset className="org-selector">
-    <legend>{t(label)}</legend>
-    {searchable && <label>{t('orgSearch')}<input type="search" maxLength={160} onChange={event => { setSearch(event.target.value.trim()); move('0'); }} /></label>}
+    {searchable && <input type="search" aria-label={t('orgSearch') + ': ' + t(label)} placeholder={t('orgSearch')} maxLength={160} onChange={event => { setSearch(event.target.value.trim()); move('0'); }} />}
     <label>{t(label)}<select name={name} required={!optional} value={chosen?.id ?? ''} onChange={event => {
       const option = options.find(item => item.id === event.target.value);
       setChosen(option); change?.(option?.id);
     }}>
       <option value="" disabled={!optional}>{t('orgChoose')}</option>
       {chosen && !options.some(item => item.id === chosen.id) && <option value={chosen.id}>{chosen.label}</option>}
-      {options.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+      {options.map(item => <option key={item.id} value={item.id}>{item.label}{options.filter(other => other.label === item.label).length > 1 ? ' (' + t('orgId') + ': ' + item.id + ')' : ''}</option>)}
     </select></label>
     {data ? <Pager {...{ after, move, t }} next={data.nextAfterId} /> : <span aria-busy="true" role="status">{t('workspaceReadLoading')}</span>}
   </fieldset>;
 }
-const recorded = (id?: string | null, label?: string | null): Option | undefined => id ? { id, label: label ?? '#' + id } : undefined;
-function Editor({ scope, edit, row, close, done, stale, setBusy: setWorkspaceBusy }: {
-  scope: Scope; edit: Edit; row?: api.Detail; close: () => void; done: (result: Ack) => void; stale: () => void; setBusy: (busy: boolean) => void;
+const recorded = (t: Translate, id?: string | null, label?: string | null): Option | undefined => id ? { id, label: label?.trim() || t('facLabelUnavailable') } : undefined;
+function Editor({ scope, edit, row, close, done, stale, setBusy: setWorkspaceBusy, markDirty }: {
+  scope: Scope; edit: Edit; row?: api.Detail; close: () => void; done: (result: Ack) => void; stale: () => void; setBusy: (busy: boolean) => void; markDirty: () => void;
 }) {
   const { t, send, read, company, language, stop } = scope;
   const { action, association } = edit;
@@ -371,28 +434,26 @@ function Editor({ scope, edit, row, close, done, stale, setBusy: setWorkspaceBus
       if (!controller.signal.aborted) { setBusy(false); setWorkspaceBusy(false); }
     }
   }
-  const field = (name: string, label: Message, value?: string | number | null, required = false, maxLength = 160, type = 'text') =>
-    <label>{t(label)}<input {...{ name, required, maxLength, type }} defaultValue={value ?? ''} /></label>;
+  const field = (name: string, label: Message, value?: string | number | null, required = false, maxLength = 160, type = 'text', unit = '') =>
+    <label>{t(label)}{unit ? ' (' + unit + ')' : ''}<input {...{ name, required, maxLength, type }} defaultValue={value ?? ''} /></label>;
   const choice = (catalog: api.Catalog | 'facilities', name: string, label: Message, initial?: Option, optional = false, exclude?: string) =>
     <Choice {...{ scope, catalog, name, label, initial, optional, exclude }} />;
   const profile = action === 'create' || action === 'profile';
-  return <ManagementCommand aria-label={t(labels[action])} onSubmit={submit} autoComplete="off">
+  return <ManagementCommand aria-label={t(labels[action])} onSubmit={submit} onChange={markDirty} autoComplete="off">
     <fieldset disabled={busy} className="org-fields">
-      <legend>{t(labels[action])}{row && ' · ' + row.code + ' · #' + row.facilityId + ' · ' + t('facVersion') + ' ' + row.version}{association && ' · #' + association.associationId}</legend>
       {action === 'create' && field('code', 'orgCode', null, true, 64)}
       {profile && <>
         {field('name', 'facName', row?.name, true)}
-        {field('nominalCapacity', 'assetNominalCapacity', row?.nominalCapacity, false, 20)}
-        {(action === 'create' || row?.capacityUnitCode) && <p>{action === 'create' ? api.capacityUnitCode : row?.capacityUnitCode}</p>}
+        {field('nominalCapacity', 'assetNominalCapacity', row?.nominalCapacity, false, 20, 'text', recordedUnit(action === 'create' ? api.capacityUnitCode : row?.capacityUnitCode ?? null, t))}
         {field('installationDate', 'facInstalled', row?.installationDate, false, 10, 'date')}
         {field('commissioningDate', 'facCommissioned', row?.commissioningDate, false, 10, 'date')}
-        {choice('owners', 'managerOrganizationUnitId', 'facManager', recorded(row?.managerOrganizationUnitId, row?.managerLabel), true)}
-        {choice('parties', 'supplierPartyId', 'facSupplier', recorded(row?.supplierPartyId, row?.supplierLabel), true)}
-        {choice('facility-types', 'facilityTypeId', 'facType', row && recorded(row.facilityType.id, display(row.facilityType)))}
+        {choice('owners', 'managerOrganizationUnitId', 'facManager', recorded(t, row?.managerOrganizationUnitId, row?.managerLabel), true)}
+        {choice('parties', 'supplierPartyId', 'facSupplier', recorded(t, row?.supplierPartyId, row?.supplierLabel), true)}
+        {choice('facility-types', 'facilityTypeId', 'facType', row && recorded(t, row.facilityType.id, display(row.facilityType, t)))}
       </>}
-      {(action === 'create' || action === 'ownership') && choice('owners', 'ownerOrganizationUnitId', 'facOwner', recorded(row?.ownerOrganizationUnitId, row?.ownerLabel))}
-      {(action === 'create' || action === 'status') && choice('asset-statuses', 'assetStatusId', 'orgStatus', row && recorded(row.assetStatus.id, display(row.assetStatus)))}
-      {(action === 'create' || action === 'parent') && choice('facilities', 'parentFacilityId', 'orgParent', recorded(row?.parentFacilityId, row?.parentLabel), true, row?.facilityId)}
+      {(action === 'create' || action === 'ownership') && choice('owners', 'ownerOrganizationUnitId', 'facOwner', recorded(t, row?.ownerOrganizationUnitId, row?.ownerLabel))}
+      {(action === 'create' || action === 'status') && choice('asset-statuses', 'assetStatusId', 'orgStatus', row && recorded(t, row.assetStatus.id, display(row.assetStatus, t)))}
+      {(action === 'create' || action === 'parent') && choice('facilities', 'parentFacilityId', 'orgParent', recorded(t, row?.parentFacilityId, row?.parentLabel), true, row?.facilityId)}
       {action === 'lifecycle' && <>
         {field('decommissioningDate', 'facDecommissioned', row?.decommissioningDate, false, 10, 'date')}
         {field('retirementDate', 'facRetired', row?.retirementDate, false, 10, 'date')}
@@ -404,7 +465,7 @@ function Editor({ scope, edit, row, close, done, stale, setBusy: setWorkspaceBus
         {mode === 'ASSIGN' && <>
           <Choice scope={scope} catalog="facilities" name="sourceFacilityId" label="facSource" change={setSource} exclude={row?.facilityId} />
           {point.loading && <span aria-busy="true">{t('workspaceReadLoading')}</span>}
-          {point.value && <p>{t('companyLocation')}: {point.value.locationId ?? '—'} · {point.value.location?.latitudeDeg ?? '—'}, {point.value.location?.longitudeDeg ?? '—'}</p>}
+          {point.value && <p>{t('facLatitude')}: {point.value.location?.latitudeDeg ?? '—'}, {t('facLongitude')}: {point.value.location?.longitudeDeg ?? '—'}</p>}
         </>}
         {mode === 'REPLACE' && <>
           {field('nameAr', 'orgNameAr', row?.location?.nameAr, false, 120)}
@@ -415,8 +476,8 @@ function Editor({ scope, edit, row, close, done, stale, setBusy: setWorkspaceBus
           {field('elevationM', 'elevationAxis', row?.location?.elevationM)}
           <Choice scope={scope} catalog="countries" name="countryId" label="partyCountry" optional change={next => { if (next !== country) { setCountry(next); markCountryChanged(true); } }} />
           <Choice key={country ?? 'all'} scope={scope} catalog="localities" name="localityId" label="partyLocality" optional country={country}
-            initial={countryChanged ? undefined : recorded(row?.location?.localityId)} />
-          <p>{t('facCopyPoint')}</p>
+            initial={countryChanged ? undefined : recorded(t, row?.location?.localityId)} />
+          <p className="fac-copy-point">{t('facCopyPoint')}</p>
         </>}
       </>}
       {action === 'product' && choice('products', 'productId', 'product')}
@@ -424,7 +485,7 @@ function Editor({ scope, edit, row, close, done, stale, setBusy: setWorkspaceBus
         {choice('parties', 'partyId', 'partyParties')}
         {choice('party-roles', 'partyRoleId', 'partyRole')}
       </>}
-      {association && <p>{'product' in association ? display(association.product) : display(association.party) + ' · ' + display(association.partyRole)}</p>}
+      {association && <p>{'product' in association ? display(association.product, t) : display(association.party, t) + ' · ' + display(association.partyRole, t)}</p>}
       {field('reason', 'orgReason', null, true, 255)}
       <label><input type="checkbox" required />{t('partyConfirm')}</label>
       <div className="org-actions"><button disabled={action === 'location' && mode === 'ASSIGN' && !point.value?.locationId}>{t('orgSubmit')}</button>

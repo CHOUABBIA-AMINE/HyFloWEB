@@ -2021,7 +2021,8 @@ test('Core facilities use lossless scoped records and explicit versioned command
   const register = page.locator('.management-master');
   const inspector = page.locator('.management-inspector');
   await expect(tabs.getByRole('tab')).toHaveText(['Facilities', 'Categories', 'Types']);
-  await expect(register.getByRole('button', { name: /FAC_ONE/ })).toBeVisible();
+  await expect(register.getByRole('button', { name: 'Synthetic facility', exact: true })).toBeVisible();
+  await expect(register.getByRole('button', { name: 'Synthetic facility', exact: true })).toHaveAttribute('title', 'FAC_ONE');
   expect(catalogReads).toBe(0); expect(childReads).toBe(0);
   await tab('Facilities').focus();
   await tab('Facilities').press('ArrowRight');
@@ -2029,19 +2030,19 @@ test('Core facilities use lossless scoped records and explicit versioned command
   await expect(tab('Facilities')).toHaveAttribute('aria-selected', 'true');
   await tab('Categories').press('Enter');
   const categories = page.getByRole('tabpanel', { name: 'Categories' });
-  await expect(categories.getByText('Station class · ST', { exact: true })).toHaveCount(1);
-  await expect(categories.getByText('Terminal class · TM')).toBeVisible();
+  await expect(categories.getByText('Station class', { exact: true })).toHaveCount(1);
+  await expect(categories.getByText('Terminal class')).toBeVisible();
   await expect(categories.getByText('No recorded category')).toBeVisible();
   await expect(categories.getByRole('button', { name: /create|amend|unlink/i })).toHaveCount(0);
   await click('Next page');
-  await expect(categories.getByText('Second page · SECOND')).toBeVisible();
-  await expect(categories.getByText('Station class · ST')).toHaveCount(0);
+  await expect(categories.getByText('Second page')).toBeVisible();
+  await expect(categories.getByText('Station class')).toHaveCount(0);
   await click('First page');
-  await expect(categories.getByText('Station class · ST')).toBeVisible();
+  await expect(categories.getByText('Station class')).toBeVisible();
   await tab('Categories').press('End');
   await tab('Types').press('Space');
   const types = page.getByRole('tabpanel', { name: 'Types' });
-  await expect(types.getByText('Facility choice 1 · CAT1', { exact: true })).toBeVisible();
+  await expect(types.getByText('Facility choice 1', { exact: true })).toBeVisible();
   await expect(types.getByRole('button', { name: /create|amend|unlink/i })).toHaveCount(0);
   await tab('Types').press('Home');
   await tab('Facilities').press('Enter');
@@ -2049,11 +2050,17 @@ test('Core facilities use lossless scoped records and explicit versioned command
   await page.getByLabel('Search', { exact: true }).fill(' FAC_% ');
   await click('Search');
   await click('Next page');
-  await expect(page.getByRole('button', { name: /FAC_SOURCE/ })).toBeVisible();
-  await click('FAC_SOURCE · Source facility');
-  await expect(inspector.getByText('Historical type · HIST')).toBeVisible();
-  await expect(inspector.getByText('Historical class · OLD')).toBeVisible();
-  await click('First page');
+  await expect(page.getByRole('button', { name: 'Source facility', exact: true })).toBeVisible();
+  await click('Source facility');
+  await expect(inspector.getByText('Historical type')).toBeVisible();
+  await expect(inspector.getByText('Historical class')).toBeVisible();
+  await expect(inspector.getByRole('heading', { name: 'Source facility', exact: true })).toBeVisible();
+  await expect(inspector.getByText('Historical type · HIST', { exact: true })).toHaveCount(0);
+  await expect(inspector.locator('.fac-technical')).not.toHaveAttribute('open', '');
+  await inspector.getByText('Technical details', { exact: true }).click();
+  await expect(inspector.getByText(facilitySourceId, { exact: true })).toBeVisible();
+  await inspector.getByText('Technical details', { exact: true }).click();
+  await click('Previous page');
   async function save(title: string, method: string, path: string, fields: Record<string, string>, expected: object) {
     const form = page.getByRole('form', { name: title, exact: true });
     for (const [key, value] of Object.entries(fields)) {
@@ -2077,21 +2084,24 @@ test('Core facilities use lossless scoped records and explicit versioned command
   await expect(page.getByRole('heading', { name: 'Installations principales' })).toBeVisible();
   locale = 'en';
   await page.locator('.language-picker select').selectOption('en');
-  await click('Create');
+  await click('New facility');
   await expect(inspector.getByRole('form', { name: 'Create' })).toBeVisible();
   await click('Cancel');
   await expect(inspector.getByRole('form')).toHaveCount(0);
-  await click('Create');
+  await click('New facility');
   const initialProfile = { name: 'Created facility', nominalCapacity: '123.456', installationDate: null, commissioningDate: null,
     managerOrganizationUnitId: null, supplierPartyId: '2', facilityTypeId: '1' };
   await save('Create', 'POST', '', { code: 'FAC_CREATED', name: 'Created facility', nominalCapacity: '123.456',
     ownerOrganizationUnitId: '1', assetStatusId: '1', facilityTypeId: '1', supplierPartyId: '2' },
     { ...initialProfile, code: 'FAC_CREATED', ownerOrganizationUnitId: '1', assetStatusId: '1', parentFacilityId: null });
   const base = '/' + facilityId;
-  await expect(register.getByRole('button', { name: /FAC_CREATED/ })).toHaveAttribute('aria-pressed', 'true');
+  await expect(register.getByRole('button', { name: 'Created facility', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(register.getByRole('button', { name: 'Created facility', exact: true })).toHaveAttribute('title', 'FAC_CREATED');
   const masterBox = await register.boundingBox(), detailBox = await inspector.boundingBox();
   expect(masterBox && detailBox && masterBox.x + masterBox.width <= detailBox.x).toBeTruthy();
   await click('Amend');
+  await expect(inspector.locator('[data-fac-section=profile]').getByRole('form', { name: 'Amend' })).toBeVisible();
+  await expect(inspector.getByRole('form')).toHaveCount(1);
   await save('Amend', 'PUT', base + '/profile', { name: 'Revised facility', facilityTypeId: '2' },
     { ...initialProfile, name: 'Revised facility', facilityTypeId: '2' });
   await click('Correct ownership');
@@ -2153,16 +2163,21 @@ test('Core facilities use lossless scoped records and explicit versioned command
     { decommissioningDate: '2025-01-01', retirementDate: '2025-02-01' });
   await expect(page.getByRole('button', { name: /delete/i })).toHaveCount(0);
   await click('Amend');
+  await inspector.getByRole('form', { name: 'Amend' }).locator('[name=name]').fill('Unsaved draft');
+  page.once('dialog', dialog => dialog.dismiss());
+  await tab('Categories').click();
+  await expect(inspector.getByRole('form', { name: 'Amend' })).toBeVisible();
+  page.once('dialog', dialog => dialog.accept());
   await tab('Categories').click();
   await expect(page.getByRole('form', { name: 'Amend' })).toHaveCount(0);
   await tab('Facilities').click();
   await expect(inspector.getByRole('heading', { name: /Revised facility/ })).toHaveCount(0);
-  await register.getByRole('button', { name: /FAC_CREATED/ }).click();
+  await register.getByRole('button', { name: 'Revised facility', exact: true }).click();
   await page.setViewportSize({ width: 390, height: 844 });
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await click('All facilities');
   await expect(register).toBeVisible();
-  await register.getByRole('button', { name: /FAC_CREATED/ }).click();
+  await register.getByRole('button', { name: 'Revised facility', exact: true }).click();
   await expect(inspector).toBeFocused();
   locale = 'fr';
   await page.getByRole('combobox', { name: 'Language', exact: true }).selectOption('fr');
@@ -2179,7 +2194,7 @@ test('Core facilities use lossless scoped records and explicit versioned command
   locale = 'en';
   await page.locator('.language-picker select').selectOption('en');
   await page.setViewportSize({ width: 1440, height: 900 });
-  await register.getByRole('button', { name: /FAC_CREATED/ }).click();
+  await register.getByRole('button', { name: 'Revised facility', exact: true }).click();
   product = { associationId: '51', facilityId, product: facilityRef('1') };
   bad = 'parent';
   await click('Products');
@@ -2187,7 +2202,7 @@ test('Core facilities use lossless scoped records and explicit versioned command
   await expect(page.getByRole('heading', { name: /Revised facility/ })).toHaveCount(0);
   bad = 'location';
   await click('Refresh access and records');
-  await register.getByRole('button', { name: /FAC_CREATED/ }).click();
+  await register.getByRole('button', { name: 'Revised facility', exact: true }).click();
   await expect(page.getByRole('alert')).toBeVisible();
   await expect(inspector.getByRole('heading', { name: /Revised facility/ })).toHaveCount(0);
   bad = 'category';
@@ -2199,7 +2214,7 @@ test('Core facilities use lossless scoped records and explicit versioned command
     bad = variant;
     await click('Refresh access and records');
     await expect(page.getByRole('alert')).toBeVisible();
-    await expect(page.getByRole('button', { name: /FAC_CREATED/ })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Revised facility', exact: true })).toHaveCount(0);
   }
 });
 
@@ -2287,12 +2302,12 @@ test('Facility appointment and independent permissions fail closed without repla
   expect(facilityReads).toBe(0);
   permissions = ['facility.read'];
   await click('Refresh access and records');
-  await click('FAC_ONE · Synthetic facility');
+  await click('Synthetic facility');
   await expect(page.getByRole('button', { name: 'Amend', exact: true })).toHaveCount(0);
   const tabs = page.getByRole('tablist', { name: 'Core facilities' });
   await tabs.getByRole('tab', { name: 'Types', exact: true }).click();
-  await expect(page.getByRole('tabpanel', { name: 'Types' }).getByText('Facility choice 1 · CAT1')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Create', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('tabpanel', { name: 'Types' }).getByText('Facility choice 1')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'New facility', exact: true })).toHaveCount(0);
   await tabs.getByRole('tab', { name: 'Facilities', exact: true }).click();
   delayCatalog = true;
   const catalogPending = page.waitForRequest(request => request.url().includes('/lookups/facility-types'));
@@ -2300,13 +2315,13 @@ test('Facility appointment and independent permissions fail closed without repla
   await catalogPending;
   await tabs.getByRole('tab', { name: 'Facilities', exact: true }).click();
   releaseCatalog(); delayCatalog = false;
-  await click('FAC_ONE · Synthetic facility');
+  await click('Synthetic facility');
   await expect(page.getByRole('heading', { name: /Synthetic facility/ })).toBeVisible();
   permissions.push('facility.manage');
   for (const [index, status] of [409, 503, 200, 403].entries()) {
     fail = status;
     await click('Refresh access and records');
-    await click('FAC_ONE · Synthetic facility');
+    await click('Synthetic facility');
     await click('Change status');
     const form = page.getByRole('form', { name: 'Change status' });
     await form.locator('[name=assetStatusId]').selectOption('2');
@@ -2319,7 +2334,7 @@ test('Facility appointment and independent permissions fail closed without repla
     if (status !== 409) await expect(page.getByRole('heading', { name: /Synthetic facility/ })).toHaveCount(0);
   }
   await click('Refresh access and records');
-  await click('FAC_ONE · Synthetic facility');
+  await click('Synthetic facility');
   delayProduct = true;
   const pending = page.waitForRequest(request => request.url().includes('/facilities/' + facilityId + '/products'));
   await click('Products');

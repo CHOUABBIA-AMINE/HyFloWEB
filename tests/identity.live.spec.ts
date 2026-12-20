@@ -2337,9 +2337,11 @@ test('Core facility management with independent grants and recorded map readback
     await expect(tabs.getByRole('tab')).toHaveText(['Facilities', 'Categories', 'Types']);
     await tabs.getByRole('tab', { name: 'Types', exact: true }).click();
     const types = target.getByRole('tabpanel', { name: 'Types' });
-    await expect(types.locator('.org-records')).toContainText('STATION');
-    await expect(types.getByRole('button', { name: /create|amend|unlink/i })).toHaveCount(0);
     const lookupPage = await call(scoped(root + '/lookups/facility-types'), 200, undefined, bearer);
+    const stationType = lookupPage.items.find((item: { id: string }) => String(item.id) === type);
+    expect(stationType).toMatchObject({ code: 'STATION' });
+    await expect(types.locator('.org-records')).toContainText(stationType.label);
+    await expect(types.getByRole('button', { name: /create|amend|unlink/i })).toHaveCount(0);
     await tabs.getByRole('tab', { name: 'Categories', exact: true }).click();
     const categories = target.getByRole('tabpanel', { name: 'Categories' });
     await expect(categories.getByText(/Categories represented by active types/)).toBeVisible();
@@ -2364,9 +2366,10 @@ test('Core facility management with independent grants and recorded map readback
     const select = async (code: string, label: string) => {
       await target.getByLabel('Search', { exact: true }).fill(code);
       await click('Search');
-      await click(code + ' · ' + label);
+      await expect(target.getByRole('button', { name: label, exact: true })).toHaveAttribute('title', code);
+      await click(label);
     };
-    await click('Create');
+    await click('New facility');
     await fill('code', 'P10606_SAMPLE');
     await fill('name', 'Synthetic isolated facility');
     await fill('nominalCapacity', '123.456');
@@ -2381,6 +2384,7 @@ test('Core facility management with independent grants and recorded map readback
       facilityTypeId: type, assetStatusId: status, reason };
     await call(scoped(root), 403, forbiddenCreate, readerAuth);
     await click('Amend');
+    await expect(inspector.locator('[data-fac-section=profile] form')).toBeVisible();
     await fill('name', 'Revised isolated facility');
     await choose('facilityTypeId', terminal);
     await save(row + '/profile');
@@ -2419,7 +2423,9 @@ test('Core facility management with independent grants and recorded map readback
     await choose('partyId', supplier);
     await choose('partyRoleId', partyRole);
     const association = await save(row + '/parties', 201, 'POST');
-    await expect(inspector.locator('.org-records')).toContainText('P10605_SAMPLE');
+    const linkedParty = (await call(scoped(row + '/parties'), 200, undefined, bearer)).items.find((item: { associationId: string }) => item.associationId === association.associationId);
+    expect(linkedParty.party).toMatchObject({ id: supplier, code: 'P10605_SAMPLE' });
+    await expect(inspector.locator('.org-records')).toContainText(linkedParty.party.label);
     await click('Unlink');
     await save(row + '/parties/' + association.associationId + '/unlink', 200, 'POST');
     expect((await call(scoped(row), 200, undefined, bearer)).supplierPartyId).toBe(supplier);
@@ -2437,7 +2443,9 @@ test('Core facility management with independent grants and recorded map readback
     await click('Link product');
     await choose('productId', product);
     const linked = await save(stationPath + '/products', 201, 'POST');
-    await expect(inspector.locator('.org-records')).toContainText('P10606_PRODUCT');
+    const linkedProduct = (await call(scoped(stationPath + '/products'), 200, undefined, bearer)).items.find((item: { associationId: string }) => item.associationId === linked.associationId);
+    expect(linkedProduct.product).toMatchObject({ id: product, code: 'P10606_PRODUCT' });
+    await expect(inspector.locator('.org-records')).toContainText(linkedProduct.product.label);
     async function companyMapFacilities() {
       const items = [];
       let cursor: string | null = null;
