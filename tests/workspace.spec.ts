@@ -5681,10 +5681,12 @@ test('W4A shows a single 437 km span and rounded smooth profiles with bounded in
     await expect(page.locator('.physical-span')).toHaveCount(1);
     await expect(page.locator('.physical svg text').last()).toHaveText('PK ' + end.toFixed(3) + ' km');
     await page.getByRole('link', { name: 'Elevation profile' }).click();
-    await expect(page.getByText('Partial elevation coverage. Elevation datum missing.', {exact:true})).toBeVisible();
     const evidence = page.locator('.engineering-evidence');
+    const warning = evidence.getByText('Partial elevation coverage. Elevation datum missing.', {exact:true});
+    await expect(warning).toBeHidden();
     await expect(evidence.locator('time')).toBeHidden();
     await evidence.locator('summary').press('Enter');
+    await expect(warning).toBeVisible();
     await expect(evidence.locator('time')).toHaveText(data.asOfDate);
     await expect(evidence.locator('time')).toBeVisible();
     await expect(page.locator('.elevation-x-ticks bdi').last()).toHaveText(end === 437 ? '440.000' : '810.000');

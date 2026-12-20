@@ -347,9 +347,37 @@ export function NetworkElevationProfile({ route, language, t, system = false, pi
           : t('noSystemPublication')}
       </p>}
       {!pipelineDetail && route.elevationReference && <p className="network-reference"><bdi>{route.elevationReference}</bdi></p>}
-
+      {pipelineDetail ? <>
+        <details className="engineering-evidence"><summary>{t('readEvidence')}</summary>
+        {(partial || !route.elevationReference) && <p role="status">
+          {partial && t('elevationPartial')} {!route.elevationReference && t('datumWarning')}
+        </p>}
+          {measured && fallback.length > 0 && <p className="physical-note">{t('branchUnplaced')}</p>}
+          <p>{t('currentTopology')}{route.asOfDate && <> · {t('profileReadDate')} <time dateTime={route.asOfDate}>{route.asOfDate}</time></>}</p>
+          <p>{t('elevationReference')} · <bdi>{route.elevationReference ?? t('elevationUnknownReference')}</bdi></p>
+        </details>
+        <div className="sr-only" id={coverageId}>
+          {t('elevationCoverage')} · {route.elevationReference ?? t('elevationUnknownReference')}
+          {route.asOfDate && <> · {t('profileReadDate')} {route.asOfDate}</>}
+          {partial && <> · {t('elevationPartial')}</>}
+          {segments.map(row => <span key={row.segment.segmentId}> · <bdi>{row.segment.label}</bdi> {coverageText(row)}</span>)}
+        </div>
+      </> : <details className="profile-details">
+        <summary>{t('profileDetails')}</summary>
+        {!route.elevationReference && <p>{t('elevationUnknownReference')}</p>}
+        {partial && plot && <p role="status">{t('elevationPartial')}</p>}
+      {segments.length > 0 && (
+        <ul className="map-segments" aria-label={t('elevationCoverage')}>
+          {segments.map(row => (
+            <li key={row.segment.segmentId}>
+              <bdi>{row.segment.label}</bdi>
+              <span>{coverageText(row)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      </details>}
       {measured&&placement&&<MeasuredElevationBoards placement={placement} route={route} language={language} t={t} />}
-      
       {plot ? <ProfileChart plot={plot} language={language} t={t} annotations={annotations} pipelineDetail={!!pipelineDetail} description={pipelineDetail ? coverageId : undefined} />
         : (!measured||fallback.length>0)&&<p role="status">{t(fallback.some(row => row.count) ? 'profileInsufficient' : 'elevationEmpty')}</p>}
     </section>
