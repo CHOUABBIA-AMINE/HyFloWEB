@@ -348,7 +348,7 @@ export function NetworkElevationProfile({ route, language, t, system = false, pi
       </p>}
       {!pipelineDetail && route.elevationReference && <p className="network-reference"><bdi>{route.elevationReference}</bdi></p>}
       {pipelineDetail ? <>
-        <details className="engineering-evidence"><summary>{t('readEvidence')}</summary>
+        <details key={route.pipeline.pipelineId} className="engineering-evidence"><summary>{t('readEvidence')}</summary>
         {(partial || !route.elevationReference) && <p role="status">
           {partial && t('elevationPartial')} {!route.elevationReference && t('datumWarning')}
         </p>}
