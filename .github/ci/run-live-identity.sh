@@ -751,6 +751,13 @@ MYSQL_PWD="$db_password" docker exec -i --env MYSQL_PWD "$mysql_id" \
   < .github/ci/r09-live-telemetry-fixture.sql
 r09_password=$(openssl rand -hex 24)
 if [[ ${GITHUB_ACTIONS:-} == true ]]; then printf '::add-mask::%s\n' "$r09_password"; fi
+# The previous multi-actor scenarios share the API's peer/global login/refresh
+# buckets. Start R09's fixture and browser journey in a new fixed window,
+# without changing limits or retrying a failed protected action.
+now=$(date +%s)
+delay=$((auth_window_seconds - now % auth_window_seconds + 1))
+echo "Waiting ${delay}s for the next authentication window before R09"
+sleep "$delay"
 HYFLO_R09_PASSWORD="$r09_password" HYFLO_R09_MYSQL="$mysql_id" MYSQL_PWD="$db_password" node --input-type=module <<'NODE'
 import { spawnSync } from 'node:child_process';
 const root='http://127.0.0.1:18080/hyflo/api';
