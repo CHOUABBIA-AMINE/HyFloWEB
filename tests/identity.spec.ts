@@ -2071,6 +2071,15 @@ test('Core facilities use lossless scoped records and explicit versioned command
       } else await control.fill(value);
     }
     await expect(form.locator('[aria-busy=true]')).toHaveCount(0);
+    // W9A owner visual regression: every desktop editor shares a single value column.
+    const controls = await form.locator('.org-fields input:not([type=checkbox]), .org-fields select')
+      .evaluateAll(elements => elements.map(element => {
+        const { x, width } = element.getBoundingClientRect();
+        return { x, width };
+      }));
+    expect(controls.length).toBeGreaterThan(0);
+    expect(Math.max(...controls.map(control => control.x)) - Math.min(...controls.map(control => control.x))).toBeLessThanOrEqual(1);
+    expect(Math.max(...controls.map(control => control.width)) - Math.min(...controls.map(control => control.width))).toBeLessThanOrEqual(1);
     await form.getByLabel('Confirm this change').check();
     const version = row.version;
     await submitManagement(page, title);

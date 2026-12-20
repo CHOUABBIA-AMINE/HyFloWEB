@@ -17,15 +17,21 @@
 .facility-management .fac-edit-button { min-inline-size: 2rem; min-block-size: 2rem; border: 0; padding: .15rem .4rem; background: transparent; color: var(--accent-dark); font-size: 1.15rem; }
 .facility-management .fac-edit-button:focus-visible { outline: 2px solid var(--accent); }
 .facility-management .fac-values { display: grid; margin: 0; gap: .28rem; }
-.facility-management .fac-values > div { display: grid; grid-template-columns: minmax(0, 42%) minmax(0, 1fr); gap: .55rem; align-items: baseline; }
+.facility-management .fac-values > div { display: grid; grid-template-columns: var(--fac-label-column) minmax(0, 1fr); gap: .75rem; align-items: baseline; }
 .facility-management .fac-values dt { color: var(--muted); font-size: .85rem; overflow-wrap: anywhere; }
 .facility-management .fac-values dd { margin: 0; overflow-wrap: anywhere; }
 .facility-management .fac-technical { margin-block: .65rem; border: 1px solid var(--border); padding: .55rem .75rem; border-radius: .45rem; }
 .facility-management .fac-technical summary { cursor: pointer; font-size: .85rem; }
 .facility-management .fac-technical[open] summary { margin-block-end: .5rem; }
 .facility-management .fac-section .org-command { margin: 0; padding: 0; background: transparent; border: 0; }
-.facility-management .org-command .org-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: .6rem; border: 0; padding: 0; min-inline-size: 0; }
-.facility-management .org-command .org-fields label:not(:has(input[type="checkbox"])) { display: grid; grid-template-columns: minmax(0, 42%) minmax(0, 1fr); align-items: center; gap: .55rem; min-inline-size: 0; overflow-wrap: anywhere; }
+.facility-management.management-enterprise .management-inspector .org-command .org-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: .45rem; border: 0; padding: 0; min-inline-size: 0; }
+.facility-management.management-enterprise .management-inspector .org-command .org-fields > label:not(:has(input[type="checkbox"])),
+.facility-management.management-enterprise .management-inspector .org-command .org-fields > .fac-choice { display: grid; grid-template-columns: var(--fac-label-column) minmax(0, 1fr); align-items: center; gap: .75rem; min-inline-size: 0; overflow-wrap: anywhere; font-size: .85rem; }
+.facility-management .fac-choice > label { display: block; margin: 0; color: var(--ink); }
+.facility-management .fac-choice-controls { display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; gap: .3rem; min-inline-size: 0; }
+.facility-management.management-enterprise .management-inspector .org-command .org-fields > .fac-choice { align-items: start; }
+.facility-management .fac-choice > label { padding-block-start: .45rem; }
+.facility-management .fac-choice-controls > .org-actions, .facility-management .fac-choice-controls > [role="status"] { grid-column: 1 / -1; }
 .facility-management .org-command .org-fields :is(input:not([type="checkbox"]),select) { min-inline-size: 0; inline-size: 100%; max-inline-size: 100%; }
 .facility-management .org-command .org-selector { display: grid; border: 0; margin: 0; padding: 0; gap: .3rem; min-inline-size: 0; }
 .facility-management .org-command .org-selector .org-actions:empty { display: none; }
@@ -33,5 +39,21 @@
 @media (max-width: 480px) {
   .facility-management .fac-section { padding: .55rem; }
   .facility-management .fac-section .fac-edit-button { min-inline-size: 44px; min-block-size: 44px; }
-  .facility-management .org-command .org-fields label:not(:has(input[type="checkbox"])) { grid-template-columns: minmax(0, 1fr); gap: .2rem; }
+  .facility-management.management-enterprise .management-inspector .org-command .org-fields > label:not(:has(input[type="checkbox"])),
+  .facility-management.management-enterprise .management-inspector .org-command .org-fields > .fac-choice,
+  .facility-management .fac-choice-controls { grid-template-columns: minmax(0, 1fr); gap: .25rem; }
+  .facility-management .fac-choice > label { padding-block-start: 0; }
+}
+
+/* Override the enterprise grid at its actual specificity; keep read/edit column starts common. */
+.facility-management { --fac-label-column: minmax(0, clamp(8.5rem, 26%, 13rem)); }
+.facility-management.management-enterprise .facility-register:not(:empty) { border: 0; box-shadow: none; background: transparent; padding: 0; margin-block: .4rem; max-block-size: 60vh; overflow-y: auto; }
+.facility-management.management-enterprise .facility-register > li { padding: .1rem 0; border: 0; gap: .15rem; }
+.facility-management.management-enterprise .facility-register > li > button { border: 1px solid transparent; background: transparent; color: var(--ink); font-weight: 500; min-block-size: 2rem; padding: .35rem .5rem; }
+.facility-management.management-enterprise .facility-register > li > button[aria-pressed="true"] { background: var(--accent-dark); color: white; }
+.facility-management.management-enterprise .facility-register > li > button:enabled:hover:not([aria-pressed="true"]) { background: #e8f5ef; color: var(--accent-dark); }
+.facility-management.management-enterprise .management-inspector .org-command .org-fields > label:has(input[type="checkbox"]) { margin-block-start: .35rem; }
+.facility-management.management-enterprise .management-inspector .org-command .org-fields > .org-actions { margin-block-start: .15rem; }
+@media (max-width: 480px) {
+  .facility-management { --fac-label-column: minmax(0, 42%); }
 }

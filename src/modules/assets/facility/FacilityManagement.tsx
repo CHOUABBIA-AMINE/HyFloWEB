@@ -378,17 +378,21 @@ function Choice({ scope, catalog, name, label, optional = false, initial, countr
   const data = useRows(scope, catalog === 'facilities' ? api.root : api.root + '/lookups/' + catalog, decode, key, after,
     { search: searchable ? search : undefined, countryId: country });
   const options = data?.items.filter(item => item.id !== exclude) ?? [];
-  return <fieldset className="org-selector">
+  const selectId = useId();
+  return <fieldset className="org-selector fac-choice">
+    <label htmlFor={selectId}>{t(label)}</label>
+    <div className="fac-choice-controls">
     {searchable && <input type="search" aria-label={t('orgSearch') + ': ' + t(label)} placeholder={t('orgSearch')} maxLength={160} onChange={event => { setSearch(event.target.value.trim()); move('0'); }} />}
-    <label>{t(label)}<select name={name} required={!optional} value={chosen?.id ?? ''} onChange={event => {
+    <select id={selectId} name={name} required={!optional} value={chosen?.id ?? ''} onChange={event => {
       const option = options.find(item => item.id === event.target.value);
       setChosen(option); change?.(option?.id);
     }}>
       <option value="" disabled={!optional}>{t('orgChoose')}</option>
       {chosen && !options.some(item => item.id === chosen.id) && <option value={chosen.id}>{chosen.label}</option>}
       {options.map(item => <option key={item.id} value={item.id}>{item.label}{options.filter(other => other.label === item.label).length > 1 ? ' (' + t('orgId') + ': ' + item.id + ')' : ''}</option>)}
-    </select></label>
+    </select>
     {data ? <Pager {...{ after, move, t }} next={data.nextAfterId} /> : <span aria-busy="true" role="status">{t('workspaceReadLoading')}</span>}
+    </div>
   </fieldset>;
 }
 const recorded = (t: Translate, id?: string | null, label?: string | null): Option | undefined => id ? { id, label: label?.trim() || t('facLabelUnavailable') } : undefined;
