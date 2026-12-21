@@ -2725,10 +2725,11 @@ test('Core network management with independent grants and recorded map readback 
   await inline.locator('[name=reason]').fill(reason);
   await inline.getByRole('checkbox').check();
   await expect(inline.locator('[aria-busy=true]')).toHaveCount(0);
-  const w12Response = target.waitForResponse(r => new URL(r.url()).pathname.endsWith('/v1' + pipe + '/profile') && r.request().method() === 'PUT');
+  const w12Response = target.waitForResponse(r => new URL(r.url()).pathname.endsWith('/v1' + pipe + '/profile') && r.request().method() === 'PUT', { timeout: 15000 });
   await inline.getByRole('button', { name: 'Submit' }).click();
   const w12Ack = await w12Response;
   expect(w12Ack.status()).toBe(200);
+  expect(new URL(w12Ack.url()).search).toBe('?companyId=' + companyId);
   expect(w12Ack.request().postDataJSON().expectedVersion).toBe(version);
   expect(w12Ack.request().postDataJSON().reason).toBe(reason);
   version = (await w12Ack.json()).version;
@@ -2849,6 +2850,9 @@ test('Core network management with independent grants and recorded map readback 
       await back(1);
       await section('pipelines');
       await openRecord(pipeId);
+      await expect(target).toHaveURL(new RegExp('/network/pipelines/' + pipeId + '$'));
+      await target.locator('.pipeline-workspace').getByRole('link', { name: 'Engineering records', exact: true }).click();
+      await expect(selectedRecord(pipeId)).toBeVisible();
       await save(pipe + '/lifecycle', 'lifecycle', { decommissioningDate: '2024-01-01', retirementDate: '2025-01-01' });
       expect((await mapRows('pipelines')).some(row => row.pipelineId === pipeId)).toBe(false);
       await call(geometry, 403);
