@@ -135,6 +135,10 @@ export function App() {
             <Route path="management/equipment" element={<EquipmentManagement />} />
             <Route path="management/identity" element={<IdentityManagement />} />
             <Route path="network/pipelines/:pipelineId" element={<ApiPipelineInformation />} />
+            <Route path="network/pipelines/:pipelineId/segments" element={<ApiPipelineInformation tab="segments" />} />
+            <Route path="network/pipelines/:pipelineId/coordinates" element={<ApiPipelineInformation tab="coordinates" />} />
+            <Route path="network/pipelines/:pipelineId/facilities" element={<ApiPipelineInformation tab="facilities" />} />
+            <Route path="network/pipelines/:pipelineId/suppliers" element={<ApiPipelineInformation tab="suppliers" />} />
             <Route path="network/pipelines/:pipelineId/alarms" element={<ApiPipelineInformation tab="alarms" />} />
             <Route path="network/pipelines/:pipelineId/elevation" element={<ApiPipelineInformation tab="elevation" />} />
             <Route path="network/pipelines/:pipelineId/schematic" element={<ApiPipelineInformation tab="schematic" />} />

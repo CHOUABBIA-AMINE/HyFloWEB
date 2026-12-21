@@ -4759,3 +4759,29 @@ W12 acceptance published: WEB `3b54c44b0f7eb0f047101a9ae1818257297bf1ec` [Build 
 **Proposed W13 scope amendment, pending owner approval:** retain original ten update paths and add `src/processes/workspace/PipelineWorkspace.tsx` (canonical tabs and composition), `src/modules/topology/management/PipelineEditor.tsx` (reuse owner admission/editor and ACK handling), and `src/app/App.tsx` (canonical child tab routes). Maximum 0 create / 13 update / 0 delete; no other paths authorized by this proposal. Existing W13 message remains `feat(workspace): integrate contextual pipeline engineering management`. Preserve W12 accepted layout, independent operational and management admission, named commands, version/readback, dirty navigation guard, system ownership of nodes/connections/facility links, existing legacy access, and original W13 acceptance cases. No API adapter, schema, geometry algorithm, workflow or dependency changes. No import/export/reorder/delete or revision operations without accepted contracts. Before implementation verify relevant pinned contracts and exact source; if another path is required, register it rather than silently expanding scope.
 
 This documentation-only handoff updates WEB `docs/WEB_Roadmap_Details.md` and restores API `docs/WEB_API_ROADMAP.md` to the exact WEB blob. Commit message in both repositories: `docs(roadmap): reconcile W13 scope and shared baseline`. No source implementation, local tests, commit or push. Owner approval of the amended scope and publication/CI evidence required before W13 implementation. W14 and later stages unchanged.
+
+
+### W13 — Local implementation candidate — 2026-12-21
+
+**Candidate only; acceptance open.** Owner selected W13 after scope reconciliation. Last recorded baseline: WEB `ae4033a092732418fcddee7c52726777489d826a` (Build #354 SUCCESS), API `5b3934f05334c3efdd3c6d265249aa6b7e799729` (Build #432 SUCCESS). API contract pin unchanged: `1172ba838b901480fc30bbe8670e90d88f015ac5`. These are historical baseline results, not candidate CI evidence.
+
+Local handoff scope: 0 create / 13 update / 0 delete; nine source paths, three test paths and this append-only register. Contextual pipeline engineering tabs and segment navigation, reuse of existing management commands, system-scoped relationships, translation and workspace styling changes, and controlled/live navigation assertions are candidate changes. Preserve W12 acceptance, legacy entry points, API contracts and geometry algorithms. No new API, dependency, workflow or shared roadmap changes in this handoff.
+
+Replacement paths:
+- `src/app/App.tsx`
+- `src/processes/workspace/PipelineWorkspace.tsx`
+- `src/processes/workspace/ApiWorkspaces.tsx`
+- `src/modules/topology/management/PipelineEditor.tsx`
+- `src/modules/topology/management/TopologyManagement.tsx`
+- `src/modules/topology/diagram/PipelineSegmentInspector.tsx`
+- `src/modules/topology/diagram/PipelinePhysicalDiagram.tsx`
+- `src/shared/i18n/i18n.ts`
+- `src/design-system/styles.css`
+- `tests/workspace.spec.ts`
+- `tests/identity.spec.ts`
+- `tests/identity.live.spec.ts`
+- `docs/WEB_Roadmap_Details.md`
+
+Validation: no local test execution or dependency downloads by owner instruction. Added assertions are not passing-test evidence. Complete contextual selection transfer, denied-child and stale-version cases, unlink semantics, authoritative active-view refresh and inactive-tab freshness remain acceptance obligations; translation wiring and visual integration also require confirmation. Do not mark W13 implemented-and-accepted or advance W14 on the basis of file count.
+
+Commit message: `feat(workspace): integrate contextual pipeline engineering management`. Local replacement handoff only; no commit, push or candidate CI run verified. Owner publication and exact-SHA CI evidence pending. W14 remains gated by W13 acceptance.

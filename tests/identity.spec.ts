@@ -2655,6 +2655,25 @@ test('Network named commands preserve parent, precision and coordinate order @p1
   expect(w12Ack.request().postDataJSON().reason).toBe(reason);
   version = (await w12Ack.json()).version;
   await expect(canonical.locator('[data-owner-ack="' + pipeId + '"]')).toHaveAttribute('data-owner-version', version);
+  // W13: admitted engineering tabs retain the canonical pipeline and parent scope.
+  const engineeringTabs = canonical.locator('.asset-tabs');
+  for (const [label, suffix, expectedRead] of [
+    ['Segments', 'segments', pipe + '/segments'],
+    ['Coordinates', 'coordinates', pipe + '/segments'],
+    ['Linked facilities', 'facilities', system + '/facilities'],
+    ['Suppliers', 'suppliers', pipe + '/suppliers'],
+  ]) {
+    const link = engineeringTabs.getByRole('link', { name: label, exact: true });
+    await expect(link).toHaveAttribute('href', '/network/pipelines/' + pipeId + '/' + suffix);
+    const before = topologyReads.length;
+    await link.click();
+    await expect(target).toHaveURL(new RegExp('/network/pipelines/' + pipeId + '/' + suffix + '$'));
+    await expect(link).toHaveAttribute('aria-current', 'page');
+    await expect.poll(() => topologyReads.slice(before)).toContain(expectedRead);
+    expect(topologyReads.slice(before)).not.toContain(pipe + '/facilities');
+  }
+  await engineeringTabs.getByRole('link', { name: 'Information', exact: true }).click();
+  await expect(target).toHaveURL(new RegExp('/network/pipelines/' + pipeId + '$'));
   await canonical.getByRole('link', { name: 'Engineering records' }).click();
   await expect(selectedRecord(pipeId)).toBeVisible();
   await expect(selectedRecord(pipeId).locator('[data-value=name]')).toHaveText('Reviewed line W12');

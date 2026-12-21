@@ -1,3 +1,4 @@
+import { Directory } from '../../modules/topology/management/TopologyManagement';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { WorkspaceLayout } from '../../components/workspace/WorkspaceLayout';
@@ -24,7 +25,7 @@ export type PipelineControls = (actions: Action[], content: (editors: Editors) =
 export function PipelineWorkspace({ context, pipelineId, system, state, mapState, mapLink, elevationLink, tab,
   infoPresent, loading, failed, retry, readStatus, render, title }: {
   context: WorkspaceContext; pipelineId?: string; system?: string; state: unknown; mapState: unknown;
-  mapLink: string; elevationLink?: string; tab: 'information' | 'alarms' | 'elevation' | 'schematic';
+  mapLink: string; elevationLink?: string; tab: 'information' | 'alarms' | 'elevation' | 'schematic' | 'segments' | 'coordinates' | 'facilities' | 'suppliers';
   title?: string;
   infoPresent: boolean; loading: boolean; failed: boolean; retry: () => void; readStatus: ReactNode;
   render: (section: PipelineControls) => ReactNode;
@@ -41,13 +42,15 @@ export function PipelineWorkspace({ context, pipelineId, system, state, mapState
   const guard = () => owner.guard();
   const returnState = origin && (!locator || locator === origin.systemId) ? { topologyRegister: origin } : undefined;
   const stateForTabs = returnState ?? mapState;
+  const selected = state && typeof state === 'object' && 'engineeringSelection' in state ? state.engineeringSelection : undefined;
+  const selectedSegment = selected && typeof selected === 'object' && 'pipelineId' in selected && selected.pipelineId === pipelineId && 'segmentId' in selected && valid(selected.segmentId) ? selected.segmentId : undefined;
   const row = owner.row;
   const admittedOrigin = returnState && row && origin?.systemId === systemId;
   const savedPending = acknowledged && (loading || owner.loading || !owner.verified);
   const ownerFields = (actions: Action[], editors: Editors = {}) => <InformationFields editors={editors} missing={t('netUnknown')} fields={row ?
     Object.entries(row.values).filter(([key]) => actions.some(action => {
       const fields: Partial<Record<Action, string[]>> = { profile: ['name', 'pipelineTypeId'], status: ['operationalStatusId'],
-        lifecycle: ['installationDate','commissioningDate','decommissioningDate','retirementDate'], ownership: ['ownerOrganizationUnitId'],
+        lifecycle: ['installationDate','commissioningDate','decommissioningDate','retirementDate'], ownership: ['ownerOrganizationUnitId'], endpoints: ['departureFacilityId','arrivalFacilityId'],
         technical: ['nominalDiameter','nominalThickness','nominalRoughness','nominalConstructionMaterial','lengthKm',
           'designMaxPressureBarAbsolute','designMinPressureBarAbsolute','operatingMaxPressureBarAbsolute','operatingMinPressureBarAbsolute','designCapacity','operatingCapacity'] };
       return fields[action]?.includes(key);
@@ -76,8 +79,8 @@ export function PipelineWorkspace({ context, pipelineId, system, state, mapState
     </>;
   };
   const base = '/network/pipelines/' + encodeURIComponent(pipelineId ?? '');
-  const tabs = ([['information','assetInformation'],['alarms','assetAlarms'],['elevation','assetElevation'],['schematic','assetSchematic']] as const)
-    .filter(([key]) => infoPresent || key === 'information').map(([key,message]) => ({
+  const tabs = ([['information','assetInformation'],['segments','netSegments'],['coordinates','netCoordinates'],['facilities','netFacilities'],['suppliers','netSuppliers'],['alarms','assetAlarms'],['elevation','assetElevation'],['schematic','assetSchematic']] as const)
+    .filter(([key]) => ['segments','coordinates','facilities','suppliers'].includes(key) ? Boolean(row && owner.admitted) : infoPresent || key === 'information').map(([key,message]) => ({
       label: t(message), to: base + (key === 'information' ? '' : '/' + key), active: key === tab, state: stateForTabs,
     }));
   return <WorkspaceLayout title={title ?? t('pipelineInformation')}>
@@ -105,6 +108,11 @@ export function PipelineWorkspace({ context, pipelineId, system, state, mapState
         {section(['technical'], editors => ownerFields(['technical'], editors))}
       </section>}
       {infoPresent && render(section)}
+      {tab === 'information' && row && <section className="panel asset-detail"><h2>{t('netEndpoints')}</h2>{section(['endpoints'], editors => ownerFields(['endpoints'], editors), 'endpoints')}</section>}
+      {(['segments','coordinates','facilities','suppliers'] as string[]).includes(tab) && (row && owner.scope && systemId && pipelineId && !owner.failure ? <>
+        {tab === 'facilities' && <p>{t('netSystems')} · {owner.system?.values.code}</p>}
+        <Directory key={tab + ':' + pipelineId} {...owner.scope} embedded={{ view: { kind: tab === 'coordinates' ? selectedSegment ? 'coordinates' : 'segments' : tab as 'segments' | 'facilities' | 'suppliers', systemId, pipelineId: tab === 'facilities' ? undefined : pipelineId, segmentId: ['segments','coordinates'].includes(tab) ? selectedSegment : undefined, detail: tab === 'segments' && Boolean(selectedSegment) }, onAcknowledged: () => { context.clearMapPresentation?.(); }, onDirty: owner.setDirty, guard }} />
+      </> : <p role="status">{t(owner.loading ? 'workspaceReadLoading' : 'workspaceReadDenied')}</p>)}
       {tab === 'information' && owner.admitted && owner.readFailure && <p role="status">{t(owner.readFailure)}</p>}
     </div>
   </WorkspaceLayout>;

@@ -2745,6 +2745,26 @@ test('Core network management with independent grants and recorded map readback 
   expect(w12Ack.request().postDataJSON().reason).toBe(reason);
   version = (await w12Ack.json()).version;
   await expect(canonical.locator('[data-owner-ack="' + pipeId + '"]')).toHaveAttribute('data-owner-version', version);
+  // W13: exercise independently admitted engineering tabs against the live API.
+  const engineeringTabs = canonical.locator('.asset-tabs');
+  for (const [label, suffix, readPath] of [
+    ['Segments', 'segments', pipe + '/segments'],
+    ['Coordinates', 'coordinates', pipe + '/segments'],
+    ['Linked facilities', 'facilities', system + '/facilities'],
+    ['Suppliers', 'suppliers', pipe + '/suppliers'],
+  ]) {
+    const link = engineeringTabs.getByRole('link', { name: label, exact: true });
+    const readback = target.waitForResponse(r => new URL(r.url()).pathname.endsWith('/v1' + readPath)
+      && r.request().method() === 'GET', { timeout: 15000 });
+    await link.click();
+    await expect(target).toHaveURL(new RegExp('/network/pipelines/' + pipeId + '/' + suffix + '$'));
+    await expect(link).toHaveAttribute('aria-current', 'page');
+    const response = await readback;
+    expect(response.status()).toBe(200);
+    expect(new URL(response.url()).searchParams.get('companyId')).toBe(companyId);
+  }
+  await engineeringTabs.getByRole('link', { name: 'Information', exact: true }).click();
+  await expect(target).toHaveURL(new RegExp('/network/pipelines/' + pipeId + '$'));
   await canonical.getByRole('link', { name: 'Engineering records' }).click();
   await expect(selectedRecord(pipeId)).toBeVisible();
   await expect(selectedRecord(pipeId).locator('[data-value=name]')).toHaveText('Reviewed line W12');

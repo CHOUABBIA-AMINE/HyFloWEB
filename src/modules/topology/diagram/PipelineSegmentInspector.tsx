@@ -12,6 +12,7 @@ export interface PipelineSegmentInspectorProps {
   t: Translate;
   assetLink: (id: string) => string;
   compact?: boolean;
+  engineeringLink?: (id: string, tab: 'segments' | 'coordinates') => ReactNode;
   selectedSegmentId?: string;
   onSelect?: (id: string) => void;
 }
@@ -49,7 +50,7 @@ export function pkRange([start, end]: [string, string], language: Language, t: T
   return engineeringDisplay(start, language, t) + ' – ' + engineeringDisplay(end, language, t, 'km');
 }
 
-export function PipelineSegmentInspector({ route, language, t, assetLink, selectedSegmentId, onSelect, compact }: PipelineSegmentInspectorProps) {
+export function PipelineSegmentInspector({ route, language, t, assetLink, selectedSegmentId, onSelect, compact, engineeringLink }: PipelineSegmentInspectorProps) {
   const layout = useMemo(() => intervals(route), [route]);
   const { rows, lanes, gaps, overlap, first, span, ratio } = layout;
   const [selection, setSelection] = useState<{ route: typeof route; language: Language; id: string }>();
@@ -94,6 +95,7 @@ export function PipelineSegmentInspector({ route, language, t, assetLink, select
   ] : [];
   const inspector = d && <section aria-label={t('segmentSelected')} data-segment-id={d.segmentId}>
           <h3 aria-live="polite"><bdi>{active.segment.label}</bdi></h3>
+          {engineeringLink && <div className="org-actions">{engineeringLink(d.segmentId, 'segments')}{engineeringLink(d.segmentId, 'coordinates')}</div>}
           {!active.segment.points.length && <p>{t('segmentNoPoints')}</p>}
           <dl className="record-fields">{facts.map(([key, value]) => <div key={key}>
             <dt>{t(key)}</dt><dd><bdi>{value ?? t('assetNotRecorded')}</bdi></dd>

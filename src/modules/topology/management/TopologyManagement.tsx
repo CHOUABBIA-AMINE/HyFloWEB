@@ -137,11 +137,12 @@ async function load(scope: Scope, view: View, signal: AbortSignal, receipt?: Rec
   }
 }
 
-function Directory(scope: Scope) {
+export function Directory(scope: Scope & { embedded?: { view: View; onAcknowledged: () => void; onDirty: (dirty: boolean) => void; guard: () => boolean } }) {
   const { t, language, stop, writable, read, company, writePending } = scope;
   const location = useLocation();
   const navigateRoute = useNavigate();
   const [route, setRoute] = useState<{ view: View; receipt?: Receipt; conflict?: boolean }>(() => {
+    if (scope.embedded) return { view: scope.embedded.view };
     const state = location.state;
     const origin = state?.topologyRegister;
     const valid = (value: unknown): value is string => typeof value === 'string' && /^[1-9][0-9]{0,18}$/.test(value) && BigInt(value) <= 9223372036854775807n;
@@ -167,6 +168,7 @@ function Directory(scope: Scope) {
   const locked = writePending || Boolean(receipt && !screen);
   const { system, selected, page } = screen ?? {};
   function navigate(next: View, ack?: Receipt, conflict = false) {
+    if (!ack && !conflict && scope.embedded && !scope.embedded.guard()) return;
     activeRead.current?.abort();
     // Never carry a descendant to another root or another selected pipeline.
     const previous = context.current;
@@ -174,6 +176,7 @@ function Directory(scope: Scope) {
     else if (next.kind === 'pipelines' && !next.detail) context.current = { systemId: previous.systemId, stamp: previous.stamp };
     else if ((next.pipelineId && next.pipelineId !== previous.pipelineId) || (next.kind === 'segments' && !next.detail))
       context.current = { systemId: previous.systemId, pipelineId: next.pipelineId, stamp: previous.stamp };
+    scope.embedded?.onDirty(false);
     setScreen(undefined); setEdit(undefined); setRoute({ view: next, receipt: ack, conflict });
   }
   useLayoutEffect(() => {
@@ -191,13 +194,14 @@ function Directory(scope: Scope) {
         context.current = { systemId: result.system.id, pipelineId: pipe, segmentId: segment, stamp: result.system };
       }
       setScreen(result);
+      if (receipt) scope.embedded?.onAcknowledged();
     }).catch(error => {
       if (request.signal.aborted) return;
       if (error instanceof IdentityApiError && [401, 403].includes(error.status)) stop('workspaceReadDenied');
       else if (receipt) stop('orgCommandUnknown');
       else if (error instanceof api.Changed && !route.conflict) {
         // A stale context is not permission to restore its descendants.
-        if (view.stamp) navigate(start, undefined, true);
+        if (view.stamp && !scope.embedded) navigate(start, undefined, true);
         else navigate({ ...view, after: undefined, stamp: undefined, seen: undefined, selectedId: undefined }, undefined, true);
       } else stop('workspaceReadUnavailable');
     });
@@ -275,6 +279,7 @@ function Directory(scope: Scope) {
       : { ...base, selectedId: ack.edit.action === 'unlink' ? undefined : ack.resourceId };
     pendingFocus.current = ack.edit.action === 'unlink' ? 'register' : 'detail';
     navigate(next, ack);
+
   }
   function openParent(type: 'systems' | 'pipelines' | 'segments', id: string) {
     if (locked) return;
@@ -319,7 +324,8 @@ function Directory(scope: Scope) {
   </>;
   const inspector = <>
     {(selected || edit) && <button type="button" className="net-back" disabled={locked} onClick={backToRecords}>{t('orgBackToRecords')}</button>}
-    {edit && editable ? <Editor {...{ scope, view, system, edit, done }} close={() => {
+    {edit && editable ? <Editor {...{ scope, view, system, edit, done }} onDirty={scope.embedded?.onDirty} close={() => {
+      scope.embedded?.onDirty(false);
       pendingFocus.current = selected ? 'detail' : 'register';
       setEdit(undefined);
     }} stale={() => {
@@ -336,6 +342,14 @@ function Directory(scope: Scope) {
       </ManagementDetail>
     </div> : <p>{t('orgSelectRecord')}</p>}
   </>;
+  if (scope.embedded) return <section className="panel">
+    {system && <p className="net-version">{t('netVersion')} <bdi>{system.version}</bdi></p>}
+    {system?.revisionBlocked && <p role="note">{t('netFrozen')}</p>}
+    {route.conflict && <p role="alert">{t('facConflict')}</p>}
+    {receipt && screen && <p role="status" data-saved={receipt.resourceId}>{t('orgSaved')}</p>}
+    {kind === 'coordinates' && segmentId && <button disabled={locked} onClick={() => navigate({kind: 'segments', systemId, pipelineId})}>{t('netSegments')}</button>}
+    {screen ? <ManagementWorkspace registerLabel={label(t, kind)} detailLabel={t('netDetails')} register={register} detail={inspector} {...{registerRef, detailRef}} /> : <p role="status">{t('workspaceReadLoading')}</p>}
+  </section>;
   return <>
     <div className="net-primary-tabs" role="tablist" aria-label={t('netTitle')} ref={tabList}
       onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setFocusedTab(undefined); }}>

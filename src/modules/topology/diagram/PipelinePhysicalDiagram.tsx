@@ -1,6 +1,6 @@
 import { engineeringDisplay } from '../../../shared/presentation/engineeringDisplay';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import { FacilitySymbol, SymbolCatalogFeedback } from '../../../features/facility-symbols/FacilitySymbol';
 import { referenceKey, type SymbolReference } from '../../../features/facility-symbols/facilitySymbols';
 import { intervals, pkRange, PipelineSegmentInspector } from './PipelineSegmentInspector';
@@ -149,6 +149,22 @@ function MeasuredBranchBoards({ placement, selectedPipeline, selected, onSelect,
 
 export function PipelinePhysicalDiagram(props: Props) {
   const { route, graph, t, language, selectedSegmentId, onSelect, assetLink, placement } = props;
+  const location = useLocation();
+  const admittedSegments = useMemo(() => new Set(route.segmentDetails.map(row => row.segmentId)), [route]);
+  const selectSegment = (id: string) => {
+    if (!admittedSegments.has(id)) return;
+    onSelect(id);
+    setAssets(false);
+  };
+  const engineeringLink = (id: string, tab: 'segments' | 'coordinates') => {
+    if (!admittedSegments.has(id)) return null;
+    const previous: unknown = location.state;
+    const state = previous && typeof previous === 'object' ? previous : {};
+    return <Link to={'/network/pipelines/' + encodeURIComponent(route.pipeline.pipelineId) + '/' + tab}
+      state={{ ...state, engineeringSelection: { pipelineId: route.pipeline.pipelineId, segmentId: id } }}>
+      {t(tab === 'segments' ? 'netSegments' : 'netCoordinates')}
+    </Link>;
+  };
   const measured = !!placement?.projection.reaches.length;
   const { rows, first, span, ratio, lanes, gaps, overlap } = useMemo(() => {
     const missing = new Set([...placement?.projection.unplacedSegmentIds ?? [], ...placement?.projection.partialSegmentIds ?? []]);
@@ -171,7 +187,7 @@ export function PipelinePhysicalDiagram(props: Props) {
     return () => resize.disconnect();
   }, []);
   const defaultSelected = useMemo(() => intervals(route).rows[0]?.detail.segmentId, [route]);
-  const selected = selectedSegmentId ?? defaultSelected;
+  const selected = selectedSegmentId && admittedSegments.has(selectedSegmentId) ? selectedSegmentId : defaultSelected;
   const active = (key: Layer) => !hidden.includes(key);
   const sites = new Map<string, Site>();
   const classifications = new Map(graph.facilities.map(f => [f.assetId, f.markerKind]));
@@ -260,7 +276,7 @@ export function PipelinePhysicalDiagram(props: Props) {
     </div>
     <div ref={view} className="branch-boards">
     {measured && placement && <MeasuredBranchBoards placement={placement} selectedPipeline={route.pipeline.pipelineId} selected={selected}
-      onSelect={id=>{onSelect(id);setAssets(false);}} onAsset={selectAsset} active={active} kinds={classifications} t={t} language={language} width={width} zoom={zoom}/>}
+      onSelect={selectSegment} onAsset={selectAsset} active={active} kinds={classifications} t={t} language={language} width={width} zoom={zoom}/>}
     {(rows.length>0 || !measured) && <><p className="physical-note">{t('branchUnplaced')}</p>
     <div className="physical-scroll" role="group" aria-label={t('schematicDiagram')} dir="ltr" tabIndex={0}>
       {!rows.length ? <p>{t('segmentEmpty')}</p> : <div style={{ width: diagramWidth, height }}>
@@ -278,7 +294,7 @@ export function PipelinePhysicalDiagram(props: Props) {
         </svg>
         {rows.map(({ segment, start, end, lane }) =>
           <button className="physical-span" key={segment.segmentId} aria-pressed={selected === segment.segmentId}
-            aria-label={segment.label} title={segment.label} onClick={() => { onSelect(segment.segmentId); setAssets(false); }}
+            aria-label={segment.label} title={segment.label} onClick={() => selectSegment(segment.segmentId)}
             style={{ left: x(start) - (start === end ? 20 : 0), width: Math.max(40, x(end) - x(start)), top: y(lane) - 18 }}>
             {active('physicalLabels') && <bdi>{segment.label}</bdi>}
           </button>)}
@@ -307,7 +323,7 @@ export function PipelinePhysicalDiagram(props: Props) {
             <small>{t(siteKind(entry.kind))} · {entry.roles.size ? [...entry.roles].join(' / ') : t('physicalGraphOnly')}</small>
           </div>
         </article>)}
-    </div> : <PipelineSegmentInspector {...props} compact />}
+    </div> : <PipelineSegmentInspector {...props} selectedSegmentId={selected} onSelect={selectSegment} engineeringLink={engineeringLink} compact />}
     <details className="engineering-evidence"><summary>{t('readEvidence')}</summary>
       <p>{t('physicalDate')} <bdi>{route.asOfDate}</bdi> · {t('graphDate')} <bdi>{graph.asOfDate}</bdi></p>
     </details>

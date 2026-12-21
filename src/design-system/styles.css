@@ -1385,3 +1385,29 @@ tbody th { font-weight: 600; }
 .pipeline-workspace .pipeline-information .record-fields dd .net-choice.pipeline-inline-owner-choice {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
+
+/* W13: reuse the topology register and inspector inside the pipeline workspace. */
+.pipeline-workspace > .panel:has(> .management-workspace) { min-inline-size: 0; }
+.pipeline-workspace .management-workspace .net-register li { display: grid; gap: .3rem; min-inline-size: 0; }
+.pipeline-workspace .management-workspace .net-register button {
+  inline-size: 100%; min-inline-size: 0; text-align: start; white-space: normal; overflow-wrap: anywhere;
+}
+.pipeline-workspace .management-workspace .net-register button[aria-pressed="true"] { border-color: var(--accent); font-weight: 600; }
+.pipeline-workspace .management-workspace .net-register span { font-size: .82rem; }
+.pipeline-workspace .management-workspace .net-paging { border: 0; padding: 0; margin: 0; min-inline-size: 0; }
+.pipeline-workspace .net-version { font-variant-numeric: tabular-nums; }
+.pipeline-workspace .management-inspector { min-inline-size: 0; overflow-wrap: anywhere; }
+.pipeline-workspace .management-inspector .net-back { margin-block-end: .65rem; }
+.pipeline-workspace .management-inspector .net-values {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr)); gap: .85rem; margin-block: 1rem;
+}
+.pipeline-workspace .management-inspector .org-fields > label { display: grid; align-content: start; gap: .3rem; min-inline-size: 0; }
+.pipeline-workspace .management-inspector .org-fields :is(input:not([type="checkbox"]), select, textarea),
+.pipeline-workspace .management-inspector .net-choice :is(input, select) {
+  inline-size: 100%; min-inline-size: 0; max-inline-size: 100%; box-sizing: border-box; font: inherit;
+}
+.pipeline-workspace .management-inspector .net-tabs { margin-block: .65rem; }
+.pipeline-workspace .management-inspector .org-actions button { max-inline-size: 100%; white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+  .pipeline-workspace .management-workspace, .pipeline-workspace .management-inspector .net-values { grid-template-columns: minmax(0, 1fr); }
+}

@@ -401,7 +401,7 @@ function NetworkRoute({ view, scopeId, rediscover }: { view: 'map' | 'elevation'
 }
 
 type AssetTab = 'information' | 'alarms' | 'elevation' | 'schematic' | 'composition';
-const pipelineTabs = ['information', 'alarms', 'elevation', 'schematic'] as const;
+const pipelineTabs = ['information', 'alarms', 'elevation', 'schematic', 'segments', 'coordinates', 'facilities', 'suppliers'] as const;
 const facilityTabs = ['information', 'alarms', 'composition'] as const;
 const tabLabels: Record<AssetTab, Message> = { information: 'assetInformation', alarms: 'assetAlarms',
   elevation: 'assetElevation', schematic: 'assetSchematic', composition: 'assetComposition' };
@@ -713,7 +713,7 @@ export function ApiPipelineInformation({ tab = 'information', evidence = false }
             <ContextReferences contexts={info.systemContexts ?? []} />
           </details>
         </div>
-        <PipelineSegmentInspector key={location.key + language + pipelineId} route={info} language={language} t={t} assetLink={assetLink} />
+        <PipelineSegmentInspector key={location.key + language + pipelineId} route={info} language={language} t={t} assetLink={assetLink} engineeringLink={(segmentId, target) => <Link to={pipelineLink(pipelineId) + '/' + target} state={{ ...returnContext, engineeringSelection: { pipelineId, segmentId } }}>{t(target === 'segments' ? 'netSegments' : 'netCoordinates')}</Link>} />
       </>}
       {tab === 'elevation' && <SelectedElevation key={location.key + language + pipelineId} route={info} onDenied={onDenied} />}
       {tab === 'schematic' && system && <SelectedSchematic key={location.key + language + pipelineId} route={info} id={pipelineId} system={system} onDenied={onDenied} evidence={evidence} returnContext={returnContext} />}

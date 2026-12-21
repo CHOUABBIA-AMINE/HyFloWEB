@@ -6131,6 +6131,10 @@ test('W4D-B projects true measured junctions in both views and fences unavailabl
   await page.locator('[data-connection-id="103"]').press('Enter');
   await expect(page.locator('[data-segment-id]')).toHaveAttribute('data-segment-id','2');
   await expect(page.locator('.physical [data-span="6"]')).toHaveCount(1);
+  // W13: contextual links must target the admitted pipeline, including measured branches.
+  const selectedInspector = page.locator('.physical [data-segment-id="2"]');
+  await expect(selectedInspector.getByRole('link', {name:'Segments', exact:true})).toHaveAttribute('href','/network/pipelines/9/segments');
+  await expect(selectedInspector.getByRole('link', {name:'Coordinates', exact:true})).toHaveAttribute('href','/network/pipelines/9/coordinates');
   const before=reads;
   await page.getByRole('link',{name:'Inspect recorded topology',exact:true}).click();
   await expect(page.locator('.network-schematic')).toBeVisible();
