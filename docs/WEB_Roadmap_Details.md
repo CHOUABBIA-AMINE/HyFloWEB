@@ -4738,3 +4738,6 @@ Owner requested full-width multiline Reason and Submit/Cancel icons in the secti
 ### W12 correction candidate - final field alignment
 
 Owner requested Reason label above its full-width textarea and horizontal Owner search/select alignment. Incremental changes limited to PipelineEditor.tsx, styles.css and this append-only register; cumulative seven-path handoff unchanged. Preserve lookup paging, required reason, authorization and command semantics. No local tests or publication; hosted CI and visual acceptance pending. Proposed message: `fix(workspace): finalize inline editing layout and repair map admission assertions`.
+
+
+**W12 final owner-width adjustment (owner requested):** Owner occupies two existing information-grid columns at widths of 601px and above, with equal-width horizontal search and selection controls; narrow layouts retain a single grid track. Reason and header actions unchanged. CSS-only presentation adjustment; hosted CI and owner visual acceptance pending.

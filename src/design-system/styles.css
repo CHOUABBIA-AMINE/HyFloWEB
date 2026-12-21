@@ -1377,3 +1377,11 @@ tbody th { font-weight: 600; }
 }
 .pipeline-workspace .pipeline-inline-owner-choice > :is(input, label) { min-inline-size: 0; inline-size: 100%; margin: 0; }
 .pipeline-workspace .pipeline-inline-owner-choice > :not(input):not(label) { grid-column: 1 / -1; }
+
+/* W12 owner width: two ordinary grid tracks, with equally sized controls. */
+@media (min-width: 601px) {
+  .pipeline-workspace .pipeline-information .record-fields > div:has(> dd[data-value="ownerOrganizationUnitId"]) { grid-column: span 2; }
+}
+.pipeline-workspace .pipeline-information .record-fields dd .net-choice.pipeline-inline-owner-choice {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
