@@ -2778,7 +2778,14 @@ test('Core network management with independent grants and recorded map readback 
       await expect(editor).toHaveCount(0);
     }
     expect(endpointWrites).toEqual([]);
-    await expect(canonical.locator('[data-owner-ack="' + pipeId + '"]')).toHaveAttribute('data-owner-version', version);
+    // Starting an edit clears the previous command receipt, not the aggregate version.
+    await expect(canonical.locator('.pipeline-owner-version')).toHaveAttribute('data-owner-version', version);
+    await expect(canonical.locator('[data-owner-ack]')).toHaveCount(0);
+    // Verify persisted state independently of the workspace projection using the admitted manager.
+    expect(await call(scoped(system), 200, undefined, bearer)).toMatchObject({ systemId, version });
+    expect(await call(scoped(pipe), 200, undefined, bearer)).toMatchObject({
+      systemId, pipelineId: pipeId, version, ...endpoints,
+    });
   } finally {
     target.off('request', observeEndpointWrite);
   }
