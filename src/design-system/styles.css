@@ -1345,3 +1345,21 @@ tbody th { font-weight: 600; }
   border-radius: .25rem; padding: .35rem .5rem; min-block-size: 2rem;
 }
 .pipeline-workspace .pipeline-inline-fields .net-choice .org-actions:empty { display: none; }
+
+/* W12 final inline presentation: section header actions and full-width audit reason. */
+.pipeline-workspace .pipeline-information > .panel:has(> .pipeline-inline-editor) { position: relative; }
+.pipeline-workspace .pipeline-information > .panel:has(> .pipeline-inline-editor) > h2 { padding-inline-end: 6rem; }
+.pipeline-workspace .pipeline-information > .panel > .pipeline-inline-editor > .pipeline-inline-fields > .pipeline-inline-actions {
+  position: absolute; inset-block-start: .85rem; inset-inline-end: 1rem;
+  margin: 0; padding: 0; border: 0; display: flex; gap: .45rem;
+}
+.pipeline-workspace .pipeline-inline-fields > label.pipeline-inline-reason {
+  display: grid; grid-template-columns: minmax(0, 1fr); align-items: start;
+  gap: .35rem; inline-size: 100%; min-inline-size: 0;
+}
+.pipeline-workspace .pipeline-inline-reason > textarea {
+  display: block; inline-size: 100%; max-inline-size: 100%; min-inline-size: 0;
+  box-sizing: border-box; font: inherit; color: inherit; background: var(--panel);
+  border: 1px solid var(--border); border-radius: .25rem; padding: .35rem .5rem;
+  min-block-size: 5rem; resize: vertical;
+}

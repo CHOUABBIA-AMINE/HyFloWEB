@@ -162,20 +162,27 @@ export function Editor({ scope, view, system, edit, done, stale, close, onDirty,
   const keys = [...new Set((sectionActions ?? [action]).flatMap(a => api.fields(kind, a)))].flatMap(k =>
     k === 'pipelineSegmentId' && kind === 'connections' ? ['pipelineId', k] : [k]);
   const fields = Object.fromEntries(keys.map(key => [key, field(key)]));
-  const body = <>
-    {!inline && <h2>{heading} · {label(t, kind)} {kind === 'coordinates' && 'WGS84'}</h2>}
-    {row && !inline && <p>{title(row, language)} {action === 'unlink' && caption(row.refs.facilityId, t)}</p>}
-    {error && <p role="alert">{t(error)}</p>}
-    <fieldset disabled={busy || !scope.writable} className={inline ? 'pipeline-inline-fields' : undefined}>
-      {inline && renderInline ? renderInline(fields) : <div className="org-fields">{keys.map(key => fields[key])}</div>}
-      <label>{t('orgReason')}<input name="reason" maxLength={255} required value={draft.reason ?? ''} onChange={e => change('reason', e.target.value)} /></label>
-      {!inline && <label><input type="checkbox" required checked={confirmed} onChange={e => { confirm(e.target.checked); onDirty?.(true); }} />{t('partyConfirm')}</label>}
+  const actions = (
       <div className={inline ? 'org-actions pipeline-inline-actions' : 'org-actions'}>
         <button type="submit" aria-label={t('orgSubmit')} title={t('orgSubmit')}>{inline ?
           <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="m5 12 4 4L19 6"/></svg> : t('orgSubmit')}</button>
         <button type="button" onClick={close} aria-label={t('orgCancel')} title={t('orgCancel')}>{inline ?
           <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="m6 6 12 12M18 6 6 18"/></svg> : t('orgCancel')}</button>
       </div>
+  );
+  const body = <>
+    {!inline && <h2>{heading} · {label(t, kind)} {kind === 'coordinates' && 'WGS84'}</h2>}
+    {row && !inline && <p>{title(row, language)} {action === 'unlink' && caption(row.refs.facilityId, t)}</p>}
+    {error && <p role="alert">{t(error)}</p>}
+    <fieldset disabled={busy || !scope.writable} className={inline ? 'pipeline-inline-fields' : undefined}>
+      {inline && actions}
+      {inline && renderInline ? renderInline(fields) : <div className="org-fields">{keys.map(key => fields[key])}</div>}
+      {inline ? <label className="pipeline-inline-reason">{t('orgReason')}
+        <textarea name="reason" rows={3} maxLength={255} required value={draft.reason ?? ''}
+          onChange={e => change('reason', e.target.value)} />
+      </label> : <label>{t('orgReason')}<input name="reason" maxLength={255} required value={draft.reason ?? ''} onChange={e => change('reason', e.target.value)} /></label>}
+      {!inline && <label><input type="checkbox" required checked={confirmed} onChange={e => { confirm(e.target.checked); onDirty?.(true); }} />{t('partyConfirm')}</label>}
+      {!inline && actions}
     </fieldset>
   </>;
   return inline ? <form className="pipeline-inline-editor" aria-label={heading} onSubmit={submit}>{body}</form> :
