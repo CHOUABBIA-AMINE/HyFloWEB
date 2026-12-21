@@ -1132,8 +1132,7 @@ test('fits the system and selects a route from the geographic layer or keyboard'
   await information.press('Enter');
   await expect(page.getByRole('heading', { name: 'East pipeline information', exact: true })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Summary', exact: true }).getByRole('heading', { name: eastPipeline.code + ' · ' + eastPipeline.label, exact: true })).toHaveCount(0);
-  await page.locator('.pipeline-information summary').click();
-  await expect(page.getByText('Latest published system revision', { exact: false })).toContainText('2');
+  await expect(page.locator('.pipeline-information .engineering-evidence')).toHaveCount(0);
   await page.goBack();
   await expect(choosePipeline(page)).toHaveValue(eastPipeline.pipelineId);
   await information.click();
@@ -2262,9 +2261,7 @@ test('validates direct pipeline information against resource identity and author
   scenario = 'empty';
   await retry.click();
   await expect(page.getByRole('heading', { name: 'East pipeline information', exact: true })).toBeVisible();
-  await page.locator('.pipeline-information summary').click();
-  await expect(page.getByText('No drawable route for this pipeline.')).toBeVisible();
-  await expect(page.getByText('Unspecified elevation reference')).toBeVisible();
+  await expect(page.locator('.pipeline-information .engineering-evidence')).toHaveCount(0);
   await expect(page.getByText('Segment count · 0')).toBeVisible();
   expect(reads).toEqual(Array(5).fill(null));
   await page.getByRole('combobox', { name: 'Language' }).selectOption('fr');
@@ -2484,9 +2481,7 @@ test('company GIS traverses 102 routes and 53 facilities, filters membership and
   await page.getByRole('link', { name: 'Pipeline information', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Company route 2' })).toBeVisible();
   const evidence = page.locator('.pipeline-information .engineering-evidence');
-  await expect(evidence.locator('summary')).toHaveText('Source and dates');
-  await evidence.locator('summary').press('Enter');
-  await expect(evidence.getByText('Represented 2', { exact: true })).toBeVisible();
+  await expect(evidence).toHaveCount(0);
   await page.getByRole('link', { name: 'Elevation', exact: true }).click();
   await expect(page.getByRole('combobox', { name: 'Pipeline', exact: true })).toHaveValue('2');
   await page.goBack();
@@ -5281,11 +5276,7 @@ test('W3 groups facts and selects physical intervals locally across languages', 
   await expect(cards).toHaveCount(3);
   await expect(page.locator('.pipeline-information .network-map')).toHaveCount(0);
   const evidence = page.locator('.pipeline-information details');
-  await expect(evidence.getByText(data.asOfDate,{exact:true})).toBeHidden();
-  await evidence.locator('summary').press('Enter');
-  await expect(evidence.getByText(data.asOfDate,{exact:true})).toBeVisible();
-  await expect(evidence).toContainText(data.systemContexts[0].label);
-  await expect(evidence).toContainText('Unspecified elevation reference');
+  await expect(evidence).toHaveCount(0);
   const width = (await page.locator('.pipeline-information').boundingBox())!.width;
   expect(await cards.evaluateAll((nodes, w) => nodes.every(node => Math.abs(node.getBoundingClientRect().width-w)<2),width)).toBe(true);
   const fields = summary.locator('.record-fields > div');

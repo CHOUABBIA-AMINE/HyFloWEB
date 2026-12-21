@@ -1,3 +1,5 @@
+import Autocomplete from "@mui/material/Autocomplete";
+import TextField from "@mui/material/TextField";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ManagementCommand } from '../../../shell/ManagementLayout';
 import type { Message, Translate } from '../../../shared/i18n/i18n';
@@ -51,6 +53,20 @@ function Choice({ scope, view, system, name, field, value, change, required, inl
   const result = useScopedRead(read, company, api.scoped(url, company, { afterId: after, search }), decode);
   useLayoutEffect(() => { if (result.failure) stop(result.failure); }, [result.failure, stop]);
   const items = result.value?.items ?? [];
+  const [chosen, setChosen] = useState<api.Ref>();
+  if (inline && view.kind === 'pipelines' && field === 'departureFacilityId') {
+    const selected = items.find(r => r.id === value) ?? (chosen?.id === value ? chosen : undefined) ?? (currentRef?.id === value ? currentRef : undefined);
+    const options = selected && !items.some(r => r.id === selected.id) ? [selected, ...items] : items;
+    return <div className="pipeline-facility-autocomplete" aria-busy={result.loading}>
+      <Autocomplete<api.Ref> options={options} value={selected ?? null} loading={result.loading}
+        filterOptions={rows => rows} getOptionLabel={r => r.label || r.code || t('netUnknown')}
+        isOptionEqualToValue={(a,b) => a.id === b.id} getOptionDisabled={r => r.active === false}
+        onInputChange={(_, text, reason) => { if (reason === 'input' || reason === 'clear') { move('0'); filter(text); } }}
+        onChange={(_, ref) => { setChosen(ref ?? undefined); change(name, ref?.id ?? ''); move('0'); filter(''); }}
+        renderInput={params => <TextField {...params} size="small" placeholder={t('orgChoose')} required={required && !selected} inputProps={{...params.inputProps, 'aria-label': label(t, field)}} />} />
+      {(after !== '0' || result.value?.next) && <Pager after={after} next={result.value?.next ?? null} move={move} t={t} />}
+    </div>;
+  }
   return <div className={inline && catalog === 'owners' ? 'net-choice pipeline-inline-owner-choice' : 'net-choice'} aria-busy={result.loading}>
     {['owners', 'facilities', 'parties'].includes(catalog) &&
       <input aria-label={t('orgSearch') + ' · ' + label(t, field)} placeholder={t('orgSearch')} maxLength={160}

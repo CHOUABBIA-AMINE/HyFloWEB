@@ -1411,3 +1411,14 @@ tbody th { font-weight: 600; }
 @media (max-width: 760px) {
   .pipeline-workspace .management-workspace, .pipeline-workspace .management-inspector .net-values { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* W13 owner refinement: match the existing Network management tab treatment. */
+.pipeline-workspace .asset-tabs { gap: .15rem; margin-block: .65rem; }
+.pipeline-workspace .asset-tabs :is(a, button) { border: 0; border-block-end: 2px solid transparent; border-radius: .3rem .3rem 0 0; background: transparent; color: var(--muted); padding: .55rem .8rem; min-inline-size: 0; overflow-wrap: anywhere; }
+.pipeline-workspace .asset-tabs a[aria-current="page"] { border-block-end-color: var(--accent); background: #e8f3ef; color: var(--accent-dark); font-weight: 600; }
+.pipeline-workspace .pipeline-endpoints { position: relative; }
+.pipeline-workspace .pipeline-endpoints:has(> .pipeline-edit-actions) > h2 { padding-inline-end: 3rem; }
+.pipeline-workspace .pipeline-endpoints:has(> .pipeline-inline-editor) > h2 { padding-inline-end: 6rem; }
+.pipeline-workspace .pipeline-endpoints > .pipeline-edit-actions,
+.pipeline-workspace .pipeline-endpoints > .pipeline-inline-editor > .pipeline-inline-fields > .pipeline-inline-actions { position: absolute; inset-block-start: .85rem; inset-inline-end: 1rem; margin: 0; padding: 0; }
+.pipeline-workspace .pipeline-facility-autocomplete { min-inline-size: 0; width: 100%; }

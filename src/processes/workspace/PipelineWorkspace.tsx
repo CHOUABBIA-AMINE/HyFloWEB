@@ -28,7 +28,7 @@ export function PipelineWorkspace({ context, pipelineId, system, state, mapState
   mapLink: string; elevationLink?: string; tab: 'information' | 'alarms' | 'elevation' | 'schematic' | 'segments' | 'coordinates' | 'facilities' | 'suppliers';
   title?: string;
   infoPresent: boolean; loading: boolean; failed: boolean; retry: () => void; readStatus: ReactNode;
-  render: (section: PipelineControls) => ReactNode;
+  render: (section: PipelineControls, guard: () => boolean) => ReactNode;
 }) {
   const { t, language, demoMode, readWorkspace, commandWorkspace } = context;
   const origin = registerOrigin(state, pipelineId);
@@ -107,11 +107,11 @@ export function PipelineWorkspace({ context, pipelineId, system, state, mapState
         {section(['profile','status','lifecycle'], editors => ownerFields(['profile','status','lifecycle'], editors))}
         {section(['technical'], editors => ownerFields(['technical'], editors))}
       </section>}
-      {infoPresent && render(section)}
-      {tab === 'information' && row && <section className="panel asset-detail"><h2>{t('netEndpoints')}</h2>{section(['endpoints'], editors => ownerFields(['endpoints'], editors), 'endpoints')}</section>}
+      {infoPresent && render(section, guard)}
+      {tab === 'information' && row && <section className="panel asset-detail pipeline-endpoints" aria-label={t('netEndpoints')}><h2>{t('netEndpoints')}</h2>{section(['endpoints'], editors => ownerFields(['endpoints'], editors), 'endpoints')}</section>}
       {(['segments','coordinates','facilities','suppliers'] as string[]).includes(tab) && (row && owner.scope && systemId && pipelineId && !owner.failure ? <>
         {tab === 'facilities' && <p>{t('netSystems')} · {owner.system?.values.code}</p>}
-        <Directory key={tab + ':' + pipelineId} {...owner.scope} embedded={{ view: { kind: tab === 'coordinates' ? selectedSegment ? 'coordinates' : 'segments' : tab as 'segments' | 'facilities' | 'suppliers', systemId, pipelineId: tab === 'facilities' ? undefined : pipelineId, segmentId: ['segments','coordinates'].includes(tab) ? selectedSegment : undefined, detail: tab === 'segments' && Boolean(selectedSegment) }, onAcknowledged: () => { context.clearMapPresentation?.(); }, onDirty: owner.setDirty, guard }} />
+        <Directory key={tab + ':' + pipelineId + ':' + (selectedSegment ?? '')} {...owner.scope} embedded={{ view: { kind: tab === 'coordinates' ? selectedSegment ? 'coordinates' : 'segments' : tab as 'segments' | 'facilities' | 'suppliers', systemId, pipelineId: tab === 'facilities' ? undefined : pipelineId, segmentId: ['segments','coordinates'].includes(tab) ? selectedSegment : undefined, detail: tab === 'segments' && Boolean(selectedSegment) }, onAcknowledged: () => { context.clearMapPresentation?.(); }, onDirty: owner.setDirty, guard }} />
       </> : <p role="status">{t(owner.loading ? 'workspaceReadLoading' : 'workspaceReadDenied')}</p>)}
       {tab === 'information' && owner.admitted && owner.readFailure && <p role="status">{t(owner.readFailure)}</p>}
     </div>

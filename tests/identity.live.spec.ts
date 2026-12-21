@@ -770,8 +770,7 @@ test('@giscompany real company GIS, multi-page membership and revocation', async
   await page.getByRole('link', { name: 'Pipeline information', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'R0745 pipeline 1' })).toBeVisible();
   const evidence = page.locator('.pipeline-information .engineering-evidence');
-  await evidence.locator('summary').click();
-  await expect(evidence.getByText('No published system revision', { exact: false })).toBeVisible();
+  await expect(evidence).toHaveCount(0);
   await page.getByRole('link', { name: 'Elevation', exact: true }).click();
   await expect(pipeline).toHaveValue(selectedPipelineId);
   await expect(page.getByRole('region', { name: 'Longitudinal elevation profile', exact: true }).getByRole('heading', { name: 'R0745 pipeline 1', exact: true })).toBeVisible();

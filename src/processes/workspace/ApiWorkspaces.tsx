@@ -664,7 +664,7 @@ export function ApiPipelineInformation({ tab = 'information', evidence = false }
     tab={tab} infoPresent={Boolean(info && pipelineId)} loading={result.loading} failed={Boolean(result.failure || blocked)}
     retry={retry} readStatus={<>{!path && <p role="alert">{t('workspaceReadDenied')}</p>}
       <ReadStatus result={blocked ? { loading: false, failure: 'workspaceReadDenied', retry } : result} t={t} /></>}
-    render={section => info && pipelineId && <>
+    render={(section, guard) => info && pipelineId && <>
       {tab === 'information' && recorded && <>
         <div className="asset-groups pipeline-information">
           <FactGroup title="factSummary">
@@ -704,17 +704,10 @@ export function ApiPipelineInformation({ tab = 'information', evidence = false }
                 </tr>)}</tbody>
             </table>)}
           </section>
-          <details className="engineering-evidence">
-            <summary>{t('readEvidence')}</summary>
-            <p>{t('currentTopology')} · <bdi>{info.asOfDate}</bdi></p>
-            <p>{t('mapDatum')} <bdi>{info.horizontalReference ?? t('mapUnknownDatum')}</bdi></p>
-            <p>{t('elevationReference')} · <bdi>{info.elevationReference ?? t('elevationUnknownReference')}</bdi></p>
-            <RouteCoverage route={info} t={t} />
-            <ContextReferences contexts={info.systemContexts ?? []} />
-          </details>
         </div>
         <PipelineSegmentInspector key={location.key + language + pipelineId} route={info} language={language} t={t} assetLink={assetLink} engineeringLink={(segmentId, target) => <Link to={pipelineLink(pipelineId) + '/' + target} state={{ ...returnContext, engineeringSelection: { pipelineId, segmentId } }}>{t(target === 'segments' ? 'netSegments' : 'netCoordinates')}</Link>} />
       </>}
+      {tab === 'segments' && <PipelineSegmentInspector key={location.key + language + pipelineId} route={info} language={language} t={t} assetLink={assetLink} engineeringLink={(segmentId, target) => <Link onClick={event => { if (!guard()) event.preventDefault(); }} to={pipelineLink(pipelineId) + '/' + target} state={{ ...returnContext, engineeringSelection: { pipelineId, segmentId } }}>{t(target === 'segments' ? 'netSegments' : 'netCoordinates')}</Link>} />}
       {tab === 'elevation' && <SelectedElevation key={location.key + language + pipelineId} route={info} onDenied={onDenied} />}
       {tab === 'schematic' && system && <SelectedSchematic key={location.key + language + pipelineId} route={info} id={pipelineId} system={system} onDenied={onDenied} evidence={evidence} returnContext={returnContext} />}
       {tab === 'alarms' && <AssetAlarmTab key={pipelineId + language} id={pipelineId} facility={false} onDenied={onDenied} />}
