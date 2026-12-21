@@ -1324,3 +1324,10 @@ tbody th { font-weight: 600; }
 @media (max-width: 600px) {
   .pipeline-workspace .pipeline-inline-fields > label:not(:has(input[type="checkbox"])) { grid-template-columns: minmax(0, 1fr); gap: .25rem; }
 }
+
+/* W12 #347: render the existing fields inside the section editor, not below them. */
+.pipeline-workspace .pipeline-inline-editor { margin-block-start: 0; }
+.pipeline-workspace .pipeline-inline-fields > .record-fields { margin-block: 0; }
+.pipeline-workspace .pipeline-inline-fields .record-field-editing > label { display: block; }
+.pipeline-workspace .pipeline-inline-fields .record-field-editing .net-choice label { display: block; }
+.pipeline-workspace .pipeline-inline-fields td label { display: block; }

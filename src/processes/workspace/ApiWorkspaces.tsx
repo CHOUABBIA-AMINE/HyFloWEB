@@ -668,11 +668,16 @@ export function ApiPipelineInformation({ tab = 'information', evidence = false }
       {tab === 'information' && recorded && <>
         <div className="asset-groups pipeline-information">
           <FactGroup title="factSummary">
-            {section(['profile', 'status', 'lifecycle'], <AssetFields language={language} t={t} fields={[
-            ['kind', recorded.pipelineType.label],
-            ['assetStatus', recorded.operationalStatus.label], ['product', recorded.productCode && productName(recorded.productCode, t)],
-            ['assetInstalled', recorded.installationDate], ['assetCommissioned', recorded.commissioningDate],
-            ['netDecommissioningDate', recorded.decommissioningDate], ['netRetirementDate', recorded.retirementDate],
+            {section(['profile', 'status', 'lifecycle'], editors => <InformationFields missing={t('assetNotRecorded')} editors={editors} fields={[
+            { key: 'code', label: t('netCode'), value: info.pipeline.code },
+            { key: 'name', label: t('netName'), value: info.pipeline.label },
+            { key: 'pipelineTypeId', label: t('kind'), value: recorded.pipelineType.label },
+            { key: 'operationalStatusId', label: t('assetStatus'), value: recorded.operationalStatus.label },
+            { key: 'product', label: t('product'), value: recorded.productCode && productName(recorded.productCode, t) },
+            { key: 'installationDate', label: t('assetInstalled'), value: recorded.installationDate },
+            { key: 'commissioningDate', label: t('assetCommissioned'), value: recorded.commissioningDate },
+            { key: 'decommissioningDate', label: t('netDecommissioningDate'), value: recorded.decommissioningDate },
+            { key: 'retirementDate', label: t('netRetirementDate'), value: recorded.retirementDate },
           ]} />)}
           </FactGroup>
           <FactGroup title="factPhysical"><AssetFields language={language} t={t} fields={[
@@ -682,7 +687,7 @@ export function ApiPipelineInformation({ tab = 'information', evidence = false }
           ]} /></FactGroup>
           <section className="panel asset-detail pipeline-limits" aria-label={t('pipelineLimits')}>
             <h2>{t('pipelineLimits')}</h2>
-            {section(['technical'], <table aria-label={t('pipelineLimits')}>
+            {section(['technical'], editors => <table aria-label={t('pipelineLimits')}>
               <thead><tr><th scope="col">{t('limitItem')}</th><th scope="col">{t('factDesign')}</th><th scope="col">{t('limitOperating')}</th></tr></thead>
               <tbody>{([
                 ['limitMaxPressure', recorded.designMaxPressureBarAbsolute, recorded.operatingMaxPressureBarAbsolute, t('assetBarAbsolute')],
@@ -690,8 +695,8 @@ export function ApiPipelineInformation({ tab = 'information', evidence = false }
                 ['limitCapacity', recorded.designCapacity, recorded.operatingCapacity, 'm³/h'],
               ] satisfies [Message, number | null, number | null, string][]).map(([label, design, operating, unit]) =>
                 <tr key={label}><th scope="row">{t(label)}</th>
-                  <td><bdi>{display(design, unit)}</bdi></td>
-                  <td><bdi>{display(operating, unit)}</bdi></td>
+                  <td>{editors[label === 'limitMaxPressure' ? 'designMaxPressureBarAbsolute' : label === 'limitMinPressure' ? 'designMinPressureBarAbsolute' : 'designCapacity'] ?? <bdi>{display(design, unit)}</bdi>}</td>
+                  <td>{editors[label === 'limitMaxPressure' ? 'operatingMaxPressureBarAbsolute' : label === 'limitMinPressure' ? 'operatingMinPressureBarAbsolute' : 'operatingCapacity'] ?? <bdi>{display(operating, unit)}</bdi>}</td>
                 </tr>)}</tbody>
             </table>)}
           </section>

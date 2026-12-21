@@ -55,8 +55,8 @@ function Choice({ scope, view, system, name, field, value, change, required, inl
     {['owners', 'facilities', 'parties'].includes(catalog) &&
       <input aria-label={t('orgSearch') + ' · ' + label(t, field)} placeholder={t('orgSearch')} maxLength={160}
         value={search} onChange={e => { move('0'); filter(e.target.value); }} />}
-    <label>{label(t, field)}
-      <select {...{ name, required, value }} disabled={result.loading} onChange={e => change(name, e.target.value)}>
+    <label>{!inline && label(t, field)}
+      <select aria-label={label(t, field)} {...{ name, required, value }} disabled={result.loading} onChange={e => change(name, e.target.value)}>
         <option value="">—</option>
         {value && !items.some(r => r.id === value) && <option disabled value={value}>{inline ? (currentRef?.id === value ? currentRef.label || currentRef.code || t('netUnavailable') : t('netUnavailable')) : '#' + value}</option>}
         {items.map(r => <option key={r.id} value={r.id} disabled={r.active === false}>{inline ? r.label || r.code || t('netUnknown') : caption(r, t)}</option>)}
@@ -66,10 +66,11 @@ function Choice({ scope, view, system, name, field, value, change, required, inl
   </div>;
 }
 
-export function Editor({ scope, view, system, edit, done, stale, close, onDirty, inline = false, renderInline }: {
+export function Editor({ scope, view, system, edit, done, stale, close, onDirty, inline = false, renderInline, sectionActions }: {
   scope: Scope; view: View; system?: api.Row; edit: api.Edit;
   done: (receipt: Receipt) => void; stale: () => void; close: () => void; onDirty?: (dirty: boolean) => void; inline?: boolean;
   renderInline?: (fields: Readonly<Record<string, ReactNode>>) => ReactNode;
+  sectionActions?: api.Action[];
 }) {
   const { t, company, send, language, stop, setWritePending } = scope;
   const { kind, row, action } = edit;
@@ -104,18 +105,33 @@ export function Editor({ scope, view, system, edit, done, stale, close, onDirty,
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!scope.writable || !send || pending.current || !confirmed || event.currentTarget.querySelector('[aria-busy="true"]')) return;
-    let command;
-    try { command = api.command(company, view, system, edit, draft); }
+    const changed = sectionActions ? sectionActions.filter(a => api.fields(kind, a).some(k => (draft[k] ?? "") !== (row?.values[k] ?? ""))) : [action];
+    if (!changed.length) { close(); return; }
+    try { for (const a of changed) api.command(company, view, system, { ...edit, action: a }, draft); }
     catch { setError('orgInvalid'); return; }
     const controller = new AbortController();
     pending.current = controller; setBusy(true); setWritePending(true); setError(undefined);
+    let currentSystem = system, currentRow = row;
+    let last: Receipt | undefined;
     try {
-      const raw = await send(command, controller.signal, language);
-      if (!controller.signal.aborted) done({ ...api.acknowledge(raw, system, edit), edit,
-        code: action === 'create' ? draft.code?.trim().toUpperCase() : undefined });
+      for (const a of changed) {
+        const nextEdit = { ...edit, action: a, row: currentRow };
+        const command = api.command(company, view, currentSystem, nextEdit, draft);
+        const raw = await send(command, controller.signal, language);
+        if (controller.signal.aborted) return;
+        last = { ...api.acknowledge(raw, currentSystem, nextEdit), edit: nextEdit,
+          code: a === 'create' ? draft.code?.trim().toUpperCase() : undefined };
+        if (a !== changed[changed.length - 1]) {
+          currentSystem = api.record(await scope.read(api.scoped(api.path('systems', view, view.systemId), company), controller.signal), 'systems', view, undefined, view.systemId);
+          currentRow = api.record(await scope.read(api.scoped(api.path('pipelines', view, row!.id), company), controller.signal), 'pipelines', view, currentSystem, row!.id);
+          if (currentSystem.version !== last.version || currentRow.version !== last.version) throw new Error('version changed');
+        }
+      }
+      if (last && !controller.signal.aborted) done(last);
     } catch (error) {
       if (controller.signal.aborted) return;
       const status = error instanceof IdentityApiError ? error.status : 0;
+      if (last) { stop('orgCommandUnknown'); return; }
       if (status === 400) { setError('orgInvalid'); confirm(false); }
       else if (status === 409) stale();
       else stop(status === 401 || status === 403 ? 'workspaceReadDenied' : 'orgCommandUnknown');
@@ -137,13 +153,13 @@ export function Editor({ scope, view, system, edit, done, stale, close, onDirty,
         <option value="">—</option>{value && <option value={value}>#{value}</option>}</select></label>;
     if (key.endsWith('Id')) return <Choice key={name + context.pipelineId} view={context}
       {...{ scope, system, name, value, required, change, inline }} field={key} currentRef={row?.refs[key]} />;
-    return <label key={name}>{label(t, key)}
-      <input {...{ name, value, required }} type={key.endsWith('Date') ? 'date' : 'text'}
+    return <label key={name}>{!inline && label(t, key)}
+      <input aria-label={label(t, key)} {...{ name, value, required }} type={key.endsWith('Date') ? 'date' : 'text'}
         inputMode={api.decimal(key) ? 'decimal' : key === 'sequence' ? 'numeric' : undefined}
         onChange={e => change(name, e.target.value)} /></label>;
   }
   const heading = actionLabel(t, kind, action);
-  const keys = api.fields(kind, action).flatMap(k =>
+  const keys = [...new Set((sectionActions ?? [action]).flatMap(a => api.fields(kind, a)))].flatMap(k =>
     k === 'pipelineSegmentId' && kind === 'connections' ? ['pipelineId', k] : [k]);
   const fields = Object.fromEntries(keys.map(key => [key, field(key)]));
   const body = <>
@@ -219,7 +235,7 @@ export function usePipelineOwner({ read, send, language, t, systemId, pipelineId
   return { row: versionMatches && failure !== 'workspaceReadDenied' && failure !== 'orgCommandUnknown' ? row : undefined, system: system.value, admitted, writable, guard, begin, edit, receipt,
     readFailure, failure, loading: actor.loading || permissions.loading || system.loading || pipeline.loading,
     verified: Boolean(receipt && row && versionMatches), reset, writePending, scope,
-    renderEditor: (action: api.Action, renderInline?: (fields: Readonly<Record<string, ReactNode>>) => ReactNode) => edit?.action === action && scope && system.value &&
+    renderEditor: (action: api.Action, renderInline?: (fields: Readonly<Record<string, ReactNode>>) => ReactNode, sectionActions?: api.Action[]) => edit?.action === action && scope && system.value &&
       <Editor key={action} scope={scope} view={view} system={system.value} edit={edit} done={done}
-        stale={stale} close={() => { if (guard()) { setEdit(undefined); setDirty(false); } }} onDirty={setDirty} inline renderInline={renderInline} /> };
+        stale={stale} close={() => { if (guard()) { setEdit(undefined); setDirty(false); } }} onDirty={setDirty} inline renderInline={renderInline} sectionActions={sectionActions} /> };
 }
