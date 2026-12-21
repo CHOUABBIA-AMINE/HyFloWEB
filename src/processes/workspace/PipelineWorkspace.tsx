@@ -21,9 +21,10 @@ function registerOrigin(state: unknown, pipelineId?: string): Origin | undefined
 }
 export type PipelineControls = (actions: Action[], content: ReactNode) => ReactNode;
 export function PipelineWorkspace({ context, pipelineId, system, state, mapState, mapLink, elevationLink, tab,
-  infoPresent, loading, failed, retry, readStatus, render }: {
+  infoPresent, loading, failed, retry, readStatus, render, title }: {
   context: WorkspaceContext; pipelineId?: string; system?: string; state: unknown; mapState: unknown;
   mapLink: string; elevationLink?: string; tab: 'information' | 'alarms' | 'elevation' | 'schematic';
+  title?: string;
   infoPresent: boolean; loading: boolean; failed: boolean; retry: () => void; readStatus: ReactNode;
   render: (section: PipelineControls) => ReactNode;
 }) {
@@ -33,6 +34,7 @@ export function PipelineWorkspace({ context, pipelineId, system, state, mapState
   const locator = system?.startsWith('pipeline-system:') ? system.slice('pipeline-system:'.length) : undefined;
   const systemId = valid(locator) ? locator : !infoPresent && origin ? origin.systemId : undefined;
   const [acknowledged, setAcknowledged] = useState(false);
+  const [actionMenu, setActionMenu] = useState<string>();
   const owner = usePipelineOwner({ read: demoMode ? undefined : readWorkspace, send: commandWorkspace,
     language, t, systemId, pipelineId: valid(pipelineId) ? pipelineId : undefined,
     onAcknowledged: () => { setAcknowledged(true); retry(); } });
@@ -42,13 +44,6 @@ export function PipelineWorkspace({ context, pipelineId, system, state, mapState
   const row = owner.row;
   const admittedOrigin = returnState && row && origin?.systemId === systemId;
   const savedPending = acknowledged && (loading || owner.loading || !owner.verified);
-  const section: PipelineControls = (actions, content) => {
-    const editing = owner.edit && actions.includes(owner.edit.action);
-    return <>{owner.writable && !editing && <div className="pipeline-edit-actions">{actions.map(action =>
-      <button type="button" key={action} data-action={action} disabled={owner.writePending || savedPending || Boolean(owner.edit)}
-        onClick={() => { setAcknowledged(false); owner.begin(action); }}>{label(t, action)}</button>)}</div>}
-      {editing && owner.edit ? owner.renderEditor(owner.edit.action) : content}</>;
-  };
   const ownerFields = (actions: Action[]) => <InformationFields missing={t('netUnknown')} fields={row ?
     Object.entries(row.values).filter(([key]) => actions.some(action => {
       const fields: Partial<Record<Action, string[]>> = { profile: ['name', 'pipelineTypeId'], status: ['operationalStatusId'],
@@ -57,12 +52,43 @@ export function PipelineWorkspace({ context, pipelineId, system, state, mapState
           'designMaxPressureBarAbsolute','designMinPressureBarAbsolute','operatingMaxPressureBarAbsolute','operatingMinPressureBarAbsolute','designCapacity','operatingCapacity'] };
       return fields[action]?.includes(key);
     })).map(([key,value]) => ({ key, label: label(t,key), value: row.refs[key]?.label || (row.refs[key] ? row.refs[key].code : value) || null })) : []} />;
+  const section: PipelineControls = (requestedActions, content) => {
+    const summary = requestedActions.includes('profile') && requestedActions.includes('status');
+    const actions: Action[] = summary ? [...new Set<Action>([...requestedActions, 'ownership'])] : requestedActions;
+    const sectionKey = actions.join(':');
+    const editing = owner.edit && actions.includes(owner.edit.action);
+    const begin = (action: Action) => {
+      setActionMenu(undefined);
+      setAcknowledged(false);
+      owner.begin(action);
+    };
+    const actionLabel = actions.map(action => label(t, action)).join(' / ');
+    return <>
+      {owner.writable && !editing && <div className="pipeline-edit-actions">
+        <button type="button" aria-label={actionLabel} title={actionLabel}
+          aria-expanded={actions.length > 1 ? actionMenu === sectionKey : undefined}
+          data-action={actions.length === 1 ? actions[0] : undefined}
+          disabled={owner.writePending || savedPending || Boolean(owner.edit)}
+          onClick={() => actions.length === 1 ? begin(actions[0]) : setActionMenu(current => current === sectionKey ? undefined : sectionKey)}>
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="m16 3 5 5-12 12-6 1 1-6Z"/><path d="m13 6 5 5"/>
+          </svg>
+        </button>
+        {actions.length > 1 && actionMenu === sectionKey && !owner.edit && actions.map(action =>
+          <button type="button" key={action} data-action={action} disabled={owner.writePending || savedPending}
+            onClick={() => begin(action)}>{label(t, action)}</button>)}
+      </div>}
+      {content}
+      {summary && row && ownerFields(['ownership'])}
+      {editing && owner.edit && owner.renderEditor(owner.edit.action)}
+    </>;
+  };
   const base = '/network/pipelines/' + encodeURIComponent(pipelineId ?? '');
   const tabs = ([['information','assetInformation'],['alarms','assetAlarms'],['elevation','assetElevation'],['schematic','assetSchematic']] as const)
     .filter(([key]) => infoPresent || key === 'information').map(([key,message]) => ({
       label: t(message), to: base + (key === 'information' ? '' : '/' + key), active: key === tab, state: stateForTabs,
     }));
-  return <WorkspaceLayout title={t('pipelineInformation')}>
+  return <WorkspaceLayout title={title ?? t('pipelineInformation')}>
     <div className="pipeline-workspace">
       <nav className="network-views" aria-label={t('networkViews')}>
         <Link className="secondary" to={returnState ? '/management/network' : mapLink} state={returnState ?? mapState}
@@ -83,13 +109,10 @@ export function PipelineWorkspace({ context, pipelineId, system, state, mapState
       {(infoPresent || admittedOrigin) && <WorkspaceTabs label={t('assetViews')} tabs={tabs} disabledLabel={t('assetTelemetry')} guard={guard} />}
       {tab === 'information' && row && !infoPresent && !loading && <section className="panel asset-detail">
         <h2>{row.values.name}</h2>
-        {(['profile','status','lifecycle','technical'] as const).map(action => <div key={action}>{section([action], ownerFields([action]))}</div>)}
+        {section(['profile','status','lifecycle'], ownerFields(['profile','status','lifecycle']))}
+        {section(['technical'], ownerFields(['technical']))}
       </section>}
       {infoPresent && render(section)}
-      {tab === 'information' && row && <section className="panel asset-detail pipeline-owner">
-        <h2>{t('netOwnership')}</h2>
-        {section(['ownership'], ownerFields(['ownership']))}
-      </section>}
       {tab === 'information' && owner.admitted && owner.readFailure && <p role="status">{t(owner.readFailure)}</p>}
     </div>
   </WorkspaceLayout>;

@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ManagementCommand } from '../../../shell/ManagementLayout';
 import type { Message, Translate } from '../../../shared/i18n/i18n';
 import type { WorkspaceContext } from '../../../shell/Shell';
@@ -32,9 +32,9 @@ export function caption(ref: api.Ref, t: Translate) {
 }
 type Selection = {
   scope: Scope; view: View; system?: api.Row; name: string; field: string; value: string;
-  change: (key: string, value: string) => void; required: boolean; inline?: boolean;
+  change: (key: string, value: string) => void; required: boolean; inline?: boolean; currentRef?: api.Ref;
 };
-function Choice({ scope, view, system, name, field, value, change, required, inline }: Selection) {
+function Choice({ scope, view, system, name, field, value, change, required, inline, currentRef }: Selection) {
   const { company, read, stop, t } = scope;
   const [after, move] = useState('0');
   const [search, filter] = useState('');
@@ -58,7 +58,7 @@ function Choice({ scope, view, system, name, field, value, change, required, inl
     <label>{label(t, field)}
       <select {...{ name, required, value }} disabled={result.loading} onChange={e => change(name, e.target.value)}>
         <option value="">—</option>
-        {value && !items.some(r => r.id === value) && <option disabled value={value}>{inline ? t('netUnavailable') : '#' + value}</option>}
+        {value && !items.some(r => r.id === value) && <option disabled value={value}>{inline ? (currentRef?.id === value ? currentRef.label || currentRef.code || t('netUnavailable') : t('netUnavailable')) : '#' + value}</option>}
         {items.map(r => <option key={r.id} value={r.id} disabled={r.active === false}>{inline ? r.label || r.code || t('netUnknown') : caption(r, t)}</option>)}
       </select>
     </label>
@@ -66,9 +66,10 @@ function Choice({ scope, view, system, name, field, value, change, required, inl
   </div>;
 }
 
-export function Editor({ scope, view, system, edit, done, stale, close, onDirty, inline = false }: {
+export function Editor({ scope, view, system, edit, done, stale, close, onDirty, inline = false, renderInline }: {
   scope: Scope; view: View; system?: api.Row; edit: api.Edit;
   done: (receipt: Receipt) => void; stale: () => void; close: () => void; onDirty?: (dirty: boolean) => void; inline?: boolean;
+  renderInline?: (fields: Readonly<Record<string, ReactNode>>) => ReactNode;
 }) {
   const { t, company, send, language, stop, setWritePending } = scope;
   const { kind, row, action } = edit;
@@ -102,7 +103,7 @@ export function Editor({ scope, view, system, edit, done, stale, close, onDirty,
   }
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!send || pending.current || !confirmed || event.currentTarget.querySelector('[aria-busy="true"]')) return;
+    if (!scope.writable || !send || pending.current || !confirmed || event.currentTarget.querySelector('[aria-busy="true"]')) return;
     let command;
     try { command = api.command(company, view, system, edit, draft); }
     catch { setError('orgInvalid'); return; }
@@ -135,25 +136,34 @@ export function Editor({ scope, view, system, edit, done, stale, close, onDirty,
       return <label key={name}>{label(t, key)}<select name={name} value={value} onChange={() => change(name, '')}>
         <option value="">—</option>{value && <option value={value}>#{value}</option>}</select></label>;
     if (key.endsWith('Id')) return <Choice key={name + context.pipelineId} view={context}
-      {...{ scope, system, name, value, required, change, inline }} field={key} />;
+      {...{ scope, system, name, value, required, change, inline }} field={key} currentRef={row?.refs[key]} />;
     return <label key={name}>{label(t, key)}
       <input {...{ name, value, required }} type={key.endsWith('Date') ? 'date' : 'text'}
         inputMode={api.decimal(key) ? 'decimal' : key === 'sequence' ? 'numeric' : undefined}
         onChange={e => change(name, e.target.value)} /></label>;
   }
   const heading = actionLabel(t, kind, action);
-  return <ManagementCommand aria-label={heading} onSubmit={submit}>
-    <h2>{heading}{!inline && <> · {label(t, kind)}</>} {kind === 'coordinates' && 'WGS84'}</h2>
+  const keys = api.fields(kind, action).flatMap(k =>
+    k === 'pipelineSegmentId' && kind === 'connections' ? ['pipelineId', k] : [k]);
+  const fields = Object.fromEntries(keys.map(key => [key, field(key)]));
+  const body = <>
+    {!inline && <h2>{heading} · {label(t, kind)} {kind === 'coordinates' && 'WGS84'}</h2>}
     {row && !inline && <p>{title(row, language)} {action === 'unlink' && caption(row.refs.facilityId, t)}</p>}
     {error && <p role="alert">{t(error)}</p>}
-    <fieldset disabled={busy}>
-      <div className="org-fields">{api.fields(kind, action).flatMap(k =>
-        k === 'pipelineSegmentId' && kind === 'connections' ? [field('pipelineId'), field(k)] : [field(k)])}</div>
-      <label>{t('orgReason')}<input name="reason" maxLength={255} required onChange={e => change('reason', e.target.value)} /></label>
+    <fieldset disabled={busy || !scope.writable} className={inline ? 'pipeline-inline-fields' : undefined}>
+      {inline && renderInline ? renderInline(fields) : <div className="org-fields">{keys.map(key => fields[key])}</div>}
+      <label>{t('orgReason')}<input name="reason" maxLength={255} required value={draft.reason ?? ''} onChange={e => change('reason', e.target.value)} /></label>
       <label><input type="checkbox" required checked={confirmed} onChange={e => { confirm(e.target.checked); onDirty?.(true); }} />{t('partyConfirm')}</label>
-      <div className="org-actions"><button>{t('orgSubmit')}</button><button type="button" onClick={close}>{t('orgCancel')}</button></div>
+      <div className={inline ? 'org-actions pipeline-inline-actions' : 'org-actions'}>
+        <button type="submit" aria-label={t('orgSubmit')} title={t('orgSubmit')}>{inline ?
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="m5 12 4 4L19 6"/></svg> : t('orgSubmit')}</button>
+        <button type="button" onClick={close} aria-label={t('orgCancel')} title={t('orgCancel')}>{inline ?
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="m6 6 12 12M18 6 6 18"/></svg> : t('orgCancel')}</button>
+      </div>
     </fieldset>
-  </ManagementCommand>;
+  </>;
+  return inline ? <form className="pipeline-inline-editor" aria-label={heading} onSubmit={submit}>{body}</form> :
+    <ManagementCommand aria-label={heading} onSubmit={submit}>{body}</ManagementCommand>;
 }
 
 // The locator is navigation input, never authority. Both owner reads are independently admitted.
@@ -209,7 +219,7 @@ export function usePipelineOwner({ read, send, language, t, systemId, pipelineId
   return { row: versionMatches && failure !== 'workspaceReadDenied' && failure !== 'orgCommandUnknown' ? row : undefined, system: system.value, admitted, writable, guard, begin, edit, receipt,
     readFailure, failure, loading: actor.loading || permissions.loading || system.loading || pipeline.loading,
     verified: Boolean(receipt && row && versionMatches), reset, writePending, scope,
-    renderEditor: (action: api.Action) => edit?.action === action && scope && system.value &&
+    renderEditor: (action: api.Action, renderInline?: (fields: Readonly<Record<string, ReactNode>>) => ReactNode) => edit?.action === action && scope && system.value &&
       <Editor key={action} scope={scope} view={view} system={system.value} edit={edit} done={done}
-        stale={stale} close={() => { if (guard()) { setEdit(undefined); setDirty(false); } }} onDirty={setDirty} inline /> };
+        stale={stale} close={() => { if (guard()) { setEdit(undefined); setDirty(false); } }} onDirty={setDirty} inline renderInline={renderInline} /> };
 }

@@ -1130,9 +1130,8 @@ test('fits the system and selects a route from the geographic layer or keyboard'
   await expect(information).toHaveAttribute('href', '/network/pipelines/' + eastPipeline.pipelineId);
   await information.focus();
   await information.press('Enter');
-  await expect(page.getByRole('heading', { name: 'Pipeline information' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'East pipeline' })).toBeVisible();
-  await expect(page.getByText(eastPipeline.code, { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'East pipeline information', exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Summary', exact: true }).getByRole('heading', { name: eastPipeline.code + ' · ' + eastPipeline.label, exact: true })).toHaveCount(0);
   await page.locator('.pipeline-information summary').click();
   await expect(page.getByText('Latest published system revision', { exact: false })).toContainText('2');
   await page.goBack();
@@ -2255,14 +2254,14 @@ test('validates direct pipeline information against resource identity and author
     await retry.click();
     await expect.poll(() => reads.length).toBe(count);
     await expect(unavailable).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'East pipeline' })).toHaveCount(0);
-    await expect(page.getByRole('heading', { name: 'West pipeline' })).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'East pipeline information', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'West pipeline information', exact: true })).toHaveCount(0);
     await expect(page.getByRole('link', { name: 'Elevation', exact: true })).toHaveCount(0);
   }
   await expect(unavailable).toHaveText('This data is unavailable to your account.');
   scenario = 'empty';
   await retry.click();
-  await expect(page.getByRole('heading', { name: 'East pipeline' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'East pipeline information', exact: true })).toBeVisible();
   await page.locator('.pipeline-information summary').click();
   await expect(page.getByText('No drawable route for this pipeline.')).toBeVisible();
   await expect(page.getByText('Unspecified elevation reference')).toBeVisible();
@@ -2304,7 +2303,7 @@ test('rejects malformed pipeline IDs and discards delayed information on scope c
   } finally {
     release();
   }
-  await expect(page.getByRole('heading', { name: 'East pipeline' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'East pipeline information', exact: true })).toHaveCount(0);
   expect(reads).toEqual([null]);
 });
 
@@ -5270,8 +5269,8 @@ test('W3 groups facts and selects physical intervals locally across languages', 
     await expect(page.getByText(fact, { exact: fact !== 'Overlapping intervals' })).toBeVisible();
   }
   const summary = page.getByRole('region', { name: 'Summary', exact: true });
-  await expect(summary.getByRole('heading', { name: eastPipeline.code + ' · ' + eastPipeline.label, exact: true })).toHaveCount(1);
-  await expect(summary.getByText(eastPipeline.code, {exact:true})).toHaveCount(1);
+  await expect(page.getByRole('heading', { name: eastPipeline.label + ' information', exact: true })).toBeVisible();
+  await expect(summary.getByRole('heading', { name: eastPipeline.code + ' · ' + eastPipeline.label, exact: true })).toHaveCount(0);
   await expect(summary).not.toContainText('Current topology');
   await expect(page.getByRole('heading', { name: 'Lifecycle', exact: true })).toHaveCount(0);
   for (const [label, value] of [['Installation date','2000-01-01'], ['Commissioning date','2000-02-01'],
@@ -5290,18 +5289,25 @@ test('W3 groups facts and selects physical intervals locally across languages', 
   const width = (await page.locator('.pipeline-information').boundingBox())!.width;
   expect(await cards.evaluateAll((nodes, w) => nodes.every(node => Math.abs(node.getBoundingClientRect().width-w)<2),width)).toBe(true);
   const fields = summary.locator('.record-fields > div');
+  // Restored W4B/W4D grid: labels and values align within each cell,
+  // with multiple cells per row on desktop and a single column on mobile.
   for (const index of [0, 1]) {
     const boxes = await cards.nth(index).locator('.record-fields > div').evaluateAll(nodes => nodes.map(node => ({
       label: node.querySelector('dt')!.getBoundingClientRect().x,
       value: node.querySelector('dd')!.getBoundingClientRect().x,
       y: node.getBoundingClientRect().y,
     })));
-    expect(boxes.every(box => Math.abs(box.label - boxes[0].label) < 2 && Math.abs(box.value - boxes[0].value) < 2)).toBe(true);
-    expect(boxes.every((box, i) => i === 0 || box.y > boxes[i - 1].y)).toBe(true);
+    expect(boxes.length).toBeGreaterThan(1);
+    expect(boxes.every(box => Math.abs(box.label - box.value) < 2)).toBe(true);
+    expect(Math.abs(boxes[0].y - boxes[1].y)).toBeLessThan(2);
+    expect(boxes[1].label).toBeGreaterThan(boxes[0].label);
   }
   await expect(page.locator('.pipeline-workspace [data-action]')).toHaveCount(0);
+  await expect(page.locator('.pipeline-workspace .pipeline-edit-actions button')).toHaveCount(0);
+  await expect(page.locator('.pipeline-workspace .pipeline-inline-editor')).toHaveCount(0);
   await page.setViewportSize({width:800,height:900});
-  expect((await fields.nth(1).boundingBox())!.y).toBeGreaterThan((await fields.nth(0).boundingBox())!.y);
+  expect(Math.abs((await fields.nth(1).boundingBox())!.y - (await fields.nth(0).boundingBox())!.y)).toBeLessThan(2);
+  expect((await fields.nth(1).boundingBox())!.x).toBeGreaterThan((await fields.nth(0).boundingBox())!.x);
   const limits = page.getByRole('table', {name:'Design and operating limits'});
   await expect(limits.getByRole('columnheader')).toHaveText(['Limit item','Design','Operating']);
   await expect(limits.getByRole('row').nth(1).getByRole('cell')).toHaveText(['70.000 bar(a)','60.000 bar(a)']);

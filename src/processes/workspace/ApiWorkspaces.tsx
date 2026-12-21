@@ -654,7 +654,10 @@ export function ApiPipelineInformation({ tab = 'information', evidence = false }
   const recorded = info?.information;
   const display = (value: string | number | null, unit?: string) => engineeringDisplay(value, language, t, unit);
 
-  return <PipelineWorkspace key={pipelineId + ':' + language} context={context} pipelineId={pipelineId}
+  const pipelineTitle = info ? (language === 'fr' ? `Informations — ${info.pipeline.label}` :
+    language === 'ar' ? `معلومات ${info.pipeline.label}` : `${info.pipeline.label} information`) : undefined;
+
+  return <PipelineWorkspace title={pipelineTitle} key={pipelineId + ':' + language} context={context} pipelineId={pipelineId}
     system={system} state={location.state} mapState={returnContext}
     mapLink={returnContext ? networkLink(returnContext.scopeId, 'map') : '/network/map'}
     elevationLink={system && history?.pipelineId === pipelineId ? networkLink(system, 'elevation') : undefined}
@@ -665,7 +668,6 @@ export function ApiPipelineInformation({ tab = 'information', evidence = false }
       {tab === 'information' && recorded && <>
         <div className="asset-groups pipeline-information">
           <FactGroup title="factSummary">
-            <h3><bdi>{info.pipeline.code}</bdi>{info.pipeline.label !== info.pipeline.code && <> · <bdi>{info.pipeline.label}</bdi></>}</h3>
             {section(['profile', 'status', 'lifecycle'], <AssetFields language={language} t={t} fields={[
             ['kind', recorded.pipelineType.label],
             ['assetStatus', recorded.operationalStatus.label], ['product', recorded.productCode && productName(recorded.productCode, t)],
@@ -673,14 +675,14 @@ export function ApiPipelineInformation({ tab = 'information', evidence = false }
             ['netDecommissioningDate', recorded.decommissioningDate], ['netRetirementDate', recorded.retirementDate],
           ]} />)}
           </FactGroup>
-          <FactGroup title="factPhysical">{section(['technical'], <AssetFields language={language} t={t} fields={[
+          <FactGroup title="factPhysical"><AssetFields language={language} t={t} fields={[
             ['assetLength', display(recorded.lengthKm, 'km')], ['assetMaterial', recorded.nominalConstructionMaterial],
             ['assetDiameter', display(recorded.nominalDiameter)], ['assetThickness', display(recorded.nominalThickness)],
             ['assetRoughness', display(recorded.nominalRoughness)],
-          ]} />)}</FactGroup>
+          ]} /></FactGroup>
           <section className="panel asset-detail pipeline-limits" aria-label={t('pipelineLimits')}>
             <h2>{t('pipelineLimits')}</h2>
-            <table aria-label={t('pipelineLimits')}>
+            {section(['technical'], <table aria-label={t('pipelineLimits')}>
               <thead><tr><th scope="col">{t('limitItem')}</th><th scope="col">{t('factDesign')}</th><th scope="col">{t('limitOperating')}</th></tr></thead>
               <tbody>{([
                 ['limitMaxPressure', recorded.designMaxPressureBarAbsolute, recorded.operatingMaxPressureBarAbsolute, t('assetBarAbsolute')],
@@ -691,7 +693,7 @@ export function ApiPipelineInformation({ tab = 'information', evidence = false }
                   <td><bdi>{display(design, unit)}</bdi></td>
                   <td><bdi>{display(operating, unit)}</bdi></td>
                 </tr>)}</tbody>
-            </table>
+            </table>)}
           </section>
           <details className="engineering-evidence">
             <summary>{t('readEvidence')}</summary>

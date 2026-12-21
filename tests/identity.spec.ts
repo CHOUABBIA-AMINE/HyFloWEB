@@ -2630,9 +2630,17 @@ test('Network named commands preserve parent, precision and coordinate order @p1
   await openRecord(pipeId);
   await expect(target).toHaveURL(new RegExp('/network/pipelines/' + pipeId + '$'));
   const canonical = target.locator('.pipeline-workspace');
+  const summaryEdit = canonical.locator('.pipeline-edit-actions > button[aria-expanded]');
+  await expect(summaryEdit).toHaveCount(1);
+  await expect(summaryEdit).toBeVisible();
+  await expect(summaryEdit).toHaveAttribute('aria-expanded', 'false');
+  await expect(summaryEdit).toHaveText('');
+  await summaryEdit.click();
+  await expect(summaryEdit).toHaveAttribute('aria-expanded', 'true');
   await expect(canonical.locator('[data-action="profile"]')).toBeVisible();
   await canonical.locator('[data-action="profile"]').click();
-  const inline = canonical.locator('.org-command');
+  const inline = canonical.locator('form.pipeline-inline-editor');
+  await expect(inline).toBeVisible();
   await inline.locator('[name=name]').fill('Reviewed line W12');
   await inline.locator('[name=reason]').fill(reason);
   await inline.getByRole('checkbox').check();
