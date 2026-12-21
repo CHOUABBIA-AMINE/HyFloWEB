@@ -4800,3 +4800,27 @@ Baseline WEB `829e9dea4d78f50347daf0e481196523fd858e27`, [Build #356](https://gi
 ### W13 — Build #357 correction candidate — 2026-12-21
 
 WEB main `c9506a9cd0e682b8dc9fdddad8dcf60572ba7d81`, [Build #357](https://github.com/CHOUABBIA-AMINE/HyFloWEB/actions/runs/50796520785) FAILURE. Route and all four live Identity lanes passed; verify stopped at TypeScript compilation (TS2322 and TS2339, PipelineEditor.tsx line 66). MUI 9.4.0 AutocompleteRenderInputParams exposes slotProps rather than legacy inputProps. Repair merges the accessible label into slotProps.htmlInput, preserving all supplied slots and native input properties. Scope: 0 create / 2 update / 0 delete: `src/modules/topology/management/PipelineEditor.tsx` and this append-only register. No test weakening, API, dependency, workflow or shared roadmap changes. No local tests or dependency downloads; owner publication and exact-SHA CI pending. W13 inline segment management and visual acceptance remain open; W14 gated. Commit message: `fix(workspace): use MUI slot props for departure autocomplete`.
+
+
+### W13 — Owner inline engineering refinement candidate — 2026-12-21
+
+Last recorded WEB baseline `235dd9d4d9e15be73bb7d45fbbfa2a7bb53882d4`, [Build #358](https://github.com/CHOUABBIA-AMINE/HyFloWEB/actions/runs/50797996456) SUCCESS (historical evidence; not refreshed for this handoff). Owner selected the following refinement paths individually. Preserve W12 accepted presentation, existing named commands, authorization, versioning, system ownership and geometry algorithms. API pin unchanged: `1172ba838b901480fc30bbe8670e90d88f015ac5`.
+
+Candidate replacement scope: 0 create / 9 update / 0 delete:
+- `src/processes/workspace/PipelineWorkspace.tsx`
+- `src/processes/workspace/ApiWorkspaces.tsx`
+- `src/modules/topology/management/PipelineEditor.tsx`
+- `src/modules/topology/management/TopologyManagement.tsx`
+- `src/design-system/styles.css`
+- `tests/workspace.spec.ts`
+- `tests/identity.spec.ts`
+- `tests/identity.live.spec.ts`
+- `docs/WEB_Roadmap_Details.md`
+
+`src/shared/i18n/i18n.ts` retained unchanged in the proposed handoff; reuse existing labels. No API, dependency, workflow or shared roadmap changes proposed.
+
+Acceptance: tab titles not underlined, active bottom accent retained; no Source and dates section or hidden text; Endpoints title and Reason match Summary; both facility fields use asynchronous autocomplete without paging controls or redundant borders; clearing and cancelling restores authoritative values without a command or version change. Segment Composition retains contextual selection and exposes supported fields through section-level inline editing; unsupported operations remain unavailable. Preserve existing controlled and live authorization, precision, named command and geometry readback assertions. Dedicated segment inline editing acceptance and earlier W13 acceptance obligations remain outstanding.
+
+Evidence and limitations: individual replacement archives prepared locally; exact live-baseline comparison across the cumulative changes is outstanding. No local test execution or dependency downloads, no commit or push by the assistant. Hosted CI and owner visual/functional acceptance pending. Do not infer completion from delivery of files. W13 remains open; W14 gated.
+
+Proposed cumulative commit message: `fix(workspace): unify pipeline and segment inline engineering editors`.

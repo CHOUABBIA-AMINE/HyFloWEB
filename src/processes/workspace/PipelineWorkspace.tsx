@@ -108,7 +108,12 @@ export function PipelineWorkspace({ context, pipelineId, system, state, mapState
         {section(['technical'], editors => ownerFields(['technical'], editors))}
       </section>}
       {infoPresent && render(section, guard)}
-      {tab === 'information' && row && <section className="panel asset-detail pipeline-endpoints" aria-label={t('netEndpoints')}><h2>{t('netEndpoints')}</h2>{section(['endpoints'], editors => ownerFields(['endpoints'], editors), 'endpoints')}</section>}
+      {tab === 'information' && row && <div className="asset-groups pipeline-information">
+        <section className="panel asset-detail pipeline-endpoints" aria-label={t('netEndpoints')}>
+          <h2>{t('netEndpoints')}</h2>
+          {section(['endpoints'], editors => ownerFields(['endpoints'], editors), 'endpoints')}
+        </section>
+      </div>}
       {(['segments','coordinates','facilities','suppliers'] as string[]).includes(tab) && (row && owner.scope && systemId && pipelineId && !owner.failure ? <>
         {tab === 'facilities' && <p>{t('netSystems')} · {owner.system?.values.code}</p>}
         <Directory key={tab + ':' + pipelineId + ':' + (selectedSegment ?? '')} {...owner.scope} embedded={{ view: { kind: tab === 'coordinates' ? selectedSegment ? 'coordinates' : 'segments' : tab as 'segments' | 'facilities' | 'suppliers', systemId, pipelineId: tab === 'facilities' ? undefined : pipelineId, segmentId: ['segments','coordinates'].includes(tab) ? selectedSegment : undefined, detail: tab === 'segments' && Boolean(selectedSegment) }, onAcknowledged: () => { context.clearMapPresentation?.(); }, onDirty: owner.setDirty, guard }} />

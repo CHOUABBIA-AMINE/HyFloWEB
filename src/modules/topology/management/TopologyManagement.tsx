@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { ManagementDetail, ManagementPage, ManagementRegister, ManagementToolbar, ManagementWorkspace } from '../../../shell/ManagementLayout';
 import { useLocation, useNavigate, useOutletContext } from 'react-router';
 import type { Message, Translate } from '../../../shared/i18n/i18n';
@@ -322,9 +322,10 @@ export function Directory(scope: Scope & { embedded?: { view: View; onAcknowledg
       <Pager after={screen!.after} next={page.next ?? null} move={choosePage} t={t} />
     </fieldset>
   </>;
+  const inlineSegment = Boolean(scope.embedded && kind === 'segments' && selected && edit && edit.action !== 'create');
   const inspector = <>
     {(selected || edit) && <button type="button" className="net-back" disabled={locked} onClick={backToRecords}>{t('orgBackToRecords')}</button>}
-    {edit && editable ? <Editor {...{ scope, view, system, edit, done }} onDirty={scope.embedded?.onDirty} close={() => {
+    {edit && editable && !inlineSegment ? <Editor {...{ scope, view, system, edit, done }} onDirty={scope.embedded?.onDirty} close={() => {
       scope.embedded?.onDirty(false);
       pendingFocus.current = selected ? 'detail' : 'register';
       setEdit(undefined);
@@ -337,8 +338,28 @@ export function Directory(scope: Scope & { embedded?: { view: View; onAcknowledg
         {!page?.items.some(row => row.id === selected.id) && <p>{t('netOutsidePage')}</p>}
         {children[kind] && <div className="org-actions net-tabs">{children[kind]?.map(child =>
           <button key={child} data-section={child} disabled={locked} onClick={() => openChild(child)}>{label(t, child)}</button>)}</div>}
-        {commandButtons}
-        <Values row={selected} t={t} />
+        {scope.embedded && kind === 'segments' ? <>
+          <Values row={selected} t={t} keys={['code']} />
+          {api.actions(kind).map(action => {
+            const keys = api.fields(kind, action);
+            const active = inlineSegment && edit?.action === action;
+            return <section className="pipeline-inline-section" key={action}>
+              <h3>{actionLabel(t, kind, action)}</h3>
+              {active && edit ? <Editor key={selected.id + ':' + action} {...{ scope, view, system, edit, done }} inline
+                onDirty={scope.embedded?.onDirty} close={() => { scope.embedded?.onDirty(false); setEdit(undefined); }}
+                stale={() => navigate({ ...view, after: undefined, stamp: undefined, seen: undefined, selectedId: undefined }, undefined, true)}
+                renderInline={fields => <Values row={selected} t={t} keys={keys} editors={fields} />} /> : <>
+                {editable && !edit && <button type="button" data-action={action} disabled={locked}
+                  aria-label={actionLabel(t, kind, action)} title={actionLabel(t, kind, action)}
+                  onClick={() => setEdit({ kind, action, row: selected })}>
+                  <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="m16 3 5 5L8 21H3v-5z"/></svg>
+                </button>}
+                <Values row={selected} t={t} keys={keys} />
+              </>}
+            </section>;
+          })}
+          <Values row={selected} t={t} keys={Object.keys(selected.values).filter(key => key !== 'code' && !api.actions(kind).some(action => api.fields(kind, action).includes(key)))} />
+        </> : <>{commandButtons}<Values row={selected} t={t} /></>}
       </ManagementDetail>
     </div> : <p>{t('orgSelectRecord')}</p>}
   </>;
@@ -386,11 +407,12 @@ export function Directory(scope: Scope & { embedded?: { view: View; onAcknowledg
   </>;
 }
 
-function Values({ row, t }: { row: api.Row; t: Translate }) {
-  return <dl className="net-values">{Object.entries(row.values).map(([key, value]) =>
-    <div key={key}><dt>{label(t, key)}</dt><dd data-value={key}><bdi>
+function Values({ row, t, keys = Object.keys(row.values), editors = {} }: { row: api.Row; t: Translate; keys?: string[]; editors?: Readonly<Record<string, ReactNode>> }) {
+  if (!keys.length) return null;
+  return <dl className="net-values">{keys.map(key => { const value = row.values[key]; return (
+    <div key={key}><dt>{label(t, key)}</dt><dd data-value={key}>{editors[key] ?? <bdi>
       {row.refs[key] ? caption(row.refs[key], t) : !value ? t('netUnknown') :
         api.catalogs[key] ? '#' + value + ' · ' + t('netUnavailable') : value}
-    </bdi></dd></div>)}</dl>;
+    </bdi>}</dd></div>); })}</dl>;
 }
 

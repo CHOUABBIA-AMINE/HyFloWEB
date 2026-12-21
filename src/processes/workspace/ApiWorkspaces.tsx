@@ -705,9 +705,15 @@ export function ApiPipelineInformation({ tab = 'information', evidence = false }
             </table>)}
           </section>
         </div>
-        <PipelineSegmentInspector key={location.key + language + pipelineId} route={info} language={language} t={t} assetLink={assetLink} engineeringLink={(segmentId, target) => <Link to={pipelineLink(pipelineId) + '/' + target} state={{ ...returnContext, engineeringSelection: { pipelineId, segmentId } }}>{t(target === 'segments' ? 'netSegments' : 'netCoordinates')}</Link>} />
       </>}
-      {tab === 'segments' && <PipelineSegmentInspector key={location.key + language + pipelineId} route={info} language={language} t={t} assetLink={assetLink} engineeringLink={(segmentId, target) => <Link onClick={event => { if (!guard()) event.preventDefault(); }} to={pipelineLink(pipelineId) + '/' + target} state={{ ...returnContext, engineeringSelection: { pipelineId, segmentId } }}>{t(target === 'segments' ? 'netSegments' : 'netCoordinates')}</Link>} />}
+      {(tab === 'segments' || (tab === 'information' && recorded)) && <PipelineSegmentInspector
+        key={location.key + language + pipelineId} route={info} language={language} t={t} assetLink={assetLink}
+        engineeringLink={(segmentId, target) => <Link
+          onClick={event => { if (!guard()) event.preventDefault(); }}
+          to={pipelineLink(pipelineId) + '/' + target}
+          state={{ ...returnContext, engineeringSelection: { pipelineId, segmentId } }}>
+          {t(target === 'segments' ? 'netSegments' : 'netCoordinates')}
+        </Link>} />}
       {tab === 'elevation' && <SelectedElevation key={location.key + language + pipelineId} route={info} onDenied={onDenied} />}
       {tab === 'schematic' && system && <SelectedSchematic key={location.key + language + pipelineId} route={info} id={pipelineId} system={system} onDenied={onDenied} evidence={evidence} returnContext={returnContext} />}
       {tab === 'alarms' && <AssetAlarmTab key={pipelineId + language} id={pipelineId} facility={false} onDenied={onDenied} />}

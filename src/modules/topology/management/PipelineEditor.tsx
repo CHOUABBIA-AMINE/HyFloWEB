@@ -54,7 +54,7 @@ function Choice({ scope, view, system, name, field, value, change, required, inl
   useLayoutEffect(() => { if (result.failure) stop(result.failure); }, [result.failure, stop]);
   const items = result.value?.items ?? [];
   const [chosen, setChosen] = useState<api.Ref>();
-  if (inline && view.kind === 'pipelines' && field === 'departureFacilityId') {
+  if (inline && (field === 'departureFacilityId' || field === 'arrivalFacilityId')) {
     const selected = items.find(r => r.id === value) ?? (chosen?.id === value ? chosen : undefined) ?? (currentRef?.id === value ? currentRef : undefined);
     const options = selected && !items.some(r => r.id === selected.id) ? [selected, ...items] : items;
     return <div className="pipeline-facility-autocomplete" aria-busy={result.loading}>
@@ -64,7 +64,6 @@ function Choice({ scope, view, system, name, field, value, change, required, inl
         onInputChange={(_, text, reason) => { if (reason === 'input' || reason === 'clear') { move('0'); filter(text); } }}
         onChange={(_, ref) => { setChosen(ref ?? undefined); change(name, ref?.id ?? ''); move('0'); filter(''); }}
         renderInput={params => <TextField {...params} size="small" placeholder={t('orgChoose')} required={required && !selected} slotProps={{...params.slotProps, htmlInput: {...params.slotProps.htmlInput, 'aria-label': label(t, field)}}} />} />
-      {(after !== '0' || result.value?.next) && <Pager after={after} next={result.value?.next ?? null} move={move} t={t} />}
     </div>;
   }
   return <div className={inline && catalog === 'owners' ? 'net-choice pipeline-inline-owner-choice' : 'net-choice'} aria-busy={result.loading}>
@@ -139,7 +138,7 @@ export function Editor({ scope, view, system, edit, done, stale, close, onDirty,
           code: a === 'create' ? draft.code?.trim().toUpperCase() : undefined };
         if (a !== changed[changed.length - 1]) {
           currentSystem = api.record(await scope.read(api.scoped(api.path('systems', view, view.systemId), company), controller.signal), 'systems', view, undefined, view.systemId);
-          currentRow = api.record(await scope.read(api.scoped(api.path('pipelines', view, row!.id), company), controller.signal), 'pipelines', view, currentSystem, row!.id);
+          currentRow = api.record(await scope.read(api.scoped(api.path(kind, view, row!.id), company), controller.signal), kind, view, currentSystem, row!.id);
           if (currentSystem.version !== last.version || currentRow.version !== last.version) throw new Error('version changed');
         }
       }
@@ -182,7 +181,7 @@ export function Editor({ scope, view, system, edit, done, stale, close, onDirty,
       <div className={inline ? 'org-actions pipeline-inline-actions' : 'org-actions'}>
         <button type="submit" aria-label={t('orgSubmit')} title={t('orgSubmit')}>{inline ?
           <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="m5 12 4 4L19 6"/></svg> : t('orgSubmit')}</button>
-        <button type="button" onClick={close} aria-label={t('orgCancel')} title={t('orgCancel')}>{inline ?
+        <button type="button" onClick={() => { if (!busy && !pending.current) { onDirty?.(false); close(); } }} aria-label={t('orgCancel')} title={t('orgCancel')}>{inline ?
           <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="m6 6 12 12M18 6 6 18"/></svg> : t('orgCancel')}</button>
       </div>
   );

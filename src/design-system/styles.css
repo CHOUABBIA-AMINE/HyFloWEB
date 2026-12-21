@@ -1414,7 +1414,7 @@ tbody th { font-weight: 600; }
 
 /* W13 owner refinement: match the existing Network management tab treatment. */
 .pipeline-workspace .asset-tabs { gap: .15rem; margin-block: .65rem; }
-.pipeline-workspace .asset-tabs :is(a, button) { border: 0; border-block-end: 2px solid transparent; border-radius: .3rem .3rem 0 0; background: transparent; color: var(--muted); padding: .55rem .8rem; min-inline-size: 0; overflow-wrap: anywhere; }
+.pipeline-workspace .asset-tabs :is(a, button) { border: 0; border-block-end: 2px solid transparent; border-radius: .3rem .3rem 0 0; background: transparent; color: var(--muted); padding: .55rem .8rem; min-inline-size: 0; overflow-wrap: anywhere; text-decoration: none; }
 .pipeline-workspace .asset-tabs a[aria-current="page"] { border-block-end-color: var(--accent); background: #e8f3ef; color: var(--accent-dark); font-weight: 600; }
 .pipeline-workspace .pipeline-endpoints { position: relative; }
 .pipeline-workspace .pipeline-endpoints:has(> .pipeline-edit-actions) > h2 { padding-inline-end: 3rem; }
@@ -1422,3 +1422,34 @@ tbody th { font-weight: 600; }
 .pipeline-workspace .pipeline-endpoints > .pipeline-edit-actions,
 .pipeline-workspace .pipeline-endpoints > .pipeline-inline-editor > .pipeline-inline-fields > .pipeline-inline-actions { position: absolute; inset-block-start: .85rem; inset-inline-end: 1rem; margin: 0; padding: 0; }
 .pipeline-workspace .pipeline-facility-autocomplete { min-inline-size: 0; width: 100%; }
+
+/* W13 refinement: use the pipeline section presentation for embedded segment editors. */
+.pipeline-workspace .asset-tabs a:is(:link, :visited, :hover, :focus-visible, :active) { text-decoration: none; }
+.pipeline-workspace .pipeline-information > .pipeline-endpoints > h2,
+.pipeline-workspace .pipeline-inline-section > h3 { font-size: 1.12rem; line-height: 1.35; font-weight: 700; color: var(--accent-dark); margin: 0; }
+.pipeline-workspace .pipeline-information > .pipeline-endpoints .record-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.pipeline-workspace .pipeline-endpoints .record-fields > div { grid-column-start: auto; }
+.pipeline-workspace .pipeline-inline-reason > span { font: inherit; font-weight: 400; color: var(--ink); text-align: start; }
+/* MUI owns the autocomplete outline; generic native input borders must not create a second outline. */
+.pipeline-workspace .pipeline-inline-editor .pipeline-facility-autocomplete input.MuiAutocomplete-input {
+  border: 0; border-radius: 0; background: transparent; box-shadow: none;
+  min-block-size: 0; inline-size: 0; min-inline-size: 30px; padding: 0; outline: none;
+}
+.pipeline-workspace .pipeline-facility-autocomplete .MuiOutlinedInput-root { background: var(--panel); }
+.pipeline-workspace .pipeline-facility-autocomplete .MuiOutlinedInput-notchedOutline { border-color: var(--border); }
+.pipeline-workspace .pipeline-facility-autocomplete .Mui-focused .MuiOutlinedInput-notchedOutline { border-color: var(--accent); }
+.pipeline-workspace .pipeline-inline-section { position: relative; padding: 1.2rem; margin-block: .75rem; border: 1px solid var(--border); border-radius: .85rem; background: var(--panel); min-inline-size: 0; }
+.pipeline-workspace .pipeline-inline-section > h3 { padding-inline-end: 6rem; }
+.pipeline-workspace .pipeline-inline-section > button[data-action],
+.pipeline-workspace .pipeline-inline-section > .pipeline-inline-editor > .pipeline-inline-fields > .pipeline-inline-actions { position: absolute; inset-block-start: .85rem; inset-inline-end: 1rem; margin: 0; padding: 0; }
+.pipeline-workspace .pipeline-inline-section > button[data-action] { display: inline-grid; place-items: center; inline-size: 2.25rem; block-size: 2.25rem; min-inline-size: 2.25rem; border: 1px solid var(--border); border-radius: .4rem; background: var(--panel); color: var(--ink); }
+.pipeline-workspace .pipeline-inline-section > button[data-action]:hover:not(:disabled) { border-color: var(--accent); }
+.pipeline-workspace .pipeline-inline-section > button[data-action]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pipeline-workspace .management-inspector .pipeline-inline-section .net-values { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem 1.5rem; margin-block: .75rem 0; }
+.pipeline-workspace .pipeline-inline-section .net-values > div { display: flex; flex-direction: column; align-items: start; gap: .2rem; min-inline-size: 0; padding-block: .6rem; border-block-end: 1px solid var(--border); }
+.pipeline-workspace .pipeline-inline-section .net-values dt { color: var(--muted); font-size: inherit; opacity: 1; }
+.pipeline-workspace .pipeline-inline-section .net-values dd { margin: 0; inline-size: 100%; min-inline-size: 0; font-weight: 650; text-align: start; }
+@media (max-width: 600px) {
+  .pipeline-workspace .pipeline-information > .pipeline-endpoints .record-fields,
+  .pipeline-workspace .management-inspector .pipeline-inline-section .net-values { grid-template-columns: minmax(0, 1fr); }
+}

@@ -2655,6 +2655,26 @@ test('Network named commands preserve parent, precision and coordinate order @p1
   expect(w12Ack.request().postDataJSON().reason).toBe(reason);
   version = (await w12Ack.json()).version;
   await expect(canonical.locator('[data-owner-ack="' + pipeId + '"]')).toHaveAttribute('data-owner-version', version);
+  // W13 refinement: clearing either facility is a draft-only operation.
+  const endpointSection = canonical.locator('.pipeline-endpoints');
+  const endpointVersion = version;
+  for (const [field, expected] of Object.entries(endpoints)) {
+    await endpointSection.locator('[data-section-edit=endpoints]').click();
+    const editor = endpointSection.locator('form.pipeline-inline-editor');
+    await expect(editor.getByRole('combobox')).toHaveCount(2);
+    await expect(editor.getByRole('button', { name: /Next page|First page|Previous page/ })).toHaveCount(0);
+    const input = editor.locator('[data-value="' + field + '"]').getByRole('combobox');
+    await expect(input).toHaveValue('Choice ' + expected);
+    await input.fill('');
+    await input.press('Escape');
+    await editor.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(editor).toHaveCount(0);
+    await expect(endpointSection.locator('[data-value="' + field + '"]')).toContainText('Choice ' + expected);
+    expect(String(revision)).toBe(endpointVersion);
+    await endpointSection.locator('[data-section-edit=endpoints]').click();
+    await expect(editor.locator('[data-value="' + field + '"]').getByRole('combobox')).toHaveValue('Choice ' + expected);
+    await editor.getByRole('button', { name: 'Cancel', exact: true }).click();
+  }
   // W13: admitted engineering tabs retain the canonical pipeline and parent scope.
   const engineeringTabs = canonical.locator('.asset-tabs');
   for (const [label, suffix, expectedRead] of [

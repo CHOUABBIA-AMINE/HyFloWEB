@@ -2744,6 +2744,42 @@ test('Core network management with independent grants and recorded map readback 
   expect(w12Ack.request().postDataJSON().reason).toBe(reason);
   version = (await w12Ack.json()).version;
   await expect(canonical.locator('[data-owner-ack="' + pipeId + '"]')).toHaveAttribute('data-owner-version', version);
+  // W13 refinement: cancel a cleared facility without publishing a command.
+  const endpointSection = canonical.locator('.pipeline-endpoints');
+  const endpointWrites: string[] = [];
+  const observeEndpointWrite = (request: import('@playwright/test').Request) => {
+    if (new URL(request.url()).pathname.endsWith('/v1' + pipe + '/endpoints') && request.method() !== 'GET') {
+      endpointWrites.push(request.method());
+    }
+  };
+  target.on('request', observeEndpointWrite);
+  try {
+    for (const field of Object.keys(endpoints)) {
+      const cell = endpointSection.locator('[data-value="' + field + '"]');
+      const original = (await cell.innerText()).trim();
+      expect(original).not.toBe('');
+      expect(original).not.toBe('Not recorded');
+      await endpointSection.locator('[data-section-edit=endpoints]').click();
+      const editor = endpointSection.locator('form.pipeline-inline-editor');
+      await expect(editor.getByRole('combobox')).toHaveCount(2);
+      await expect(editor.getByRole('button', { name: /Next page|First page|Previous page/ })).toHaveCount(0);
+      const input = cell.getByRole('combobox');
+      await expect(input).toHaveValue(original);
+      await cell.getByRole('button', { name: 'Clear', exact: true }).click();
+      await expect(input).toHaveValue('');
+      await editor.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await expect(editor).toHaveCount(0);
+      await expect(cell).toHaveText(original);
+      await endpointSection.locator('[data-section-edit=endpoints]').click();
+      await expect(cell.getByRole('combobox')).toHaveValue(original);
+      await editor.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await expect(editor).toHaveCount(0);
+    }
+    expect(endpointWrites).toEqual([]);
+    await expect(canonical.locator('[data-owner-ack="' + pipeId + '"]')).toHaveAttribute('data-owner-version', version);
+  } finally {
+    target.off('request', observeEndpointWrite);
+  }
   // W13: exercise independently admitted engineering tabs against the live API.
   const engineeringTabs = canonical.locator('.asset-tabs');
   for (const [label, suffix, readPath] of [

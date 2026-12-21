@@ -5277,6 +5277,15 @@ test('W3 groups facts and selects physical intervals locally across languages', 
   await expect(page.locator('.pipeline-information .network-map')).toHaveCount(0);
   const evidence = page.locator('.pipeline-information details');
   await expect(evidence).toHaveCount(0);
+  // W13: removed evidence must not survive as hidden workspace text.
+  await expect(page.locator('.pipeline-workspace')).not.toContainText('Source and dates');
+  const workspaceTabs = page.locator('.pipeline-workspace .asset-tabs');
+  const activeTab = workspaceTabs.locator('a[aria-current="page"]');
+  await expect(activeTab).toHaveCSS('text-decoration-line', 'none');
+  await expect(activeTab).toHaveCSS('border-bottom-width', '2px');
+  const inactiveTab = workspaceTabs.getByRole('link', { name: 'Elevation profile', exact: true });
+  await inactiveTab.hover();
+  await expect(inactiveTab).toHaveCSS('text-decoration-line', 'none');
   const width = (await page.locator('.pipeline-information').boundingBox())!.width;
   expect(await cards.evaluateAll((nodes, w) => nodes.every(node => Math.abs(node.getBoundingClientRect().width-w)<2),width)).toBe(true);
   const fields = summary.locator('.record-fields > div');
@@ -5305,6 +5314,7 @@ test('W3 groups facts and selects physical intervals locally across languages', 
   await expect(limits.getByRole('row').nth(2).getByRole('cell')).toHaveText(['0.000 bar(a)','Not recorded']);
   await expect(limits.getByRole('row').nth(3).getByRole('cell')).toHaveText(['65.000 m³/h','45.000 m³/h']);
   await expect(page.getByText('Gap in chainage · 5.000 – 7.000 km')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Composition', exact: true })).toHaveCount(1);
   const rows = page.getByRole('list', {name:'Route segments'}).getByRole('button');
   await expect(rows).toHaveCount(4);
   await expect(rows.locator('strong')).toHaveText(['1 · Section 9007199254740993','2 · Section 2','3 · Section 3','4 · Section 4']);
