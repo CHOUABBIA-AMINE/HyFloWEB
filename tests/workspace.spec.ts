@@ -5132,6 +5132,10 @@ test('P1-05 opens authorized asset tabs, restores map layers, and clears data on
     return route.fulfill({ json: { ...graph(alpha), connections: graph(alpha).connections.map(row => ({ ...row, pipelineId: '1' })), pipeline: mapPipeline('1', 'P1-05 pipeline') } });
   });
   await page.route('**' + workspaceNetwork + '/pipelines/1/alarms*', route => {
+    paths.push('pipeline-alarms');
+    return route.fulfill({ status: 403 });
+  });
+  await page.route('**' + workspaceNetwork + '/assets/facility%3A31/alarms*', route => {
     const url = new URL(route.request().url());
     paths.push('alarms');
     expect(url.searchParams.get('language')).toBe('en');
@@ -5143,7 +5147,7 @@ test('P1-05 opens authorized asset tabs, restores map layers, and clears data on
       type: catalogLabel('PROCESS'), severity: catalogLabel('SERIOUS'), status: null,
       topologyRevisionId: '2', provenance: 'RECORDED_SUBJECT',
     }));
-    return route.fulfill({ json: { subjectTypeCode: 'PIPELINE', subjectId: '1', items, nextAfterId: after ? null : '50' } });
+    return route.fulfill({ json: { subjectTypeCode: 'FACILITY', subjectId: '31', items, nextAfterId: after ? null : '50' } });
   });
   await page.route('**' + workspaceNetwork + '/assets/facility%3A31?*', route => route.fulfill({
     json: resourceAsset({ ...facility, assetId: 'facility:31', label: 'P1-05 station' }),
@@ -5213,7 +5217,14 @@ test('P1-05 opens authorized asset tabs, restores map layers, and clears data on
   await page.getByRole('link', { name: 'Inspect recorded topology', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Network schematic' })).toBeVisible();
   expect(paths.filter(path => path !== 'geometry')).toEqual(['schematic', 'schematic']);
-  await tabs.getByRole('link', { name: 'Alarms' }).click();
+  await expect(tabs.getByRole('button', { name: 'Alarms', exact: true })).toBeDisabled();
+  await expect(tabs.getByRole('link', { name: 'Alarms', exact: true })).toHaveCount(0);
+  await expect(tabs.locator(':scope > :last-child')).toHaveText('Alarms');
+  await openPath(page, '/network/pipelines/1/alarms');
+  await expect(page).toHaveURL(/\/network\/pipelines\/1$/);
+  await expect(tabs.getByRole('link', { name: 'Information', exact: true })).toHaveAttribute('aria-current', 'page');
+  expect(paths).not.toContain('pipeline-alarms');
+  await openPath(page, '/network/assets/facility%3A31/alarms');
   await expect(page.getByText('Status unknown').first()).toBeVisible();
   await page.getByRole('button', { name: 'Next alarms' }).click();
   await expect(page.getByRole('heading', { name: /P105-51/ })).toBeVisible();
@@ -5280,6 +5291,9 @@ test('W3 groups facts and selects physical intervals locally across languages', 
   // W13: removed evidence must not survive as hidden workspace text.
   await expect(page.locator('.pipeline-workspace')).not.toContainText('Source and dates');
   const workspaceTabs = page.locator('.pipeline-workspace .asset-tabs');
+  await expect(workspaceTabs.locator(':scope > *')).toHaveText(['Information', 'Elevation profile', '1D schematic', 'Telemetry', 'Alarms']);
+  await expect(workspaceTabs.getByRole('button', { name: 'Alarms', exact: true })).toBeDisabled();
+  await expect(workspaceTabs.locator('a[href$="/facilities"]')).toHaveCount(0);
   const activeTab = workspaceTabs.locator('a[aria-current="page"]');
   await expect(activeTab).toHaveCSS('text-decoration-line', 'none');
   await expect(activeTab).toHaveCSS('border-bottom-width', '2px');

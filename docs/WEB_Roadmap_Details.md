@@ -4871,3 +4871,26 @@ Allowed update paths (maximum 8; no creates/deletes): `src/processes/workspace/A
 #### Execution and acceptance
 
 A then B then C, each separately selected after predecessor CI. The listed scopes are registered maximum envelopes; refresh exact source and pinned contracts before execution; any additional path requires explicit scope reconciliation. Preserve existing W13 acceptance including system-scoped node/connection/facility commands, independent authorization, stale version and unlink semantics, active geometry refresh and inactive-tab freshness. No API adapter/schema, dependency, workflow or geometry algorithm changes. Preserve all security and data assertions; adjust only explicitly superseded presentation/navigation assertions. No local test suites or dependency downloads per owner instruction; use exact-SHA hosted CI and owner functional/visual review. W13 accepted only after all packages and outstanding original acceptance obligations; W14 remains blocked. Governance publication only: WEB shared roadmap and this register (0/2/0); API identical shared roadmap (0/1/0). Commit both: `docs(roadmap): register approved W13 workspace refinements`. No source changes or publication in this handoff.
+
+
+### W13-A — Local implementation candidate — 2026-12-21
+
+Owner selected W13-A after governance publication. WEB baseline `869f306ac4f95ab76543a7fd1c5c0ea974808817` ([CI](https://github.com/CHOUABBIA-AMINE/HyFloWEB/actions/runs/50814386356) SUCCESS); API baseline `3f3ce9c374399f8caf40d42de9f6961ef6b132bf` ([CI](https://github.com/CHOUABBIA-AMINE/HyFloAPI/actions/runs/50814560335) SUCCESS). Shared roadmap blob `88d7bbce181c7e83dae9ba23b371cc2a479a8ace`; existing API contract pin retained.
+
+Candidate replacement scope: 0 create / 10 update / 0 delete:
+- `docs/WEB_Roadmap_Details.md`
+- `src/app/App.tsx`
+- `src/components/workspace/WorkspaceTabs.tsx`
+- `src/design-system/styles.css`
+- `src/modules/topology/management/PipelineEditor.tsx`
+- `src/processes/workspace/ApiWorkspaces.tsx`
+- `src/processes/workspace/PipelineWorkspace.tsx`
+- `tests/identity.live.spec.ts`
+- `tests/identity.spec.ts`
+- `tests/workspace.spec.ts`
+
+`src/shared/i18n/i18n.ts` reviewed and retained unchanged. Candidate targets disabled Pipeline Alarms and direct-route redirect, removal of pipeline-level Linked Facilities navigation with system-scoped management retained, Endpoints before Composition, consistent spacing and ordinary-width facility autocomplete without redundant borders. Coordinates remain accessible until W13-B. Alarm pagination and authorization/revocation test coverage is redirected to Facility Alarms where applicable; pipeline alarm route suppression and existing endpoint cancellation, version, authorization and engineering assertions remain acceptance obligations. No API, dependency, workflow or shared roadmap changes.
+
+Evidence: nine individual source/test replacement paths checked against local working copies and archive integrity; original register matched live blob `a9da323038eeb92953961b5065f0eb20ec832296`. No local test execution or dependency downloads. Candidate behavior, regression coverage and visual acceptance are not yet established by CI or owner review. Owner publication pending; W13-A acceptance open, W13-B gated by predecessor CI, W14 gated by W13 acceptance.
+
+Commit message: `fix(workspace): refine pipeline navigation and information layout`.

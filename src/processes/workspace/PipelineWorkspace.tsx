@@ -28,7 +28,7 @@ export function PipelineWorkspace({ context, pipelineId, system, state, mapState
   mapLink: string; elevationLink?: string; tab: 'information' | 'alarms' | 'elevation' | 'schematic' | 'segments' | 'coordinates' | 'facilities' | 'suppliers';
   title?: string;
   infoPresent: boolean; loading: boolean; failed: boolean; retry: () => void; readStatus: ReactNode;
-  render: (section: PipelineControls, guard: () => boolean) => ReactNode;
+  render: (section: PipelineControls, guard: () => boolean, endpoints: ReactNode) => ReactNode;
 }) {
   const { t, language, demoMode, readWorkspace, commandWorkspace } = context;
   const origin = registerOrigin(state, pipelineId);
@@ -79,10 +79,14 @@ export function PipelineWorkspace({ context, pipelineId, system, state, mapState
     </>;
   };
   const base = '/network/pipelines/' + encodeURIComponent(pipelineId ?? '');
-  const tabs = ([['information','assetInformation'],['segments','netSegments'],['coordinates','netCoordinates'],['facilities','netFacilities'],['suppliers','netSuppliers'],['alarms','assetAlarms'],['elevation','assetElevation'],['schematic','assetSchematic']] as const)
-    .filter(([key]) => ['segments','coordinates','facilities','suppliers'].includes(key) ? Boolean(row && owner.admitted) : infoPresent || key === 'information').map(([key,message]) => ({
-      label: t(message), to: base + (key === 'information' ? '' : '/' + key), active: key === tab, state: stateForTabs,
+  const tabs = ([['information','assetInformation'],['segments','netSegments'],['coordinates','netCoordinates'],['suppliers','netSuppliers'],['elevation','assetElevation'],['schematic','assetSchematic'],['alarms','assetAlarms']] as const)
+    .filter(([key]) => ['segments','coordinates','suppliers'].includes(key) ? Boolean(row && owner.admitted) : infoPresent || key === 'information').map(([key,message]) => ({
+      label: t(message), to: base + (key === 'information' ? '' : '/' + key), active: key === tab, state: stateForTabs, disabled: key === 'alarms',
     }));
+  const endpoints = row && <section className="panel asset-detail pipeline-endpoints" aria-label={t('netEndpoints')}>
+    <h2>{t('netEndpoints')}</h2>
+    {section(['endpoints'], editors => ownerFields(['endpoints'], editors), 'endpoints')}
+  </section>;
   return <WorkspaceLayout title={title ?? t('pipelineInformation')}>
     <div className="pipeline-workspace">
       <nav className="network-views" aria-label={t('networkViews')}>
@@ -101,19 +105,14 @@ export function PipelineWorkspace({ context, pipelineId, system, state, mapState
       {owner.failure && <p role="alert">{t(owner.failure)} <button type="button" onClick={owner.reset}>{t('orgRefresh')}</button></p>}
       {row && <span className="pipeline-owner-version" data-owner-version={owner.system?.version} data-owner-ack={owner.verified ? owner.receipt?.resourceId : undefined} />}
       {owner.system?.revisionBlocked && <p role="note">{t('netFrozen')}</p>}
-      {(infoPresent || admittedOrigin) && <WorkspaceTabs label={t('assetViews')} tabs={tabs} disabledLabel={t('assetTelemetry')} guard={guard} />}
+      {(infoPresent || admittedOrigin) && <WorkspaceTabs label={t('assetViews')} tabs={[...tabs.filter(item => !item.disabled), { label: t('assetTelemetry'), to: base + '/telemetry', active: false, disabled: true }, ...tabs.filter(item => item.disabled)]} guard={guard} />}
       {tab === 'information' && row && !infoPresent && !loading && <section className="panel asset-detail">
         <h2>{row.values.name}</h2>
         {section(['profile','status','lifecycle'], editors => ownerFields(['profile','status','lifecycle'], editors))}
         {section(['technical'], editors => ownerFields(['technical'], editors))}
       </section>}
-      {infoPresent && render(section, guard)}
-      {tab === 'information' && row && <div className="asset-groups pipeline-information">
-        <section className="panel asset-detail pipeline-endpoints" aria-label={t('netEndpoints')}>
-          <h2>{t('netEndpoints')}</h2>
-          {section(['endpoints'], editors => ownerFields(['endpoints'], editors), 'endpoints')}
-        </section>
-      </div>}
+      {infoPresent && render(section, guard, endpoints)}
+      {tab === 'information' && row && !infoPresent && <div className="asset-groups pipeline-information">{endpoints}</div>}
       {(['segments','coordinates','facilities','suppliers'] as string[]).includes(tab) && (row && owner.scope && systemId && pipelineId && !owner.failure ? <>
         {tab === 'facilities' && <p>{t('netSystems')} · {owner.system?.values.code}</p>}
         <Directory key={tab + ':' + pipelineId + ':' + (selectedSegment ?? '')} {...owner.scope} embedded={{ view: { kind: tab === 'coordinates' ? selectedSegment ? 'coordinates' : 'segments' : tab as 'segments' | 'facilities' | 'suppliers', systemId, pipelineId: tab === 'facilities' ? undefined : pipelineId, segmentId: ['segments','coordinates'].includes(tab) ? selectedSegment : undefined, detail: tab === 'segments' && Boolean(selectedSegment) }, onAcknowledged: () => { context.clearMapPresentation?.(); }, onDirty: owner.setDirty, guard }} />

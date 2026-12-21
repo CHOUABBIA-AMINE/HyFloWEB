@@ -1466,3 +1466,32 @@ tbody th { font-weight: 600; }
   .pipeline-workspace .pipeline-information > .pipeline-endpoints .record-fields,
   .pipeline-workspace .management-inspector .pipeline-inline-section .net-values { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* W13-A: consistent pipeline section spacing and ordinary endpoint field tracks. */
+.pipeline-workspace .pipeline-information { gap: .75rem; }
+.pipeline-workspace .pipeline-information + .segment-inspector { margin-block-start: .75rem; }
+.pipeline-workspace .pipeline-information > .pipeline-endpoints .record-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (min-width: 1100px) {
+  .pipeline-workspace .pipeline-information > .pipeline-endpoints .record-fields { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@media (max-width: 600px) {
+  .pipeline-workspace .pipeline-information > .pipeline-endpoints .record-fields { grid-template-columns: minmax(0, 1fr); }
+}
+/* Override nested record-row grid rules without removing the actual field separator. */
+.pipeline-workspace .pipeline-information .record-fields .pipeline-facility-autocomplete,
+.pipeline-workspace .pipeline-information .record-fields .pipeline-facility-autocomplete .MuiAutocomplete-root,
+.pipeline-workspace .pipeline-information .record-fields .pipeline-facility-autocomplete .MuiFormControl-root {
+  display: block; inline-size: 100%; min-inline-size: 0; max-inline-size: 100%;
+  padding: 0; border: 0; margin: 0; box-sizing: border-box;
+}
+.pipeline-workspace .pipeline-information .record-fields .pipeline-facility-autocomplete .MuiOutlinedInput-root {
+  display: flex; align-items: center; inline-size: 100%; min-inline-size: 0;
+  box-sizing: border-box; border: 0; gap: 0; padding-block: 0;
+}
+.pipeline-workspace .pipeline-information .record-fields .pipeline-facility-autocomplete .MuiAutocomplete-endAdornment {
+  display: flex; align-items: center; border: 0; padding: 0; gap: 0;
+}
+.pipeline-workspace .pipeline-information .record-fields .pipeline-facility-autocomplete input.MuiAutocomplete-input {
+  flex: 1 1 0; inline-size: 0; min-inline-size: 0; border: 0; box-shadow: none;
+  padding: 0; background: transparent; text-align: start;
+}

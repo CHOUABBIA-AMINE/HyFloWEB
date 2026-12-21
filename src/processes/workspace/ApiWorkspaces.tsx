@@ -664,7 +664,7 @@ export function ApiPipelineInformation({ tab = 'information', evidence = false }
     tab={tab} infoPresent={Boolean(info && pipelineId)} loading={result.loading} failed={Boolean(result.failure || blocked)}
     retry={retry} readStatus={<>{!path && <p role="alert">{t('workspaceReadDenied')}</p>}
       <ReadStatus result={blocked ? { loading: false, failure: 'workspaceReadDenied', retry } : result} t={t} /></>}
-    render={(section, guard) => info && pipelineId && <>
+    render={(section, guard, endpoints) => info && pipelineId && <>
       {tab === 'information' && recorded && <>
         <div className="asset-groups pipeline-information">
           <FactGroup title="factSummary">
@@ -704,8 +704,10 @@ export function ApiPipelineInformation({ tab = 'information', evidence = false }
                 </tr>)}</tbody>
             </table>)}
           </section>
+          {endpoints}
         </div>
       </>}
+      {tab === 'information' && !recorded && endpoints && <div className="asset-groups pipeline-information">{endpoints}</div>}
       {(tab === 'segments' || (tab === 'information' && recorded)) && <PipelineSegmentInspector
         key={location.key + language + pipelineId} route={info} language={language} t={t} assetLink={assetLink}
         engineeringLink={(segmentId, target) => <Link
@@ -716,7 +718,7 @@ export function ApiPipelineInformation({ tab = 'information', evidence = false }
         </Link>} />}
       {tab === 'elevation' && <SelectedElevation key={location.key + language + pipelineId} route={info} onDenied={onDenied} />}
       {tab === 'schematic' && system && <SelectedSchematic key={location.key + language + pipelineId} route={info} id={pipelineId} system={system} onDenied={onDenied} evidence={evidence} returnContext={returnContext} />}
-      {tab === 'alarms' && <AssetAlarmTab key={pipelineId + language} id={pipelineId} facility={false} onDenied={onDenied} />}
+      {tab === 'alarms' && <p role="status">{t('assetAlarms')}</p>}
     </>} />;
 }
 

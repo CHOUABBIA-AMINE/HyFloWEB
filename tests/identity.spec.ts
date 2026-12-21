@@ -2677,10 +2677,11 @@ test('Network named commands preserve parent, precision and coordinate order @p1
   }
   // W13: admitted engineering tabs retain the canonical pipeline and parent scope.
   const engineeringTabs = canonical.locator('.asset-tabs');
+  await expect(engineeringTabs.getByText('Linked facilities', { exact: true })).toHaveCount(0);
+  await expect(engineeringTabs.getByRole('button', { name: 'Alarms', exact: true })).toBeDisabled();
   for (const [label, suffix, expectedRead] of [
     ['Segments', 'segments', pipe + '/segments'],
     ['Coordinates', 'coordinates', pipe + '/segments'],
-    ['Linked facilities', 'facilities', system + '/facilities'],
     ['Suppliers', 'suppliers', pipe + '/suppliers'],
   ]) {
     const link = engineeringTabs.getByRole('link', { name: label, exact: true });
@@ -2740,8 +2741,11 @@ test('Network named commands preserve parent, precision and coordinate order @p1
   await section('nodes');
   await save(system + '/nodes/' + origin, 'correct', { name: 'Reviewed origin' }, origin);
   await back(1);
+  const beforeSystemFacilities = topologyReads.length;
   await section('facilities');
   const links = system + '/facilities';
+  await expect.poll(() => topologyReads.slice(beforeSystemFacilities)).toContain(links.slice('/topology/'.length));
+  expect(topologyReads.slice(beforeSystemFacilities)).not.toContain((pipe + '/facilities').slice('/topology/'.length));
   const dependent = await save(links, 'create', { facilityId: departure });
   const safe = await save(links, 'create', { facilityId: unlocated });
   await save(links + '/' + dependent + '/unlink', 'unlink', {}, dependent, true);

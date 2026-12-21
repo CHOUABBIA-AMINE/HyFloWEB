@@ -1274,8 +1274,8 @@ test('@p105 reads exact asset pages and clears recorded alarms after server revo
   const [, , pipelineId, branchId, stationId] = ids.split(',');
   const pipeline = '/network/pipelines/' + pipelineId;
   const facility = '/network/assets/facility%3A' + stationId;
-  const alarmEndpoint = '/workspace' + pipeline + '/alarms';
-  await page.goto(pipeline + '/alarms');
+  const alarmEndpoint = '/workspace/network/assets/' + stationId + '/alarms';
+  await page.goto(facility + '/alarms');
   const networkOnly = responseFor(page, alarmEndpoint, 'GET');
   await signIn(page, smokePassword());
   expect((await networkOnly).status()).toBe(403);
@@ -1450,11 +1450,15 @@ test('@p105 reads exact asset pages and clears recorded alarms after server revo
     await tabs.getByRole('link', { name: 'Alarms' }).click();
     await expect(reader.getByRole('heading', { name: /P105_FACILITY_ALARM/ })).toBeVisible();
     await expect(reader.getByText('Status unknown', { exact: true })).toBeVisible();
-    await openPath(reader, '/network/pipelines/' + branchId + '/alarms');
-    await expect(reader.getByText('No matching recorded alarms.', { exact: true })).toBeVisible();
-    await openPath(reader, pipeline + '/alarms');
-    await expect(reader.getByRole('heading', { name: /P105_PIPE_ALARM/ })).toBeVisible();
-    await expect(reader.getByText('Raised · P105_RAISED', { exact: true })).toBeVisible();
+    for (const path of ['/network/pipelines/' + branchId, pipeline]) {
+      const before = selectedReads.length;
+      await openPath(reader, path + '/alarms');
+      await expect(reader).toHaveURL(new RegExp(path + '$'));
+      await expect(reader.getByRole('button', { name: 'Alarms', exact: true })).toBeDisabled();
+      expect(selectedReads.slice(before).some(read => read.endsWith('/alarms'))).toBe(false);
+    }
+    await openPath(reader, facility + '/alarms');
+    await expect(reader.getByRole('heading', { name: /P105_FACILITY_ALARM/ })).toBeVisible();
     await writeFile(signal + '.request', 'revoke', { flag: 'wx' });
     await expect.poll(async () => access(signal + '.done').then(() => true, () => false)).toBe(true);
     const denied = responseFor(reader, alarmEndpoint, 'GET');
@@ -1463,7 +1467,7 @@ test('@p105 reads exact asset pages and clears recorded alarms after server revo
     expect(refusal.status()).toBe(403);
     expect(new URL(refusal.url()).searchParams.get('language')).toBe('fr');
     await expect(reader.getByRole('alert')).toHaveText('Ces données sont indisponibles pour votre compte.');
-    await expect(reader.getByRole('heading', { name: /P105_PIPE_ALARM/ })).toHaveCount(0);
+    await expect(reader.getByRole('heading', { name: /P105_FACILITY_ALARM/ })).toHaveCount(0);
     await expect(reader.getByRole('navigation', { name: 'Vues', exact: true })).toHaveCount(0);
     expect(selectedReads.some(path => path.endsWith('/telemetry'))).toBe(false);
   } finally {
@@ -2791,10 +2795,12 @@ test('Core network management with independent grants and recorded map readback 
   }
   // W13: exercise independently admitted engineering tabs against the live API.
   const engineeringTabs = canonical.locator('.asset-tabs');
+  await expect(engineeringTabs.getByText('Linked facilities', { exact: true })).toHaveCount(0);
+  await expect(engineeringTabs.getByRole('button', { name: 'Alarms', exact: true })).toBeDisabled();
+  await expect(engineeringTabs.locator(':scope > :last-child')).toHaveText('Alarms');
   for (const [label, suffix, readPath] of [
     ['Segments', 'segments', pipe + '/segments'],
     ['Coordinates', 'coordinates', pipe + '/segments'],
-    ['Linked facilities', 'facilities', system + '/facilities'],
     ['Suppliers', 'suppliers', pipe + '/suppliers'],
   ]) {
     const link = engineeringTabs.getByRole('link', { name: label, exact: true });

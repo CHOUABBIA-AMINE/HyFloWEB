@@ -58,12 +58,12 @@ function Choice({ scope, view, system, name, field, value, change, required, inl
     const selected = items.find(r => r.id === value) ?? (chosen?.id === value ? chosen : undefined) ?? (currentRef?.id === value ? currentRef : undefined);
     const options = selected && !items.some(r => r.id === selected.id) ? [selected, ...items] : items;
     return <div className="pipeline-facility-autocomplete" aria-busy={result.loading}>
-      <Autocomplete<api.Ref> options={options} value={selected ?? null} loading={result.loading}
+      <Autocomplete<api.Ref> fullWidth options={options} value={selected ?? null} loading={result.loading}
         filterOptions={rows => rows} getOptionLabel={r => r.label || r.code || t('netUnknown')}
         isOptionEqualToValue={(a,b) => a.id === b.id} getOptionDisabled={r => r.active === false}
         onInputChange={(_, text, reason) => { if (reason === 'input' || reason === 'clear') { move('0'); filter(text); } }}
         onChange={(_, ref) => { setChosen(ref ?? undefined); change(name, ref?.id ?? ''); move('0'); filter(''); }}
-        renderInput={params => <TextField {...params} size="small" placeholder={t('orgChoose')} required={required && !selected} slotProps={{...params.slotProps, htmlInput: {...params.slotProps.htmlInput, 'aria-label': label(t, field)}}} />} />
+        renderInput={params => <TextField {...params} fullWidth size="small" placeholder={t('orgChoose')} required={required && !selected} slotProps={{...params.slotProps, htmlInput: {...params.slotProps.htmlInput, 'aria-label': label(t, field)}}} />} />
     </div>;
   }
   return <div className={inline && catalog === 'owners' ? 'net-choice pipeline-inline-owner-choice' : 'net-choice'} aria-busy={result.loading}>
