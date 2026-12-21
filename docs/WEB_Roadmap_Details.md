@@ -4733,3 +4733,8 @@ Baseline `b03dc5c89e997b058dbf817ce850ac500a1aac93`; live-identity-02 failed at 
 ### W12 correction candidate - final inline presentation
 
 Owner requested full-width multiline Reason and Submit/Cancel icons in the section header replacing Edit. Supersedes the presentation portion of the preceding #348 repair candidate only. Inline textarea retains required and maxLength 255; existing standalone management forms, command contracts, authorization, acknowledgement and version handling remain unchanged. Header actions remain within the disabled fieldset and original form. Existing controlled/live W12 tests assert textarea and action controls. Cumulative ZIP retains the seven replacement paths from the #348 candidate. No local tests, publication or new CI evidence; owner visual acceptance remains pending. Proposed message: `fix(workspace): finalize inline editing layout and repair map admission assertions`.
+
+
+### W12 correction candidate - final field alignment
+
+Owner requested Reason label above its full-width textarea and horizontal Owner search/select alignment. Incremental changes limited to PipelineEditor.tsx, styles.css and this append-only register; cumulative seven-path handoff unchanged. Preserve lookup paging, required reason, authorization and command semantics. No local tests or publication; hosted CI and visual acceptance pending. Proposed message: `fix(workspace): finalize inline editing layout and repair map admission assertions`.

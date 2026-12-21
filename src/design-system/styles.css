@@ -1363,3 +1363,17 @@ tbody th { font-weight: 600; }
   border: 1px solid var(--border); border-radius: .25rem; padding: .35rem .5rem;
   min-block-size: 5rem; resize: vertical;
 }
+
+/* W12 final polish: reason label above its full-width value; owner controls share one row. */
+.pipeline-workspace .pipeline-inline-fields > label.pipeline-inline-reason:not(:has(input[type="checkbox"])) {
+  display: grid; grid-template-columns: minmax(0, 1fr); grid-column: 1 / -1;
+  align-items: start; justify-items: stretch; gap: .35rem; inline-size: 100%;
+}
+.pipeline-workspace .pipeline-inline-reason > span { display: block; }
+.pipeline-workspace .pipeline-inline-reason > textarea { grid-column: 1 / -1; width: 100%; }
+.pipeline-workspace .pipeline-information .record-fields dd .net-choice.pipeline-inline-owner-choice {
+  display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  align-items: center; gap: .35rem;
+}
+.pipeline-workspace .pipeline-inline-owner-choice > :is(input, label) { min-inline-size: 0; inline-size: 100%; margin: 0; }
+.pipeline-workspace .pipeline-inline-owner-choice > :not(input):not(label) { grid-column: 1 / -1; }

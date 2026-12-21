@@ -51,7 +51,7 @@ function Choice({ scope, view, system, name, field, value, change, required, inl
   const result = useScopedRead(read, company, api.scoped(url, company, { afterId: after, search }), decode);
   useLayoutEffect(() => { if (result.failure) stop(result.failure); }, [result.failure, stop]);
   const items = result.value?.items ?? [];
-  return <div className="net-choice" aria-busy={result.loading}>
+  return <div className={inline && catalog === 'owners' ? 'net-choice pipeline-inline-owner-choice' : 'net-choice'} aria-busy={result.loading}>
     {['owners', 'facilities', 'parties'].includes(catalog) &&
       <input aria-label={t('orgSearch') + ' · ' + label(t, field)} placeholder={t('orgSearch')} maxLength={160}
         value={search} onChange={e => { move('0'); filter(e.target.value); }} />}
@@ -177,7 +177,7 @@ export function Editor({ scope, view, system, edit, done, stale, close, onDirty,
     <fieldset disabled={busy || !scope.writable} className={inline ? 'pipeline-inline-fields' : undefined}>
       {inline && actions}
       {inline && renderInline ? renderInline(fields) : <div className="org-fields">{keys.map(key => fields[key])}</div>}
-      {inline ? <label className="pipeline-inline-reason">{t('orgReason')}
+      {inline ? <label className="pipeline-inline-reason"><span>{t('orgReason')}</span>
         <textarea name="reason" rows={3} maxLength={255} required value={draft.reason ?? ''}
           onChange={e => change('reason', e.target.value)} />
       </label> : <label>{t('orgReason')}<input name="reason" maxLength={255} required value={draft.reason ?? ''} onChange={e => change('reason', e.target.value)} /></label>}
