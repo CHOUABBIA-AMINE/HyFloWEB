@@ -63,7 +63,7 @@ function Choice({ scope, view, system, name, field, value, change, required, inl
         isOptionEqualToValue={(a,b) => a.id === b.id} getOptionDisabled={r => r.active === false}
         onInputChange={(_, text, reason) => { if (reason === 'input' || reason === 'clear') { move('0'); filter(text); } }}
         onChange={(_, ref) => { setChosen(ref ?? undefined); change(name, ref?.id ?? ''); move('0'); filter(''); }}
-        renderInput={params => <TextField {...params} size="small" placeholder={t('orgChoose')} required={required && !selected} inputProps={{...params.inputProps, 'aria-label': label(t, field)}} />} />
+        renderInput={params => <TextField {...params} size="small" placeholder={t('orgChoose')} required={required && !selected} slotProps={{...params.slotProps, htmlInput: {...params.slotProps.htmlInput, 'aria-label': label(t, field)}}} />} />
       {(after !== '0' || result.value?.next) && <Pager after={after} next={result.value?.next ?? null} move={move} t={t} />}
     </div>;
   }
