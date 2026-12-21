@@ -259,5 +259,5 @@ export function usePipelineOwner({ read, send, language, t, systemId, pipelineId
     verified: Boolean(receipt && row && versionMatches), reset, writePending, scope, setDirty,
     renderEditor: (action: api.Action, renderInline?: (fields: Readonly<Record<string, ReactNode>>) => ReactNode, sectionActions?: api.Action[]) => edit?.action === action && scope && system.value &&
       <Editor key={action} scope={scope} view={view} system={system.value} edit={edit} done={done}
-        stale={stale} close={() => { if (guard()) { setEdit(undefined); setDirty(false); } }} onDirty={setDirty} inline renderInline={renderInline} sectionActions={sectionActions} /> };
+        stale={stale} close={() => { if (!writePending) { setEdit(undefined); setDirty(false); } }} onDirty={setDirty} inline renderInline={renderInline} sectionActions={sectionActions} /> };
 }

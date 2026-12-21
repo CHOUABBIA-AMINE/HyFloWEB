@@ -4824,3 +4824,8 @@ Acceptance: tab titles not underlined, active bottom accent retained; no Source 
 Evidence and limitations: individual replacement archives prepared locally; exact live-baseline comparison across the cumulative changes is outstanding. No local test execution or dependency downloads, no commit or push by the assistant. Hosted CI and owner visual/functional acceptance pending. Do not infer completion from delivery of files. W13 remains open; W14 gated.
 
 Proposed cumulative commit message: `fix(workspace): unify pipeline and segment inline engineering editors`.
+
+
+### W13 — Cancel regression correction — 2026-12-21
+
+WEB main `7017e9e114c62c2e9cd4f2cb7fa040e09af65cd3`, [HyFloWEB Build](https://github.com/CHOUABBIA-AMINE/HyFloWEB/actions/runs/50803731744) FAILURE: verify 145 passed / 1 failed at identity.spec.ts:2671; live-identity-04 exceeded 150 seconds in @p10607. Explicit Cancel called the navigation guard with the previous dirty state despite scheduling setDirty(false), causing a redundant discard confirmation. Close the editor directly on explicit cancellation while preserving the write-pending guard and all navigation guards. Existing acceptance assertions unchanged. Scope: 0 create / 2 update / 0 delete: `src/modules/topology/management/PipelineEditor.tsx` and this append-only register. No API, workflow, dependency or shared roadmap changes. No local tests or dependency downloads; owner publication and exact-SHA CI pending. Live timeout cause remains unconfirmed; reassess after CI. W13 open; W14 gated. Commit message: `fix(workspace): discard inline drafts without navigation confirmation`.
