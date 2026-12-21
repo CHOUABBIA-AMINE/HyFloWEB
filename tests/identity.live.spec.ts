@@ -2761,7 +2761,7 @@ test('Core network management with independent grants and recorded map readback 
     await expect(link).toHaveAttribute('aria-current', 'page');
     const response = await readback;
     expect(response.status()).toBe(200);
-    expect(new URL(response.url()).searchParams.get('companyId')).toBe(companyId);
+    expect(new URL(response.url()).searchParams.get('companyId')).toBe(String(companyId));
   }
   await engineeringTabs.getByRole('link', { name: 'Information', exact: true }).click();
   await expect(target).toHaveURL(new RegExp('/network/pipelines/' + pipeId + '$'));

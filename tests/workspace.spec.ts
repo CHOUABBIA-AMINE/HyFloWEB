@@ -2268,7 +2268,7 @@ test('validates direct pipeline information against resource identity and author
   await expect(page.getByText('Segment count · 0')).toBeVisible();
   expect(reads).toEqual(Array(5).fill(null));
   await page.getByRole('combobox', { name: 'Language' }).selectOption('fr');
-  await expect(page.getByRole('heading', { name: 'Informations sur la conduite' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Informations — East pipeline', exact: true })).toBeVisible();
   await page.locator('select').filter({ has: page.locator('option[value="ar"]') }).selectOption('ar');
   await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
   await expect(page.getByRole('link', { name: 'العودة إلى خريطة النظام' })).toBeVisible();

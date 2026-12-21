@@ -2669,8 +2669,8 @@ test('Network named commands preserve parent, precision and coordinate order @p1
     await link.click();
     await expect(target).toHaveURL(new RegExp('/network/pipelines/' + pipeId + '/' + suffix + '$'));
     await expect(link).toHaveAttribute('aria-current', 'page');
-    await expect.poll(() => topologyReads.slice(before)).toContain(expectedRead);
-    expect(topologyReads.slice(before)).not.toContain(pipe + '/facilities');
+    await expect.poll(() => topologyReads.slice(before)).toContain(expectedRead.slice('/topology/'.length));
+    expect(topologyReads.slice(before)).not.toContain((pipe + '/facilities').slice('/topology/'.length));
   }
   await engineeringTabs.getByRole('link', { name: 'Information', exact: true }).click();
   await expect(target).toHaveURL(new RegExp('/network/pipelines/' + pipeId + '$'));
