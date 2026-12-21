@@ -1245,7 +1245,7 @@ test('@p104-selection verifies protected company-map admission', async ({ page }
   await page.getByRole('button', { name: 'Center', exact: true }).click();
   expect(protectedReads).toEqual([]);
   await page.getByRole('button', { name: 'Open asset', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'R07_PIPE · R07 pipeline', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'R07 pipeline information', exact: true })).toBeVisible();
   await expect(picker).toHaveCount(0);
   expect(protectedReads.filter(read => read.path === identityPath + '/workspace/network/pipelines/' + mainId + '/geometry'))
     .toEqual(Array.from({ length: 2 }, () => ({ path: identityPath + '/workspace/network/pipelines/' + mainId + '/geometry', scope: null, status: 200 })));
@@ -1311,7 +1311,8 @@ test('@p105 reads exact asset pages and clears recorded alarms after server revo
     });
     const summary=reader.getByRole('region',{name:'Summary',exact:true});
     for(const date of ['2000-01-01','2000-02-01','2099-01-01','2099-12-31'])await expect(summary.getByText(date,{exact:true})).toBeVisible();
-    await expect(summary.getByRole('heading', { name: 'R07_PIPE · R07 pipeline', exact: true })).toBeVisible();
+    await expect(summary.locator('[data-value=code]')).toHaveText('R07_PIPE');
+    await expect(summary.locator('[data-value=name]')).toHaveText('R07 pipeline');
     const fixed = (value: string) => Number(value).toFixed(3);
     const limits=reader.getByRole('table',{name:'Design and operating limits'});
     await expect(limits.getByRole('columnheader')).toHaveText(['Limit item','Design','Operating']);
@@ -2729,7 +2730,7 @@ test('Core network management with independent grants and recorded map readback 
   await expect(inline.locator('[data-value=name] input')).toBeVisible();
   await inline.locator('[name=name]').fill('Reviewed line W12');
   await inline.locator('[name=reason]').fill(reason);
-  await inline.getByRole('checkbox').check();
+  await expect(inline.getByRole('checkbox')).toHaveCount(0);
   await expect(inline.locator('[aria-busy=true]')).toHaveCount(0);
   const w12Response = target.waitForResponse(r => new URL(r.url()).pathname.endsWith('/v1' + pipe + '/profile') && r.request().method() === 'PUT', { timeout: 15000 });
   await inline.getByRole('button', { name: 'Submit' }).click();

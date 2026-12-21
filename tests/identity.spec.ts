@@ -2641,7 +2641,7 @@ test('Network named commands preserve parent, precision and coordinate order @p1
   await expect(inline.locator('[data-value=name] input')).toBeVisible();
   await inline.locator('[name=name]').fill('Reviewed line W12');
   await inline.locator('[name=reason]').fill(reason);
-  await inline.getByRole('checkbox').check();
+  await expect(inline.getByRole('checkbox')).toHaveCount(0);
   await expect(inline.locator('[aria-busy=true]')).toHaveCount(0);
   const w12Response = target.waitForResponse(r => new URL(r.url()).pathname.endsWith('/v1' + pipe + '/profile') && r.request().method() === 'PUT');
   await inline.getByRole('button', { name: 'Submit' }).click();

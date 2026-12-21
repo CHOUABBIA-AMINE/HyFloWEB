@@ -20,7 +20,7 @@ function registerOrigin(state: unknown, pipelineId?: string): Origin | undefined
     search: 'search' in value && typeof value.search === 'string' ? value.search.slice(0, 160) : undefined };
 }
 type Editors = Readonly<Record<string, ReactNode>>;
-export type PipelineControls = (actions: Action[], content: (editors: Editors) => ReactNode) => ReactNode;
+export type PipelineControls = (actions: Action[], content: (editors: Editors) => ReactNode, sectionId?: string) => ReactNode;
 export function PipelineWorkspace({ context, pipelineId, system, state, mapState, mapLink, elevationLink, tab,
   infoPresent, loading, failed, retry, readStatus, render, title }: {
   context: WorkspaceContext; pipelineId?: string; system?: string; state: unknown; mapState: unknown;
@@ -52,19 +52,21 @@ export function PipelineWorkspace({ context, pipelineId, system, state, mapState
           'designMaxPressureBarAbsolute','designMinPressureBarAbsolute','operatingMaxPressureBarAbsolute','operatingMinPressureBarAbsolute','designCapacity','operatingCapacity'] };
       return fields[action]?.includes(key);
     })).map(([key,value]) => ({ key, label: label(t,key), value: row.refs[key]?.label || (row.refs[key] ? row.refs[key].code : value) || null })) : []} />;
-  const section: PipelineControls = (requestedActions, content) => {
+  const [activeSection, setActiveSection] = useState<string>();
+  const section: PipelineControls = (requestedActions, content, sectionId) => {
     const summary = requestedActions.includes('profile') && requestedActions.includes('status');
     const actions: Action[] = summary ? [...new Set<Action>([...requestedActions, 'ownership'])] : requestedActions;
-    const editing = owner.edit && actions.includes(owner.edit.action);
+    const id = sectionId ?? (summary ? 'summary' : 'technical');
+    const editing = owner.edit && activeSection === id && actions.includes(owner.edit.action);
     const body = (editors: Editors) => <>{content(editors)}{summary && row && ownerFields(['ownership'], editors)}</>;
     if (editing && owner.edit) return owner.renderEditor(owner.edit.action, body, actions);
     const actionLabel = actions.map(action => label(t, action)).join(' / ');
     return <>
       {owner.writable && <div className="pipeline-edit-actions">
         <button type="button" aria-label={actionLabel} title={actionLabel}
-          data-section-edit={summary ? 'summary' : 'technical'}
+          data-section-edit={id}
           disabled={owner.writePending || savedPending || Boolean(owner.edit)}
-          onClick={() => { setAcknowledged(false); owner.begin(actions[0]); }}>
+          onClick={() => { setAcknowledged(false); setActiveSection(id); owner.begin(actions[0]); }}>
           <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <path d="m16 3 5 5-12 12-6 1 1-6Z"/><path d="m13 6 5 5"/>
           </svg>

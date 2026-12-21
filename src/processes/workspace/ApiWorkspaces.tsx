@@ -680,11 +680,15 @@ export function ApiPipelineInformation({ tab = 'information', evidence = false }
             { key: 'retirementDate', label: t('netRetirementDate'), value: recorded.retirementDate },
           ]} />)}
           </FactGroup>
-          <FactGroup title="factPhysical"><AssetFields language={language} t={t} fields={[
-            ['assetLength', display(recorded.lengthKm, 'km')], ['assetMaterial', recorded.nominalConstructionMaterial],
-            ['assetDiameter', display(recorded.nominalDiameter)], ['assetThickness', display(recorded.nominalThickness)],
-            ['assetRoughness', display(recorded.nominalRoughness)],
-          ]} /></FactGroup>
+          <FactGroup title="factPhysical">
+            {section(['technical'], editors => <InformationFields missing={t('assetNotRecorded')} editors={editors} fields={[
+              { key: 'lengthKm', label: t('assetLength'), value: display(recorded.lengthKm, 'km') },
+              { key: 'nominalConstructionMaterial', label: t('assetMaterial'), value: recorded.nominalConstructionMaterial },
+              { key: 'nominalDiameter', label: t('assetDiameter'), value: display(recorded.nominalDiameter) },
+              { key: 'nominalThickness', label: t('assetThickness'), value: display(recorded.nominalThickness) },
+              { key: 'nominalRoughness', label: t('assetRoughness'), value: display(recorded.nominalRoughness) },
+            ]} />, 'physical')}
+          </FactGroup>
           <section className="panel asset-detail pipeline-limits" aria-label={t('pipelineLimits')}>
             <h2>{t('pipelineLimits')}</h2>
             {section(['technical'], editors => <table aria-label={t('pipelineLimits')}>

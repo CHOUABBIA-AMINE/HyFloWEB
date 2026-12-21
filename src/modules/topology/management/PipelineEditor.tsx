@@ -62,7 +62,7 @@ function Choice({ scope, view, system, name, field, value, change, required, inl
         {items.map(r => <option key={r.id} value={r.id} disabled={r.active === false}>{inline ? r.label || r.code || t('netUnknown') : caption(r, t)}</option>)}
       </select>
     </label>
-    <Pager after={after} next={result.value?.next ?? null} move={move} t={t} />
+    {(after !== '0' || result.value?.next) && <Pager after={after} next={result.value?.next ?? null} move={move} t={t} />}
   </div>;
 }
 
@@ -104,7 +104,7 @@ export function Editor({ scope, view, system, edit, done, stale, close, onDirty,
   }
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!scope.writable || !send || pending.current || !confirmed || event.currentTarget.querySelector('[aria-busy="true"]')) return;
+    if (!scope.writable || !send || pending.current || (!inline && !confirmed) || event.currentTarget.querySelector('[aria-busy="true"]')) return;
     const changed = sectionActions ? sectionActions.filter(a => api.fields(kind, a).some(k => (draft[k] ?? "") !== (row?.values[k] ?? ""))) : [action];
     if (!changed.length) { close(); return; }
     try { for (const a of changed) api.command(company, view, system, { ...edit, action: a }, draft); }
@@ -169,7 +169,7 @@ export function Editor({ scope, view, system, edit, done, stale, close, onDirty,
     <fieldset disabled={busy || !scope.writable} className={inline ? 'pipeline-inline-fields' : undefined}>
       {inline && renderInline ? renderInline(fields) : <div className="org-fields">{keys.map(key => fields[key])}</div>}
       <label>{t('orgReason')}<input name="reason" maxLength={255} required value={draft.reason ?? ''} onChange={e => change('reason', e.target.value)} /></label>
-      <label><input type="checkbox" required checked={confirmed} onChange={e => { confirm(e.target.checked); onDirty?.(true); }} />{t('partyConfirm')}</label>
+      {!inline && <label><input type="checkbox" required checked={confirmed} onChange={e => { confirm(e.target.checked); onDirty?.(true); }} />{t('partyConfirm')}</label>}
       <div className={inline ? 'org-actions pipeline-inline-actions' : 'org-actions'}>
         <button type="submit" aria-label={t('orgSubmit')} title={t('orgSubmit')}>{inline ?
           <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="m5 12 4 4L19 6"/></svg> : t('orgSubmit')}</button>

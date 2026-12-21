@@ -1331,3 +1331,17 @@ tbody th { font-weight: 600; }
 .pipeline-workspace .pipeline-inline-fields .record-field-editing > label { display: block; }
 .pipeline-workspace .pipeline-inline-fields .record-field-editing .net-choice label { display: block; }
 .pipeline-workspace .pipeline-inline-fields td label { display: block; }
+
+/* W12 #348: only outer information rows own separators; controls occupy the value width. */
+.pipeline-workspace .pipeline-information .record-fields > div > dd { inline-size: 100%; min-inline-size: 0; }
+.pipeline-workspace .pipeline-information .record-fields dd .net-choice,
+.pipeline-workspace .pipeline-information .record-fields dd .net-choice .org-actions {
+  display: grid; grid-template-columns: minmax(0, 1fr); padding: 0; border: 0; gap: .35rem; inline-size: 100%;
+}
+.pipeline-workspace .pipeline-inline-fields :is(.record-field-editing, td) label { inline-size: 100%; min-inline-size: 0; }
+.pipeline-workspace .pipeline-inline-fields :is(.record-field-editing, td) :is(input, select) {
+  display: block; inline-size: 100%; max-inline-size: 100%; min-inline-size: 0; box-sizing: border-box;
+  font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--border);
+  border-radius: .25rem; padding: .35rem .5rem; min-block-size: 2rem;
+}
+.pipeline-workspace .pipeline-inline-fields .net-choice .org-actions:empty { display: none; }
