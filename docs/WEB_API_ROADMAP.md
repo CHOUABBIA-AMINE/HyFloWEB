@@ -314,3 +314,12 @@ Preserve all independent Phase 1 qualification gates, including A10 provisioning
 **Reconciliation gate:** this owner-selected publication changes only the shared roadmap in both repositories. Existing WEB detail envelopes and API task register sequencing remain historically recorded and are not silently overridden for executable selection. Before executing W12, separately reconcile affected WEB detail dependencies and API sequencing records where necessary, refresh exact source/pin/CI and obtain task selection. W12 is the next candidate for that reconciliation, not yet executable under the unchanged detail envelope.
 
 **Publication:** identical append-only update of docs/WEB_API_ROADMAP.md in both repositories, each 0 create/1 update/0 delete. Message `docs(roadmap): prioritize topology workspace unification`. Guarded non-force main, verify exact scope and applicable CI startup, then stop.
+
+
+### Phase 1 — W12 development and owner acceptance — 2026-12-21
+
+**W12 — ACCEPTED.** Owner explicitly accepted W12 on 2026-12-21 following WEB main `46e9e0d55d9850510f27dfb549af205b0586cd8e`, [HyFloWEB Build #352](https://github.com/CHOUABBIA-AMINE/HyFloWEB/actions/runs/50783339441) SUCCESS. This supersedes earlier W12 planned/pending-acceptance status only; historical entries remain intact.
+
+W13 is the next registered candidate, subject to its existing envelope, accepted engineering contracts and separate execution selection. W14 follows W13. Preserve the topology architecture/UX acceptance gate and W9B → API-F2 → W9C → W15 → W16 → W17 sequence, all independent Phase 1 gates, and numerical simulation deferral. No API implementation, deployment or operational acceptance is implied.
+
+Publication scope: WEB `docs/WEB_API_ROADMAP.md` and `docs/WEB_Roadmap_Details.md`; API `docs/WEB_API_ROADMAP.md` (identical shared content). Documentation only. Commit message for each repository: `docs(roadmap): record W12 owner acceptance`. Owner publishes replacement files to existing main; verify applicable exact-SHA CI after publication.

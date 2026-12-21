@@ -4741,3 +4741,12 @@ Owner requested Reason label above its full-width textarea and horizontal Owner 
 
 
 **W12 final owner-width adjustment (owner requested):** Owner occupies two existing information-grid columns at widths of 601px and above, with equal-width horizontal search and selection controls; narrow layouts retain a single grid track. Reason and header actions unchanged. CSS-only presentation adjustment; hosted CI and owner visual acceptance pending.
+
+
+### W12 — Final CI and owner acceptance — 2026-12-21
+
+**ACCEPTED.** Owner explicitly accepted W12 on 2026-12-21. Final WEB main `46e9e0d55d9850510f27dfb549af205b0586cd8e` (parent `8f787431e68449e93796379089b924515649fb4c`, tree `56147a7905fc3e205a7365ab16dea40a5cc508c5`), [Build #352](https://github.com/CHOUABBIA-AMINE/HyFloWEB/actions/runs/50783339441) SUCCESS. Final commit: `fix(workspace): finalize inline editing layout and repair map admission assertions`. This closes the W12 correction and owner acceptance gate; prior candidate and failure records remain historical.
+
+Accepted scope: unified pipeline workspace, contextual Summary/Physical properties/Design and operating limits editing, original field alignment, full-width multiline Reason with label above, header Submit/Cancel icons and two-column Owner search/select layout. Preserve existing authorization, command and readback semantics. Pipeline-level Manager remains an unestablished contract; no new command is implied. API pin remains `1172ba838b901480fc30bbe8670e90d88f015ac5`. API main observed at `be9798e5d534c382a1c41a97a1cf351e72225286`, Build #430 SUCCESS; no API source changes.
+
+W13 is the next registered candidate, not implemented or selected by this acceptance record. Preserve the topology-first sequence and all independent acceptance gates. Documentation-only handoff: WEB 0 create / 2 update / 0 delete; API 0 create / 1 update / 0 delete against live repositories. Shared roadmap identical. Commit message `docs(roadmap): record W12 owner acceptance`. No local tests, dependency downloads, commit or push. Publication and applicable CI remain pending.
