@@ -2766,7 +2766,7 @@ test('Core network management with independent grants and recorded map readback 
       await expect(editor.getByRole('button', { name: /Next page|First page|Previous page/ })).toHaveCount(0);
       const input = cell.getByRole('combobox');
       await expect(input).toHaveValue(original);
-      await input.hover();
+      await input.focus();
       await cell.getByRole('button', { name: 'Clear', exact: true }).click({ timeout: 10000 });
       await expect(input).toHaveValue('');
       await editor.getByRole('button', { name: 'Cancel', exact: true }).click();

@@ -1435,7 +1435,20 @@ tbody th { font-weight: 600; }
   border: 0; border-radius: 0; background: transparent; box-shadow: none;
   min-block-size: 0; inline-size: 0; min-inline-size: 30px; padding: 0; outline: none;
 }
-.pipeline-workspace .pipeline-facility-autocomplete .MuiOutlinedInput-root { background: var(--panel); }
+/* Record row styles must not leak into MUI's nested control containers. */
+.pipeline-workspace .pipeline-facility-autocomplete,
+.pipeline-workspace .pipeline-facility-autocomplete div {
+  border-block-end: 0; padding-block: 0; gap: 0; justify-content: initial;
+}
+.pipeline-workspace .pipeline-facility-autocomplete { display: block; }
+.pipeline-workspace .pipeline-facility-autocomplete .MuiAutocomplete-root { display: block; }
+.pipeline-workspace .pipeline-facility-autocomplete .MuiOutlinedInput-root {
+  background: var(--panel); display: flex; flex-wrap: nowrap;
+  padding-inline-start: .5rem; padding-inline-end: 65px; min-block-size: 2rem;
+}
+.pipeline-workspace .pipeline-facility-autocomplete .MuiAutocomplete-endAdornment {
+  display: flex; align-items: center; padding: 0; gap: 0;
+}
 .pipeline-workspace .pipeline-facility-autocomplete .MuiOutlinedInput-notchedOutline { border-color: var(--border); }
 .pipeline-workspace .pipeline-facility-autocomplete .Mui-focused .MuiOutlinedInput-notchedOutline { border-color: var(--accent); }
 .pipeline-workspace .pipeline-inline-section { position: relative; padding: 1.2rem; margin-block: .75rem; border: 1px solid var(--border); border-radius: .85rem; background: var(--panel); min-inline-size: 0; }
