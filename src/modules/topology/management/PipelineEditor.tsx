@@ -1,0 +1,215 @@
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { ManagementCommand } from '../../../shell/ManagementLayout';
+import type { Message, Translate } from '../../../shared/i18n/i18n';
+import type { WorkspaceContext } from '../../../shell/Shell';
+import { IdentityApiError } from '../../../api/client/identityApi';
+import { useScopedRead } from '../../../shared/hooks/useScopedRead';
+import * as api from './topologyManagementApi';
+import { companyPermissions, managementProfile, withQuery } from '../../organization/organizationApi';
+type Read = NonNullable<WorkspaceContext['readWorkspace']>;
+type Send = NonNullable<WorkspaceContext['commandWorkspace']>;
+export type Scope = { read: Read; send?: Send; company: string; t: Translate; language: WorkspaceContext['language']; stop: (message: Message) => void; writable: boolean; writePending: boolean; setWritePending: (value: boolean) => void };
+export type View = api.Parent & { kind: api.Kind; detail?: boolean; selectedId?: string; after?: string; search?: string; seen?: string[]; stamp?: api.Stamp };
+export type Receipt = ReturnType<typeof api.acknowledge> & { edit: api.Edit; code?: string };
+export function Pager({ after, next, move, t }: { after: string; next: string | null; move: (cursor: string) => void; t: Translate }) {
+  return <div className="org-actions">
+    {after !== '0' && <button type="button" onClick={() => move('0')}>{t('orgFirst')}</button>}
+    {next && <button type="button" onClick={() => move(next)}>{t('orgNext')}</button>}
+  </div>;
+}
+
+export const label = (t: Translate, k: string) => t(('net' + k[0].toUpperCase() + k.slice(1)) as Message);
+export const actionLabel = (t: Translate, kind: api.Kind, action: api.Action) =>
+  kind === 'facilities' && action === 'create' ? t('netLink') : label(t, action);
+export function title(row: api.Row, lang: Scope['language']) {
+  const v = row.values;
+  const reference = row.refs.facilityId ?? row.refs.partyId;
+  return [v.code, v.name || v['name' + lang[0].toUpperCase() + lang.slice(1)] || v.nameEn || v.nameFr || v.nameAr || reference?.label || reference?.code,
+    '#' + row.id].filter(Boolean).join(' · ');
+}
+export function caption(ref: api.Ref, t: Translate) {
+  return [ref.label, ref.code, '#' + ref.id, ref.active === false && t('netInactive')].filter(Boolean).join(' · ');
+}
+type Selection = {
+  scope: Scope; view: View; system?: api.Row; name: string; field: string; value: string;
+  change: (key: string, value: string) => void; required: boolean; inline?: boolean;
+};
+function Choice({ scope, view, system, name, field, value, change, required, inline }: Selection) {
+  const { company, read, stop, t } = scope;
+  const [after, move] = useState('0');
+  const [search, filter] = useState('');
+  const catalog = api.catalogs[field];
+  const nested = field === 'pipelineId' ? 'pipelines' : field === 'pipelineSegmentId' ? 'segments' : 'nodes';
+  const url = catalog ? '/topology/lookups/' + catalog : api.path(nested, view);
+  const decode = useCallback((raw: unknown): api.Page<api.Ref> => {
+    if (catalog) return api.lookup(raw, after);
+    const page = api.page(raw, nested, view, after, system);
+    return { next: page.next, items: page.items.map(row => ({
+      id: row.id, code: row.values.code, label: row.values.name, active: null,
+    })) };
+  }, [catalog, after, nested, view, system]);
+  const result = useScopedRead(read, company, api.scoped(url, company, { afterId: after, search }), decode);
+  useLayoutEffect(() => { if (result.failure) stop(result.failure); }, [result.failure, stop]);
+  const items = result.value?.items ?? [];
+  return <div className="net-choice" aria-busy={result.loading}>
+    {['owners', 'facilities', 'parties'].includes(catalog) &&
+      <input aria-label={t('orgSearch') + ' · ' + label(t, field)} placeholder={t('orgSearch')} maxLength={160}
+        value={search} onChange={e => { move('0'); filter(e.target.value); }} />}
+    <label>{label(t, field)}
+      <select {...{ name, required, value }} disabled={result.loading} onChange={e => change(name, e.target.value)}>
+        <option value="">—</option>
+        {value && !items.some(r => r.id === value) && <option disabled value={value}>{inline ? t('netUnavailable') : '#' + value}</option>}
+        {items.map(r => <option key={r.id} value={r.id} disabled={r.active === false}>{inline ? r.label || r.code || t('netUnknown') : caption(r, t)}</option>)}
+      </select>
+    </label>
+    <Pager after={after} next={result.value?.next ?? null} move={move} t={t} />
+  </div>;
+}
+
+export function Editor({ scope, view, system, edit, done, stale, close, onDirty, inline = false }: {
+  scope: Scope; view: View; system?: api.Row; edit: api.Edit;
+  done: (receipt: Receipt) => void; stale: () => void; close: () => void; onDirty?: (dirty: boolean) => void; inline?: boolean;
+}) {
+  const { t, company, send, language, stop, setWritePending } = scope;
+  const { kind, row, action } = edit;
+  const [draft, update] = useState<api.Draft>(() => {
+    const values = { ...row?.values };
+    if (row && kind === 'connections') for (const side of ['from', 'to']) {
+      values[side] = 'existing';
+      values[side + '.nodeId'] = values[side + 'NodeId'];
+    }
+    return values;
+  });
+  const [confirmed, confirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<Message>();
+  const pending = useRef<AbortController | null>(null);
+  useLayoutEffect(() => () => {
+    if (pending.current) {
+      pending.current.abort();
+      setWritePending(false);
+      stop('orgCommandUnknown');
+    }
+  }, [setWritePending, stop]);
+  const context = useMemo(() => draft.pipelineId ? { ...view, pipelineId: draft.pipelineId } : view, [draft.pipelineId, view]);
+  function change(key: string, value: string) {
+    confirm(false);
+    onDirty?.(true);
+    const next = { ...draft, [key]: value };
+    if (key === 'pipelineId') next.pipelineSegmentId = '';
+    if (key === 'from' || key === 'to') for (const k of Object.keys(next)) if (k.startsWith(key + '.')) delete next[k];
+    update(next);
+  }
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!send || pending.current || !confirmed || event.currentTarget.querySelector('[aria-busy="true"]')) return;
+    let command;
+    try { command = api.command(company, view, system, edit, draft); }
+    catch { setError('orgInvalid'); return; }
+    const controller = new AbortController();
+    pending.current = controller; setBusy(true); setWritePending(true); setError(undefined);
+    try {
+      const raw = await send(command, controller.signal, language);
+      if (!controller.signal.aborted) done({ ...api.acknowledge(raw, system, edit), edit,
+        code: action === 'create' ? draft.code?.trim().toUpperCase() : undefined });
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      const status = error instanceof IdentityApiError ? error.status : 0;
+      if (status === 400) { setError('orgInvalid'); confirm(false); }
+      else if (status === 409) stale();
+      else stop(status === 401 || status === 403 ? 'workspaceReadDenied' : 'orgCommandUnknown');
+    } finally {
+      pending.current = null;
+      if (!controller.signal.aborted) { setBusy(false); setWritePending(false); }
+    }
+  }
+  function field(key: string, prefix = '') {
+    const name = prefix + key, value = draft[name] ?? '', required = api.mandatory(key, kind) || key === 'nodeId';
+    if (key === 'from' || key === 'to') return <fieldset key={key}><legend>{label(t, key)}</legend>
+      <select aria-label={label(t, key)} required name={name} value={value} onChange={e => change(name, e.target.value)}>
+        <option value="">—</option><option value="existing">{t('netNodeId')}</option><option value="new">{t('netNew')}</option>
+      </select>
+      {(value === 'new' ? ['code', 'name', 'facilityId'] : value ? ['nodeId'] : []).map(k => field(k, key + '.'))}
+    </fieldset>;
+    if (key === 'pipelineSegmentId' && !context.pipelineId)
+      return <label key={name}>{label(t, key)}<select name={name} value={value} onChange={() => change(name, '')}>
+        <option value="">—</option>{value && <option value={value}>#{value}</option>}</select></label>;
+    if (key.endsWith('Id')) return <Choice key={name + context.pipelineId} view={context}
+      {...{ scope, system, name, value, required, change, inline }} field={key} />;
+    return <label key={name}>{label(t, key)}
+      <input {...{ name, value, required }} type={key.endsWith('Date') ? 'date' : 'text'}
+        inputMode={api.decimal(key) ? 'decimal' : key === 'sequence' ? 'numeric' : undefined}
+        onChange={e => change(name, e.target.value)} /></label>;
+  }
+  const heading = actionLabel(t, kind, action);
+  return <ManagementCommand aria-label={heading} onSubmit={submit}>
+    <h2>{heading}{!inline && <> · {label(t, kind)}</>} {kind === 'coordinates' && 'WGS84'}</h2>
+    {row && !inline && <p>{title(row, language)} {action === 'unlink' && caption(row.refs.facilityId, t)}</p>}
+    {error && <p role="alert">{t(error)}</p>}
+    <fieldset disabled={busy}>
+      <div className="org-fields">{api.fields(kind, action).flatMap(k =>
+        k === 'pipelineSegmentId' && kind === 'connections' ? [field('pipelineId'), field(k)] : [field(k)])}</div>
+      <label>{t('orgReason')}<input name="reason" maxLength={255} required onChange={e => change('reason', e.target.value)} /></label>
+      <label><input type="checkbox" required checked={confirmed} onChange={e => { confirm(e.target.checked); onDirty?.(true); }} />{t('partyConfirm')}</label>
+      <div className="org-actions"><button>{t('orgSubmit')}</button><button type="button" onClick={close}>{t('orgCancel')}</button></div>
+    </fieldset>
+  </ManagementCommand>;
+}
+
+// The locator is navigation input, never authority. Both owner reads are independently admitted.
+export function usePipelineOwner({ read, send, language, t, systemId, pipelineId, onAcknowledged }: {
+  read?: Read; send?: NonNullable<WorkspaceContext['commandWorkspace']>;
+  language: Scope['language']; t: Translate; systemId?: string; pipelineId?: string;
+  onAcknowledged: () => void;
+}) {
+  const [revision, refresh] = useState(0);
+  const [edit, setEdit] = useState<api.Edit>();
+  const [dirty, setDirty] = useState(false);
+  const [writePending, setWritePending] = useState(false);
+  const [receipt, setReceipt] = useState<Receipt>();
+  const [failure, setFailure] = useState<Message>();
+  const stop = useCallback((message: Message) => { setEdit(undefined); setDirty(false); setFailure(message); }, []);
+  const scopedRead = useMemo<Read | undefined>(() => read && ((path, signal) => read(path, signal, language)), [read, language]);
+  const actor = useScopedRead(scopedRead, systemId && pipelineId ? 'pipeline-owner:' + revision : undefined,
+    systemId && pipelineId ? '/me/profile' : undefined, managementProfile);
+  const company = actor.value?.userTypeCode === 'HUMAN' ? actor.value.companyId : undefined;
+  const decodePermissions = useCallback((raw: unknown) => companyPermissions(raw, company!), [company]);
+  const permissions = useScopedRead(scopedRead, company === undefined ? undefined : String(company),
+    company === undefined ? undefined : withQuery('/me/permissions', { companyId: company }), decodePermissions);
+  const admitted = Boolean(permissions.value?.includes(api.readPermission));
+  const view = useMemo<View>(() => ({ kind: 'pipelines', systemId, pipelineId, detail: true }), [systemId, pipelineId]);
+  const decodeSystem = useCallback((raw: unknown) => api.record(raw, 'systems', view, undefined, systemId), [view, systemId]);
+  const system = useScopedRead(scopedRead, systemId, admitted && systemId && company !== undefined ?
+    api.scoped(api.path('systems', view, systemId), String(company)) : undefined, decodeSystem);
+  const decodePipeline = useCallback((raw: unknown) => api.record(raw, 'pipelines', view, system.value, pipelineId), [view, system.value, pipelineId]);
+  const pipeline = useScopedRead(scopedRead, pipelineId, admitted && system.value && pipelineId && company !== undefined ?
+    api.scoped(api.path('pipelines', view, pipelineId), String(company)) : undefined, decodePipeline);
+  const row = pipeline.value;
+  const versionMatches = !receipt || (system.value?.version === receipt.version && row?.id === receipt.resourceId);
+  const readFailure = system.failure || pipeline.failure || actor.failure || permissions.failure;
+  const writable = Boolean(row && versionMatches && !failure && !system.value?.revisionBlocked && send && permissions.value?.includes(api.managePermission));
+  const scope = scopedRead && company !== undefined ? { read: scopedRead, send, t, language, company: String(company), stop, writable, writePending, setWritePending } : undefined;
+  const guard = () => !writePending && (!dirty || window.confirm(t('pipelineDiscard')));
+  const reset = () => { setEdit(undefined); setDirty(false); setFailure(undefined); setReceipt(undefined); refresh(v => v + 1); };
+  function begin(action: api.Action) {
+    if (writable && row && guard()) { setDirty(false); setReceipt(undefined); setEdit({ kind: 'pipelines', action, row }); }
+  }
+  function done(ack: Receipt) {
+    setEdit(undefined); setDirty(false); setReceipt(ack);
+    refresh(v => v + 1);
+    onAcknowledged();
+  }
+  const stale = () => { reset(); setFailure('facConflict'); };
+  useLayoutEffect(() => {
+    if (!dirty && !writePending) return;
+    const listener = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
+    window.addEventListener('beforeunload', listener);
+    return () => window.removeEventListener('beforeunload', listener);
+  }, [dirty, writePending]);
+  return { row: versionMatches && failure !== 'workspaceReadDenied' && failure !== 'orgCommandUnknown' ? row : undefined, system: system.value, admitted, writable, guard, begin, edit, receipt,
+    readFailure, failure, loading: actor.loading || permissions.loading || system.loading || pipeline.loading,
+    verified: Boolean(receipt && row && versionMatches), reset, writePending, scope,
+    renderEditor: (action: api.Action) => edit?.action === action && scope && system.value &&
+      <Editor key={action} scope={scope} view={view} system={system.value} edit={edit} done={done}
+        stale={stale} close={() => { if (guard()) { setEdit(undefined); setDirty(false); } }} onDirty={setDirty} inline /> };
+}

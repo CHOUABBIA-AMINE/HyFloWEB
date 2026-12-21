@@ -1,24 +1,16 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
-import { ManagementCommand, ManagementDetail, ManagementPage, ManagementRegister, ManagementToolbar, ManagementWorkspace } from '../../../shell/ManagementLayout';
-import { useOutletContext } from 'react-router';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { ManagementDetail, ManagementPage, ManagementRegister, ManagementToolbar, ManagementWorkspace } from '../../../shell/ManagementLayout';
+import { useLocation, useNavigate, useOutletContext } from 'react-router';
 import type { Message, Translate } from '../../../shared/i18n/i18n';
 import { IdentityApiError } from '../../../api/client/identityApi';
 import type { WorkspaceContext } from '../../../shell/Shell';
 import { companyPermissions, managementProfile, withQuery } from '../../organization/organizationApi';
 import { useScopedRead } from '../../../shared/hooks/useScopedRead';
 import * as api from './topologyManagementApi';
-
+import { Editor, Pager, title, caption, label, actionLabel, type Scope, type View, type Receipt } from './PipelineEditor';
 type Read = NonNullable<WorkspaceContext['readWorkspace']>;
-type Send = NonNullable<WorkspaceContext['commandWorkspace']>;
-type Scope = { read: Read; send?: Send; company: string; t: Translate; language: WorkspaceContext['language']; stop: (message: Message) => void; writable: boolean; writePending: boolean; setWritePending: (value: boolean) => void };
-const profileDecode = (value: unknown) => managementProfile(value);
 
-function Pager({ after, next, move, t }: { after: string; next: string | null; move: (cursor: string) => void; t: Translate }) {
-  return <div className="org-actions">
-    {after !== '0' && <button type="button" onClick={() => move('0')}>{t('orgFirst')}</button>}
-    {next && <button type="button" onClick={() => move(next)}>{t('orgNext')}</button>}
-  </div>;
-}
+const profileDecode = (value: unknown) => managementProfile(value);
 
 export function TopologyManagement() {
   const { readWorkspace, commandWorkspace, language, t, profile, demoMode } = useOutletContext<WorkspaceContext>();
@@ -57,8 +49,6 @@ function Admission({ company, ...props }: Omit<Scope, 'company' | 'writable'> & 
   return <Directory {...props} company={String(company)} writable={Boolean(props.send && state.value.includes(api.managePermission))} />;
 }
 
-type View = api.Parent & { kind: api.Kind; detail?: boolean; selectedId?: string; after?: string; search?: string; seen?: string[]; stamp?: api.Stamp };
-type Receipt = ReturnType<typeof api.acknowledge> & { edit: api.Edit; code?: string };
 type Screen = { system?: api.Row; selected?: api.Row; page: api.Page<api.Row>; after: string };
 const start: View = { kind: 'systems' };
 const tabs = ['systems', 'pipelines', 'segments', 'nodes', 'connections'] as const;
@@ -81,18 +71,6 @@ function listView(view: View): View {
 const children: Partial<Record<api.Kind, api.Kind[]>> = {
   systems: ['pipelines', 'nodes', 'connections', 'facilities'], pipelines: ['segments', 'suppliers'], segments: ['coordinates'],
 };
-const label = (t: Translate, k: string) => t(('net' + k[0].toUpperCase() + k.slice(1)) as Message);
-const actionLabel = (t: Translate, kind: api.Kind, action: api.Action) =>
-  kind === 'facilities' && action === 'create' ? t('netLink') : label(t, action);
-function title(row: api.Row, lang: Scope['language']) {
-  const v = row.values;
-  const reference = row.refs.facilityId ?? row.refs.partyId;
-  return [v.code, v.name || v['name' + lang[0].toUpperCase() + lang.slice(1)] || v.nameEn || v.nameFr || v.nameAr || reference?.label || reference?.code,
-    '#' + row.id].filter(Boolean).join(' · ');
-}
-function caption(ref: api.Ref, t: Translate) {
-  return [ref.label, ref.code, '#' + ref.id, ref.active === false && t('netInactive')].filter(Boolean).join(' · ');
-}
 function listUrl(company: string, view: View, after: string) {
   return api.scoped(api.path(view.kind, view), company, {
     [view.kind === 'coordinates' ? 'afterSequence' : 'afterId']: after, search: view.search,
@@ -161,7 +139,17 @@ async function load(scope: Scope, view: View, signal: AbortSignal, receipt?: Rec
 
 function Directory(scope: Scope) {
   const { t, language, stop, writable, read, company, writePending } = scope;
-  const [route, setRoute] = useState<{ view: View; receipt?: Receipt; conflict?: boolean }>({ view: start });
+  const location = useLocation();
+  const navigateRoute = useNavigate();
+  const [route, setRoute] = useState<{ view: View; receipt?: Receipt; conflict?: boolean }>(() => {
+    const state = location.state;
+    const origin = state?.topologyRegister;
+    const valid = (value: unknown): value is string => typeof value === 'string' && /^[1-9][0-9]{0,18}$/.test(value) && BigInt(value) <= 9223372036854775807n;
+    if (!valid(origin?.systemId)) return { view: start };
+    if (state?.topologyLegacy === true && valid(origin.pipelineId)) return { view: { kind: 'pipelines', systemId: origin.systemId, pipelineId: origin.pipelineId, detail: true } };
+    return { view: { kind: 'pipelines', systemId: origin.systemId, after: origin.after === '0' || valid(origin.after) ? origin.after : undefined,
+      search: typeof origin.search === 'string' ? origin.search.slice(0, 160) : undefined } };
+  });
   const [screen, setScreen] = useState<Screen>();
   const [edit, setEdit] = useState<api.Edit>();
   const [focusedTab, setFocusedTab] = useState<number>();
@@ -262,6 +250,11 @@ function Directory(scope: Scope) {
     if (locked) return;
     pendingFocus.current = 'detail';
     const current = { ...view, after: screen?.after ?? view.after, seen: receipt ? undefined : view.seen };
+    if (kind === 'pipelines' && systemId) {
+      navigateRoute('/network/pipelines/' + encodeURIComponent(row.id), { state: { topologyRegister: {
+        systemId, pipelineId: row.id, after: current.after, search: current.search } } });
+      return;
+    }
     const next = api.hasDetail(kind) ? open(current, kind, row.id) : { ...current, selectedId: row.id };
     navigate({ ...next, stamp: kind === 'systems' ? row : system });
   }
@@ -317,7 +310,7 @@ function Directory(scope: Scope) {
     </ManagementToolbar>
     {!page.items.length && <p>{t('netEmpty')}</p>}
     <ManagementRegister className="net-register">{page.items.map(row => <li key={row.id} data-record={row.id}>
-      <button disabled={locked} aria-pressed={selected?.id === row.id} onClick={() => choose(row)}>{title(row, language)}</button>
+      <button disabled={locked} aria-pressed={selected?.id === row.id} onClick={() => choose(row)}>{kind === 'pipelines' ? row.values.name || row.values.code : title(row, language)}</button>
       {!api.hasDetail(kind) && kind === 'coordinates' && <span>{t('netSequence')}: <bdi>{row.values.sequence}</bdi></span>}
     </li>)}</ManagementRegister>
     <fieldset className="net-paging" disabled={locked}>
@@ -387,127 +380,3 @@ function Values({ row, t }: { row: api.Row; t: Translate }) {
     </bdi></dd></div>)}</dl>;
 }
 
-type Selection = {
-  scope: Scope; view: View; system?: api.Row; name: string; field: string; value: string;
-  change: (key: string, value: string) => void; required: boolean;
-};
-function Choice({ scope, view, system, name, field, value, change, required }: Selection) {
-  const { company, read, stop, t } = scope;
-  const [after, move] = useState('0');
-  const [search, filter] = useState('');
-  const catalog = api.catalogs[field];
-  const nested = field === 'pipelineId' ? 'pipelines' : field === 'pipelineSegmentId' ? 'segments' : 'nodes';
-  const url = catalog ? '/topology/lookups/' + catalog : api.path(nested, view);
-  const decode = useCallback((raw: unknown): api.Page<api.Ref> => {
-    if (catalog) return api.lookup(raw, after);
-    const page = api.page(raw, nested, view, after, system);
-    return { next: page.next, items: page.items.map(row => ({
-      id: row.id, code: row.values.code, label: row.values.name, active: null,
-    })) };
-  }, [catalog, after, nested, view, system]);
-  const result = useScopedRead(read, company, api.scoped(url, company, { afterId: after, search }), decode);
-  useLayoutEffect(() => { if (result.failure) stop(result.failure); }, [result.failure, stop]);
-  const items = result.value?.items ?? [];
-  return <div className="net-choice" aria-busy={result.loading}>
-    {['owners', 'facilities', 'parties'].includes(catalog) &&
-      <input aria-label={t('orgSearch') + ' · ' + label(t, field)} placeholder={t('orgSearch')} maxLength={160}
-        value={search} onChange={e => { move('0'); filter(e.target.value); }} />}
-    <label>{label(t, field)}
-      <select {...{ name, required, value }} disabled={result.loading} onChange={e => change(name, e.target.value)}>
-        <option value="">—</option>
-        {value && !items.some(r => r.id === value) && <option disabled value={value}>#{value}</option>}
-        {items.map(r => <option key={r.id} value={r.id} disabled={r.active === false}>{caption(r, t)}</option>)}
-      </select>
-    </label>
-    <Pager after={after} next={result.value?.next ?? null} move={move} t={t} />
-  </div>;
-}
-
-function Editor({ scope, view, system, edit, done, stale, close }: {
-  scope: Scope; view: View; system?: api.Row; edit: api.Edit;
-  done: (receipt: Receipt) => void; stale: () => void; close: () => void;
-}) {
-  const { t, company, send, language, stop, setWritePending } = scope;
-  const { kind, row, action } = edit;
-  const [draft, update] = useState<api.Draft>(() => {
-    const values = { ...row?.values };
-    if (row && kind === 'connections') for (const side of ['from', 'to']) {
-      values[side] = 'existing';
-      values[side + '.nodeId'] = values[side + 'NodeId'];
-    }
-    return values;
-  });
-  const [confirmed, confirm] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<Message>();
-  const pending = useRef<AbortController | null>(null);
-  useLayoutEffect(() => () => {
-    if (pending.current) {
-      pending.current.abort();
-      setWritePending(false);
-      stop('orgCommandUnknown');
-    }
-  }, [setWritePending, stop]);
-  const context = useMemo(() => draft.pipelineId ? { ...view, pipelineId: draft.pipelineId } : view, [draft.pipelineId, view]);
-  function change(key: string, value: string) {
-    confirm(false);
-    const next = { ...draft, [key]: value };
-    if (key === 'pipelineId') next.pipelineSegmentId = '';
-    if (key === 'from' || key === 'to') for (const k of Object.keys(next)) if (k.startsWith(key + '.')) delete next[k];
-    update(next);
-  }
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!send || pending.current || !confirmed || event.currentTarget.querySelector('[aria-busy="true"]')) return;
-    let command;
-    try { command = api.command(company, view, system, edit, draft); }
-    catch { setError('orgInvalid'); return; }
-    const controller = new AbortController();
-    pending.current = controller; setBusy(true); setWritePending(true); setError(undefined);
-    try {
-      const raw = await send(command, controller.signal, language);
-      if (!controller.signal.aborted) done({ ...api.acknowledge(raw, system, edit), edit,
-        code: action === 'create' ? draft.code?.trim().toUpperCase() : undefined });
-    } catch (error) {
-      if (controller.signal.aborted) return;
-      const status = error instanceof IdentityApiError ? error.status : 0;
-      if (status === 400) { setError('orgInvalid'); confirm(false); }
-      else if (status === 409) stale();
-      else stop(status === 401 || status === 403 ? 'workspaceReadDenied' : 'orgCommandUnknown');
-    } finally {
-      pending.current = null;
-      if (!controller.signal.aborted) { setBusy(false); setWritePending(false); }
-    }
-  }
-  function field(key: string, prefix = '') {
-    const name = prefix + key, value = draft[name] ?? '', required = api.mandatory(key, kind) || key === 'nodeId';
-    if (key === 'from' || key === 'to') return <fieldset key={key}><legend>{label(t, key)}</legend>
-      <select aria-label={label(t, key)} required name={name} value={value} onChange={e => change(name, e.target.value)}>
-        <option value="">—</option><option value="existing">{t('netNodeId')}</option><option value="new">{t('netNew')}</option>
-      </select>
-      {(value === 'new' ? ['code', 'name', 'facilityId'] : value ? ['nodeId'] : []).map(k => field(k, key + '.'))}
-    </fieldset>;
-    if (key === 'pipelineSegmentId' && !context.pipelineId)
-      return <label key={name}>{label(t, key)}<select name={name} value={value} onChange={() => change(name, '')}>
-        <option value="">—</option>{value && <option value={value}>#{value}</option>}</select></label>;
-    if (key.endsWith('Id')) return <Choice key={name + context.pipelineId} view={context}
-      {...{ scope, system, name, value, required, change }} field={key} />;
-    return <label key={name}>{label(t, key)}
-      <input {...{ name, value, required }} type={key.endsWith('Date') ? 'date' : 'text'}
-        inputMode={api.decimal(key) ? 'decimal' : key === 'sequence' ? 'numeric' : undefined}
-        onChange={e => change(name, e.target.value)} /></label>;
-  }
-  const heading = actionLabel(t, kind, action);
-  return <ManagementCommand aria-label={heading} onSubmit={submit}>
-    <h2>{heading} · {label(t, kind)} {kind === 'coordinates' && 'WGS84'}</h2>
-    {row && <p>{title(row, language)} {action === 'unlink' && caption(row.refs.facilityId, t)}</p>}
-    {error && <p role="alert">{t(error)}</p>}
-    <fieldset disabled={busy}>
-      <div className="org-fields">{api.fields(kind, action).flatMap(k =>
-        k === 'pipelineSegmentId' && kind === 'connections' ? [field('pipelineId'), field(k)] : [field(k)])}</div>
-      <label>{t('orgReason')}<input name="reason" maxLength={255} required onChange={e => change('reason', e.target.value)} /></label>
-      <label><input type="checkbox" required checked={confirmed} onChange={e => confirm(e.target.checked)} />{t('partyConfirm')}</label>
-      <div className="org-actions"><button>{t('orgSubmit')}</button><button type="button" onClick={close}>{t('orgCancel')}</button></div>
-    </fieldset>
-  </ManagementCommand>;
-}

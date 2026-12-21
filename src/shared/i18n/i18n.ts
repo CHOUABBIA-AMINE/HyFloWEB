@@ -2,6 +2,9 @@ export const languages = ['en', 'fr', 'ar'] as const;
 export type Language = (typeof languages)[number];
 
 const messages = {
+  pipelineDiscard: ["Discard unsaved changes?", "Abandonner les modifications non enregistrées ?", "هل تريد تجاهل التغييرات غير المحفوظة؟"],
+  pipelineProjectionUnavailable: ["Change acknowledged; current management or operational projection is unavailable. Refresh before editing again.", "Modification confirmée ; la projection de gestion ou d’exploitation est indisponible. Actualisez avant toute modification.", "تم تأكيد التغيير؛ بيانات الإدارة أو التشغيل غير متاحة. حدّث البيانات قبل التعديل مجددًا."],
+  pipelineEngineeringRecords: ["Engineering records", "Dossiers techniques", "السجلات الهندسية"],
   telDetail: ['Observation details', 'Détails de l’observation', 'تفاصيل الرصد'],
   telIntro: ["Record and consult authorized operational measurements.","Saisir et consulter les mesures opérationnelles autorisées.","تسجيل القياسات التشغيلية المصرح بها والاطلاع عليها."],
   telSystem: ["Pipeline system","Système de transport","نظام الأنابيب"],

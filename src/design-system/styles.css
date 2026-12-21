@@ -1277,3 +1277,18 @@ tbody th { font-weight: 600; }
 .telemetry-operations .tel-detail { margin-block-start:1rem; overflow-wrap:anywhere; }
 .telemetry-operations .tel-actions { margin-block-start:.75rem; }
 .telemetry-operations bdi { overflow-wrap:anywhere; }
+
+/* W12: shared read/edit alignment, logical axes for RTL. */
+.pipeline-workspace .pipeline-information .record-fields,
+.pipeline-workspace .pipeline-owner .record-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: .45rem; }
+.pipeline-workspace .record-fields > div { display: grid; grid-template-columns: minmax(10rem, 38%) minmax(0, 1fr); gap: .5rem 1rem; align-items: start; }
+.pipeline-workspace .record-fields dd { margin: 0; text-align: start; overflow-wrap: anywhere; }
+.pipeline-workspace .pipeline-edit-actions { display: flex; flex-wrap: wrap; gap: .45rem; justify-content: end; margin-block: .35rem; }
+.pipeline-workspace .org-command .org-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: .65rem; }
+.pipeline-workspace .org-command fieldset { min-inline-size: 0; }
+.pipeline-workspace .org-command label:not(:has(input[type="checkbox"])) { display: grid; grid-template-columns: minmax(10rem, 38%) minmax(0, 1fr); align-items: center; gap: .5rem 1rem; }
+.pipeline-workspace .org-command :is(input:not([type="checkbox"]), select) { inline-size: 100%; min-inline-size: 0; box-sizing: border-box; }
+.pipeline-workspace .net-choice { display: grid; gap: .35rem; }
+@media (max-width: 600px) {
+  .pipeline-workspace .record-fields > div, .pipeline-workspace .org-command label:not(:has(input[type="checkbox"])) { grid-template-columns: minmax(0, 1fr); gap: .25rem; }
+}

@@ -5290,16 +5290,18 @@ test('W3 groups facts and selects physical intervals locally across languages', 
   const width = (await page.locator('.pipeline-information').boundingBox())!.width;
   expect(await cards.evaluateAll((nodes, w) => nodes.every(node => Math.abs(node.getBoundingClientRect().width-w)<2),width)).toBe(true);
   const fields = summary.locator('.record-fields > div');
-  expect((await fields.nth(0).boundingBox())!.y).toBe((await fields.nth(1).boundingBox())!.y);
-  for (const [index, split] of [3, 2].entries()) {
-    const boxes = await cards.nth(index).locator('.record-fields > div').evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect()));
-    expect(boxes.map(b => b.y)).toEqual([...Array(split).fill(boxes[0].y), ...Array(split+1).fill(boxes[split].y)]);
-    expect(boxes[split].y).toBeGreaterThan(boxes[0].y);
-    expect(boxes[split].x).toBe(boxes[0].x);
+  for (const index of [0, 1]) {
+    const boxes = await cards.nth(index).locator('.record-fields > div').evaluateAll(nodes => nodes.map(node => ({
+      label: node.querySelector('dt')!.getBoundingClientRect().x,
+      value: node.querySelector('dd')!.getBoundingClientRect().x,
+      y: node.getBoundingClientRect().y,
+    })));
+    expect(boxes.every(box => Math.abs(box.label - boxes[0].label) < 2 && Math.abs(box.value - boxes[0].value) < 2)).toBe(true);
+    expect(boxes.every((box, i) => i === 0 || box.y > boxes[i - 1].y)).toBe(true);
   }
+  await expect(page.locator('.pipeline-workspace [data-action]')).toHaveCount(0);
   await page.setViewportSize({width:800,height:900});
-  expect((await fields.nth(0).boundingBox())!.y).toBe((await fields.nth(1).boundingBox())!.y);
-  expect((await fields.nth(2).boundingBox())!.y).toBeGreaterThan((await fields.nth(0).boundingBox())!.y);
+  expect((await fields.nth(1).boundingBox())!.y).toBeGreaterThan((await fields.nth(0).boundingBox())!.y);
   const limits = page.getByRole('table', {name:'Design and operating limits'});
   await expect(limits.getByRole('columnheader')).toHaveText(['Limit item','Design','Operating']);
   await expect(limits.getByRole('row').nth(1).getByRole('cell')).toHaveText(['70.000 bar(a)','60.000 bar(a)']);

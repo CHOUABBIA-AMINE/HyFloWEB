@@ -1,3 +1,6 @@
+import { PipelineWorkspace } from './PipelineWorkspace';
+import { WorkspaceLayout as WorkspacePage } from '../../components/workspace/WorkspaceLayout';
+import { InformationFields } from '../../components/workspace/InformationFields';
 import { engineeringDisplay } from '../../shared/presentation/engineeringDisplay';
 import { PipelinePhysicalDiagram } from '../../modules/topology/diagram/PipelinePhysicalDiagram';
 import { FacilitySymbol, SymbolCatalogFeedback, useFacilityCatalog } from '../../features/facility-symbols/FacilitySymbol';
@@ -53,15 +56,6 @@ function networkHistory(state: unknown) {
 function pipelineHistory(state: unknown) {
   const context = networkHistory(state);
   return context?.pipelineId ? context : undefined;
-}
-
-function WorkspacePage({ title, children, mapFirst = false }: { title: string; children: ReactNode; mapFirst?: boolean }) {
-  return (
-    <div className={mapFirst ? "page page-wide network-map-page" : "page"}>
-      <header className="page-header"><h1>{title}</h1></header>
-      {children}
-    </div>
-  );
 }
 
 function ReadStatus({ result, t }: {
@@ -440,9 +434,8 @@ function assetValue(value: string | number | null, language: Language, t: Transl
 function AssetFields({ fields, language, t }: {
   fields: [Message, string | number | null, string?][]; language: Language; t: Translate;
 }) {
-  return <dl className="record-fields">{fields.map(([label, value, unit]) => <div key={label}>
-    <dt>{t(label)}</dt><dd><bdi>{assetValue(value, language, t, unit)}</bdi></dd>
-  </div>)}</dl>;
+  return <InformationFields missing={t('assetNotRecorded')} fields={fields.map(([label, value, unit]) =>
+    ({ key: label, label: t(label), value: assetValue(value, language, t, unit) }))} />;
 }
 
 function FactGroup({ title, fields, children }: {
@@ -646,7 +639,8 @@ function SelectedSchematic({ id, system, route, onDenied, evidence, returnContex
 }
 
 export function ApiPipelineInformation({ tab = 'information', evidence = false }: { tab?: typeof pipelineTabs[number]; evidence?: boolean }) {
-  const { readWorkspace, language, t } = useWorkspace();
+  const context = useWorkspace();
+  const { readWorkspace, language, t } = context;
   const { pipelineId } = useParams();
   const location = useLocation();
   const history = pipelineHistory(location.state);
@@ -660,31 +654,30 @@ export function ApiPipelineInformation({ tab = 'information', evidence = false }
   const recorded = info?.information;
   const display = (value: string | number | null, unit?: string) => engineeringDisplay(value, language, t, unit);
 
-  return <WorkspacePage title={t('pipelineInformation')}>
-    <nav className="network-views" aria-label={t('networkViews')}>
-      <Link className="secondary" to={returnContext ? networkLink(returnContext.scopeId, 'map') : '/network/map'} state={returnContext}>{t('pipelineBackMap')}</Link>
-      {system && history?.pipelineId === pipelineId && <Link className="secondary" to={networkLink(system, 'elevation')}
-        state={{ scopeId: system, pipelineId }}>{t('networkElevation')}</Link>}
-    </nav>
-    {!path && <p role="alert">{t('workspaceReadDenied')}</p>}
-    <ReadStatus result={blocked ? { loading: false, failure: 'workspaceReadDenied', retry } : result} t={t} />
-    {info && pipelineId && <>
-      <AssetTabs base={pipelineLink(pipelineId)} tab={tab} tabs={pipelineTabs} state={returnContext} t={t} />
+  return <PipelineWorkspace key={pipelineId + ':' + language} context={context} pipelineId={pipelineId}
+    system={system} state={location.state} mapState={returnContext}
+    mapLink={returnContext ? networkLink(returnContext.scopeId, 'map') : '/network/map'}
+    elevationLink={system && history?.pipelineId === pipelineId ? networkLink(system, 'elevation') : undefined}
+    tab={tab} infoPresent={Boolean(info && pipelineId)} loading={result.loading} failed={Boolean(result.failure || blocked)}
+    retry={retry} readStatus={<>{!path && <p role="alert">{t('workspaceReadDenied')}</p>}
+      <ReadStatus result={blocked ? { loading: false, failure: 'workspaceReadDenied', retry } : result} t={t} /></>}
+    render={section => info && pipelineId && <>
       {tab === 'information' && recorded && <>
         <div className="asset-groups pipeline-information">
-          <FactGroup title="factSummary" fields={[
+          <FactGroup title="factSummary">
+            <h3><bdi>{info.pipeline.code}</bdi>{info.pipeline.label !== info.pipeline.code && <> · <bdi>{info.pipeline.label}</bdi></>}</h3>
+            {section(['profile', 'status', 'lifecycle'], <AssetFields language={language} t={t} fields={[
             ['kind', recorded.pipelineType.label],
             ['assetStatus', recorded.operationalStatus.label], ['product', recorded.productCode && productName(recorded.productCode, t)],
             ['assetInstalled', recorded.installationDate], ['assetCommissioned', recorded.commissioningDate],
             ['netDecommissioningDate', recorded.decommissioningDate], ['netRetirementDate', recorded.retirementDate],
-          ]}>
-            <h3><bdi>{info.pipeline.code}</bdi>{info.pipeline.label !== info.pipeline.code && <> · <bdi>{info.pipeline.label}</bdi></>}</h3>
+          ]} />)}
           </FactGroup>
-          <FactGroup title="factPhysical" fields={[
+          <FactGroup title="factPhysical">{section(['technical'], <AssetFields language={language} t={t} fields={[
             ['assetLength', display(recorded.lengthKm, 'km')], ['assetMaterial', recorded.nominalConstructionMaterial],
             ['assetDiameter', display(recorded.nominalDiameter)], ['assetThickness', display(recorded.nominalThickness)],
             ['assetRoughness', display(recorded.nominalRoughness)],
-          ]} />
+          ]} />)}</FactGroup>
           <section className="panel asset-detail pipeline-limits" aria-label={t('pipelineLimits')}>
             <h2>{t('pipelineLimits')}</h2>
             <table aria-label={t('pipelineLimits')}>
@@ -714,8 +707,7 @@ export function ApiPipelineInformation({ tab = 'information', evidence = false }
       {tab === 'elevation' && <SelectedElevation key={location.key + language + pipelineId} route={info} onDenied={onDenied} />}
       {tab === 'schematic' && system && <SelectedSchematic key={location.key + language + pipelineId} route={info} id={pipelineId} system={system} onDenied={onDenied} evidence={evidence} returnContext={returnContext} />}
       {tab === 'alarms' && <AssetAlarmTab key={pipelineId + language} id={pipelineId} facility={false} onDenied={onDenied} />}
-    </>}
-  </WorkspacePage>;
+    </>} />;
 }
 
 function RouteCoverage({ route, t }: { route: RouteGeometry; t: Translate }) {

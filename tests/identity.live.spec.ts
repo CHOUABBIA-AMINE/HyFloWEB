@@ -2714,6 +2714,29 @@ test('Core network management with independent grants and recorded map readback 
     await save(pipe + '/status', 'status', { operationalStatusId: reviewed });
     const dates = { installationDate: '2020-01-02', commissioningDate: '2020-02-01' };
     await save(pipe + '/lifecycle', 'lifecycle', dates);
+  // W12: registered pipeline and operational navigation share one canonical route.
+  await openRecord(pipeId);
+  await expect(target).toHaveURL(new RegExp('/network/pipelines/' + pipeId + '$'));
+  const canonical = target.locator('.pipeline-workspace');
+  await expect(canonical.locator('[data-action="profile"]')).toBeVisible();
+  await canonical.locator('[data-action="profile"]').click();
+  const inline = canonical.locator('.org-command');
+  await inline.locator('[name=name]').fill('Reviewed line W12');
+  await inline.locator('[name=reason]').fill(reason);
+  await inline.getByRole('checkbox').check();
+  await expect(inline.locator('[aria-busy=true]')).toHaveCount(0);
+  const w12Response = target.waitForResponse(r => new URL(r.url()).pathname.endsWith('/v1' + pipe + '/profile') && r.request().method() === 'PUT');
+  await inline.getByRole('button', { name: 'Submit' }).click();
+  const w12Ack = await w12Response;
+  expect(w12Ack.status()).toBe(200);
+  expect(w12Ack.request().postDataJSON().expectedVersion).toBe(version);
+  expect(w12Ack.request().postDataJSON().reason).toBe(reason);
+  version = (await w12Ack.json()).version;
+  await expect(canonical.locator('[data-owner-ack="' + pipeId + '"]')).toHaveAttribute('data-owner-version', version);
+  await canonical.getByRole('link', { name: 'Engineering records' }).click();
+  await expect(selectedRecord(pipeId)).toBeVisible();
+  await expect(selectedRecord(pipeId).locator('[data-value=name]')).toHaveText('Reviewed line W12');
+
     await section('segments');
     await expect(area.getByRole('tabpanel', { name: 'Segments', exact: true })).toBeVisible();
     const segmentId = await save(pipe + '/segments', 'create', { code: 'P10607_SEG', name: 'Synthetic section',
