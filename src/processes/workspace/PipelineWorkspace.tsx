@@ -80,7 +80,7 @@ export function PipelineWorkspace({ context, pipelineId, system, state, mapState
   };
   const base = '/network/pipelines/' + encodeURIComponent(pipelineId ?? '');
   const tabs = ([['information','assetInformation'],['segments','netSegments'],['coordinates','netCoordinates'],['suppliers','netSuppliers'],['elevation','assetElevation'],['schematic','assetSchematic'],['alarms','assetAlarms']] as const)
-    .filter(([key]) => ['segments','coordinates','suppliers'].includes(key) ? Boolean(row && owner.admitted) : infoPresent || key === 'information').map(([key,message]) => ({
+    .filter(([key]) => ['segments','coordinates','suppliers'].includes(key) ? Boolean(row && owner.admitted) : infoPresent || key === 'information' || (key === 'alarms' && Boolean(admittedOrigin))).map(([key,message]) => ({
       label: t(message), to: base + (key === 'information' ? '' : '/' + key), active: key === tab, state: stateForTabs, disabled: key === 'alarms',
     }));
   const endpoints = row && <section className="panel asset-detail pipeline-endpoints" aria-label={t('netEndpoints')}>

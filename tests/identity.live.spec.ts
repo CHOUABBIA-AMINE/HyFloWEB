@@ -1274,7 +1274,7 @@ test('@p105 reads exact asset pages and clears recorded alarms after server revo
   const [, , pipelineId, branchId, stationId] = ids.split(',');
   const pipeline = '/network/pipelines/' + pipelineId;
   const facility = '/network/assets/facility%3A' + stationId;
-  const alarmEndpoint = '/workspace/network/assets/' + stationId + '/alarms';
+  const alarmEndpoint = '/workspace/network/assets/' + encodeURIComponent('facility:' + stationId) + '/alarms';
   await page.goto(facility + '/alarms');
   const networkOnly = responseFor(page, alarmEndpoint, 'GET');
   await signIn(page, smokePassword());

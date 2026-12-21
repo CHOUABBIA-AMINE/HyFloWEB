@@ -5224,7 +5224,14 @@ test('P1-05 opens authorized asset tabs, restores map layers, and clears data on
   await expect(page).toHaveURL(/\/network\/pipelines\/1$/);
   await expect(tabs.getByRole('link', { name: 'Information', exact: true })).toHaveAttribute('aria-current', 'page');
   expect(paths).not.toContain('pipeline-alarms');
-  await openPath(page, '/network/assets/facility%3A31/alarms');
+  await openPath(page, '/network/assets/facility%3A31/composition');
+  await expect(page.getByText(/TEST-PUMP/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Telemetry' })).toBeDisabled();
+  await page.getByRole('button', { name: 'Next child facilities' }).click();
+  await expect(page.getByText(/CHILD-151/)).toBeVisible();
+  await expect(page.getByText(/TEST-PUMP/)).toBeVisible();
+  await expect(page.getByText(/CHILD-101/)).toHaveCount(0);
+  await tabs.getByRole('link', { name: 'Alarms', exact: true }).click();
   await expect(page.getByText('Status unknown').first()).toBeVisible();
   await page.getByRole('button', { name: 'Next alarms' }).click();
   await expect(page.getByRole('heading', { name: /P105-51/ })).toBeVisible();
@@ -5233,13 +5240,6 @@ test('P1-05 opens authorized asset tabs, restores map layers, and clears data on
   await expect(page.getByRole('alert')).toHaveText('This data is unavailable to your account.');
   await expect(page.getByText('Synthetic recorded alarm')).toHaveCount(0);
   await expect(tabs).toHaveCount(0);
-  await openPath(page, '/network/assets/facility%3A31/composition');
-  await expect(page.getByText(/TEST-PUMP/)).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Telemetry' })).toBeDisabled();
-  await page.getByRole('button', { name: 'Next child facilities' }).click();
-  await expect(page.getByText(/CHILD-151/)).toBeVisible();
-  await expect(page.getByText(/TEST-PUMP/)).toBeVisible();
-  await expect(page.getByText(/CHILD-101/)).toHaveCount(0);
 });
 
 test('W3 groups facts and selects physical intervals locally across languages', async ({ page }) => {
