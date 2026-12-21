@@ -2593,6 +2593,7 @@ test('Core network management with independent grants and recorded map readback 
   const context = await browser.newContext({ baseURL });
   try {
     const target = await context.newPage();
+    target.setDefaultTimeout(10000);
     await target.goto('/management/network');
     await target.getByLabel('Username').fill('network-manager');
     try { await target.getByLabel('Password', { exact: true }).fill(password); }
@@ -2664,7 +2665,7 @@ test('Core network management with independent grants and recorded map readback 
       await form.locator('[name=reason]').fill(reason);
       await form.getByRole('checkbox').check();
       const method = action === 'create' || action === 'unlink' ? 'POST' : 'PUT';
-      const pending = target.waitForResponse(r => new URL(r.url()).pathname.endsWith('/v1' + path) && r.request().method() === method);
+      const pending = target.waitForResponse(r => new URL(r.url()).pathname.endsWith('/v1' + path) && r.request().method() === method, { timeout: 15000 });
       await form.getByRole('button', { name: 'Submit' }).click();
       const response = await pending;
       expect(new URL(response.url()).search).toBe('?companyId=' + companyId);
@@ -2765,7 +2766,8 @@ test('Core network management with independent grants and recorded map readback 
       await expect(editor.getByRole('button', { name: /Next page|First page|Previous page/ })).toHaveCount(0);
       const input = cell.getByRole('combobox');
       await expect(input).toHaveValue(original);
-      await cell.getByRole('button', { name: 'Clear', exact: true }).click();
+      await input.hover();
+      await cell.getByRole('button', { name: 'Clear', exact: true }).click({ timeout: 10000 });
       await expect(input).toHaveValue('');
       await editor.getByRole('button', { name: 'Cancel', exact: true }).click();
       await expect(editor).toHaveCount(0);
