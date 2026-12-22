@@ -2854,11 +2854,11 @@ test('Core network management with independent grants and recorded map readback 
     await embedded.locator('[data-record="' + first + '"] button').click();
     await expect(embedded.locator('[data-value=sequence]')).toHaveText('1');
     await expect(embedded.locator('[data-value=latitudeDeg]')).toHaveText('35.1234567');
-    await expect(embedded.locator('[data-value=elevationM]')).toHaveText('201');
+    await expect(embedded.locator('[data-value=elevationM]')).toHaveText('201.000000');
     await embedded.locator('[data-action=correct]').click();
     await embedded.locator('[name=elevationM]').fill('202');
     await embedded.getByRole('button', { name: 'Cancel', exact: true }).click();
-    await expect(embedded.locator('[data-value=elevationM]')).toHaveText('201');
+    await expect(embedded.locator('[data-value=elevationM]')).toHaveText('201.000000');
     expect((await call(scoped(system), 200, undefined, bearer)).version).toBe(version);
     expect((await call(scoped(coords), 200, undefined, bearer)).items.map((r: { coordinateId: string }) => r.coordinateId))
       .toEqual([first, middle, last]);

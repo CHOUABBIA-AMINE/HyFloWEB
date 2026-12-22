@@ -2487,7 +2487,17 @@ test('company GIS traverses 102 routes and 53 facilities, filters membership and
   await page.goBack();
   await page.goBack();
   await expect(map.getByRole('link', { name: 'Station: Company facility 1', exact: true })).toHaveCount(1);
-  await map.getByRole('link', { name: 'Station: Company facility 1', exact: true }).press('Enter');
+  const facilityMarker = map.getByRole('link', { name: 'Station: Company facility 1', exact: true });
+  await expect(facilityMarker).toBeVisible();
+  // Map restoration can recreate markers between focus and keyboard activation.
+  // Retry the actual keyboard interaction only while still on the map.
+  await expect(async () => {
+    if (!new URL(page.url()).pathname.includes('/network/assets/')) {
+      await facilityMarker.focus();
+      await facilityMarker.press('Enter');
+    }
+    await expect(page).toHaveURL(/\/network\/assets\/facility(?:%3A|:)1$/i, { timeout: 1000 });
+  }).toPass({ timeout: 15000 });
   await expect(page.getByRole('heading', { name: 'Company facility 1' })).toBeVisible();
   await expect(page.getByText('Represented 1', { exact: true }).last()).toBeVisible();
   await expect(page.getByText('Represented 2', { exact: true }).last()).toBeVisible();

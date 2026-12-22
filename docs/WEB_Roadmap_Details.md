@@ -4926,3 +4926,10 @@ Candidate targets section-level segment editing, continuation-aware navigation, 
 Validation limitations: individual replacement archives match local working-copy files. No local tests or dependency downloads per owner instruction. Multi-segment continuation-page navigation and legacy URL redirection remain explicit regression coverage gaps; acceptance of these behaviors and fresh authorized readback is pending. Candidate is not CI-passed or owner-accepted. W13-C remains gated by W13-B acceptance; W14 remains gated by W13 acceptance.
 
 Commit message: `feat(workspace): integrate segment inline navigation and coordinates`. Owner publication pending.
+
+
+#### W13-B — Build #367 corrective candidate
+
+Exact failed SHA `3eb0db73c4e9b0d52f336fe31c39a70e0d6a5514`, run `51006768298`: verify 145 passed / 1 failed; live 01–03 passed; live 04 failed. Live embedded elevation assertions now require the observed six-decimal representation before and after cancel. Controlled company GIS keyboard activation is retried only while outside the asset route, with exact facility URL and all existing heading, membership and restoration assertions retained. Marker recreation is a suspected timing cause, not proven by the logs. No production behavior or authorization changes.
+
+Scope: 0 created / 3 updated / 0 deleted: `tests/workspace.spec.ts`, `tests/identity.live.spec.ts`, this register. No local suites or dependency downloads. Owner publication and exact-SHA CI pending; W13-C remains gated. Commit: `fix(workspace): stabilize W13-B map navigation and coordinate assertions`.
