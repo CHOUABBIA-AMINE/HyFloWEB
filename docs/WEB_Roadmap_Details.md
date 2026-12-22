@@ -4949,3 +4949,10 @@ No local tests/builds or dependency downloads. Archive integrity only; owner pub
 Exact failed SHA `062f3bebfcab89778de92e444c887bacd7823551`, run `51019206707`: verify failed with TS2304 at lines 2629 and 2670; live-identity-04 failed with ReferenceError in @p10607. Both failures arise from a missing test-local `referenceLabels` map. Declare it before the lookup helper in that test, preserving all lookup, authorization and persistence assertions. Live 01–03 passed; standard browser tests were skipped after the build failure.
 
 Scope: 0 created / 2 updated / 0 deleted: `tests/identity.live.spec.ts`, this register. No production changes, local tests or dependency downloads. Owner publication and exact-SHA CI pending; Alloy contract limitation unchanged; W13-C and W14 remain gated. Commit: `fix(workspace): initialize live segment reference labels`.
+
+
+#### W13-B - Build #370 corrective candidate
+
+Exact failed SHA `de4c6eb9b52887c380c19b1e744397922e5ea7a6`, run `51021920831`: build and live identity 01-04 passed; standard browser suite 145 passed / 1 failed. The W3 Composition assertion incorrectly requires the inspector to be inside `.pipeline-information`; `ApiWorkspaces.tsx` renders it separately within the pipeline workspace. Scope the assertion to `.pipeline-workspace` and the exact Composition heading, preserving the count and all isolation, engineering and authorization assertions.
+
+Scope: 0 created / 2 updated / 0 deleted: `tests/workspace.spec.ts`, this register. No production changes, local tests or dependency downloads. Owner publication and exact-SHA CI pending; Alloy contract limitation unchanged; W13-C and W14 remain gated. Commit: `fix(workspace): correct composition regression locator`.
