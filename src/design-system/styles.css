@@ -1339,7 +1339,8 @@ tbody th { font-weight: 600; }
   display: grid; grid-template-columns: minmax(0, 1fr); padding: 0; border: 0; gap: .35rem; inline-size: 100%;
 }
 .pipeline-workspace .pipeline-inline-fields :is(.record-field-editing, td) label { inline-size: 100%; min-inline-size: 0; }
-.pipeline-workspace .pipeline-inline-fields :is(.record-field-editing, td, .coordinate-inline-edit-fields) :is(input, select) {
+.pipeline-workspace .pipeline-inline-fields :is(.record-field-editing, td) :is(input, select),
+.pipeline-workspace .pipeline-inline-fields.coordinate-inline-edit-fields :is(input, select) {
   display: block; inline-size: 100%; max-inline-size: 100%; min-inline-size: 0; box-sizing: border-box;
   font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--border);
   border-radius: .25rem; padding: .35rem .5rem; min-block-size: 2rem;
@@ -1558,8 +1559,8 @@ tbody th { font-weight: 600; }
 .pipeline-segment-workspace .coordinate-inline-row > button { grid-column: 7; justify-self: end; }
 .pipeline-segment-workspace .coordinate-inline-row > span { min-inline-size: 0; overflow-wrap: anywhere; }
 .pipeline-segment-workspace .coordinate-inline-edit-fields > .coordinate-inline-row { display: contents; }
-.pipeline-segment-workspace .coordinate-inline-edit-fields > label.coordinate-inline-reason:not(:has(input[type="checkbox"])) {
-  display: grid; grid-template-columns: minmax(0, 1fr); gap: .2rem; min-inline-size: 0; color: var(--muted);
+.pipeline-workspace .pipeline-inline-fields.coordinate-inline-edit-fields > label.coordinate-inline-reason:not(:has(input[type="checkbox"])) {
+  display: block; grid-column: 6; min-inline-size: 0; color: inherit;
 }
 .pipeline-segment-workspace .coordinate-inline-edit-fields > .pipeline-inline-actions { grid-column: 7; margin: 0; padding: 0; flex-wrap: nowrap; }
 .pipeline-segment-workspace .coordinate-inline-row :is(label, input) { display: block; inline-size: 100%; min-inline-size: 0; box-sizing: border-box; }

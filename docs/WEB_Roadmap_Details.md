@@ -4974,3 +4974,12 @@ Commit: `fix(workspace): align segment sections and coordinate editing with info
 Exact failed SHA `fcf978ea9f020f4fd9edc4c7adbff6ab1f6b024a`, run `51028332634`: verify and live identity 01–03 passed; live identity 04 failed in @p10607 because the Summary section filter combined a frame-scoped locator with a top-level page locator. Select the existing Summary section by its exact aria-label within segmentDetail; preserve section count, edit button, field visibility, coordinate, authorization and revision assertions.
 
 Scope: 0 created / 2 updated / 0 deleted: `tests/identity.live.spec.ts`, this register. No production changes, local tests or dependency downloads. Owner publication and exact-SHA CI pending; visual acceptance and existing contract limitations unchanged; W13-C and W14 remain gated. Commit: `fix(workspace): scope live summary locator to workspace frame`.
+
+
+#### W13-B — Final coordinate input styling refinement
+
+Baseline `4d25adb4e93bf2339f218bc5374790ce6429fdf4`, HyFloWEB Build #373, run `51031337470`: success verified on GitHub. Owner requests exact Information field styling for coordinate editing and removal of the visible Reason label in favor of a localized placeholder. Preserve accessible naming, required reason, maximum length 255, geographic precision, single-line editing, header pagination and existing authorization/version contracts. Share the existing Information input CSS rule with coordinate inputs rather than duplicating declarations.
+
+Scope: 0 created / 5 updated / 0 deleted: `src/modules/topology/management/PipelineEditor.tsx`, `src/design-system/styles.css`, `tests/identity.spec.ts`, `tests/identity.live.spec.ts`, this register. Regression assertions cover placeholder, accessible name, absence of visible label and reason constraints. Registration follows the preceding four file modifications. No API changes, new dependencies, local tests/builds or dependency downloads. Owner publication, exact-SHA CI and visual acceptance pending. Existing Alloy and grouped-command limitations remain unchanged; W13-C and W14 remain gated.
+
+Commit: `fix(workspace): align coordinate input styling and simplify reason field`.

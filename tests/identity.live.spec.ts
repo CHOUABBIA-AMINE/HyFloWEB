@@ -2884,7 +2884,12 @@ test('Core network management with independent grants and recorded map readback 
     await coordinateRow.locator('[data-action=correct]').click();
     await coordinateRow.locator('[name=elevationM]').fill('202');
     await expect(coordinateRow.locator('.coordinate-inline-edit-fields .coordinate-inline-row')).toHaveCount(1);
-    await expect(coordinateRow.locator('input[name=reason]')).toBeVisible();
+    const coordinateReason = coordinateRow.getByRole('textbox', { name: 'Reason', exact: true });
+    await expect(coordinateReason).toBeVisible();
+    await expect(coordinateReason).toHaveAttribute('placeholder', 'Reason');
+    await expect(coordinateReason).toHaveAttribute('required', '');
+    await expect(coordinateReason).toHaveAttribute('maxlength', '255');
+    await expect(coordinateRow.locator('.coordinate-inline-reason')).toHaveText('');
     await expect(coordinatePager.getByRole('button', { name: 'Previous page', exact: true })).toBeDisabled();
     await expect(coordinatePager.getByRole('button', { name: 'Next page', exact: true })).toBeDisabled();
     await coordinateRow.getByRole('button', { name: 'Cancel', exact: true }).click();

@@ -2763,7 +2763,12 @@ test('Network named commands preserve parent, precision and coordinate order @p1
   await coordinateRow.locator('[name=elevationM]').fill('202');
   await expect(coordinatePager.getByRole('button', { name: 'Next page' })).toBeDisabled();
   await expect(coordinateRow.locator('.coordinate-inline-edit-fields .coordinate-inline-row')).toHaveCount(1);
-  await expect(coordinateRow.locator('input[name=reason]')).toBeVisible();
+  const coordinateReason = coordinateRow.getByRole('textbox', { name: 'Reason', exact: true });
+  await expect(coordinateReason).toBeVisible();
+  await expect(coordinateReason).toHaveAttribute('placeholder', 'Reason');
+  await expect(coordinateReason).toHaveAttribute('required', '');
+  await expect(coordinateReason).toHaveAttribute('maxlength', '255');
+  await expect(coordinateRow.locator('.coordinate-inline-reason')).toHaveText('');
   await coordinateRow.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(coordinateRow.locator('[data-value=elevationM]')).toHaveText('201.000');
   expect(revision).toBe(beforeCancel);

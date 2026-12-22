@@ -195,8 +195,8 @@ export function Editor({ scope, view, system, edit, done, stale, close, onDirty,
     <fieldset disabled={busy || scope.writePending || !scope.writable} className={coordinateInline ? 'pipeline-inline-fields coordinate-inline-edit-fields' : inline ? 'pipeline-inline-fields' : undefined}>
       {inline && !coordinateInline && actions}
       {inline && renderInline ? renderInline(fields) : <div className="org-fields">{keys.map(key => fields[key])}</div>}
-      {coordinateInline ? <label className="coordinate-inline-reason"><span>{t('orgReason')}</span>
-        <input aria-label={t('orgReason')} name="reason" maxLength={255} required value={draft.reason ?? ''}
+      {coordinateInline ? <label className="coordinate-inline-reason">
+        <input aria-label={t('orgReason')} placeholder={t('orgReason')} name="reason" maxLength={255} required value={draft.reason ?? ''}
           onChange={e => change('reason', e.target.value)} />
       </label> : inline ? <label className="pipeline-inline-reason"><span>{t('orgReason')}</span>
         <textarea name="reason" rows={3} maxLength={255} required value={draft.reason ?? ''}
