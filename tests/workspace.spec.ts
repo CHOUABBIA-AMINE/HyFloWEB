@@ -5333,6 +5333,9 @@ test('W3 groups facts and selects physical intervals locally across languages', 
   // W13-B corrective layout must remain isolated from read-only Composition.
   await expect(page.locator('.pipeline-segment-workspace')).toHaveCount(0);
   await expect(page.locator('.segment-management-detail, .segment-coordinates, .coordinate-inline-register')).toHaveCount(0);
+  // Section editing and header pagination belong exclusively to management.
+  await expect(page.locator('.pipeline-workspace .pipeline-inline-section, .pipeline-workspace .coordinate-inline-heading')).toHaveCount(0);
+  await expect(page.locator('.pipeline-workspace .coordinate-inline-register .segment-position')).toHaveCount(0);
   await expect(page.locator('.pipeline-workspace .segment-inspector').filter({ has: page.getByRole('heading', { name: 'Composition', exact: true }) })).toHaveCount(1);
   await page.setViewportSize({width:800,height:900});
   expect(Math.abs((await fields.nth(1).boundingBox())!.y - (await fields.nth(0).boundingBox())!.y)).toBeLessThan(2);

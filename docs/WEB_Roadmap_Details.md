@@ -4956,3 +4956,14 @@ Scope: 0 created / 2 updated / 0 deleted: `tests/identity.live.spec.ts`, this re
 Exact failed SHA `de4c6eb9b52887c380c19b1e744397922e5ea7a6`, run `51021920831`: build and live identity 01-04 passed; standard browser suite 145 passed / 1 failed. The W3 Composition assertion incorrectly requires the inspector to be inside `.pipeline-information`; `ApiWorkspaces.tsx` renders it separately within the pipeline workspace. Scope the assertion to `.pipeline-workspace` and the exact Composition heading, preserving the count and all isolation, engineering and authorization assertions.
 
 Scope: 0 created / 2 updated / 0 deleted: `tests/workspace.spec.ts`, this register. No production changes, local tests or dependency downloads. Owner publication and exact-SHA CI pending; Alloy contract limitation unchanged; W13-C and W14 remain gated. Commit: `fix(workspace): correct composition regression locator`.
+
+
+#### W13-B — Information-style layout refinement
+
+Baseline `e2df9abe597e4c9f95a76c948e926743151efa00`, HyFloWEB Build #371, run `51023538076`: success verified on GitHub. Owner UI observations remain open; CI success is not visual acceptance.
+
+Owner-selected WEB scope: separate Summary, Chainage, Physical and Lifecycle sections using Information field styling and top-positioned labels; one edit action per editable section; coordinates retain one horizontal row in consultation and editing, including reason and actions. Move coordinate pagination into the section header using segment navigation styling, preserve independent server cursor state, remove footer pagination and prevent navigation during editing. Current page only where total pages are unavailable. Narrow screens scroll horizontally rather than wrapping. Preserve existing command boundaries: grouped section editing is not an atomic API transaction. Alloy contract limitation and deferred ordering/resequencing remain unchanged.
+
+Scope: 0 created / 7 updated / 0 deleted: `src/modules/topology/management/TopologyManagement.tsx`, `src/modules/topology/management/PipelineEditor.tsx`, `src/design-system/styles.css`, `tests/workspace.spec.ts`, `tests/identity.spec.ts`, `tests/identity.live.spec.ts`, this register. Regression changes cover section isolation, editing and coordinate pagination; mocked coverage targets multiple pages, live coverage uses the existing three-coordinate fixture. No local tests/builds or dependency downloads; visual alignment and exact-SHA CI pending owner publication. Registration recorded after implementation of the preceding six files, not prior authorization registration. No API changes or new dependencies. W13-C and W14 remain gated.
+
+Commit: `fix(workspace): align segment sections and coordinate editing with information layout`.
