@@ -122,24 +122,35 @@ function paint(canvas: HTMLCanvasElement, plot: Plot, continuous = false) {
 
 
 type Facility = { assetId: string; facilityTypeCode: string; markerKind: string };
-type Annotation={assetId:string; key:string; label:string; km:number; rawKm?:number; m:number; reference:SymbolReference};
-function profileAnnotations(route:RouteGeometry & {segmentDetails?:WorkspaceSegmentDetail[]}):Annotation[]{
-  if(!route.elevationReference||!route.segmentDetails)return [];
+type Annotation={interpolated?:boolean;assetId:string; key:string; label:string; km:number; rawKm?:number; m:number; reference:SymbolReference};
+// Resolve against the actual rendered curve, never extrapolate beyond its coverage.
+function curveHeight(curves: Curve[], km: number) {
+  const matches = curves.filter(({a,b}) => km >= a.km && km <= b.km).map(({a,b,c1,c2}) => {
+    const u = (km-a.km)/(b.km-a.km), v = 1-u;
+    return {m: v**3*a.m + 3*v*v*u*c1 + 3*v*u*u*c2 + u**3*b.m,
+      interpolated: u !== 0 && u !== 1};
+  });
+  const first = matches[0];
+  return first && matches.every(p => Math.abs(p.m-first.m)<1e-8) ? first : undefined;
+}
+function profileAnnotations(route:RouteGeometry & {segmentDetails?:WorkspaceSegmentDetail[]}, plot: Plot | null, pipelineDetail: boolean):Annotation[]{
+  if(!plot||(!pipelineDetail&&!route.elevationReference)||!route.segmentDetails)return [];
   const result=new Map<string,Annotation>(),ambiguous=new Set<string>();
   for(const detail of route.segmentDetails){
     const segment=route.segments.find(s=>s.segmentId===detail.segmentId);
     if(!segment)continue;
     for(const [ref,km] of [[detail.departureFacility,segment.startChainageKm],[detail.arrivalFacility,segment.endChainageKm]] as const){
       if(!ref)continue;
-      const points=segment.points.filter(p=>p.chainageKm===km);
-      if(points.length!==1||points[0].elevationM===null)continue;
-      const m=points[0].elevationM;
+      const local=curveHeight(profileSegment(segment).runs.flatMap(run=>smooth(run,pipelineDetail)),km);
+      const height=curveHeight(plot.curves,km);
+      if(!height||(!local&&!pipelineDetail))continue;
+      // Only use the selected segment or its continuous joined boundary, not an overlapping reach.
+      if(route.segments.some(other=>other.segmentId!==segment.segmentId&&other.startChainageKm<km&&other.endChainageKm>km))continue;
+      if(!local && !plot.curves.some(c=>c.a.km<km&&c.b.km>km&&c.b.bridge))continue;
       const key=ref.assetId+':'+km;
       const previous=result.get(key);
-      if(previous&&(previous.m!==m||referenceKey(previous.reference)!==referenceKey(ref.graphicalSymbolRef)))ambiguous.add(key);
-      // An overlapping segment may contradict the recorded height; never choose one by order.
-      if(route.segments.some(other=>other.segmentId!==segment.segmentId&&other.startChainageKm<km&&other.endChainageKm>km))ambiguous.add(key);
-      result.set(key,{assetId:ref.assetId,key,label:ref.label,km,m,reference:ref.graphicalSymbolRef});
+      if(previous&&(Math.abs(previous.m-height.m)>1e-8||referenceKey(previous.reference)!==referenceKey(ref.graphicalSymbolRef)))ambiguous.add(key);
+      result.set(key,{assetId:ref.assetId,key,label:ref.label,km,m:height.m,interpolated:height.interpolated,reference:ref.graphicalSymbolRef});
     }
   }
   return [...result.values()].filter(item=>!ambiguous.has(item.key));
@@ -196,9 +207,9 @@ function ProfileChart({ plot, language, t, annotations, pipelineDetail, descript
           setHover(Math.abs(km - near.km) * box.width / (horizontal.high - horizontal.low) < 3
             ? { ...near, recorded: true } : { km, m, rawKm, connectionId: near.connectionId, recorded: false });
         }} />
-      {annotations.filter(a=>plot.samples.some(p=>p.km===a.km&&p.m===a.m)).map(a=>
+      {annotations.map(a=>
         <span key={a.key} className="profile-facility-symbol" role="img"
-          aria-label={a.label+' · '+t('recordedHeight')+' · '+measure(a.rawKm??a.km, 'km')+' · '+measure(a.m, 'm')} title={a.label+' · '+measure(a.rawKm??a.km, 'km')+' · '+measure(a.m, 'm')}
+          aria-label={a.label+' · '+t(a.interpolated?'interpolatedHeight':'recordedHeight')+' · '+measure(a.rawKm??a.km, 'km')+' · '+measure(a.m, 'm')} title={a.label+' · '+measure(a.rawKm??a.km, 'km')+' · '+measure(a.m, 'm')}
           style={{left:100*fraction(a.km,horizontal)+'%',bottom:100*fraction(a.m,vertical)+'%'}}>
           <FacilitySymbol reference={a.reference} kind={facilityKinds?.get(a.assetId)}/>
         </span>)}
@@ -254,12 +265,13 @@ function measuredProfile(route: WorkspaceRouteGeometry, reach: ProjectedReach) {
       if(!ref)continue;
       const projected=projectPk(reach,pk);
       if(projected===null)continue;
-      const at=original.points.filter(point=>point.chainageKm===Number(pk)&&point.elevationM!==null);
-      if(at.length!==1||projectGeometryPk(reach,Number(pk))!==projected)continue;
+      if(projectGeometryPk(reach,Number(pk))!==projected)continue;
       const km=plottingNumber(projected);
       if(km===null)continue;
+      const height=curveHeight(runs.flatMap(run=>smooth(run,true)),km);
+      if(!height)continue;
       annotations.push({assetId:ref.assetId,key:reach.row.connectionId+':'+ref.assetId+':'+pk,label:ref.label,
-        km,rawKm:Number(pk),m:at[0].elevationM!,reference:ref.graphicalSymbolRef});
+        km,rawKm:Number(pk),m:height.m,interpolated:height.interpolated,reference:ref.graphicalSymbolRef});
     }
   }
   return {runs,annotations,label:original.label};
@@ -325,11 +337,11 @@ export function NetworkElevationProfile({ route, language, t, system = false, pi
   },[segments,measured,route.elevationReference,placement]);
   const plot = useMemo(() => prepare(fallback, route.elevationReference, true, pipelineDetail), [fallback, route.elevationReference,pipelineDetail]);
   const annotations = useMemo(()=>{
-    if (!measured || !route.elevationReference) return profileAnnotations(route);
+    if (!measured || !route.elevationReference) return profileAnnotations(route,plot,pipelineDetail);
     const ids=new Set(fallback.map(row=>row.segment.segmentId));
     return profileAnnotations({...route,segments:route.segments.filter(row=>ids.has(row.segmentId)),
-      segmentDetails:route.segmentDetails?.filter(row=>ids.has(row.segmentId))});
-  },[route, fallback, measured]);
+      segmentDetails:route.segmentDetails?.filter(row=>ids.has(row.segmentId))},plot,pipelineDetail);
+  },[route, fallback, measured, plot, pipelineDetail]);
   const partial = segments.some(({ segment, count }) => count === 0 || count < segment.points.length);
   const number = new Intl.NumberFormat(language, { maximumFractionDigits: 6 });
   const coverageText = ({segment, count, connected}: ReturnType<typeof profileSegment>) =>

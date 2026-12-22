@@ -5884,6 +5884,17 @@ test('P1-04E.02 preserves recorded schematic and elevation symbol attribution',a
   await expect(page.locator('.profile-facility-symbol')).toHaveAttribute('aria-label',/Alpha station/);
   await terminalFilter.check();
   await expect(page.locator('.profile-facility-symbol')).toHaveCount(2);
+  // A single pipeline does not need a declared vertical datum to place its
+  // endpoint symbols on its own recorded profile. No facility location is used.
+  await page.route('**'+workspaceNetwork+'/pipelines/9/geometry*', route=>route.fulfill({json:{...geometry,
+    elevationReference:null,
+    segments:geometry.segments.map(segment=>({...segment,points:segment.points.map(point=>point.chainageKm===30?{...point,elevationM:25}:point)}))}}));
+  await page.getByRole('link',{name:'Physical Diagram',exact:true}).click();
+  await page.getByRole('link',{name:'Elevation profile',exact:true}).click();
+  const markers = page.locator('.profile-facility-symbol');
+  await expect(markers).toHaveCount(2);
+  await expect(page.getByRole('img',{name:/Alpha station.*0\.000 km.*10\.000 m/})).toBeVisible();
+  await expect(page.getByRole('img',{name:/No recorded height.*30\.000 km.*25\.000 m/})).toBeVisible();
 });
 
 

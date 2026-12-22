@@ -5046,3 +5046,16 @@ Use the pipeline name alone as workspace title. Use an accessible Fit icon, faci
 Candidate scope: 0 created / 8 updated / 0 deleted: `docs/WEB_Roadmap_Details.md`, `src/design-system/styles.css`, `src/modules/topology/diagram/PipelinePhysicalDiagram.tsx`, `src/modules/topology/elevation/NetworkElevationProfile.tsx`, `src/processes/workspace/ApiWorkspaces.tsx`, `src/shared/i18n/i18n.ts`, `tests/identity.live.spec.ts`, `tests/workspace.spec.ts`. `workspaceApi.ts` and `tests/identity.spec.ts` inspected without modification. Registration follows file-by-file implementation. No API changes or new dependencies. No local tests, builds or dependency downloads. Acceptance requires exact-SHA CI, visual review of heading, diagram and markers, independent multi-type filtering, unchanged curves, and authorization/read-sequence regression checks. Multi-type filtering coverage remains incomplete. Owner publication and integrated W13 acceptance pending; W14 remains gated. Deferred API obligations and shared roadmap status unchanged.
 
 Commit: `feat(workspace): refine pipeline header and diagram labels and add elevation facility filters`.
+
+
+#### W13-F — Corrective CI evidence — 2026-12-22
+
+Owner reports Build #385 passed at `f16cc9c56d7b25f437850bf26d23b8fea33995a5` (https://github.com/CHOUABBIA-AMINE/HyFloWEB/commit/f16cc9c56d7b25f437850bf26d23b8fea33995a5). Independent CI verification remains outstanding. Segment endpoint facility types are included in the catalogue; owner reports missing markers on the elevation profile.
+
+#### W13-G — Facility markers on pipeline elevation curve — 2026-12-22
+
+Owner-selected WEB-only correction: use segment start/end chainage for departure/arrival facility horizontal placement and the plotted pipeline elevation at that chainage for vertical placement. Do not retrieve facility locations or independent facility elevations. Use the existing curve interpolation within plotted coverage, without extrapolation. Permit individual pipeline markers with unspecified vertical reference; retain measured branch projection and common-reference restrictions. Preserve existing facility symbols, type filters, protected reads and engineering records. Marker heights represent the pipeline profile, not surveyed facility heights.
+
+Candidate scope: 0 created / 3 updated / 0 deleted: `src/modules/topology/elevation/NetworkElevationProfile.tsx`, `tests/workspace.spec.ts`, `docs/WEB_Roadmap_Details.md`. Registration follows file-by-file implementation. No API, schema or dependency changes. Dedicated interpolated-position and shared-endpoint deduplication regression tests remain outstanding; exact #385 test and register baseline blobs have not been independently verified. No local builds, tests or dependency downloads. Owner publication, exact-SHA CI and visual/functional acceptance remain pending. W13 remains open; W14 remains gated. Deferred API obligations and shared roadmap status unchanged.
+
+Commit: `fix(workspace): position facility markers on pipeline elevation curves`.
