@@ -1358,7 +1358,7 @@ test('@p105 reads exact asset pages and clears recorded alarms after server revo
       identityPath + '/workspace' + pipeline + '/schematic'];
     // Await the actual HTTP reads and the destination view before taking any
     // request-count snapshot. The physical and evidence views share the inspector.
-    const visitSchematic = async (link: Locator | null, evidence: boolean) => {
+    const visitSchematic = async (link: Locator | null, evidence: boolean, segmentId?: string) => {
       const before = selectedReads.length;
       const geometryRead = responseFor(reader, '/workspace' + pipeline + '/geometry', 'GET');
       const graphRead = responseFor(reader, '/workspace' + pipeline + '/schematic', 'GET');
@@ -1366,7 +1366,17 @@ test('@p105 reads exact asset pages and clears recorded alarms after server revo
       if (link) await link.click();
       else {
         await expect(reader.getByRole('link', { name: 'Inspect recorded topology', exact: true })).toHaveCount(0);
-        await openPath(reader, pipeline + '/schematic/evidence');
+        if (segmentId === undefined) await openPath(reader, pipeline + '/schematic/evidence');
+        else {
+          // Exercise the admitted contextual route-state contract, not a removed UI control.
+          await reader.evaluate(({ target, selection }) => {
+            history.pushState({ usr: { schematicSelection: selection }, key: 'p105-evidence-' + selection.segmentId }, '', target);
+            window.dispatchEvent(new PopStateEvent('popstate', { state: history.state }));
+          }, { target: pipeline + '/schematic/evidence', selection: {
+            pipelineId, system: geometry.pipeline.systemScopeId, asOfDate: geometry.asOfDate,
+            language: 'en', segmentId,
+          } });
+        }
       }
       const [geometryReply, graphReply] = await Promise.all([geometryRead, graphRead]);
       expect(geometryReply.status()).toBe(200);
@@ -1398,7 +1408,7 @@ test('@p105 reads exact asset pages and clears recorded alarms after server revo
     expect(graph.connections).toHaveLength(westEdges.length);
     expect(graph.connections).toEqual(expect.arrayContaining(westEdges.map(code =>
       expect.objectContaining({ code, pipelineId, segmentId: west.segmentId }))));
-    // Physical selection and independent evidence selection are separate interactions.
+    // Physical selection and contextual evidence-route admission are separate checks.
     for (const [index, detail] of geometry.segmentDetails.entries()) {
       await visitSchematic(reader.getByRole('link', { name: 'Return to physical schematic', exact: true }), false);
       const span = reader.locator('.physical-span').nth(index);
@@ -1407,8 +1417,7 @@ test('@p105 reads exact asset pages and clears recorded alarms after server revo
       await expect(span).toHaveAttribute('aria-pressed', 'true');
       await expect(selected).toHaveCount(0);
       expect(selectedReads).toEqual(localReads);
-      await visitSchematic(null, true);
-      await reader.locator('.segment-axis button').nth(index).click();
+      await visitSchematic(null, true, detail.segmentId);
       await expect(selected).toHaveAttribute('data-segment-id', detail.segmentId);
       for (const [label, value, unit] of [
         ['Length', detail.lengthKm, 'km'], ['Start PK', detail.startChainageKm, 'km'],
@@ -1429,8 +1438,7 @@ test('@p105 reads exact asset pages and clears recorded alarms after server revo
       await expect(reader.locator('.physical-span').nth(1)).toHaveAttribute('aria-pressed', 'true');
       await expect(selected).toHaveCount(0);
       expect(selectedReads).toEqual(physicalReads);
-      await visitSchematic(null, true);
-      await reader.locator('.segment-axis button').nth(1).click();
+      await visitSchematic(null, true, geometry.segmentDetails[1].segmentId);
       await expect(selected).toHaveAttribute('data-segment-id', geometry.segmentDetails[1].segmentId);
       const edge = connections.getByRole('button', { name: code, exact: true });
       const localReads=[...selectedReads];
