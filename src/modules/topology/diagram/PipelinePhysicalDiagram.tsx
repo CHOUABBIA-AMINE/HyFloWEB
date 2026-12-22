@@ -1,10 +1,10 @@
 import { engineeringDisplay } from '../../../shared/presentation/engineeringDisplay';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Link, useLocation } from 'react-router';
+import { useNavigate, useLocation } from 'react-router';
 import { FacilitySymbol, SymbolCatalogFeedback } from '../../../features/facility-symbols/FacilitySymbol';
 import { referenceKey, type SymbolReference } from '../../../features/facility-symbols/facilitySymbols';
-import { intervals, pkRange, PipelineSegmentInspector } from './PipelineSegmentInspector';
-import type { Language, Translate, Message } from '../../../shared/i18n/i18n';
+import { intervals, pkRange } from './PipelineSegmentInspector';
+import type { Language, Translate } from '../../../shared/i18n/i18n';
 import type { WorkspaceRouteGeometry, decodeSchematic, MeasuredPlacement } from '../../../processes/workspace/workspaceApi';
 import { plottingKm, projectPk, type ProjectedReach } from '../elevation/branchPlacement';
 type ReadyPlacement = Extract<MeasuredPlacement, {kind:'ready'}>;
@@ -13,7 +13,7 @@ type Graph = ReturnType<typeof decodeSchematic>;
 type Site = { assetId: string; label: string; kind: string; roles: Set<string>; reference: SymbolReference };
 type Props = {
   route: WorkspaceRouteGeometry; graph: Graph; t: Translate; language: Language;
-  placement?: ReadyPlacement; selectedSegmentId?: string; onSelect: (id: string) => void; assetLink: (id: string) => string;
+  guard?: () => boolean; placement?: ReadyPlacement; selectedSegmentId?: string; onSelect: (id: string) => void; assetLink: (id: string) => string;
 };
 
 const layers = ['pipelineEngineeringFacilities', 'physicalLabels', 'physicalPK'] as const;
@@ -32,18 +32,9 @@ function SymbolShape({ kind }: { kind: string }) {
   </svg>;
 }
 
-function siteKind(kind: string): Message {
-  switch (kind) {
-    case 'terminal': return 'terminal';
-    case 'station': return 'station';
-    case 'pump': return 'graphPump';
-    case 'compressor': return 'graphCompressor';
-    default: return 'graphOther';
-  }
-}
-
-function MeasuredBranchBoards({ placement, selectedPipeline, selected, onSelect, onAsset, active, kinds, t, language, width, zoom }: {
+function MeasuredBranchBoards({ placement, selectedPipeline, selected, onSelect, onAsset, onOpenSegment, onOpenAsset, active, kinds, t, language, width, zoom }: {
   placement: ReadyPlacement; selectedPipeline: string; selected?: string; onSelect: (id: string) => void;
+  onOpenSegment: (id: string) => void; onOpenAsset: (id: string) => void;
   onAsset: (id: string) => void; active: (layer: Layer) => boolean; kinds: ReadonlyMap<string, string>;
   t: Translate; language: Language; width: number; zoom: number;
 }) {
@@ -117,7 +108,7 @@ function MeasuredBranchBoards({ placement, selectedPipeline, selected, onSelect,
                   {active('physicalLabels')&&<bdi>{t('branchAncestor')} · {segment.label}</bdi>}</span>:
                   <button className="physical-span measured-span" data-connection-id={reach.row.connectionId}
                     aria-pressed={reach.row.segmentId===selected} aria-label={label} title={tooltip}
-                    onClick={()=>onSelect(reach.row.segmentId)} style={{left,width:span,top:y(lane)-18}}>
+                    onClick={()=>onSelect(reach.row.segmentId)} onDoubleClick={()=>onOpenSegment(reach.row.segmentId)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();onOpenSegment(reach.row.segmentId);}}} style={{left,width:span,top:y(lane)-18}}>
                     {active('physicalLabels')&&<bdi>{segment.label}</bdi>}
                   </button>}
                 {!contextual&&([[detail.departureFacility,detail.startChainageKm],[detail.arrivalFacility,detail.endChainageKm]] as const).map(([ref,pk],i)=>{
@@ -127,7 +118,7 @@ function MeasuredBranchBoards({ placement, selectedPipeline, selected, onSelect,
                   const kind=kinds.get(ref.assetId)??'other';
                   if(!active('pipelineEngineeringFacilities'))return null;
                   return <button key={i} className="physical-pin branch-pin" data-kind={kind} title={ref.label}
-                    style={{left:x(position),top:y(lane)-58}} onClick={()=>onAsset(ref.assetId)}>
+                    style={{left:x(position),top:y(lane)-58}} onClick={()=>onAsset(ref.assetId)} onDoubleClick={()=>onOpenAsset(ref.assetId)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();onOpenAsset(ref.assetId);}}}>
                     <FacilitySymbol reference={ref.graphicalSymbolRef} className="physical-symbol" fallback={<SymbolShape kind={kind}/>}/><bdi>{ref.label}</bdi>
                   </button>;
                 })}
@@ -146,21 +137,20 @@ function MeasuredBranchBoards({ placement, selectedPipeline, selected, onSelect,
 export function PipelinePhysicalDiagram(props: Props) {
   const { route, graph, t, language, selectedSegmentId, onSelect, assetLink, placement } = props;
   const location = useLocation();
+  const navigate = useNavigate();
   const admittedSegments = useMemo(() => new Set(route.segmentDetails.map(row => row.segmentId)), [route]);
   const selectSegment = (id: string) => {
     if (!admittedSegments.has(id)) return;
     onSelect(id);
-    setAssets(false);
   };
-  const engineeringLink = (id: string, tab: 'segments' | 'coordinates') => {
-    if (!admittedSegments.has(id)) return null;
+  const openSegment = (id: string) => {
+    if (!admittedSegments.has(id) || (props.guard && !props.guard())) return;
     const previous: unknown = location.state;
     const state = previous && typeof previous === 'object' ? previous : {};
-    return <Link to={'/network/pipelines/' + encodeURIComponent(route.pipeline.pipelineId) + '/segments'}
-      state={{ ...state, engineeringSelection: { pipelineId: route.pipeline.pipelineId, segmentId: id } }}>
-      {t(tab === 'segments' ? 'netSegments' : 'netCoordinates')}
-    </Link>;
+    navigate('/network/pipelines/' + encodeURIComponent(route.pipeline.pipelineId) + '/segments',
+      { state: { ...state, engineeringSelection: { pipelineId: route.pipeline.pipelineId, segmentId: id } } });
   };
+  const openAsset = (id: string) => { if (!props.guard || props.guard()) void navigate(assetLink(id)); };
   const measured = !!placement?.projection.reaches.length;
   const { rows, first, span, ratio, lanes, gaps, overlap } = useMemo(() => {
     const missing = new Set([...placement?.projection.unplacedSegmentIds ?? [], ...placement?.projection.partialSegmentIds ?? []]);
@@ -173,7 +163,6 @@ export function PipelinePhysicalDiagram(props: Props) {
   const [hidden, setHidden] = useState<Layer[]>([]);
   const [zoom, setZoom] = useState(1);
   const [focus, setFocus] = useState<string>();
-  const [assets, setAssets] = useState(false);
   const view = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(800);
   useLayoutEffect(() => {
@@ -244,7 +233,7 @@ export function PipelinePhysicalDiagram(props: Props) {
   const y = (lane: number) => top + lane * 72;
   const height = top + Math.max(1, lanes) * 72 + 10;
   const diagramWidth = length + inset * 2;
-  const selectAsset = (id: string) => { setFocus(id); setAssets(true); };
+  const selectAsset = (id: string) => { setFocus(id); };
   function fit() {
     setZoom(1);
     view.current?.querySelectorAll('.physical-scroll').forEach(element=>element.scrollTo(0,0));
@@ -266,13 +255,13 @@ export function PipelinePhysicalDiagram(props: Props) {
     </div>
     <div className="physical-ends" aria-label={t('schematicDeclarations')}>
       {declarations.filter(visible).map(({ role, entry, start }) =>
-        <button key={role} className={start ? 'departure' : 'arrival'} onClick={() => selectAsset(entry.assetId)}>
+        <button key={role} className={start ? 'departure' : 'arrival'} onClick={() => selectAsset(entry.assetId)} onDoubleClick={() => openAsset(entry.assetId)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); openAsset(entry.assetId); } }}>
           <FacilitySymbol reference={entry.reference} className="physical-symbol" fallback={<SymbolShape kind={entry.kind} />} /><span><small>{role}</small><bdi>{entry.label}</bdi></span>
         </button>)}
     </div>
     <div ref={view} className="branch-boards">
     {measured && placement && <MeasuredBranchBoards placement={placement} selectedPipeline={route.pipeline.pipelineId} selected={selected}
-      onSelect={selectSegment} onAsset={selectAsset} active={active} kinds={classifications} t={t} language={language} width={width} zoom={zoom}/>}
+      onSelect={selectSegment} onAsset={selectAsset} onOpenSegment={openSegment} onOpenAsset={openAsset} active={active} kinds={classifications} t={t} language={language} width={width} zoom={zoom}/>}
     {(rows.length>0 || !measured) && <>
     <div className="physical-scroll" role="group" aria-label={t('schematicDiagram')} dir="ltr" tabIndex={0}>
       {!rows.length ? <p>{t('segmentEmpty')}</p> : <div style={{ width: diagramWidth, height }}>
@@ -290,13 +279,13 @@ export function PipelinePhysicalDiagram(props: Props) {
         </svg>
         {rows.map(({ segment, start, end, lane }) =>
           <button className="physical-span" key={segment.segmentId} aria-pressed={selected === segment.segmentId}
-            aria-label={segment.label} title={segment.label} onClick={() => selectSegment(segment.segmentId)}
+            aria-label={segment.label} title={segment.label} onClick={() => selectSegment(segment.segmentId)} onDoubleClick={() => openSegment(segment.segmentId)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); openSegment(segment.segmentId); } }}
             style={{ left: x(start) - (start === end ? 20 : 0), width: Math.max(40, x(end) - x(start)), top: y(lane) - 18 }}>
             {active('physicalLabels') && <bdi>{segment.label}</bdi>}
           </button>)}
         {symbols.map(({entry, pk, level, reference}) => <button key={entry.assetId + ':' + pk} className="physical-pin"
           title={entry.label} aria-pressed={focus === entry.assetId} data-kind={entry.kind}
-          onClick={() => selectAsset(entry.assetId)} style={{ left: x(pk), top: top - 94 - level * 68 }}>
+          onClick={() => selectAsset(entry.assetId)} onDoubleClick={() => openAsset(entry.assetId)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); openAsset(entry.assetId); } }} style={{ left: x(pk), top: top - 94 - level * 68 }}>
           <FacilitySymbol reference={reference} className="physical-symbol" fallback={<SymbolShape kind={entry.kind} />} /><bdi>{entry.label}</bdi>
         </button>)}
       </div>}
@@ -307,18 +296,5 @@ export function PipelinePhysicalDiagram(props: Props) {
       {schematic && <> · {t('segmentDiscrete')}</>}{overlap && <> · {t('segmentOverlap')}</>}
       {gaps.size > 0 && <> · {t('segmentGap')} <bdi>{[...gaps.values()].map(pair => pkRange(pair, language, t)).join(', ')}</bdi></>}
     </p>
-    <div className="physical-views">
-      <button aria-pressed={!assets} onClick={() => setAssets(false)}>{t('physicalDetails')}</button>
-      <button aria-pressed={assets} onClick={() => setAssets(true)}>{t('physicalAssets')}</button>
-    </div>
-    {assets ? <div className="physical-assets">
-      {!available.length && <p>{t('physicalEmpty')}</p>}
-      {available.sort((a,b) => Number(b.assetId === focus) - Number(a.assetId === focus)).map(entry =>
-        <article key={entry.assetId} data-focused={focus === entry.assetId}>
-          <FacilitySymbol reference={entry.reference} className="physical-symbol" fallback={<SymbolShape kind={entry.kind} />} /><div><Link to={assetLink(entry.assetId)}><bdi>{entry.label}</bdi></Link>
-            <small>{t(siteKind(entry.kind))} · {entry.roles.size ? [...entry.roles].join(' / ') : t('physicalGraphOnly')}</small>
-          </div>
-        </article>)}
-    </div> : <PipelineSegmentInspector {...props} selectedSegmentId={selected} onSelect={selectSegment} engineeringLink={engineeringLink} compact />}
   </section>;
 }

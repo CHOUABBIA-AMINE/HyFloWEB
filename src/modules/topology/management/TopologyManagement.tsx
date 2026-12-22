@@ -116,6 +116,21 @@ async function load(scope: Scope, view: View, signal: AbortSignal, receipt?: Rec
     if (!selectedPage) throw new api.Changed();
     return { system, selected, page: selectedPage, after: selectedAfter, segmentOrder };
   }
+  // The supplier endpoint is pipeline-scoped; exhaust its admitted cursor chain before filtering.
+  if (embedded && kind === 'suppliers' && view.segmentId) {
+    await detail('segments', view.segmentId, system);
+    const items: api.Row[] = [];
+    let cursor = '0';
+    while (true) {
+      const current = api.page(await get(listUrl(scope.company, { ...view, search: undefined }, cursor)), kind, view, cursor, system);
+      items.push(...current.items.filter(row => row.values.pipelineSegmentId === view.segmentId));
+      if (!current.next) break;
+      cursor = current.next;
+    }
+    const selected = receipt ? items.find(row => row.id === receipt.resourceId) : undefined;
+    if (receipt && !selected) throw new Error('Missing segment supplier readback');
+    return { system, selected, page: { items }, after: '0' };
+  }
   let after = view.after ?? '0';
   const seen = new Set(view.seen);
   while (true) {
@@ -157,7 +172,7 @@ async function load(scope: Scope, view: View, signal: AbortSignal, receipt?: Rec
   }
 }
 
-export function Directory(scope: Scope & { embedded?: { view: View; nestedCoordinates?: boolean; onCollapse?: () => void; onAcknowledged: () => void; onDirty: (dirty: boolean) => void; guard: () => boolean } }) {
+export function Directory(scope: Scope & { embedded?: { view: View; nestedCoordinates?: boolean; nestedSuppliers?: boolean; onCollapse?: () => void; onAcknowledged: () => void; onDirty: (dirty: boolean) => void; guard: () => boolean } }) {
   const { t, language, stop, writable, read, company, writePending } = scope;
   const location = useLocation();
   const navigateRoute = useNavigate();
@@ -174,6 +189,7 @@ export function Directory(scope: Scope & { embedded?: { view: View; nestedCoordi
   const [screen, setScreen] = useState<Screen>();
   const [edit, setEdit] = useState<api.Edit>();
   const [coordinatesOpen, setCoordinatesOpen] = useState(false);
+  const [suppliersOpen, setSuppliersOpen] = useState(false);
   const [coordinateDirty, setCoordinateDirty] = useState(false);
   const [coordinatePages, setCoordinatePages] = useState<{ after: string; seen: string[] }[]>([]);
   const [focusedTab, setFocusedTab] = useState<number>();
@@ -202,7 +218,7 @@ export function Directory(scope: Scope & { embedded?: { view: View; nestedCoordi
     else if ((next.pipelineId && next.pipelineId !== previous.pipelineId) || (next.kind === 'segments' && !next.detail))
       context.current = { systemId: previous.systemId, pipelineId: next.pipelineId, stamp: previous.stamp };
     scope.embedded?.onDirty(false);
-    setCoordinatesOpen(false); setCoordinateDirty(false); setScreen(undefined); setEdit(undefined); setRoute({ view: next, receipt: ack, conflict });
+    setCoordinatesOpen(false); setSuppliersOpen(false); setCoordinateDirty(false); setScreen(undefined); setEdit(undefined); setRoute({ view: next, receipt: ack, conflict });
   }
   useLayoutEffect(() => {
     if (!ready) return;
@@ -410,7 +426,7 @@ export function Directory(scope: Scope & { embedded?: { view: View; nestedCoordi
         </> : <>{commandButtons}<Values row={selected} t={t} /></>}
       </article>
       {embeddedSegment && !edit && scope.embedded && <section className="segment-coordinates" aria-label={t('netCoordinates')}>
-        {!coordinatesOpen && <button type="button" aria-expanded={coordinatesOpen} disabled={locked || coordinateDirty} onClick={() => setCoordinatesOpen(open => !open)}>{coordinatesOpen ? '▾' : '▸'} {t('netCoordinates')}</button>}
+        {!coordinatesOpen && <button type="button" aria-expanded={coordinatesOpen} disabled={locked || coordinateDirty} onClick={() => { setSuppliersOpen(false); setCoordinatesOpen(open => !open); }}>{coordinatesOpen ? '▾' : '▸'} {t('netCoordinates')}</button>}
         {coordinatesOpen && <Directory key={selected.id + ':' + system?.version} {...scope} embedded={{
           view: { kind: 'coordinates', systemId, pipelineId, segmentId: selected.id, stamp: system },
           nestedCoordinates: true,
@@ -426,8 +442,37 @@ export function Directory(scope: Scope & { embedded?: { view: View; nestedCoordi
           },
         }} />}
       </section>}
+      {embeddedSegment && !edit && scope.embedded && <section className="segment-coordinates" aria-label={t('netSuppliers')}>
+        {!suppliersOpen && <button type="button" aria-expanded={false} disabled={locked || coordinateDirty} onClick={() => { setCoordinatesOpen(false); setSuppliersOpen(true); }}>▸ {t('netSuppliers')}</button>}
+        {suppliersOpen && <Directory key={'suppliers:' + selected.id + ':' + system?.version} {...scope} embedded={{
+          view: { kind: 'suppliers', systemId, pipelineId, segmentId: selected.id, stamp: system }, nestedSuppliers: true,
+          onCollapse: () => setSuppliersOpen(false), guard: scope.embedded.guard,
+          onDirty: dirty => { setCoordinateDirty(dirty); scope.embedded?.onDirty(dirty); },
+          onAcknowledged: () => {
+            scope.embedded?.onAcknowledged(); setCoordinateDirty(false); scope.embedded?.onDirty(false);
+            setScreen(undefined); setRoute({ view: { kind: 'segments', systemId, pipelineId, segmentId: selected.id, detail: true } });
+          },
+        }} />}
+      </section>}
     </div> : <>{segmentWorkspace && createIcon}<p>{t('orgSelectRecord')}</p></>}
   </>;
+  if (scope.embedded?.nestedSuppliers && kind === 'suppliers') {
+    const keys = ['partyId', 'supplyDate', 'contractReference', 'batchReference'];
+    const cells = (row?: api.Row, fields: Readonly<Record<string, ReactNode>> = {}) => keys.map(key => <span key={key} data-value={key}>{fields[key] ?? (row ? displayValue(row, key, t, language) : '—')}</span>);
+    const editor = (current: api.Edit) => <Editor key={current.row?.id ?? 'create'} {...{ scope, view, system, done }} edit={current} inline
+      onDirty={scope.embedded?.onDirty} close={() => { scope.embedded?.onDirty(false); setEdit(undefined); }}
+      stale={() => navigate({ ...view, stamp: undefined }, undefined, true)}
+      renderInline={fields => <div className="coordinate-inline-row supplier-inline-row">{cells(current.row, fields)}</div>} />;
+    return <div className="coordinate-inline-register">
+      <div className="management-toolbar-line"><button type="button" aria-expanded={true} disabled={locked || Boolean(edit)} onClick={scope.embedded.onCollapse}>▾ {t('netSuppliers')}</button>{createIcon}</div>
+      {route.conflict && <p role="alert">{t('facConflict')}</p>}
+      {!screen ? <p role="status">{t('workspaceReadLoading')}</p> : <>
+        <div className="coordinate-inline-row supplier-inline-row coordinate-inline-heading">{keys.map(key => <span key={key}>{label(t, key)}</span>)}<span /></div>
+        {edit?.action === 'create' && editor(edit)}
+        {page?.items.map(row => <div key={row.id} data-record={row.id}>{edit?.row?.id === row.id ? editor(edit) : <div className="coordinate-inline-row supplier-inline-row">{cells(row)}{editable && <button type="button" data-action="correct" aria-label={actionLabel(t, kind, 'correct')} disabled={locked || Boolean(edit)} onClick={() => setEdit({ kind, action: 'correct', row })}>✎</button>}</div>}</div>)}
+      </>}
+    </div>;
+  }
   if (coordinateWorkspace) {
     const keys = ['sequence', 'chainageKm', 'latitudeDeg', 'longitudeDeg', 'elevationM'];
     const cells = (row?: api.Row, fields: Readonly<Record<string, ReactNode>> = {}) => keys.map(key => <span key={key} data-value={key}>{fields[key] ?? (row ? displayValue(row, key, t, language) : '—')}</span>);
@@ -467,7 +512,7 @@ export function Directory(scope: Scope & { embedded?: { view: View; nestedCoordi
     </div>;
   }
   if (scope.embedded) return <section className="panel">
-    {system && <p className="net-version">{t('netVersion')} <bdi>{system.version}</bdi></p>}
+    {system && !segmentWorkspace && <p className="net-version">{t('netVersion')} <bdi>{system.version}</bdi></p>}
     {system?.revisionBlocked && <p role="note">{t('netFrozen')}</p>}
     {route.conflict && <p role="alert">{t('facConflict')}</p>}
     {receipt && screen && <p role="status" data-saved={receipt.resourceId}>{t('orgSaved')}</p>}

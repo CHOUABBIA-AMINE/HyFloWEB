@@ -81,13 +81,13 @@ export function PipelineWorkspace({ context, pipelineId, system, state, mapState
     </>;
   };
   const base = '/network/pipelines/' + encodeURIComponent(pipelineId ?? '');
-  const tabs = ([['information','assetInformation'],['segments','netSegments'],['suppliers','netSuppliers'],['elevation','assetElevation'],['schematic','assetSchematic'],['alarms','assetAlarms']] as const)
-    .filter(([key]) => ['segments','suppliers'].includes(key) ? Boolean(row && owner.admitted) : infoPresent || key === 'information' || (key === 'alarms' && Boolean(admittedOrigin))).map(([key,message]) => ({
+  const tabs = ([['information','assetInformation'],['segments','netSegments'],['elevation','assetElevation'],['schematic','assetSchematic'],['alarms','assetAlarms']] as const)
+    .filter(([key]) => key === 'segments' ? Boolean(row && owner.admitted) : infoPresent || key === 'information' || (key === 'alarms' && Boolean(admittedOrigin))).map(([key,message]) => ({
       label: t(message), to: base + (key === 'information' ? '' : '/' + key), active: key === engineeringTab, state: stateForTabs, disabled: key === 'alarms',
     }));
   const endpoints = row && <section className="panel asset-detail pipeline-endpoints" aria-label={t('netEndpoints')}>
     <h2>{t('netEndpoints')}</h2>
-    {section(['endpoints'], editors => ownerFields(['endpoints'], editors), 'endpoints')}
+    {section(['endpoints'], editors => <div className="pipeline-endpoint-columns">{ownerFields(['endpoints'], editors)}</div>, 'endpoints')}
   </section>;
   return <WorkspaceLayout title={title ?? t('pipelineInformation')}>
     <div className={engineeringTab === 'segments' ? 'pipeline-workspace pipeline-segment-workspace' : 'pipeline-workspace'}>

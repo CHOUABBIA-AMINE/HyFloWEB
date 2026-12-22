@@ -1397,7 +1397,7 @@ test('@p105 reads exact asset pages and clears recorded alarms after server revo
       expect(selectedReads.slice(before)).toEqual(evidence?visitPaths:[...visitPaths,identityPath+'/workspace'+pipeline+'/placements']);
       return graphReply;
     };
-    await visitSchematic(tabs.getByRole('link', { name: '1D schematic' }), false);
+    await visitSchematic(tabs.getByRole('link', { name: 'Physical Diagram' }), false);
     await expect(reader.locator('.physical-span')).toHaveCount(3);
     await expect(reader.locator('.physical-pin').first()).toBeVisible();
     await expect(reader.locator('.network-connections')).toHaveCount(0);
@@ -2808,11 +2808,11 @@ test('Core network management with independent grants and recorded map readback 
   const engineeringTabs = canonical.locator('.asset-tabs');
   await expect(engineeringTabs.getByText('Linked facilities', { exact: true })).toHaveCount(0);
   await expect(engineeringTabs.getByRole('link', { name: 'Coordinates', exact: true })).toHaveCount(0);
+  await expect(engineeringTabs.getByRole('link', { name: 'Suppliers', exact: true })).toHaveCount(0);
   await expect(engineeringTabs.getByRole('button', { name: 'Alarms', exact: true })).toBeDisabled();
   await expect(engineeringTabs.locator(':scope > :last-child')).toHaveText('Alarms');
   for (const [label, suffix, readPath] of [
     ['Segments', 'segments', pipe + '/segments'],
-    ['Suppliers', 'suppliers', pipe + '/suppliers'],
   ]) {
     const link = engineeringTabs.getByRole('link', { name: label, exact: true });
     const readback = target.waitForResponse(r => new URL(r.url()).pathname.endsWith('/v1' + readPath)
@@ -2866,7 +2866,17 @@ test('Core network management with independent grants and recorded map readback 
     const summarySection = segmentDetail.locator('section.pipeline-inline-section[aria-label="Summary"]');
     await expect(summarySection.locator('button[data-action]')).toHaveCount(1);
     await expect(summarySection.locator('.record-fields')).toBeVisible();
-    const embedded = segmentDetail.locator('.segment-coordinates');
+    const embedded = segmentDetail.getByRole('region', { name: 'Coordinates', exact: true });
+    const suppliers = segmentDetail.getByRole('region', { name: 'Suppliers', exact: true });
+    const supplierToggle = suppliers.getByRole('button', { name: /Suppliers/ });
+    await expect(supplierToggle).toHaveAttribute('aria-expanded', 'false');
+    const supplierRead = target.waitForResponse(r => new URL(r.url()).pathname.endsWith('/v1' + pipe + '/suppliers') && r.request().method() === 'GET');
+    await supplierToggle.click();
+    const supplierResponse = await supplierRead;
+    expect(supplierResponse.status()).toBe(200);
+    expect(new URL(supplierResponse.url()).searchParams.get('companyId')).toBe(String(companyId));
+    await expect(supplierToggle).toHaveAttribute('aria-expanded', 'true');
+    await supplierToggle.click();
     const toggle = embedded.getByRole('button', { name: /Coordinates/ });
     await expect(toggle).toHaveAttribute('aria-expanded', 'false');
     await expect(embedded.locator('[data-record]')).toHaveCount(0);
@@ -2965,7 +2975,7 @@ test('Core network management with independent grants and recorded map readback 
       const tabs = page.getByRole('navigation', { name: 'Views', exact: true });
       await tabs.getByRole('link', { name: 'Elevation profile' }).click();
       await expect(page.getByRole('region', { name: 'Longitudinal elevation profile' }).getByRole('img', { name: 'Elevation (m) · Chainage (km)', exact: true })).toBeVisible();
-      await tabs.getByRole('link', { name: '1D schematic' }).click();
+      await tabs.getByRole('link', { name: 'Physical Diagram' }).click();
       await expect(page.locator('.physical')).toBeVisible();
       await page.getByRole('link', { name: 'Inspect recorded topology',exact:true }).click();
       await expect(page.getByRole('region', { name: 'Network schematic' })).toBeVisible();

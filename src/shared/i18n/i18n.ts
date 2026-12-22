@@ -847,7 +847,7 @@ const messages = {
   segmentNoPoints: ['No recorded points', 'Aucun point enregistré', 'لا توجد نقاط مسجّلة'],
   segmentUnknown: ['Unknown', 'Inconnu', 'غير معروف'],
   assetInformation: ['Information', 'Informations', 'المعلومات'],
-  assetSchematic: ['1D schematic', 'Schéma 1D', 'مخطط أحادي البعد'],
+  assetSchematic: ['Physical Diagram', 'Schéma physique', 'المخطط الفيزيائي'],
   assetElevation: ['Elevation profile', 'Profil altimétrique', 'المقطع الطولي للارتفاع'],
   assetAlarms: ['Alarms', 'Alarmes', 'الإنذارات'],
   assetComposition: ['Composition', 'Composition', 'التركيب'],

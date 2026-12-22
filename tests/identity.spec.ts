@@ -2683,10 +2683,10 @@ test('Network named commands preserve parent, precision and coordinate order @p1
   const engineeringTabs = canonical.locator('.asset-tabs');
   await expect(engineeringTabs.getByText('Linked facilities', { exact: true })).toHaveCount(0);
   await expect(engineeringTabs.getByRole('link', { name: 'Coordinates', exact: true })).toHaveCount(0);
+  await expect(engineeringTabs.getByRole('link', { name: 'Suppliers', exact: true })).toHaveCount(0);
   await expect(engineeringTabs.getByRole('button', { name: 'Alarms', exact: true })).toBeDisabled();
   for (const [label, suffix, expectedRead] of [
     ['Segments', 'segments', pipe + '/segments'],
-    ['Suppliers', 'suppliers', pipe + '/suppliers'],
   ]) {
     const link = engineeringTabs.getByRole('link', { name: label, exact: true });
     await expect(link).toHaveAttribute('href', '/network/pipelines/' + pipeId + '/' + suffix);
@@ -2739,7 +2739,7 @@ test('Network named commands preserve parent, precision and coordinate order @p1
   await expect(summarySection.locator('button[data-action]')).toHaveCount(1);
   await expect(summarySection.locator('.record-fields [data-value=name]')).toHaveText('Reviewed section');
   await expect(segmentDetail.locator('section.pipeline-inline-section')).toHaveCount(4);
-  const embeddedCoordinates = segmentDetail.locator('.segment-coordinates');
+  const embeddedCoordinates = segmentDetail.locator('.segment-coordinates').filter({ has: segmentDetail.getByRole('button', { name: /Coordinates/ }) });
   const toggle = embeddedCoordinates.getByRole('button', { name: /Coordinates/ });
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   await expect(embeddedCoordinates.locator('[data-record]')).toHaveCount(0);
@@ -2772,6 +2772,14 @@ test('Network named commands preserve parent, precision and coordinate order @p1
   await coordinateRow.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(coordinateRow.locator('[data-value=elevationM]')).toHaveText('201.000');
   expect(revision).toBe(beforeCancel);
+  const embeddedSuppliers = segmentDetail.getByRole('region', { name: 'Suppliers', exact: true });
+  const supplierToggle = embeddedSuppliers.getByRole('button', { name: /Suppliers/ });
+  await expect(supplierToggle).toHaveAttribute('aria-expanded', 'false');
+  const beforeSupplierRead = topologyReads.length;
+  await supplierToggle.click();
+  await expect(supplierToggle).toHaveAttribute('aria-expanded', 'true');
+  await expect.poll(() => topologyReads.slice(beforeSupplierRead)).toContain((pipe + '/suppliers').slice('/topology/'.length));
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   await canonical.getByRole('link', { name: 'Engineering records' }).click();
   await expect(selectedRecord(pipeId)).toBeVisible();
   await section('suppliers');

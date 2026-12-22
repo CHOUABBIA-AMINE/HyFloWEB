@@ -54,7 +54,7 @@ function Choice({ scope, view, system, name, field, value, change, required, inl
   useLayoutEffect(() => { if (result.failure) stop(result.failure); }, [result.failure, stop]);
   const items = result.value?.items ?? [];
   const [chosen, setChosen] = useState<api.Ref>();
-  if ((inline || view.kind === 'segments') && (field === 'departureFacilityId' || field === 'arrivalFacilityId' || field === 'managerOrganizationUnitId')) {
+  if ((inline || view.kind === 'segments') && (field === 'departureFacilityId' || field === 'arrivalFacilityId' || field === 'managerOrganizationUnitId' || (inline && field === 'ownerOrganizationUnitId'))) {
     const selected = items.find(r => r.id === value) ?? (chosen?.id === value ? chosen : undefined) ?? (currentRef?.id === value ? currentRef : undefined);
     const options = selected && !items.some(r => r.id === selected.id) ? [selected, ...items] : items;
     return <div className="pipeline-facility-autocomplete" aria-busy={result.loading}>
@@ -89,13 +89,14 @@ export function Editor({ scope, view, system, edit, done, stale, close, onDirty,
 }) {
   const { t, company, send, language, stop, setWritePending } = scope;
   const { kind, row, action } = edit;
-  const coordinateInline = inline && kind === 'coordinates' && Boolean(renderInline);
+  const coordinateInline = inline && (kind === 'coordinates' || (kind === 'suppliers' && Boolean(view.segmentId))) && Boolean(renderInline);
   const [draft, update] = useState<api.Draft>(() => {
     const values = { ...row?.values };
     if (row && kind === 'connections') for (const side of ['from', 'to']) {
       values[side] = 'existing';
       values[side + '.nodeId'] = values[side + 'NodeId'];
     }
+    if (kind === 'suppliers' && view.segmentId) values.pipelineSegmentId = view.segmentId;
     return values;
   });
   const [confirmed, confirm] = useState(false);
@@ -159,6 +160,7 @@ export function Editor({ scope, view, system, edit, done, stale, close, onDirty,
     }
   }
   function field(key: string, prefix = '') {
+    if (kind === 'suppliers' && view.segmentId && key === 'pipelineSegmentId') return null;
     const name = prefix + key, value = draft[name] ?? '', required = api.mandatory(key, kind) || key === 'nodeId';
     if (key === 'from' || key === 'to') return <fieldset key={key}><legend>{label(t, key)}</legend>
       <select aria-label={label(t, key)} required name={name} value={value} onChange={e => change(name, e.target.value)}>

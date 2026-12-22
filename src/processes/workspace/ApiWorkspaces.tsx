@@ -576,9 +576,9 @@ function SelectedElevation({ route, onDenied }: { route: WorkspaceRouteGeometry;
   </>;
 }
 
-function SelectedSchematic({ id, system, route, onDenied, evidence, returnContext }: {
+function SelectedSchematic({ id, system, route, onDenied, evidence, returnContext, guard }: {
   id: string; system: string; route: WorkspaceRouteGeometry; onDenied: () => void;
-  evidence: boolean; returnContext: ReturnType<typeof pipelineHistory>;
+  evidence: boolean; returnContext: ReturnType<typeof pipelineHistory>; guard: () => boolean;
 }) {
   const { readWorkspace, t, language } = useWorkspace();
   const decode = useCallback((value: unknown) => decodeSchematic(value, system, id), [id, system, language]);
@@ -611,7 +611,7 @@ function SelectedSchematic({ id, system, route, onDenied, evidence, returnContex
         <MeasuredPlacementFeedback result={placement} onDenied={onDenied} />
         {!placement.loading && placement.failure !== 'workspaceReadDenied' && <PipelinePhysicalDiagram route={route} graph={graph} t={t} language={language}
           placement={placement.value?.kind === 'ready' ? placement.value : undefined}
-          selectedSegmentId={segment} onSelect={setSegment} assetLink={assetLink} />}
+          selectedSegmentId={segment} onSelect={setSegment} assetLink={assetLink} guard={guard} />}
         <Link className="pipeline-evidence-link" to={schematicPath + '/evidence'} state={state}>{t('inspectRecordedTopology')}</Link>
       </> : <>
       <Link className="pipeline-evidence-link" to={schematicPath} state={state}>{t('returnPhysicalSchematic')}</Link>
@@ -708,16 +708,8 @@ export function ApiPipelineInformation({ tab = 'information', evidence = false }
         </div>
       </>}
       {tab === 'information' && !recorded && endpoints && <div className="asset-groups pipeline-information">{endpoints}</div>}
-      {tab === 'information' && recorded && <PipelineSegmentInspector
-        key={location.key + language + pipelineId} route={info} language={language} t={t} assetLink={assetLink}
-        engineeringLink={(segmentId, target) => <Link
-          onClick={event => { if (!guard()) event.preventDefault(); }}
-          to={pipelineLink(pipelineId) + '/segments'}
-          state={{ ...returnContext, engineeringSelection: { pipelineId, segmentId } }}>
-          {t(target === 'segments' ? 'netSegments' : 'netCoordinates')}
-        </Link>} />}
       {tab === 'elevation' && <SelectedElevation key={location.key + language + pipelineId} route={info} onDenied={onDenied} />}
-      {tab === 'schematic' && system && <SelectedSchematic key={location.key + language + pipelineId} route={info} id={pipelineId} system={system} onDenied={onDenied} evidence={evidence} returnContext={returnContext} />}
+      {tab === 'schematic' && system && <SelectedSchematic key={location.key + language + pipelineId} route={info} id={pipelineId} system={system} onDenied={onDenied} evidence={evidence} returnContext={returnContext} guard={guard} />}
       {tab === 'alarms' && <p role="status">{t('assetAlarms')}</p>}
     </>} />;
 }
