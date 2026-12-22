@@ -1321,31 +1321,13 @@ test('@p105 reads exact asset pages and clears recorded alarms after server revo
     expect(west.arrivalFacility).toBeNull();
     expect(west.roughnessMm).toMatch(/^0(?:\.0+)?$/);
     const selected = reader.getByRole('region', { name: 'Selected segment' });
-    await expect(selected.getByRole('link', { name: west.departureFacility.label, exact: true })).toHaveAttribute('href', facility);
-    await expect(selected.getByText('Unknown', { exact: true })).toBeVisible();
-    await expect(selected.getByText(fixed(west.roughnessMm) + ' mm', { exact: true })).toBeVisible();
-    const choices = reader.getByRole('list', { name: 'Route segments' }).getByRole('button');
-    await expect(choices).toHaveCount(3);
-    await expect(choices.first().locator('.segment-localities')).toContainText('Synthetic city – Not recorded');
-    await expect(choices.first().locator('.segment-localities')).not.toContainText(west.departureFacility.label);
+    await expect(selected).toHaveCount(0);
+    await expect(reader.getByRole('region', { name: 'Composition', exact: true })).toHaveCount(0);
     for (const [index, detail] of geometry.segmentDetails.entries()) {
-      await expect(choices.nth(index).locator('.segment-pk')).toContainText(fixed(detail.startChainageKm)+' – '+fixed(detail.endChainageKm)+' km');
-      await expect(choices.nth(index).locator('.segment-localities')).toContainText((detail.departureFacility?.localityLabel??'Not recorded')+' – '+(detail.arrivalFacility?.localityLabel??'Not recorded'));
-      await choices.nth(index).click();
-      await expect(selected).toHaveAttribute('data-segment-id', detail.segmentId);
-      for (const [label, value, unit] of [
-        ['Length', detail.lengthKm, 'km'], ['Start PK', detail.startChainageKm, 'km'],
-        ['End PK', detail.endChainageKm, 'km'], ['Outside diameter', detail.outsideDiameterMm, 'mm'],
-        ['Wall thickness', detail.wallThicknessMm, 'mm'],
-      ]) {
-        expect(typeof value).toBe('string');
-        await expect(selected.locator('div').filter({ has: reader.getByText(label, { exact: true }) })
-          .locator('dd')).toHaveText(fixed(value) + ' ' + unit);
-      }
-      if (index === 1) {
-        expect(geometry.segments[index].points).toEqual([]);
-        await expect(selected.getByText('No recorded points')).toBeVisible();
-      }
+      expect(detail.segmentId).toBe(geometry.segments[index].segmentId);
+      for (const value of [detail.lengthKm, detail.startChainageKm, detail.endChainageKm,
+        detail.outsideDiameterMm, detail.wallThicknessMm]) expect(typeof value).toBe('string');
+      if (index === 1) expect(geometry.segments[index].points).toEqual([]);
     }
     expect(selectedReads).toEqual([identityPath + '/workspace' + pipeline + '/geometry']);
     expect(selectedReads.every(path => path.endsWith('/geometry'))).toBe(true);
@@ -1359,7 +1341,7 @@ test('@p105 reads exact asset pages and clears recorded alarms after server revo
       const localizedGeometry=await reply.json();
       expect(localizedGeometry.segmentDetails[0].departureFacility.localityLabel).toBe(locality);
       expect(localizedGeometry.segmentDetails[0].arrivalFacility).toBeNull();
-      await expect(reader.locator('.segment-body .segment-localities').first()).toContainText(locality);
+      await expect(reader.getByRole('region', { name: 'Composition', exact: true })).toHaveCount(0);
     }
     expect(selectedReads).toEqual(Array(4).fill(identityPath+'/workspace'+pipeline+'/geometry'));
     const tabs = reader.getByRole('navigation', { name: 'Views', exact: true });
@@ -1412,13 +1394,36 @@ test('@p105 reads exact asset pages and clears recorded alarms after server revo
     expect(graph.connections).toHaveLength(westEdges.length);
     expect(graph.connections).toEqual(expect.arrayContaining(westEdges.map(code =>
       expect.objectContaining({ code, pipelineId, segmentId: west.segmentId }))));
+    // The physical diagram no longer renders an inspector. Its selection is
+    // transferred to the independently read recorded-topology evidence view.
+    for (const [index, detail] of geometry.segmentDetails.entries()) {
+      await visitSchematic(reader.getByRole('link', { name: 'Return to physical schematic', exact: true }), false);
+      const span = reader.locator('.physical-span').nth(index);
+      const localReads = [...selectedReads];
+      await span.click();
+      await expect(span).toHaveAttribute('aria-pressed', 'true');
+      await expect(selected).toHaveCount(0);
+      expect(selectedReads).toEqual(localReads);
+      await visitSchematic(reader.getByRole('link', { name: 'Inspect recorded topology', exact: true }), true);
+      await expect(selected).toHaveAttribute('data-segment-id', detail.segmentId);
+      for (const [label, value, unit] of [
+        ['Length', detail.lengthKm, 'km'], ['Start PK', detail.startChainageKm, 'km'],
+        ['End PK', detail.endChainageKm, 'km'], ['Outside diameter', detail.outsideDiameterMm, 'mm'],
+        ['Wall thickness', detail.wallThicknessMm, 'mm'],
+      ]) {
+        await expect(selected.locator('div').filter({ has: reader.getByText(label, { exact: true }) })
+          .locator('dd')).toHaveText(fixed(value) + ' ' + unit);
+      }
+      if (index === 1) await expect(selected.getByText('No recorded points')).toBeVisible();
+    }
     const readsBeforeSelection = [...selectedReads];
     const connections = reader.getByRole('list', { name: 'Network connections' });
     for (const code of westEdges) {
       await visitSchematic(reader.getByRole('link', { name: 'Return to physical schematic', exact: true }), false);
       const physicalReads = [...selectedReads];
       await reader.locator('.physical-span').nth(1).click();
-      await expect(selected).toHaveAttribute('data-segment-id', geometry.segmentDetails[1].segmentId);
+      await expect(reader.locator('.physical-span').nth(1)).toHaveAttribute('aria-pressed', 'true');
+      await expect(selected).toHaveCount(0);
       expect(selectedReads).toEqual(physicalReads);
       await visitSchematic(reader.getByRole('link', { name: 'Inspect recorded topology', exact: true }), true);
       await expect(selected).toHaveAttribute('data-segment-id', geometry.segmentDetails[1].segmentId);

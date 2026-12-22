@@ -2262,7 +2262,8 @@ test('validates direct pipeline information against resource identity and author
   await retry.click();
   await expect(page.getByRole('heading', { name: 'East pipeline information', exact: true })).toBeVisible();
   await expect(page.locator('.pipeline-information .engineering-evidence')).toHaveCount(0);
-  await expect(page.getByText('Segment count · 0')).toBeVisible();
+  await expect(page.locator('.segment-inspector')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Composition', exact: true })).toHaveCount(0);
   expect(reads).toEqual(Array(5).fill(null));
   await page.getByRole('combobox', { name: 'Language' }).selectOption('fr');
   await expect(page.getByRole('heading', { name: 'Informations — East pipeline', exact: true })).toBeVisible();
@@ -6097,7 +6098,9 @@ test('W4D-B projects true measured junctions in both views and fences unavailabl
   await expect(page.locator('[data-junction="105"]')).toHaveAttribute('data-plot-km','120.000000');
   await expect(page.locator('[data-measured-reach="106"]')).toHaveCount(1);
   await expect(page.locator('[data-connection-id="103"]')).toBeVisible();
-  await page.locator('[data-connection-id="103"]').press('Enter');
+  await page.locator('[data-connection-id="103"]').click();
+  await expect(page.locator('[data-connection-id="103"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page).toHaveURL(/\/network\/pipelines\/9\/schematic$/);
   await expect(page.locator('[data-segment-id]')).toHaveCount(0);
   await expect(page.locator('.physical [data-span="6"]')).toHaveCount(1);
   await expect(page.locator('.physical [data-segment-id]')).toHaveCount(0);

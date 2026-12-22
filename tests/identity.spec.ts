@@ -2739,7 +2739,7 @@ test('Network named commands preserve parent, precision and coordinate order @p1
   await expect(summarySection.locator('button[data-action]')).toHaveCount(1);
   await expect(summarySection.locator('.record-fields [data-value=name]')).toHaveText('Reviewed section');
   await expect(segmentDetail.locator('section.pipeline-inline-section')).toHaveCount(4);
-  const embeddedCoordinates = segmentDetail.locator('.segment-coordinates').filter({ has: segmentDetail.getByRole('button', { name: /Coordinates/ }) });
+  const embeddedCoordinates = segmentDetail.getByRole('region', { name: 'Coordinates', exact: true });
   const toggle = embeddedCoordinates.getByRole('button', { name: /Coordinates/ });
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   await expect(embeddedCoordinates.locator('[data-record]')).toHaveCount(0);
