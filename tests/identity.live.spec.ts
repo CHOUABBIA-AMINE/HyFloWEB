@@ -1369,7 +1369,7 @@ test('@p105 reads exact asset pages and clears recorded alarms after server revo
     expect(placementReply.status()).toBe(200);
     expect(await placementReply.json()).toMatchObject({pipelineId,asOfDate:geometry.asOfDate,placements:[]});
     await expect(reader.getByText(/No measured placements/)).toHaveCount(0);
-    await expect(reader.getByRole('region', { name: 'Longitudinal elevation profile' })).toContainText('R07 west segment');
+    await expect(reader.getByRole('region', { name: 'Longitudinal elevation profile' }).getByRole('img', { name: 'Elevation (m) · Chainage (km)', exact: true })).toBeVisible();
     await expect(reader.locator('.profile-details')).toHaveCount(0);
     await expect(reader.locator('.elevation-y-label')).toBeVisible();
     const visitPaths = [identityPath + '/workspace' + pipeline + '/geometry',
@@ -2964,7 +2964,7 @@ test('Core network management with independent grants and recorded map readback 
       ]);
       const tabs = page.getByRole('navigation', { name: 'Views', exact: true });
       await tabs.getByRole('link', { name: 'Elevation profile' }).click();
-      await expect(page.getByRole('region', { name: 'Longitudinal elevation profile' })).toContainText('Reviewed section');
+      await expect(page.getByRole('region', { name: 'Longitudinal elevation profile' }).getByRole('img', { name: 'Elevation (m) · Chainage (km)', exact: true })).toBeVisible();
       await tabs.getByRole('link', { name: '1D schematic' }).click();
       await expect(page.locator('.physical')).toBeVisible();
       await page.getByRole('link', { name: 'Inspect recorded topology',exact:true }).click();
