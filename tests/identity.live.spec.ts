@@ -2863,7 +2863,7 @@ test('Core network management with independent grants and recorded map readback 
     await expect(segmentDetail.getByRole('button', { name: 'Next segment', exact: true })).toBeDisabled();
     const sections = segmentDetail.locator('section.pipeline-inline-section');
     await expect(sections).toHaveCount(4);
-    const summarySection = sections.filter({ has: page.getByRole('heading', { name: 'Summary', exact: true }) });
+    const summarySection = segmentDetail.locator('section.pipeline-inline-section[aria-label="Summary"]');
     await expect(summarySection.locator('button[data-action]')).toHaveCount(1);
     await expect(summarySection.locator('.record-fields')).toBeVisible();
     const embedded = segmentDetail.locator('.segment-coordinates');

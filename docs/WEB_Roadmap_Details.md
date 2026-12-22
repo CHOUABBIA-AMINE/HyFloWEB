@@ -4967,3 +4967,10 @@ Owner-selected WEB scope: separate Summary, Chainage, Physical and Lifecycle sec
 Scope: 0 created / 7 updated / 0 deleted: `src/modules/topology/management/TopologyManagement.tsx`, `src/modules/topology/management/PipelineEditor.tsx`, `src/design-system/styles.css`, `tests/workspace.spec.ts`, `tests/identity.spec.ts`, `tests/identity.live.spec.ts`, this register. Regression changes cover section isolation, editing and coordinate pagination; mocked coverage targets multiple pages, live coverage uses the existing three-coordinate fixture. No local tests/builds or dependency downloads; visual alignment and exact-SHA CI pending owner publication. Registration recorded after implementation of the preceding six files, not prior authorization registration. No API changes or new dependencies. W13-C and W14 remain gated.
 
 Commit: `fix(workspace): align segment sections and coordinate editing with information layout`.
+
+
+#### W13-B — Build #372 corrective candidate
+
+Exact failed SHA `fcf978ea9f020f4fd9edc4c7adbff6ab1f6b024a`, run `51028332634`: verify and live identity 01–03 passed; live identity 04 failed in @p10607 because the Summary section filter combined a frame-scoped locator with a top-level page locator. Select the existing Summary section by its exact aria-label within segmentDetail; preserve section count, edit button, field visibility, coordinate, authorization and revision assertions.
+
+Scope: 0 created / 2 updated / 0 deleted: `tests/identity.live.spec.ts`, this register. No production changes, local tests or dependency downloads. Owner publication and exact-SHA CI pending; visual acceptance and existing contract limitations unchanged; W13-C and W14 remain gated. Commit: `fix(workspace): scope live summary locator to workspace frame`.
