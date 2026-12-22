@@ -464,12 +464,20 @@ export function Directory(scope: Scope & { embedded?: { view: View; nestedCoordi
       stale={() => navigate({ ...view, stamp: undefined }, undefined, true)}
       renderInline={fields => <div className="coordinate-inline-row supplier-inline-row">{cells(current.row, fields)}</div>} />;
     return <div className="coordinate-inline-register">
-      <div className="management-toolbar-line"><button type="button" aria-expanded={true} disabled={locked || Boolean(edit)} onClick={scope.embedded.onCollapse}>▾ {t('netSuppliers')}</button>{createIcon}</div>
       {route.conflict && <p role="alert">{t('facConflict')}</p>}
+      {receipt && screen && <p role="status" data-saved={receipt.resourceId}>{t('orgSaved')}</p>}
+      <div className="management-toolbar-line">
+        <button type="button" aria-expanded={true} disabled={locked || Boolean(edit)} onClick={scope.embedded.onCollapse}>▾ {t('netSuppliers')}</button>
+        <nav className="segment-position" aria-label={t('netSuppliers')}>
+          <button type="button" aria-label={t('segmentPrevious')} disabled>‹</button>
+          <bdi>1</bdi>
+          <button type="button" aria-label={t('orgNext')} disabled>›</button>
+        </nav>{createIcon}
+      </div>
       {!screen ? <p role="status">{t('workspaceReadLoading')}</p> : <>
-        <div className="coordinate-inline-row supplier-inline-row coordinate-inline-heading">{keys.map(key => <span key={key}>{label(t, key)}</span>)}<span /></div>
+        <div className="coordinate-inline-row supplier-inline-row coordinate-inline-heading">{keys.map(key => <span key={key}>{label(t, key)}</span>)}<span /><span /></div>
         {edit?.action === 'create' && editor(edit)}
-        {page?.items.map(row => <div key={row.id} data-record={row.id}>{edit?.row?.id === row.id ? editor(edit) : <div className="coordinate-inline-row supplier-inline-row">{cells(row)}{editable && <button type="button" data-action="correct" aria-label={actionLabel(t, kind, 'correct')} disabled={locked || Boolean(edit)} onClick={() => setEdit({ kind, action: 'correct', row })}>✎</button>}</div>}</div>)}
+        {page?.items.map(row => <div key={row.id} data-record={row.id}>{edit?.row?.id === row.id ? editor(edit) : <div className="coordinate-inline-row supplier-inline-row">{cells(row)}<span />{editable && <button type="button" data-action="correct" aria-label={actionLabel(t, kind, 'correct')} disabled={locked || Boolean(edit)} onClick={() => setEdit({ kind, action: 'correct', row })}>✎</button>}</div>}</div>)}
       </>}
     </div>;
   }

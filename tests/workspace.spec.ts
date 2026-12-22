@@ -5225,7 +5225,9 @@ test('P1-05 opens authorized asset tabs, restores map layers, and clears data on
   await route.press('Enter');
   const tabs = page.getByRole('navigation', { name: 'Views', exact: true });
   await tabs.getByRole('link', { name: 'Physical Diagram' }).click();
-  await page.getByRole('link', { name: 'Inspect recorded topology', exact: true }).click();
+  await expect(page.locator('.physical')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Inspect recorded topology', exact: true })).toHaveCount(0);
+  await openPath(page, new URL(page.url()).pathname + '/evidence');
   await expect(page.getByRole('region', { name: 'Network schematic' })).toBeVisible();
   expect(paths.filter(path => path !== 'geometry')).toEqual(['schematic', 'schematic']);
   await expect(tabs.getByRole('button', { name: 'Alarms', exact: true })).toBeDisabled();
@@ -5504,7 +5506,8 @@ test('W4 joins only exact same-date segment references and keeps declarations in
   await expect(page.getByRole('button', { name: 'Pipeline diagram', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Recorded graph', exact: true })).toHaveCount(0);
   await expect(page.locator('.network-connections')).toHaveCount(0);
-  await page.getByRole('link', { name: 'Inspect recorded topology', exact: true }).click();
+  await expect(page.getByRole('link', { name: 'Inspect recorded topology', exact: true })).toHaveCount(0);
+  await openPath(page, new URL(page.url()).pathname + '/evidence');
   await expect(page).toHaveURL(/\/schematic\/evidence$/);
   await expect(page.locator('.physical')).toHaveCount(0);
   await expect(page.locator('[data-node]')).toHaveCount(2);
@@ -5519,7 +5522,8 @@ test('W4 joins only exact same-date segment references and keeps declarations in
   await expect(detail.getByRole('link')).toHaveCount(0);
   await page.getByRole('link', { name: 'Return to physical schematic', exact: true }).click();
   await page.locator('.physical-span').first().click();
-  await page.getByRole('link', { name: 'Inspect recorded topology', exact: true }).click();
+  await expect(page.getByRole('link', { name: 'Inspect recorded topology', exact: true })).toHaveCount(0);
+  await openPath(page, new URL(page.url()).pathname + '/evidence');
   for (const code of ['LINE-1', 'LINE-2']) {
     await list.getByRole('button', { name: code }).click();
     await expect(detail).toHaveAttribute('data-segment-id', '1');
@@ -5611,6 +5615,10 @@ test('W4A draws eight physical spans with endpoint-only graph and filters unique
   await expect(diagram.locator('svg text').last()).toHaveText('PK 808.500 km');
   const pin = diagram.locator('.physical-pin');
   await expect(pin).toHaveCount(1);
+  await expect(pin.locator('.physical-pin-circle')).toBeVisible();
+  await expect(diagram.locator('.physical-toolbar > .physical-layers')).toBeVisible();
+  await expect(diagram.locator('.physical-toolbar > .graph-tools > button')).toHaveCount(4);
+  await expect(diagram.locator('.physical-scroll svg path[stroke="#52817d"]')).toHaveCount(0);
   expect((await pin.locator('svg').boundingBox())!.height).toBeGreaterThan(16);
   await pin.click();
   await expect(diagram.locator('article')).toHaveCount(0);
@@ -5840,7 +5848,8 @@ test('P1-04E.02 preserves recorded schematic and elevation symbol attribution',a
   await expect(retry).toHaveCount(0);
   await expect(page.locator('.physical-pin[data-kind="station"] [data-validated-symbol]')).toHaveCount(1);
   await expect(page.locator('.physical-span')).toHaveCount(1);
-  await page.getByRole('link',{name:'Inspect recorded topology',exact:true}).click();
+  await expect(page.getByRole('link', { name: 'Inspect recorded topology', exact: true })).toHaveCount(0);
+  await openPath(page, new URL(page.url()).pathname + '/evidence');
   await expect(page.locator('.schematic-node [data-validated-symbol]')).toHaveCount(1);
   await expect(page.locator('.schematic-junction [data-validated-symbol]')).toHaveCount(0);
   await page.getByRole('link',{name:'Elevation profile',exact:true}).click();
@@ -6105,7 +6114,8 @@ test('W4D-B projects true measured junctions in both views and fences unavailabl
   await expect(page.locator('.physical [data-span="6"]')).toHaveCount(1);
   await expect(page.locator('.physical [data-segment-id]')).toHaveCount(0);
   const before=reads;
-  await page.getByRole('link',{name:'Inspect recorded topology',exact:true}).click();
+  await expect(page.getByRole('link', { name: 'Inspect recorded topology', exact: true })).toHaveCount(0);
+  await openPath(page, new URL(page.url()).pathname + '/evidence');
   await expect(page.locator('.network-schematic')).toBeVisible();
   expect(reads).toBe(before);
   mode='wrong';

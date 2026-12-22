@@ -612,7 +612,6 @@ function SelectedSchematic({ id, system, route, onDenied, evidence, returnContex
         {!placement.loading && placement.failure !== 'workspaceReadDenied' && <PipelinePhysicalDiagram route={route} graph={graph} t={t} language={language}
           placement={placement.value?.kind === 'ready' ? placement.value : undefined}
           selectedSegmentId={segment} onSelect={setSegment} assetLink={assetLink} guard={guard} />}
-        <Link className="pipeline-evidence-link" to={schematicPath + '/evidence'} state={state}>{t('inspectRecordedTopology')}</Link>
       </> : <>
       <Link className="pipeline-evidence-link" to={schematicPath} state={state}>{t('returnPhysicalSchematic')}</Link>
       <details className="engineering-evidence"><summary>{t('readEvidence')}</summary>

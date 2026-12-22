@@ -5018,3 +5018,18 @@ Remove redundant pipeline Information Composition; align Owner field with Depart
 Candidate scope: 0 created / 12 updated / 0 deleted: `docs/WEB_Roadmap_Details.md`, `src/app/App.tsx`, `src/design-system/styles.css`, `src/modules/topology/diagram/PipelinePhysicalDiagram.tsx`, `src/modules/topology/management/PipelineEditor.tsx`, `src/modules/topology/management/TopologyManagement.tsx`, `src/processes/workspace/ApiWorkspaces.tsx`, `src/processes/workspace/PipelineWorkspace.tsx`, `src/shared/i18n/i18n.ts`, `tests/identity.live.spec.ts`, `tests/identity.spec.ts`, `tests/workspace.spec.ts`. `src/modules/topology/diagram/PipelineSegmentInspector.tsx` reviewed and retained unchanged. Registration follows file-by-file implementation, not prior registration. No API changes or new dependencies. No local tests, builds or dependency downloads. Archive integrity is not compilation or runtime evidence. Dedicated exact-ID navigation, facility double-click, segment supplier filtering and inline CRUD regression coverage remains incomplete; these are outstanding acceptance obligations. Owner publication, exact-SHA CI and visual/functional acceptance pending. W13 remains open; W14 remains gated. Shared roadmap status unchanged.
 
 Commit: `fix(workspace): finalize pipeline information and contextual diagram navigation`.
+
+
+#### W13-D — Corrective CI evidence — 2026-12-22
+
+Build #381 passed at `7e16531fb3b6a0a8b3bcd2bfbae1b58f1ebaa613` ([run 51060453888](https://github.com/CHOUABBIA-AMINE/HyFloWEB/actions/runs/51060453888)). This is CI evidence, not integrated W13 acceptance.
+
+#### W13-E — Owner-selected diagram and supplier presentation refinements — 2026-12-22
+
+Remove the visible recorded-topology link while retaining the independent evidence route. Align diagram filters at the start and zoom, Fit and Reset controls at the end of the toolbar. Remove facility connector lines, not actual measured branch connections; center existing facility symbols in circular backgrounds over segment axes. Display offsets for coincident facilities are presentation-only; recorded chainage is unchanged. Measured-branch collision handling and visual alignment remain acceptance obligations.
+
+Align embedded Suppliers controls and header with Coordinates, including empty Reason space, and reuse the existing Departure Facility autocomplete pattern for supplier selection. Retain segment association, existing pipeline-scoped cursor traversal and filtering, authorization, reason and version contracts. Supplier pagination controls remain disabled for the single collected register; no new API or dependencies. Standalone supplier editors remain outside scope.
+
+Candidate scope: 0 created / 9 updated / 0 deleted: `src/modules/topology/diagram/PipelinePhysicalDiagram.tsx`, `src/processes/workspace/ApiWorkspaces.tsx`, `src/modules/topology/management/TopologyManagement.tsx`, `src/modules/topology/management/PipelineEditor.tsx`, `src/design-system/styles.css`, `tests/workspace.spec.ts`, `tests/identity.spec.ts`, `tests/identity.live.spec.ts`, `docs/WEB_Roadmap_Details.md`. Registration follows file-by-file implementation. Regression changes replace removed link interactions with independent evidence navigation and selection; selection transfer through the removed link is no longer exercised. Supplier autocomplete selection and submission coverage remains incomplete. No local tests, builds or dependency downloads; compilation, runtime behavior and visual acceptance remain unverified. Owner publication and exact-SHA CI pending. W13 remains open; W14 remains gated. Deferred API obligations and shared roadmap status unchanged.
+
+Commit: `fix(workspace): refine physical diagram and segment supplier controls`.

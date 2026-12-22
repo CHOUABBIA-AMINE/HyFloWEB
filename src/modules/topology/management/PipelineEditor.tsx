@@ -54,7 +54,7 @@ function Choice({ scope, view, system, name, field, value, change, required, inl
   useLayoutEffect(() => { if (result.failure) stop(result.failure); }, [result.failure, stop]);
   const items = result.value?.items ?? [];
   const [chosen, setChosen] = useState<api.Ref>();
-  if ((inline || view.kind === 'segments') && (field === 'departureFacilityId' || field === 'arrivalFacilityId' || field === 'managerOrganizationUnitId' || (inline && field === 'ownerOrganizationUnitId'))) {
+  if ((inline || view.kind === 'segments') && (field === 'departureFacilityId' || field === 'arrivalFacilityId' || field === 'managerOrganizationUnitId' || (inline && field === 'ownerOrganizationUnitId') || (inline && view.kind === 'suppliers' && Boolean(view.segmentId) && field === 'partyId'))) {
     const selected = items.find(r => r.id === value) ?? (chosen?.id === value ? chosen : undefined) ?? (currentRef?.id === value ? currentRef : undefined);
     const options = selected && !items.some(r => r.id === selected.id) ? [selected, ...items] : items;
     return <div className="pipeline-facility-autocomplete" aria-busy={result.loading}>

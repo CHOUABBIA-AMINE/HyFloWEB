@@ -118,8 +118,8 @@ function MeasuredBranchBoards({ placement, selectedPipeline, selected, onSelect,
                   const kind=kinds.get(ref.assetId)??'other';
                   if(!active('pipelineEngineeringFacilities'))return null;
                   return <button key={i} className="physical-pin branch-pin" data-kind={kind} title={ref.label}
-                    style={{left:x(position),top:y(lane)-58}} onClick={()=>onAsset(ref.assetId)} onDoubleClick={()=>onOpenAsset(ref.assetId)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();onOpenAsset(ref.assetId);}}}>
-                    <FacilitySymbol reference={ref.graphicalSymbolRef} className="physical-symbol" fallback={<SymbolShape kind={kind}/>}/><bdi>{ref.label}</bdi>
+                    style={{left:x(position),top:y(lane)-22}} onClick={()=>onAsset(ref.assetId)} onDoubleClick={()=>onOpenAsset(ref.assetId)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();onOpenAsset(ref.assetId);}}}>
+                    <span className="physical-pin-circle"><FacilitySymbol reference={ref.graphicalSymbolRef} className="physical-symbol" fallback={<SymbolShape kind={kind}/>}/></span><bdi>{ref.label}</bdi>
                   </button>;
                 })}
               </div>;
@@ -201,7 +201,7 @@ export function PipelinePhysicalDiagram(props: Props) {
       ticks.set(pk, label);
       if (!ref) continue;
       const entry = site(ref, t(role) + ' · PK ' + label);
-      const key = ref.assetId + ':' + pk;
+      const key = ref.assetId + ':' + pk + ':' + lane;
       if (!pins.has(key)) pins.set(key, { entry, pk, lane, reference: ref.graphicalSymbolRef });
       else if(referenceKey(pins.get(key)!.reference)!==referenceKey(ref.graphicalSymbolRef)) pins.get(key)!.reference=undefined;
     }
@@ -223,13 +223,18 @@ export function PipelinePhysicalDiagram(props: Props) {
   const positions = new Map(marks.map((pk, i) => [pk, inset + (!span ? length / 2
     : schematic ? i * step : ratio(pk - first) * length)]));
   const x = (pk: bigint) => positions.get(pk)!;
-  const stack = new Map<bigint, number>();
-  const symbols = [...pins.values()].filter(pin => visible()).map(pin => {
-    const level = stack.get(pin.pk) ?? 0;
-    stack.set(pin.pk, level + 1);
-    return { ...pin, level };
-  });
-  const top = 76 + Math.max(0, ...stack.values()) * 68;
+  const pinGroups = new Map<string, { entry: Site; pk: bigint; lane: number; reference: SymbolReference }[]>();
+  for (const pin of pins.values()) {
+    if (!visible()) continue;
+    const key = `${pin.pk}:${pin.lane}`;
+    const group = pinGroups.get(key) ?? [];
+    group.push(pin);
+    pinGroups.set(key, group);
+  }
+  const symbols = [...pinGroups.values()].flatMap(group => group.map((pin, index) => ({
+    ...pin, offset: (index - (group.length - 1) / 2) * 48,
+  })));
+  const top = 76;
   const y = (lane: number) => top + lane * 72;
   const height = top + Math.max(1, lanes) * 72 + 10;
   const diagramWidth = length + inset * 2;
@@ -239,20 +244,20 @@ export function PipelinePhysicalDiagram(props: Props) {
     view.current?.querySelectorAll('.physical-scroll').forEach(element=>element.scrollTo(0,0));
   }
   return <section className="panel physical" aria-label={t('physicalView')}>
-    <header>
-      <div className="graph-tools">
-        <button disabled={zoom === 1} aria-label={t('gisZoomOut')} onClick={() => setZoom(zoom - 1)}>−</button>
-        <button disabled={zoom === 6} aria-label={t('gisZoomIn')} onClick={() => setZoom(zoom + 1)}>+</button>
-        <button onClick={fit}>{t('sharedMapFit')}</button>
-      </div>
-    </header>
-    <div className="physical-layers" role="group" aria-label={t('mapFilters')}>
+    <header className="physical-toolbar">
+      <div className="physical-layers" role="group" aria-label={t('mapFilters')}>
       {layers.map(key => <label key={key}><input type="checkbox" checked={active(key)} onChange={() => {
         setHidden(active(key) ? [...hidden, key] : hidden.filter(item => item !== key));
         setFocus(undefined);
       }} />{t(key)}</label>)}
-      <button type="button" aria-label={t('mapResetFilters')} title={t('mapResetFilters')} onClick={() => { setHidden([]); setFocus(undefined); fit(); }}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M3 12a9 9 0 1 1 3 6.7M3 12V5m0 7h7" /></svg></button>
-    </div>
+      </div>
+      <div className="graph-tools">
+        <button disabled={zoom === 1} aria-label={t('gisZoomOut')} onClick={() => setZoom(zoom - 1)}>−</button>
+        <button disabled={zoom === 6} aria-label={t('gisZoomIn')} onClick={() => setZoom(zoom + 1)}>+</button>
+        <button onClick={fit}>{t('sharedMapFit')}</button>
+        <button type="button" aria-label={t('mapResetFilters')} title={t('mapResetFilters')} onClick={() => { setHidden([]); setFocus(undefined); fit(); }}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M3 12a9 9 0 1 1 3 6.7M3 12V5m0 7h7" /></svg></button>
+      </div>
+    </header>
     <div className="physical-ends" aria-label={t('schematicDeclarations')}>
       {declarations.filter(visible).map(({ role, entry, start }) =>
         <button key={role} className={start ? 'departure' : 'arrival'} onClick={() => selectAsset(entry.assetId)} onDoubleClick={() => openAsset(entry.assetId)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); openAsset(entry.assetId); } }}>
@@ -270,8 +275,6 @@ export function PipelinePhysicalDiagram(props: Props) {
             <path d={'M' + x(pk) + ' 20V' + (height - 18)} stroke="#c9dad7" strokeDasharray="3 5" />
             {active('physicalPK') && <text x={x(pk)} y="21" textAnchor="middle">PK {ticks.get(pk)}</text>}
           </g>)}
-          {symbols.map(({entry, pk, lane, level}) => <path key={entry.assetId + ':' + pk}
-            d={'M' + x(pk) + ' ' + y(lane) + 'V' + (top - 54 - level * 68)} stroke="#52817d" strokeWidth="2" />)}
           {rows.map(({ start, end, lane, detail }) => <g key={detail.segmentId} data-span={detail.segmentId}>
             <path d={'M' + x(start) + ' ' + y(lane) + 'H' + x(end)} stroke={detail.segmentId === selected ? '#008878' : '#355369'} strokeWidth="10" />
             {[x(start), x(end)].map((at, i) => <rect key={i} x={at - 3} y={y(lane) - 11} width="6" height="22" rx="2" fill="#173a45" />)}
@@ -283,10 +286,10 @@ export function PipelinePhysicalDiagram(props: Props) {
             style={{ left: x(start) - (start === end ? 20 : 0), width: Math.max(40, x(end) - x(start)), top: y(lane) - 18 }}>
             {active('physicalLabels') && <bdi>{segment.label}</bdi>}
           </button>)}
-        {symbols.map(({entry, pk, level, reference}) => <button key={entry.assetId + ':' + pk} className="physical-pin"
+        {symbols.map(({entry, pk, lane, offset, reference}) => <button key={entry.assetId + ':' + pk + ':' + lane} className="physical-pin"
           title={entry.label} aria-pressed={focus === entry.assetId} data-kind={entry.kind}
-          onClick={() => selectAsset(entry.assetId)} onDoubleClick={() => openAsset(entry.assetId)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); openAsset(entry.assetId); } }} style={{ left: x(pk), top: top - 94 - level * 68 }}>
-          <FacilitySymbol reference={reference} className="physical-symbol" fallback={<SymbolShape kind={entry.kind} />} /><bdi>{entry.label}</bdi>
+          onClick={() => selectAsset(entry.assetId)} onDoubleClick={() => openAsset(entry.assetId)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); openAsset(entry.assetId); } }} style={{ left: x(pk) + offset, top: y(lane) - 22 }}>
+          <span className="physical-pin-circle"><FacilitySymbol reference={reference} className="physical-symbol" fallback={<SymbolShape kind={entry.kind} />} /></span><bdi>{entry.label}</bdi>
         </button>)}
       </div>}
     </div></>}

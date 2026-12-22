@@ -1358,12 +1358,16 @@ test('@p105 reads exact asset pages and clears recorded alarms after server revo
       identityPath + '/workspace' + pipeline + '/schematic'];
     // Await the actual HTTP reads and the destination view before taking any
     // request-count snapshot. The physical and evidence views share the inspector.
-    const visitSchematic = async (link: Locator, evidence: boolean) => {
+    const visitSchematic = async (link: Locator | null, evidence: boolean) => {
       const before = selectedReads.length;
       const geometryRead = responseFor(reader, '/workspace' + pipeline + '/geometry', 'GET');
       const graphRead = responseFor(reader, '/workspace' + pipeline + '/schematic', 'GET');
       const placementRead = evidence ? undefined : responseFor(reader, '/workspace' + pipeline + '/placements', 'GET');
-      await link.click();
+      if (link) await link.click();
+      else {
+        await expect(reader.getByRole('link', { name: 'Inspect recorded topology', exact: true })).toHaveCount(0);
+        await openPath(reader, pipeline + '/schematic/evidence');
+      }
       const [geometryReply, graphReply] = await Promise.all([geometryRead, graphRead]);
       expect(geometryReply.status()).toBe(200);
       expect(graphReply.status()).toBe(200);
@@ -1385,7 +1389,7 @@ test('@p105 reads exact asset pages and clears recorded alarms after server revo
     await expect(reader.locator('.network-connections')).toHaveCount(0);
     await expect(reader.getByRole('button',{name:'Pipeline diagram',exact:true})).toHaveCount(0);
     await expect(reader.getByRole('button',{name:'Recorded graph',exact:true})).toHaveCount(0);
-    const graphResponse = await visitSchematic(reader.getByRole('link', { name: 'Inspect recorded topology', exact: true }), true);
+    const graphResponse = await visitSchematic(null, true);
     await expect(reader.getByText('R07 unlocated node', { exact: true })).toHaveCount(0);
     const graph = await graphResponse.json();
     expect(graph.asOfDate).toBe(geometry.asOfDate);
@@ -1394,8 +1398,7 @@ test('@p105 reads exact asset pages and clears recorded alarms after server revo
     expect(graph.connections).toHaveLength(westEdges.length);
     expect(graph.connections).toEqual(expect.arrayContaining(westEdges.map(code =>
       expect.objectContaining({ code, pipelineId, segmentId: west.segmentId }))));
-    // The physical diagram no longer renders an inspector. Its selection is
-    // transferred to the independently read recorded-topology evidence view.
+    // Physical selection and independent evidence selection are separate interactions.
     for (const [index, detail] of geometry.segmentDetails.entries()) {
       await visitSchematic(reader.getByRole('link', { name: 'Return to physical schematic', exact: true }), false);
       const span = reader.locator('.physical-span').nth(index);
@@ -1404,7 +1407,8 @@ test('@p105 reads exact asset pages and clears recorded alarms after server revo
       await expect(span).toHaveAttribute('aria-pressed', 'true');
       await expect(selected).toHaveCount(0);
       expect(selectedReads).toEqual(localReads);
-      await visitSchematic(reader.getByRole('link', { name: 'Inspect recorded topology', exact: true }), true);
+      await visitSchematic(null, true);
+      await reader.locator('.segment-axis button').nth(index).click();
       await expect(selected).toHaveAttribute('data-segment-id', detail.segmentId);
       for (const [label, value, unit] of [
         ['Length', detail.lengthKm, 'km'], ['Start PK', detail.startChainageKm, 'km'],
@@ -1425,7 +1429,8 @@ test('@p105 reads exact asset pages and clears recorded alarms after server revo
       await expect(reader.locator('.physical-span').nth(1)).toHaveAttribute('aria-pressed', 'true');
       await expect(selected).toHaveCount(0);
       expect(selectedReads).toEqual(physicalReads);
-      await visitSchematic(reader.getByRole('link', { name: 'Inspect recorded topology', exact: true }), true);
+      await visitSchematic(null, true);
+      await reader.locator('.segment-axis button').nth(1).click();
       await expect(selected).toHaveAttribute('data-segment-id', geometry.segmentDetails[1].segmentId);
       const edge = connections.getByRole('button', { name: code, exact: true });
       const localReads=[...selectedReads];
@@ -2982,7 +2987,8 @@ test('Core network management with independent grants and recorded map readback 
       await expect(page.getByRole('region', { name: 'Longitudinal elevation profile' }).getByRole('img', { name: 'Elevation (m) · Chainage (km)', exact: true })).toBeVisible();
       await tabs.getByRole('link', { name: 'Physical Diagram' }).click();
       await expect(page.locator('.physical')).toBeVisible();
-      await page.getByRole('link', { name: 'Inspect recorded topology',exact:true }).click();
+      await expect(page.getByRole('link', { name: 'Inspect recorded topology', exact: true })).toHaveCount(0);
+      await openPath(page, new URL(page.url()).pathname + '/evidence');
       await expect(page.getByRole('region', { name: 'Network schematic' })).toBeVisible();
       async function mapRows(kind: string) {
         const rows = [];
