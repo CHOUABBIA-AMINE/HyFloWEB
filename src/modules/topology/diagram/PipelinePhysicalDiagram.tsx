@@ -16,11 +16,8 @@ type Props = {
   placement?: ReadyPlacement; selectedSegmentId?: string; onSelect: (id: string) => void; assetLink: (id: string) => string;
 };
 
-const layers = ['stations', 'terminals', 'physicalOther', 'physicalLabels', 'physicalPK'] as const;
+const layers = ['pipelineEngineeringFacilities', 'physicalLabels', 'physicalPK'] as const;
 type Layer = typeof layers[number];
-function layer(site: Site): Layer {
-  return site.kind === 'terminal' ? 'terminals' : ['station', 'pump', 'compressor'].includes(site.kind) ? 'stations' : 'physicalOther';
-}
 
 function SymbolShape({ kind }: { kind: string }) {
   return <svg className="physical-symbol" viewBox="-20 -20 40 40" aria-hidden="true" fill="white" stroke="currentColor" strokeWidth="2">
@@ -117,7 +114,7 @@ function MeasuredBranchBoards({ placement, selectedPipeline, selected, onSelect,
               const tooltip=label+' · PK '+engineeringDisplay(reach.row.entryKm,language,t,'km')+' – '+engineeringDisplay(reach.row.exitKm,language,t,'km');
               return <div key={reach.row.connectionId} className="branch-reach-content">
                 {contextual?<span className="branch-contextual-span" style={{left,width:span,top:y(lane)+10}} title={tooltip}>
-                  <bdi>{t('branchAncestor')} · {segment.label}</bdi></span>:
+                  {active('physicalLabels')&&<bdi>{t('branchAncestor')} · {segment.label}</bdi>}</span>:
                   <button className="physical-span measured-span" data-connection-id={reach.row.connectionId}
                     aria-pressed={reach.row.segmentId===selected} aria-label={label} title={tooltip}
                     onClick={()=>onSelect(reach.row.segmentId)} style={{left,width:span,top:y(lane)-18}}>
@@ -128,8 +125,7 @@ function MeasuredBranchBoards({ placement, selectedPipeline, selected, onSelect,
                   const position=projectPk(reach,pk);
                   if(position===null||!positions.has(position))return null;
                   const kind=kinds.get(ref.assetId)??'other';
-                  const symbolLayer:Layer=kind==='terminal'?'terminals':['station','pump','compressor'].includes(kind)?'stations':'physicalOther';
-                  if(!active(symbolLayer))return null;
+                  if(!active('pipelineEngineeringFacilities'))return null;
                   return <button key={i} className="physical-pin branch-pin" data-kind={kind} title={ref.label}
                     style={{left:x(position),top:y(lane)-58}} onClick={()=>onAsset(ref.assetId)}>
                     <FacilitySymbol reference={ref.graphicalSymbolRef} className="physical-symbol" fallback={<SymbolShape kind={kind}/>}/><bdi>{ref.label}</bdi>
@@ -172,7 +168,7 @@ export function PipelinePhysicalDiagram(props: Props) {
       segmentDetails: route.segmentDetails.filter(row=>missing.has(row.segmentId)) } : route;
     const layout=intervals(raw);
     // Raw intervals never imply connectivity, even when two PK endpoints are equal.
-    return {...layout,rows:layout.rows.map((row,lane)=>({...row,lane})),lanes:layout.rows.length};
+    return layout;
   }, [route, placement, measured]);
   const [hidden, setHidden] = useState<Layer[]>([]);
   const [zoom, setZoom] = useState(1);
@@ -228,7 +224,7 @@ export function PipelinePhysicalDiagram(props: Props) {
       if (ref) site(ref,t(role)+' · PK '+engineeringDisplay(pk,language,t,'km'));
     }
   }
-  const visible = (entry: Site) => active(layer(entry));
+  const visible = () => active('pipelineEngineeringFacilities');
   const available = Array.from(sites.values()).filter(visible);
   const marks = [...ticks.keys()].sort((a, b) => a < b ? -1 : a > b ? 1 : 0);
   const inset = 66;
@@ -239,7 +235,7 @@ export function PipelinePhysicalDiagram(props: Props) {
     : schematic ? i * step : ratio(pk - first) * length)]));
   const x = (pk: bigint) => positions.get(pk)!;
   const stack = new Map<bigint, number>();
-  const symbols = [...pins.values()].filter(pin => visible(pin.entry)).map(pin => {
+  const symbols = [...pins.values()].filter(pin => visible()).map(pin => {
     const level = stack.get(pin.pk) ?? 0;
     stack.set(pin.pk, level + 1);
     return { ...pin, level };
@@ -254,7 +250,7 @@ export function PipelinePhysicalDiagram(props: Props) {
     view.current?.querySelectorAll('.physical-scroll').forEach(element=>element.scrollTo(0,0));
   }
   return <section className="panel physical" aria-label={t('physicalView')}>
-    <header><h2><bdi>{route.pipeline.label}</bdi></h2>
+    <header>
       <div className="graph-tools">
         <button disabled={zoom === 1} aria-label={t('gisZoomOut')} onClick={() => setZoom(zoom - 1)}>−</button>
         <button disabled={zoom === 6} aria-label={t('gisZoomIn')} onClick={() => setZoom(zoom + 1)}>+</button>
@@ -266,10 +262,10 @@ export function PipelinePhysicalDiagram(props: Props) {
         setHidden(active(key) ? [...hidden, key] : hidden.filter(item => item !== key));
         setFocus(undefined);
       }} />{t(key)}</label>)}
-      <button onClick={() => { setHidden([]); setFocus(undefined); fit(); }}>{t('mapResetFilters')}</button>
+      <button type="button" aria-label={t('mapResetFilters')} title={t('mapResetFilters')} onClick={() => { setHidden([]); setFocus(undefined); fit(); }}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M3 12a9 9 0 1 1 3 6.7M3 12V5m0 7h7" /></svg></button>
     </div>
     <div className="physical-ends" aria-label={t('schematicDeclarations')}>
-      {declarations.filter(({ entry }) => visible(entry)).map(({ role, entry, start }) =>
+      {declarations.filter(visible).map(({ role, entry, start }) =>
         <button key={role} className={start ? 'departure' : 'arrival'} onClick={() => selectAsset(entry.assetId)}>
           <FacilitySymbol reference={entry.reference} className="physical-symbol" fallback={<SymbolShape kind={entry.kind} />} /><span><small>{role}</small><bdi>{entry.label}</bdi></span>
         </button>)}
@@ -277,7 +273,7 @@ export function PipelinePhysicalDiagram(props: Props) {
     <div ref={view} className="branch-boards">
     {measured && placement && <MeasuredBranchBoards placement={placement} selectedPipeline={route.pipeline.pipelineId} selected={selected}
       onSelect={selectSegment} onAsset={selectAsset} active={active} kinds={classifications} t={t} language={language} width={width} zoom={zoom}/>}
-    {(rows.length>0 || !measured) && <><p className="physical-note">{t('branchUnplaced')}</p>
+    {(rows.length>0 || !measured) && <>
     <div className="physical-scroll" role="group" aria-label={t('schematicDiagram')} dir="ltr" tabIndex={0}>
       {!rows.length ? <p>{t('segmentEmpty')}</p> : <div style={{ width: diagramWidth, height }}>
         <svg width={diagramWidth} height={height} aria-hidden="true">
@@ -286,7 +282,7 @@ export function PipelinePhysicalDiagram(props: Props) {
             {active('physicalPK') && <text x={x(pk)} y="21" textAnchor="middle">PK {ticks.get(pk)}</text>}
           </g>)}
           {symbols.map(({entry, pk, lane, level}) => <path key={entry.assetId + ':' + pk}
-            d={'M' + x(pk) + ' ' + y(lane) + 'V' + (top - 56 - level * 68)} stroke="#52817d" strokeWidth="2" />)}
+            d={'M' + x(pk) + ' ' + y(lane) + 'V' + (top - 54 - level * 68)} stroke="#52817d" strokeWidth="2" />)}
           {rows.map(({ start, end, lane, detail }) => <g key={detail.segmentId} data-span={detail.segmentId}>
             <path d={'M' + x(start) + ' ' + y(lane) + 'H' + x(end)} stroke={detail.segmentId === selected ? '#008878' : '#355369'} strokeWidth="10" />
             {[x(start), x(end)].map((at, i) => <rect key={i} x={at - 3} y={y(lane) - 11} width="6" height="22" rx="2" fill="#173a45" />)}
@@ -324,8 +320,5 @@ export function PipelinePhysicalDiagram(props: Props) {
           </div>
         </article>)}
     </div> : <PipelineSegmentInspector {...props} selectedSegmentId={selected} onSelect={selectSegment} engineeringLink={engineeringLink} compact />}
-    <details className="engineering-evidence"><summary>{t('readEvidence')}</summary>
-      <p>{t('physicalDate')} <bdi>{route.asOfDate}</bdi> · {t('graphDate')} <bdi>{graph.asOfDate}</bdi></p>
-    </details>
   </section>;
 }

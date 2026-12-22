@@ -5529,9 +5529,7 @@ test('W4B rejects malformed additive pipeline fields and clears protected eviden
   await page.getByRole('link', {name:'1D schematic'}).click();
   await expect(page.locator('.physical-span')).toHaveCount(62);
   await expect(page.locator('.physical svg text').last()).toHaveText('PK 62.000 km');
-  await page.locator('.physical .engineering-evidence summary').press('Enter');
-  await expect(page.locator('.physical .engineering-evidence p')).toBeVisible();
-  await expect(page.locator('.physical .engineering-evidence p')).toContainText(data.asOfDate);
+  await expect(page.locator('.physical .engineering-evidence')).toHaveCount(0);
 });
 
 test('W4 joins only exact same-date segment references and keeps declarations independent', async ({ page }) => {
@@ -5683,13 +5681,22 @@ test('W4A draws eight physical spans with endpoint-only graph and filters unique
   await pin.click();
   await expect(diagram.locator('article')).toHaveCount(2);
   await expect(diagram.locator('article[data-focused=true]')).toContainText('PK 75');
-  await diagram.getByRole('checkbox', { name: 'Stations' }).uncheck();
+  await diagram.getByRole('checkbox', { name: 'Facilities', exact: true }).uncheck();
   await expect(pin).toHaveCount(0);
-  await expect(diagram.locator('article')).toHaveCount(1);
+  await expect(diagram.locator('article')).toHaveCount(0);
+  await expect(diagram.getByRole('checkbox', { name: 'Chainage', exact: true })).toBeChecked();
+  await expect(diagram.getByRole('checkbox', { name: 'Segment names' })).toBeChecked();
   await diagram.getByRole('checkbox', { name: 'Segment names' }).uncheck();
   await expect(diagram.locator('.physical-span bdi')).toHaveCount(0);
   await expect(paths).toHaveCount(8);
-  await diagram.getByRole('button', { name: 'Reset filters' }).click();
+  await diagram.getByRole('checkbox', { name: 'Chainage', exact: true }).uncheck();
+  await expect(diagram.locator('.physical-scroll svg text')).toHaveCount(0);
+  const reset = diagram.getByRole('button', { name: 'Reset filters', exact: true });
+  await expect(reset).toHaveText('');
+  await reset.click();
+  for (const name of ['Facilities', 'Segment names', 'Chainage']) {
+    await expect(diagram.getByRole('checkbox', { name, exact: true })).toBeChecked();
+  }
   await expect(pin).toBeVisible();
   await diagram.locator('.physical-span').last().click();
   await expect(diagram.locator('[data-segment-id]')).toHaveAttribute('data-segment-id', '8');
@@ -5725,32 +5732,25 @@ test('W4A shows a single 437 km span and rounded smooth profiles with bounded in
     const profile = page.getByRole('region', { name: 'Longitudinal elevation profile' });
     await expect(profile.getByRole('heading', { name: 'Line ' + id, exact: true })).toBeVisible();
     await expect(elevationPlot(page)).toBeVisible();
-    const evidence = profile.locator('.engineering-evidence');
-    const warning = evidence.getByText('Partial elevation coverage. Elevation datum missing.', {exact:true});
-    await expect(evidence).toBeVisible();
-    await expect(evidence).not.toHaveAttribute('open', '');
-    await expect(warning).toHaveCount(1);
-    await expect(warning).toBeHidden();
-    await expect(evidence.locator('time')).toBeHidden();
-    const disclosure = evidence.locator('summary');
-    await disclosure.focus();
-    await expect(disclosure).toBeFocused();
-    await disclosure.press('Enter');
-    await expect(evidence).toHaveAttribute('open', '');
-    await expect(warning).toBeVisible();
-    await expect(evidence.locator('time')).toHaveText(data.asOfDate);
-    await expect(evidence.locator('time')).toBeVisible();
-    await expect(page.locator('.elevation-x-ticks bdi').last()).toHaveText(end === 437 ? '440.000' : '810.000');
-    await expect(page.locator('.profile-key')).toHaveText('Interpolated');
+    await expect(profile.locator('.engineering-evidence')).toHaveCount(0);
+    await expect(profile.getByText(/Partial elevation coverage|Elevation datum missing/)).toHaveCount(0);
+    await expect(page.locator('.elevation-x-ticks bdi').last()).toHaveText(end === 437 ? '440' : '810');
+    for (const axis of ['x', 'y']) {
+      for (const label of await profile.locator('.elevation-' + axis + '-ticks bdi').allTextContents()) {
+        expect(label).toMatch(/^-?[\d,]+$/);
+      }
+    }
+    await expect(profile.locator('.profile-key')).toHaveCount(0);
     await expect(page.locator('.profile-details')).toHaveCount(0);
     await expect(page.locator('.elevation-y-label')).toHaveText('Elevation (m)');
     await expect(page.locator('.elevation-x-label')).toHaveText('Chainage (km)');
     const plot = elevationPlot(page);
-    await expect(plot).toHaveAccessibleDescription(/Elevation coverage by segment.*Reach.*usable samples/);
+    await expect(plot).not.toHaveAttribute('aria-describedby');
     expect((await page.locator('.elevation-y-label').boundingBox())!.x).toBeLessThan((await plot.boundingBox())!.x);
     expect((await page.locator('.elevation-x-label').boundingBox())!.y).toBeGreaterThan((await plot.boundingBox())!.y);
     await plot.hover({ position: { x: (await plot.boundingBox())!.width * 200 / (end === 437 ? 440 : 810), y: 30 } });
     await expect(page.locator('.height-tip')).toContainText('Interpolated');
+    await expect(page.locator('.height-tip')).toContainText(/(?:59|60|61)\.\d+ m/);
     await plot.press('Escape');
     await plot.press('ArrowRight');
     await expect(page.locator('.height-tip')).toHaveText('Recorded · 0.000 km · 0.000 m');
@@ -6152,7 +6152,7 @@ test('W4D-B projects true measured junctions in both views and fences unavailabl
   await expect(page.locator('[data-profile-reach="105"]')).toHaveAttribute('data-plot-entry','120.000000');
   await expect(page.locator('[data-profile-reach="106"]')).toHaveCount(1);
   await expect(page.locator('[data-profile-reach="100"]')).toHaveCount(1);
-  await expect(page.locator('.branch-feedback')).toContainText('Incomplete measured placement');
+  await expect(page.locator('.branch-feedback')).toHaveCount(0);
   expect(ancestorReads).toBe(1);
   await page.getByRole('link',{name:'1D schematic',exact:true}).click();
   await expect(page.locator('.branch-board')).toHaveCount(2);
@@ -6182,10 +6182,12 @@ test('W4D-B projects true measured junctions in both views and fences unavailabl
   await expect(page.locator('[data-measured-reach="101"]')).toHaveCount(0);
   mode='empty';
   await page.getByRole('button',{name:'Retry measured placements'}).click();
-  await expect(page.locator('.branch-feedback')).toContainText('No measured placements');
+  await expect(page.locator('.branch-board')).toHaveCount(0);
+  await expect(page.locator('.branch-feedback')).toHaveCount(0);
   await expect(page.locator('.branch-board')).toHaveCount(0);
   mode='ready';
-  await page.getByRole('button',{name:'Retry measured placements'}).click();
+  await page.getByRole('link',{name:'Elevation profile',exact:true}).click();
+  await page.getByRole('link',{name:'1D schematic',exact:true}).click();
   await expect(page.locator('.branch-board')).toHaveCount(2);
   await expect(page.locator('.branch-provenance').first()).toContainText('Source version');
   await page.getByRole('combobox',{name:'Language'}).selectOption('ar');
@@ -6222,12 +6224,13 @@ test('W4D-B discards a superseded placement read and admits a fresh retry', asyn
   await signIn(page,'/network/pipelines/9/elevation');
   await startedRead;
   await openPath(page,'/network/pipelines/10/elevation');
-  await expect(page.locator('.branch-feedback')).toContainText('No measured placements');
+  await expect(page.locator('.branch-feedback')).toHaveCount(0);
   release();
   await expect(page.locator('.branch-profile')).toHaveCount(0);
   await expect(page.getByText('Delayed reach',{exact:true})).toHaveCount(0);
   empty=false;
-  await page.getByRole('button',{name:'Retry measured placements'}).click();
+  await openPath(page,'/network/pipelines/10');
+  await openPath(page,'/network/pipelines/10/elevation');
   await expect(page.locator('[data-profile-reach="33"]')).toContainText('Current reach');
   await expect(page.getByText('Delayed reach',{exact:true})).toHaveCount(0);
 });

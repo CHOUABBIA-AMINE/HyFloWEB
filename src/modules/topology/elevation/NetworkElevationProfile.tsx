@@ -38,7 +38,7 @@ function profileSegment(segment: Segment) {
 }
 
 // Harmonic tangents preserve local extrema. Clamp controls to the measured range.
-function smooth(run: Sample[]): Curve[] {
+function smooth(run: Sample[], linearGaps = false): Curve[] {
   const slopes = run.slice(1).map((p, i) => (p.m - run[i].m) / (p.km - run[i].km));
   const tangent = (i: number) => {
     const u = slopes[i - 1] ?? slopes[i], v = slopes[i] ?? slopes[i - 1];
@@ -47,6 +47,7 @@ function smooth(run: Sample[]): Curve[] {
   return run.slice(1).map((b, i) => {
     const a = run[i], delta = (b.km - a.km) / 3;
     const clamp = (m: number) => Math.max(Math.min(a.m, b.m), Math.min(Math.max(a.m, b.m), m));
+    if (linearGaps && b.bridge) return { a, b, c1: a.m + (b.m - a.m) / 3, c2: a.m + 2 * (b.m - a.m) / 3 };
     return { a, b, c1: clamp(a.m + tangent(i) * delta), c2: clamp(b.m - tangent(i + 1) * delta) };
   });
 }
@@ -64,7 +65,7 @@ function axis(values: number[], horizontal = false): Axis {
   return { low, high, ticks: [...ticks, high] };
 }
 
-function prepare(segments: ReturnType<typeof profileSegment>[], reference: string | null, joinAllowed = true) {
+function prepare(segments: ReturnType<typeof profileSegment>[], reference: string | null, joinAllowed = true, linearGaps = false) {
   const runs: Sample[][] = [];
   const sorted = [...segments].sort((a,b) => a.segment.startChainageKm - b.segment.startChainageKm);
   let frontier = -Infinity, previousUnambiguous = false;
@@ -86,7 +87,7 @@ function prepare(segments: ReturnType<typeof profileSegment>[], reference: strin
     frontier = Math.max(frontier, segment.endChainageKm);
   });
   const samples = runs.flat();
-  const curves = runs.flatMap(smooth);
+  const curves = runs.flatMap(run => smooth(run, linearGaps));
   if (!curves.length) return null;
   const horizontal = axis(samples.map(p => p.km), true);
   const vertical = axis(samples.map(p => p.m));
@@ -96,7 +97,7 @@ function prepare(segments: ReturnType<typeof profileSegment>[], reference: strin
 type Plot = NonNullable<ReturnType<typeof prepare>>;
 const fraction = (value: number, domain: Axis) => (value - domain.low) / (domain.high - domain.low);
 
-function paint(canvas: HTMLCanvasElement, plot: Plot) {
+function paint(canvas: HTMLCanvasElement, plot: Plot, continuous = false) {
   const context = canvas.getContext('2d');
   if (!context) return;
   const width = canvas.clientWidth, height = canvas.clientHeight;
@@ -109,7 +110,7 @@ function paint(canvas: HTMLCanvasElement, plot: Plot) {
   context.lineWidth = 2.25;
   context.lineCap = 'round';
   for (const { a, b, c1, c2 } of plot.curves) {
-    context.strokeStyle = b.bridge ? '#b15b16' : ['#007463','#355369','#7a5195','#a94f27','#3266a8'][b.series === undefined ? 0 : b.series % 5];
+    context.strokeStyle = b.bridge && !continuous ? '#b15b16' : ['#007463','#355369','#7a5195','#a94f27','#3266a8'][b.series === undefined ? 0 : b.series % 5];
     context.setLineDash(b.series === undefined || b.series % 2 === 0 ? [] : [5,3]);
     context.beginPath();
     context.moveTo(x(a.km), y(a.m));
@@ -148,16 +149,17 @@ function ProfileChart({ plot, language, t, annotations, pipelineDetail, descript
   const [hover, setHover] = useState<{ km: number; m: number; recorded: boolean; rawKm?: number; connectionId?: string }>();
   const index = useRef(0);
   const number = new Intl.NumberFormat(language, { maximumFractionDigits: 8 });
-  const tick = (n: number) => pipelineDetail ? engineeringDisplay(n, language, t) : number.format(n);
+  const integerTick = new Intl.NumberFormat(language, { maximumFractionDigits: 0 });
+  const tick = (n: number) => pipelineDetail ? integerTick.format(n) : number.format(n);
   const measure = (n: number, unit: string) => pipelineDetail ? engineeringDisplay(n, language, t, unit) : n + ' ' + unit;
   useEffect(() => {
     const node = canvas.current!;
-    const observer = new ResizeObserver(() => paint(node, plot));
+    const observer = new ResizeObserver(() => paint(node, plot, pipelineDetail));
     observer.observe(node);
     index.current = 0;
     setHover(undefined);
     return () => observer.disconnect();
-  }, [plot]);
+  }, [plot, pipelineDetail]);
   const { horizontal, vertical } = plot;
   return <div className={'elevation-chart'+(pipelineDetail?' pipeline-elevation-chart':'')} dir="ltr">
     <span className="elevation-y-label" dir="auto">{t('elevationAxis')}</span>
@@ -199,7 +201,7 @@ function ProfileChart({ plot, language, t, annotations, pipelineDetail, descript
           style={{left:100*fraction(a.km,horizontal)+'%',bottom:100*fraction(a.m,vertical)+'%'}}>
           <FacilitySymbol reference={a.reference}/>
         </span>)}
-      {plot.interpolated && <span className="profile-key">{t('interpolatedHeight')}</span>}
+      {!pipelineDetail && plot.interpolated && <span className="profile-key">{t('interpolatedHeight')}</span>}
       {hover && <output className="height-tip" style={{ left: fraction(hover.km, horizontal) < .5 ? 'auto' : '4px',
         right: fraction(hover.km, horizontal) < .5 ? '4px' : 'auto' }}>
         {t(hover.recorded ? 'recordedHeight' : 'interpolatedHeight')} · {derived?'PK ':''}{measure(hover.rawKm??(hover.recorded || pipelineDetail ? hover.km : +hover.km.toFixed(3)), 'km')}
@@ -281,7 +283,7 @@ function MeasuredElevationBoards({ placement, route, language, t }: {
         const piece=measuredProfile(placement.geometries.get(reach.row.pipelineId)!,reach);
         return {...piece,reach,runs:piece.runs.map(run=>run.map(point=>({...point,series})))};
       });
-      const curves=pieces.flatMap(piece=>piece.runs.flatMap(smooth));
+      const curves=pieces.flatMap(piece=>piece.runs.flatMap(run => smooth(run, true)));
       const samples=pieces.flatMap(piece=>piece.runs.flat());
       const plot:Plot|null=curves.length?{samples,curves,horizontal:axis(samples.map(point=>point.km),true),
         vertical:axis(samples.map(point=>point.m)),interpolated:curves.some(curve=>curve.b.bridge)}:null;
@@ -296,13 +298,10 @@ function MeasuredElevationBoards({ placement, route, language, t }: {
               <bdi>{label}</bdi> · {reach.row.pipelineId!==route.pipeline.pipelineId?t('branchAncestor')+' · ':''}
               <bdi>PK {engineeringDisplay(reach.row.entryKm,language,t,'km')} – {engineeringDisplay(reach.row.exitKm,language,t,'km')}</bdi>
               {reach.row.parentTieKm!==null&&<> · {t('branchJunction')} <bdi>{engineeringDisplay(reach.row.parentTieKm,language,t,'km')}</bdi></>}
-              {' · '+t('branchSourceVersion')+' '}<bdi>{reach.row.sourceVersion}</bdi> · <time dateTime={reach.row.recordedAt}><bdi>{reach.row.recordedAt}</bdi></time>
-              {!qualified.includes(reach)?<> · {t('datumWarning')}</>:<> · {pieces.find(piece=>piece.reach===reach)?.runs.flat().length??0} {t('elevationSamples')}</>}
             </li>;
           })}
         </ul>
-        {plot?<ProfileChart plot={plot} language={language} t={t} annotations={pieces.flatMap(piece=>piece.annotations)} pipelineDetail derived description={chartId+'-'+root}/>:
-          <p>{t('profileInsufficient')}</p>}
+        {plot&&<ProfileChart plot={plot} language={language} t={t} annotations={pieces.flatMap(piece=>piece.annotations)} pipelineDetail derived description={chartId+'-'+root}/>}
       </section>;
     })}
   </div>;
@@ -318,7 +317,7 @@ export function NetworkElevationProfile({ route, language, t, system = false, pi
     const ids=new Set([...placement.projection.unplacedSegmentIds,...placement.projection.partialSegmentIds]);
     return segments.filter(row=>ids.has(row.segment.segmentId));
   },[segments,measured,route.elevationReference,placement]);
-  const plot = useMemo(() => prepare(fallback, route.elevationReference, !pipelineDetail), [fallback, route.elevationReference,pipelineDetail]);
+  const plot = useMemo(() => prepare(fallback, route.elevationReference, true, pipelineDetail), [fallback, route.elevationReference,pipelineDetail]);
   const annotations = useMemo(()=>{
     if (!measured || !route.elevationReference) return profileAnnotations(route);
     const ids=new Set(fallback.map(row=>row.segment.segmentId));
@@ -327,7 +326,6 @@ export function NetworkElevationProfile({ route, language, t, system = false, pi
   },[route, fallback, measured]);
   const partial = segments.some(({ segment, count }) => count === 0 || count < segment.points.length);
   const number = new Intl.NumberFormat(language, { maximumFractionDigits: 6 });
-  const coverageId = useId();
   const coverageText = ({segment, count, connected}: ReturnType<typeof profileSegment>) =>
     number.format(count) + '/' + number.format(segment.points.length) + ' ' + t('elevationSamples')
     + (count === 0 ? ' · ' + t('elevationGap') : !connected ? ' · ' + t('elevationIsolated') : '');
@@ -347,22 +345,7 @@ export function NetworkElevationProfile({ route, language, t, system = false, pi
           : t('noSystemPublication')}
       </p>}
       {!pipelineDetail && route.elevationReference && <p className="network-reference"><bdi>{route.elevationReference}</bdi></p>}
-      {pipelineDetail ? <>
-        <details key={route.pipeline.pipelineId} className="engineering-evidence"><summary>{t('readEvidence')}</summary>
-        {(partial || !route.elevationReference) && <p role="status">
-          {partial && t('elevationPartial')} {!route.elevationReference && t('datumWarning')}
-        </p>}
-          {measured && fallback.length > 0 && <p className="physical-note">{t('branchUnplaced')}</p>}
-          <p>{t('currentTopology')}{route.asOfDate && <> · {t('profileReadDate')} <time dateTime={route.asOfDate}>{route.asOfDate}</time></>}</p>
-          <p>{t('elevationReference')} · <bdi>{route.elevationReference ?? t('elevationUnknownReference')}</bdi></p>
-        </details>
-        <div className="sr-only" id={coverageId}>
-          {t('elevationCoverage')} · {route.elevationReference ?? t('elevationUnknownReference')}
-          {route.asOfDate && <> · {t('profileReadDate')} {route.asOfDate}</>}
-          {partial && <> · {t('elevationPartial')}</>}
-          {segments.map(row => <span key={row.segment.segmentId}> · <bdi>{row.segment.label}</bdi> {coverageText(row)}</span>)}
-        </div>
-      </> : <details className="profile-details">
+      {!pipelineDetail && <details className="profile-details">
         <summary>{t('profileDetails')}</summary>
         {!route.elevationReference && <p>{t('elevationUnknownReference')}</p>}
         {partial && plot && <p role="status">{t('elevationPartial')}</p>}
@@ -378,8 +361,8 @@ export function NetworkElevationProfile({ route, language, t, system = false, pi
       )}
       </details>}
       {measured&&placement&&<MeasuredElevationBoards placement={placement} route={route} language={language} t={t} />}
-      {plot ? <ProfileChart plot={plot} language={language} t={t} annotations={annotations} pipelineDetail={!!pipelineDetail} description={pipelineDetail ? coverageId : undefined} />
-        : (!measured||fallback.length>0)&&<p role="status">{t(fallback.some(row => row.count) ? 'profileInsufficient' : 'elevationEmpty')}</p>}
+      {plot ? <ProfileChart plot={plot} language={language} t={t} annotations={annotations} pipelineDetail={!!pipelineDetail} />
+        : !pipelineDetail&&(!measured||fallback.length>0)&&<p role="status">{t(fallback.some(row => row.count) ? 'profileInsufficient' : 'elevationEmpty')}</p>}
     </section>
   );
 }

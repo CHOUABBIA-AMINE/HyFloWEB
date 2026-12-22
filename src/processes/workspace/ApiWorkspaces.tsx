@@ -547,8 +547,8 @@ function useMeasuredPlacement(route: WorkspaceRouteGeometry, selectedGraph: Retu
     enabled ? workspacePlacementsPath(id) : undefined, decode);
 }
 
-function MeasuredPlacementFeedback({ result, onDenied }: {
-  result: ReturnType<typeof useMeasuredPlacement>; onDenied: () => void;
+function MeasuredPlacementFeedback({ result, onDenied, suppressQualityWarnings = false }: {
+  result: ReturnType<typeof useMeasuredPlacement>; onDenied: () => void; suppressQualityWarnings?: boolean;
 }) {
   const { t } = useWorkspace();
   const denied = result.failure === 'workspaceReadDenied';
@@ -559,8 +559,8 @@ function MeasuredPlacementFeedback({ result, onDenied }: {
   const malformed = result.value?.kind === 'malformed';
   const projection = result.value?.kind === 'ready' ? result.value.projection : undefined;
   const partial = projection && (projection.rejectedConnectionIds.length || projection.unplacedSegmentIds.length || projection.partialSegmentIds.length);
-  const message = unavailable ? 'branchUnavailable' : malformed ? 'branchMalformed' : result.value?.kind === 'empty' ? 'branchEmpty'
-    : partial ? 'branchPartial' : undefined;
+  const message = unavailable ? 'branchUnavailable' : suppressQualityWarnings ? undefined
+    : malformed ? 'branchMalformed' : partial ? 'branchPartial' : undefined;
   return message ? <div className="branch-feedback" aria-live="polite"><p>{t(message)}</p>
     <button type="button" className="secondary" onClick={result.retry}>{t('branchRetry')}</button>
   </div> : null;
@@ -570,7 +570,7 @@ function SelectedElevation({ route, onDenied }: { route: WorkspaceRouteGeometry;
   const { language, t } = useWorkspace();
   const result = useMeasuredPlacement(route, undefined, true);
   return <>
-    <MeasuredPlacementFeedback result={result} onDenied={onDenied} />
+    <MeasuredPlacementFeedback result={result} onDenied={onDenied} suppressQualityWarnings />
     {!result.loading && result.failure !== 'workspaceReadDenied' && <NetworkElevationProfile route={route} language={language} t={t} pipelineDetail
       placement={result.value?.kind === 'ready' ? result.value : undefined} />}
   </>;

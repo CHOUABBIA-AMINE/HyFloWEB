@@ -1368,7 +1368,7 @@ test('@p105 reads exact asset pages and clears recorded alarms after server revo
     const placementReply=await elevationPlacements;
     expect(placementReply.status()).toBe(200);
     expect(await placementReply.json()).toMatchObject({pipelineId,asOfDate:geometry.asOfDate,placements:[]});
-    await expect(reader.getByText(/No measured placements/)).toBeVisible();
+    await expect(reader.getByText(/No measured placements/)).toHaveCount(0);
     await expect(reader.getByRole('region', { name: 'Longitudinal elevation profile' })).toContainText('R07 west segment');
     await expect(reader.locator('.profile-details')).toHaveCount(0);
     await expect(reader.locator('.elevation-y-label')).toBeVisible();
