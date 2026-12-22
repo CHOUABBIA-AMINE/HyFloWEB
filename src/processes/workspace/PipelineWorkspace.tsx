@@ -90,7 +90,7 @@ export function PipelineWorkspace({ context, pipelineId, system, state, mapState
     {section(['endpoints'], editors => ownerFields(['endpoints'], editors), 'endpoints')}
   </section>;
   return <WorkspaceLayout title={title ?? t('pipelineInformation')}>
-    <div className="pipeline-workspace">
+    <div className={engineeringTab === 'segments' ? 'pipeline-workspace pipeline-segment-workspace' : 'pipeline-workspace'}>
       <nav className="network-views" aria-label={t('networkViews')}>
         <Link className="secondary" to={returnState ? '/management/network' : mapLink} state={returnState ?? mapState}
           onClick={e => { if (!guard()) e.preventDefault(); }}>{t(returnState ? 'orgBackToRecords' : 'pipelineBackMap')}</Link>

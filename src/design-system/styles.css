@@ -1526,3 +1526,51 @@ tbody th { font-weight: 600; }
   .pipeline-workspace .segment-coordinates { padding: .65rem; }
   .pipeline-workspace .pipeline-inline-section { padding: .85rem; }
 }
+
+/* W13-B corrective follow-up: Composition-style segment management only. */
+.pipeline-segment-workspace > .panel { padding: clamp(.75rem, 2vw, 1.4rem); min-inline-size: 0; }
+.pipeline-segment-workspace .segment-management-detail {
+  padding: 0; border: 0; min-inline-size: 0;
+}
+.pipeline-segment-workspace .segment-management-detail h2 { font-size: 1.12rem; color: var(--accent-dark); margin: 0; }
+.pipeline-segment-workspace .segment-management-detail .pipeline-inline-section {
+  border: 0; border-block-start: 1px solid var(--border); border-radius: 0;
+  padding: .85rem 0; margin: 0; background: transparent;
+}
+.pipeline-segment-workspace .segment-management-detail .pipeline-inline-section > h3 { padding-inline-end: 0; }
+.pipeline-segment-workspace .segment-field-group { position: relative; min-inline-size: 0; }
+.pipeline-segment-workspace .segment-field-group > .record-fields { margin-block: 0; }
+.pipeline-segment-workspace .segment-field-group > button[data-action] { float: inline-end; margin-block: .35rem; margin-inline-start: .5rem; }
+.pipeline-segment-workspace .segment-field-group::after { content: ''; display: block; clear: both; }
+.pipeline-segment-workspace .segment-field-group .record-fields > div { min-inline-size: 0; }
+.pipeline-segment-workspace .segment-field-group .record-fields > div > dd { min-inline-size: 0; overflow-wrap: anywhere; }
+.pipeline-segment-workspace .segment-field-group .record-fields :is(label, .net-choice, .pipeline-facility-autocomplete, .MuiAutocomplete-root, .MuiFormControl-root) { min-inline-size: 0; max-inline-size: 100%; }
+.pipeline-segment-workspace :is(.segment-management-detail, .coordinate-inline-register) button[data-action] {
+  display: inline-grid; place-items: center; inline-size: 2.25rem; block-size: 2.25rem;
+  padding: 0; border: 1px solid var(--border); border-radius: .4rem; background: var(--panel); color: var(--ink);
+}
+.pipeline-segment-workspace :is(.segment-management-detail, .coordinate-inline-register) button[data-action]:hover:not(:disabled) { border-color: var(--accent); }
+.pipeline-segment-workspace .segment-coordinates {
+  border: 0; border-block-start: 1px solid var(--border); border-radius: 0;
+  padding: .85rem 0 0; margin: 0; background: transparent;
+}
+.pipeline-segment-workspace .segment-coordinates > button[aria-expanded] {
+  display: block; inline-size: 100%; text-align: start; padding: .55rem 0;
+  border: 0; background: transparent; color: var(--accent-dark); font-size: 1.12rem; font-weight: 700;
+}
+.pipeline-segment-workspace .coordinate-inline-register { min-inline-size: 0; overflow-x: auto; }
+.pipeline-segment-workspace .coordinate-inline-row {
+  display: grid; grid-template-columns: minmax(4rem, .55fr) repeat(4, minmax(8rem, 1fr)) 2.5rem;
+  gap: .65rem; align-items: center; min-inline-size: 42rem;
+  padding-block: .55rem; border-block-end: 1px solid var(--border); font-variant-numeric: tabular-nums;
+}
+.pipeline-segment-workspace .coordinate-inline-heading { color: var(--muted); font-weight: 600; }
+.pipeline-segment-workspace .coordinate-inline-row > span { min-inline-size: 0; overflow-wrap: anywhere; }
+.pipeline-segment-workspace .coordinate-inline-row :is(label, input) { display: block; inline-size: 100%; min-inline-size: 0; box-sizing: border-box; }
+.pipeline-segment-workspace .coordinate-inline-register .pipeline-inline-editor { min-inline-size: 42rem; }
+.pipeline-segment-workspace .coordinate-inline-register .net-paging { border: 0; padding: .65rem 0; margin: 0; }
+.pipeline-segment-workspace :is(.segment-management-detail, .segment-coordinates) button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (max-width: 600px) {
+  .pipeline-segment-workspace .segment-field-group .record-fields > div { grid-template-columns: minmax(0, 1fr); gap: .2rem; }
+  .pipeline-segment-workspace .segment-field-group .record-fields dd { text-align: start; }
+}

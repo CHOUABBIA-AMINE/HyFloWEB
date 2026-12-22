@@ -2314,10 +2314,12 @@ test('Core facility management with independent grants and recorded map readback
     await call(scoped(manager + '/role-grants/' + temporary.id + '/revoke'), 204, { reason });
     await call(scoped(root), 200, undefined, readerAuth);
     await call(scoped(root), 403, undefined, writerAuth);
+    const referenceLabels = new Map<string, string>();
     async function lookup(kind: string, code: string) {
       const rows = await call(scoped(root + '/lookups/' + kind), 200, undefined, bearer);
       const row = rows.items.find((item: { code: string }) => item.code === code);
       expect(row, kind + ':' + code).toBeDefined();
+      referenceLabels.set(kind + ":" + String(row.id), row.label);
       return String(row.id);
     }
     const type = await lookup('facility-types', 'STATION');
@@ -2624,6 +2626,7 @@ test('Core network management with independent grants and recorded map readback 
       const rows = await call(scoped('/topology/lookups/' + kind), 200, undefined, bearer);
       const row = rows.items.find((item: { code: string }) => item.code === code);
       expect(row, kind + ':' + code).toBeDefined();
+      referenceLabels.set(kind + ":" + String(row.id), row.label);
       return String(row.id);
     }
     const owner = String(companyId), unit = await lookup('owners', 'P106_LIVE_UNIT');
@@ -2662,7 +2665,14 @@ test('Core network management with independent grants and recorded map readback 
       await area.locator('[data-action="' + action + '"]').click();
       for (const [name, value] of Object.entries(fields)) {
         const field = form.locator('[name="' + name + '"]');
-        if (name.endsWith('Id') || name === 'from' || name === 'to') await field.selectOption(value);
+        if (path.includes('/segments') && ['departureFacilityId', 'arrivalFacilityId', 'managerOrganizationUnitId'].includes(name)) {
+          const catalog = name === 'managerOrganizationUnitId' ? 'owners' : 'facilities';
+          const reference = referenceLabels.get(catalog + ':' + value);
+          expect(reference).toBeTruthy();
+          const input = form.locator('.pipeline-facility-autocomplete').getByRole('combobox', { name: name === 'departureFacilityId' ? 'Departure facility' : name === 'arrivalFacilityId' ? 'Arrival facility' : 'Managing unit', exact: true });
+          await input.fill(reference!);
+          await target.getByRole('option', { name: reference!, exact: true }).click();
+        } else if (name.endsWith('Id') || name === 'from' || name === 'to') await field.selectOption(value);
         else await field.fill(value);
       }
       await expect(form.locator('[aria-busy=true]')).toHaveCount(0);
@@ -2845,20 +2855,26 @@ test('Core network management with independent grants and recorded map readback 
     // W13-B: exercise embedded coordinates with the admitted engineering origin retained.
     await openRecord(pipeId);
     await canonical.locator('.asset-tabs').getByRole('link', { name: 'Segments', exact: true }).click();
-    await canonical.locator('[data-record="' + segmentId + '"] button').click();
+    await expect(canonical.locator('[data-record="' + segmentId + '"] button')).toHaveCount(0);
     const segmentDetail = canonical.locator('[data-selected-record="' + segmentId + '"]');
     await expect(segmentDetail.locator('.segment-position bdi')).toHaveText('1 / 1');
     await expect(segmentDetail.getByRole('button', { name: 'Previous segment', exact: true })).toBeDisabled();
     await expect(segmentDetail.getByRole('button', { name: 'Next segment', exact: true })).toBeDisabled();
     const embedded = segmentDetail.locator('.segment-coordinates');
-    await embedded.locator('[data-record="' + first + '"] button').click();
-    await expect(embedded.locator('[data-value=sequence]')).toHaveText('1');
-    await expect(embedded.locator('[data-value=latitudeDeg]')).toHaveText('35.1234567');
-    await expect(embedded.locator('[data-value=elevationM]')).toHaveText('201.000000');
-    await embedded.locator('[data-action=correct]').click();
-    await embedded.locator('[name=elevationM]').fill('202');
-    await embedded.getByRole('button', { name: 'Cancel', exact: true }).click();
-    await expect(embedded.locator('[data-value=elevationM]')).toHaveText('201.000000');
+    const toggle = embedded.getByRole('button', { name: /Coordinates/ });
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(embedded.locator('[data-record]')).toHaveCount(0);
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    const coordinateRow = embedded.locator('[data-record="' + first + '"]');
+    await expect(coordinateRow).toBeVisible();
+    await expect(coordinateRow.locator('[data-value=sequence]')).toHaveText('1');
+    await expect(coordinateRow.locator('[data-value=latitudeDeg]')).toHaveText('35.1234567');
+    await expect(coordinateRow.locator('[data-value=elevationM]')).toHaveText('201.000');
+    await coordinateRow.locator('[data-action=correct]').click();
+    await coordinateRow.locator('[name=elevationM]').fill('202');
+    await coordinateRow.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(coordinateRow.locator('[data-value=elevationM]')).toHaveText('201.000');
     expect((await call(scoped(system), 200, undefined, bearer)).version).toBe(version);
     expect((await call(scoped(coords), 200, undefined, bearer)).items.map((r: { coordinateId: string }) => r.coordinateId))
       .toEqual([first, middle, last]);

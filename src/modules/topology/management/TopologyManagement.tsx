@@ -1,7 +1,8 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { ManagementDetail, ManagementPage, ManagementRegister, ManagementToolbar, ManagementWorkspace } from '../../../shell/ManagementLayout';
+import { ManagementPage, ManagementRegister, ManagementToolbar, ManagementWorkspace } from '../../../shell/ManagementLayout';
 import { useLocation, useNavigate, useOutletContext } from 'react-router';
-import type { Message, Translate } from '../../../shared/i18n/i18n';
+import { engineeringDisplay } from '../../../shared/presentation/engineeringDisplay';
+import type { Language, Message, Translate } from '../../../shared/i18n/i18n';
 import { IdentityApiError } from '../../../api/client/identityApi';
 import type { WorkspaceContext } from '../../../shell/Shell';
 import { companyPermissions, managementProfile, withQuery } from '../../organization/organizationApi';
@@ -128,6 +129,7 @@ async function load(scope: Scope, view: View, signal: AbortSignal, receipt?: Rec
     }
     if (view.detail) return { system, selected, page, after };
     if (!receipt) {
+      if (embedded && kind === 'segments' && page.items.length) return load(scope, { ...view, detail: true, segmentId: page.items[0].id, stamp: system }, signal, undefined, true);
       const row = view.selectedId ? page.items.find(item => item.id === view.selectedId) : undefined;
       if (view.selectedId && !row) throw new Error('Missing selected record');
       return { system, selected: row, page, after };
@@ -170,6 +172,7 @@ export function Directory(scope: Scope & { embedded?: { view: View; nestedCoordi
   });
   const [screen, setScreen] = useState<Screen>();
   const [edit, setEdit] = useState<api.Edit>();
+  const [coordinatesOpen, setCoordinatesOpen] = useState(false);
   const [coordinateDirty, setCoordinateDirty] = useState(false);
   const [focusedTab, setFocusedTab] = useState<number>();
   const context = useRef<Context>({});
@@ -179,7 +182,8 @@ export function Directory(scope: Scope & { embedded?: { view: View; nestedCoordi
   const detailRef = useRef<HTMLElement>(null);
   const pendingFocus = useRef<'register' | 'detail' | undefined>(undefined);
   const { view, receipt } = route;
-  const { kind, systemId, pipelineId, segmentId } = view;
+  const { kind, systemId, pipelineId } = view;
+  const segmentId = view.segmentId ?? (kind === 'segments' ? screen?.selected?.id : undefined);
   const activeTab = primary(kind);
   const activeIndex = tabs.indexOf(activeTab);
   const ready = hasParents(view);
@@ -195,7 +199,7 @@ export function Directory(scope: Scope & { embedded?: { view: View; nestedCoordi
     else if ((next.pipelineId && next.pipelineId !== previous.pipelineId) || (next.kind === 'segments' && !next.detail))
       context.current = { systemId: previous.systemId, pipelineId: next.pipelineId, stamp: previous.stamp };
     scope.embedded?.onDirty(false);
-    setCoordinateDirty(false); setScreen(undefined); setEdit(undefined); setRoute({ view: next, receipt: ack, conflict });
+    setCoordinatesOpen(false); setCoordinateDirty(false); setScreen(undefined); setEdit(undefined); setRoute({ view: next, receipt: ack, conflict });
   }
   useLayoutEffect(() => {
     if (!ready) return;
@@ -340,16 +344,19 @@ export function Directory(scope: Scope & { embedded?: { view: View; nestedCoordi
       <Pager after={screen!.after} next={page.next ?? null} move={choosePage} t={t} />
     </fieldset>
   </>;
-  const embeddedSegment = Boolean(scope.embedded && kind === 'segments' && selected);
+  const segmentWorkspace = Boolean(scope.embedded && kind === 'segments');
+  const embeddedSegment = segmentWorkspace && Boolean(selected);
+  const coordinateWorkspace = Boolean(scope.embedded?.nestedCoordinates && kind === 'coordinates');
+  const createIcon = canCreate && <button type="button" data-action="create" aria-label={actionLabel(t, kind, 'create')} title={actionLabel(t, kind, 'create')} disabled={locked || Boolean(edit) || coordinateDirty} onClick={() => setEdit({ kind, action: 'create' })}>+</button>;
   const segmentPosition = selected && screen?.segmentOrder ? screen.segmentOrder.indexOf(selected.id) : -1;
   function moveSegment(offset: number) {
     const id = screen?.segmentOrder?.[segmentPosition + offset];
-    if (locked || edit || segmentPosition < 0 || !id) return;
+    if (locked || edit || coordinateDirty || segmentPosition < 0 || !id) return;
     navigate({ kind: 'segments', systemId, pipelineId, segmentId: id, detail: true, stamp: system });
   }
   const inlineSegment = Boolean(scope.embedded && kind === 'segments' && selected && edit && edit.action !== 'create');
   const inspector = <>
-    {(selected || edit) && <button type="button" className="net-back" disabled={locked} onClick={backToRecords}>{t('orgBackToRecords')}</button>}
+    {!segmentWorkspace && (selected || edit) && <button type="button" className="net-back" disabled={locked} onClick={backToRecords}>{t('orgBackToRecords')}</button>}
     {edit && editable && !inlineSegment ? <Editor {...{ scope, view, system, edit, done }} onDirty={scope.embedded?.onDirty} close={() => {
       scope.embedded?.onDirty(false);
       pendingFocus.current = selected ? 'detail' : 'register';
@@ -358,42 +365,48 @@ export function Directory(scope: Scope & { embedded?: { view: View; nestedCoordi
       pendingFocus.current = selected ? 'detail' : 'register';
       navigate({ ...view, after: undefined, stamp: undefined, seen: undefined, selectedId: undefined }, undefined, true);
     }} /> : selected ? <div data-selected-record={selected.id}>
-      <ManagementDetail as="article">
-        <h2>{embeddedSegment ? selected.values.name || selected.values.code : title(selected, language)}</h2>
+      <article className={embeddedSegment ? "physical-facts segment-management-detail" : "org-detail"}>
+        <div className="management-toolbar-line"><h2>{embeddedSegment ? selected.values.name || selected.values.code : title(selected, language)}</h2>{embeddedSegment && createIcon}</div>
         {embeddedSegment && segmentPosition >= 0 && <nav className="segment-position" aria-label={t('netSegments')}>
-          <button type="button" aria-label={t('netPreviousSegment' as Message)} disabled={locked || Boolean(edit) || segmentPosition === 0} onClick={() => moveSegment(-1)}>‹</button>
+          <button type="button" aria-label={t('netPreviousSegment' as Message)} disabled={locked || Boolean(edit) || coordinateDirty || segmentPosition === 0} onClick={() => moveSegment(-1)}>‹</button>
           <bdi>{segmentPosition + 1} / {screen!.segmentOrder!.length}</bdi>
-          <button type="button" aria-label={t('netNextSegment' as Message)} disabled={locked || Boolean(edit) || segmentPosition + 1 === screen!.segmentOrder!.length} onClick={() => moveSegment(1)}>›</button>
+          <button type="button" aria-label={t('netNextSegment' as Message)} disabled={locked || Boolean(edit) || coordinateDirty || segmentPosition + 1 === screen!.segmentOrder!.length} onClick={() => moveSegment(1)}>›</button>
         </nav>}
         {!page?.items.some(row => row.id === selected.id) && <p>{t('netOutsidePage')}</p>}
         {!embeddedSegment && children[kind] && <div className="org-actions net-tabs">{children[kind]?.map(child =>
           <button key={child} data-section={child} disabled={locked} onClick={() => openChild(child)}>{label(t, child)}</button>)}</div>}
         {scope.embedded && kind === 'segments' ? <>
-          {api.actions(kind).map(action => {
-            const keys = [...(action === 'profile' ? ['code'] : []), ...api.fields(kind, action),
-              ...(action === 'technical' ? ['constructionMaterialId', 'exteriorCoatingId', 'interiorCoatingId'].filter(key => key in selected.values) : [])];
-            const active = inlineSegment && edit?.action === action;
-            return <section className="pipeline-inline-section" key={action}>
-              <h3>{action === 'profile' ? t('factSummary') : action === 'technical' ? t('factPhysical') : label(t, action)}</h3>
-              {active && edit ? <Editor key={selected.id + ':' + action} {...{ scope, view, system, edit, done }} inline
-                onDirty={scope.embedded?.onDirty} close={() => { scope.embedded?.onDirty(false); setEdit(undefined); }}
-                stale={() => navigate({ ...view, after: undefined, stamp: undefined, seen: undefined, selectedId: undefined }, undefined, true)}
-                renderInline={fields => <Values row={selected} t={t} keys={keys} editors={fields} />} /> : <>
-                {editable && !edit && !coordinateDirty && <button type="button" data-action={action} disabled={locked}
-                  aria-label={actionLabel(t, kind, action)} title={actionLabel(t, kind, action)}
-                  onClick={() => setEdit({ kind, action, row: selected })}>
-                  <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="m16 3 5 5L8 21H3v-5z"/></svg>
-                </button>}
-                <Values row={selected} t={t} keys={keys} />
-              </>}
-            </section>;
-          })}
-          <Values row={selected} t={t} keys={Object.keys(selected.values).filter(key => !['code', 'constructionMaterialId', 'exteriorCoatingId', 'interiorCoatingId'].includes(key) && !api.actions(kind).some(action => api.fields(kind, action).includes(key)))} />
+          {([
+            { heading: t('factSummary'), actions: ['profile', 'status', 'manager', 'endpoints'] },
+            { heading: t('netChainage'), actions: ['chainage'] },
+            { heading: t('factPhysical'), actions: ['technical'] },
+            { heading: label(t, 'lifecycle'), actions: ['lifecycle'] },
+          ] as { heading: string; actions: api.Action[] }[]).map(group => <section className="pipeline-inline-section" key={group.heading}>
+            <h3>{group.heading}</h3>
+            {group.actions.map(action => {
+              const active = inlineSegment && edit?.action === action;
+              const keys = [...(action === 'profile' ? ['code'] : []), ...api.fields(kind, action).filter(key => key !== 'lengthKm' || active),
+                ...(action === 'chainage' && edit?.action !== 'technical' ? ['lengthKm'] : []),
+                ...(action === 'technical' ? ['constructionMaterialId', 'exteriorCoatingId', 'interiorCoatingId'].filter(key => key in selected.values) : [])];
+              return <div className="segment-field-group" key={action}>
+                {active && edit ? <Editor key={selected.id + ':' + action} {...{ scope, view, system, edit, done }} inline
+                  onDirty={scope.embedded?.onDirty} close={() => { scope.embedded?.onDirty(false); setEdit(undefined); }}
+                  stale={() => navigate({ ...view, after: undefined, stamp: undefined, seen: undefined, selectedId: undefined }, undefined, true)}
+                  renderInline={fields => <Values row={selected} t={t} language={language} keys={keys} editors={fields} composition />} /> : <>
+                  {editable && !edit && !coordinateDirty && <button type="button" data-action={action} disabled={locked}
+                    aria-label={actionLabel(t, kind, action)} title={actionLabel(t, kind, action)} onClick={() => setEdit({ kind, action, row: selected })}>
+                    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="m16 3 5 5L8 21H3v-5z"/></svg>
+                  </button>}
+                  <Values row={selected} t={t} language={language} keys={keys} composition />
+                </>}
+              </div>;
+            })}
+          </section>)}
         </> : <>{commandButtons}<Values row={selected} t={t} /></>}
-      </ManagementDetail>
+      </article>
       {embeddedSegment && !edit && scope.embedded && <section className="segment-coordinates" aria-label={t('netCoordinates')}>
-        <h3>{t('netCoordinates')}</h3>
-        <Directory key={selected.id + ':' + system?.version} {...scope} embedded={{
+        <button type="button" aria-expanded={coordinatesOpen} disabled={locked || coordinateDirty} onClick={() => setCoordinatesOpen(open => !open)}>{coordinatesOpen ? '▾' : '▸'} {t('netCoordinates')}</button>
+        {coordinatesOpen && <Directory key={selected.id + ':' + system?.version} {...scope} embedded={{
           view: { kind: 'coordinates', systemId, pipelineId, segmentId: selected.id, stamp: system },
           nestedCoordinates: true,
           guard: scope.embedded.guard,
@@ -405,17 +418,40 @@ export function Directory(scope: Scope & { embedded?: { view: View; nestedCoordi
             setScreen(undefined);
             setRoute({ view: { kind: 'segments', systemId, pipelineId, segmentId: selected.id, detail: true } });
           },
-        }} />
+        }} />}
       </section>}
-    </div> : <p>{t('orgSelectRecord')}</p>}
+    </div> : <>{segmentWorkspace && createIcon}<p>{t('orgSelectRecord')}</p></>}
   </>;
+  if (coordinateWorkspace) {
+    const keys = ['sequence', 'chainageKm', 'latitudeDeg', 'longitudeDeg', 'elevationM'];
+    const cells = (row?: api.Row, fields: Readonly<Record<string, ReactNode>> = {}) => keys.map(key => <span key={key} data-value={key}>{fields[key] ?? (row ? displayValue(row, key, t, language) : '—')}</span>);
+    const editor = (current: api.Edit) => <Editor key={current.row?.id ?? 'create'} {...{ scope, view, system, done }} edit={current} inline
+      onDirty={scope.embedded?.onDirty} close={() => { scope.embedded?.onDirty(false); setEdit(undefined); }}
+      stale={() => navigate({ ...view, after: undefined, stamp: undefined, seen: undefined, selectedId: undefined }, undefined, true)}
+      renderInline={fields => <div className="coordinate-inline-row">{cells(current.row, fields)}</div>} />;
+    return <div className="coordinate-inline-register">
+      {route.conflict && <p role="alert">{t('facConflict')}</p>}
+      {receipt && screen && <p role="status" data-saved={receipt.resourceId}>{t('orgSaved')}</p>}
+      {!screen ? <p role="status">{t('workspaceReadLoading')}</p> : <>
+        <div className="management-toolbar-line"><span>WGS84</span>{createIcon}</div>
+        <div className="coordinate-inline-row coordinate-inline-heading">{keys.map(key => <span key={key}>{label(t, key)}</span>)}<span /></div>
+        {edit?.action === 'create' && editor(edit)}
+        {page?.items.map(row => <div key={row.id} data-record={row.id}>
+          {edit?.row?.id === row.id ? editor(edit) : <div className="coordinate-inline-row">{cells(row)}
+            {editable && <button type="button" data-action="correct" aria-label={actionLabel(t, kind, 'correct')} disabled={locked || Boolean(edit)} onClick={() => setEdit({ kind, action: 'correct', row })}>✎</button>}
+          </div>}
+        </div>)}
+        <fieldset disabled={locked || Boolean(edit)} className="net-paging"><Pager after={screen.after} next={page?.next ?? null} move={choosePage} t={t} /></fieldset>
+      </>}
+    </div>;
+  }
   if (scope.embedded) return <section className="panel">
     {system && <p className="net-version">{t('netVersion')} <bdi>{system.version}</bdi></p>}
     {system?.revisionBlocked && <p role="note">{t('netFrozen')}</p>}
     {route.conflict && <p role="alert">{t('facConflict')}</p>}
     {receipt && screen && <p role="status" data-saved={receipt.resourceId}>{t('orgSaved')}</p>}
     {kind === 'coordinates' && segmentId && !scope.embedded.nestedCoordinates && <button disabled={locked} onClick={() => navigate({kind: 'segments', systemId, pipelineId})}>{t('netSegments')}</button>}
-    {screen ? <ManagementWorkspace registerLabel={label(t, kind)} detailLabel={t('netDetails')} register={register} detail={inspector} {...{registerRef, detailRef}} /> : <p role="status">{t('workspaceReadLoading')}</p>}
+    {screen ? segmentWorkspace ? <section ref={detailRef} tabIndex={-1} aria-label={t('netDetails')}>{inspector}</section> : <ManagementWorkspace registerLabel={label(t, kind)} detailLabel={t('netDetails')} register={register} detail={inspector} {...{registerRef, detailRef}} /> : <p role="status">{t('workspaceReadLoading')}</p>}
   </section>;
   return <>
     <div className="net-primary-tabs" role="tablist" aria-label={t('netTitle')} ref={tabList}
@@ -453,12 +489,20 @@ export function Directory(scope: Scope & { embedded?: { view: View; nestedCoordi
   </>;
 }
 
-function Values({ row, t, keys = Object.keys(row.values), editors = {} }: { row: api.Row; t: Translate; keys?: string[]; editors?: Readonly<Record<string, ReactNode>> }) {
+function Values({ row, t, keys = Object.keys(row.values), editors = {}, composition = false, language = 'en' }: { composition?: boolean; language?: Language; row: api.Row; t: Translate; keys?: string[]; editors?: Readonly<Record<string, ReactNode>> }) {
   if (!keys.length) return null;
-  return <dl className="net-values">{keys.map(key => { const value = row.values[key]; return (
+  return <dl className={composition ? "record-fields" : "net-values"}>{keys.map(key => { const value = row.values[key]; return (
     <div key={key}><dt>{label(t, key)}</dt><dd data-value={key}>{editors[key] ?? <bdi>
-      {row.refs[key] ? caption(row.refs[key], t) : !value ? t('netUnknown') :
+      {composition ? displayValue(row, key, t, language) : row.refs[key] ? caption(row.refs[key], t) : !value ? t('netUnknown') :
         api.catalogs[key] ? '#' + value + ' · ' + t('netUnavailable') : value}
     </bdi>}</dd></div>); })}</dl>;
 }
 
+
+function displayValue(row: api.Row, key: string, t: Translate, language: Language) {
+  const value = row.values[key];
+  if (row.refs[key]) return row.refs[key].label || t('netUnknown');
+  if (!value) return t('netUnknown');
+  if (api.catalogs[key] || ['constructionMaterialId', 'exteriorCoatingId', 'interiorCoatingId'].includes(key)) return t('netUnavailable');
+  return api.decimal(key) && !['latitudeDeg', 'longitudeDeg'].includes(key) ? engineeringDisplay(value, language, t) : value;
+}

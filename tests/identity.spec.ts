@@ -2565,7 +2565,11 @@ test('Network named commands preserve parent, precision and coordinate order @p1
     await area.locator('[data-action="' + action + '"]').click();
     for (const [name, value] of Object.entries(fields)) {
       const field = form.locator('[name="' + name + '"]');
-      if (name.endsWith('Id') || name === 'from' || name === 'to') await field.selectOption(value);
+      if (path.includes('/segments') && ['departureFacilityId', 'arrivalFacilityId', 'managerOrganizationUnitId'].includes(name)) {
+        const input = form.locator('.pipeline-facility-autocomplete').getByRole('combobox', { name: name === 'departureFacilityId' ? 'Departure facility' : name === 'arrivalFacilityId' ? 'Arrival facility' : 'Managing unit', exact: true });
+        await input.fill('Choice ' + value);
+        await target.getByRole('option', { name: 'Choice ' + value, exact: true }).click();
+      } else if (name.endsWith('Id') || name === 'from' || name === 'to') await field.selectOption(value);
       else await field.fill(value);
     }
     await expect(form.locator('[aria-busy=true]')).toHaveCount(0);
@@ -2726,22 +2730,27 @@ test('Network named commands preserve parent, precision and coordinate order @p1
   // W13-B: independently admitted pipeline workspace embeds the selected segment's coordinates.
   await openRecord(pipeId);
   await canonical.locator('.asset-tabs').getByRole('link', { name: 'Segments', exact: true }).click();
-  await canonical.locator('[data-record="' + segmentId + '"] button').click();
+  await expect(canonical.locator('[data-record="' + segmentId + '"] button')).toHaveCount(0);
   const segmentDetail = canonical.locator('[data-selected-record="' + segmentId + '"]');
   await expect(segmentDetail.locator('.segment-position bdi')).toHaveText('1 / 1');
   await expect(segmentDetail.getByRole('button', { name: 'Previous segment', exact: true })).toBeDisabled();
   await expect(segmentDetail.getByRole('button', { name: 'Next segment', exact: true })).toBeDisabled();
   const embeddedCoordinates = segmentDetail.locator('.segment-coordinates');
-  await expect(embeddedCoordinates.locator('[data-record="' + first + '"]')).toBeVisible();
-  await embeddedCoordinates.locator('[data-record="' + first + '"] button').click();
-  await expect(embeddedCoordinates.locator('[data-value=latitudeDeg]')).toHaveText('35.1234567');
-  await expect(embeddedCoordinates.locator('[data-value=sequence]')).toHaveText('1');
-  await expect(embeddedCoordinates.locator('[data-value=elevationM]')).toHaveText('201');
+  const toggle = embeddedCoordinates.getByRole('button', { name: /Coordinates/ });
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(embeddedCoordinates.locator('[data-record]')).toHaveCount(0);
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  const coordinateRow = embeddedCoordinates.locator('[data-record="' + first + '"]');
+  await expect(coordinateRow).toBeVisible();
+  await expect(coordinateRow.locator('[data-value=latitudeDeg]')).toHaveText('35.1234567');
+  await expect(coordinateRow.locator('[data-value=sequence]')).toHaveText('1');
+  await expect(coordinateRow.locator('[data-value=elevationM]')).toHaveText('201.000');
   const beforeCancel = revision;
-  await embeddedCoordinates.locator('[data-action=correct]').click();
-  await embeddedCoordinates.locator('[name=elevationM]').fill('202');
-  await embeddedCoordinates.getByRole('button', { name: 'Cancel', exact: true }).click();
-  await expect(embeddedCoordinates.locator('[data-value=elevationM]')).toHaveText('201');
+  await coordinateRow.locator('[data-action=correct]').click();
+  await coordinateRow.locator('[name=elevationM]').fill('202');
+  await coordinateRow.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(coordinateRow.locator('[data-value=elevationM]')).toHaveText('201.000');
   expect(revision).toBe(beforeCancel);
   await canonical.getByRole('link', { name: 'Engineering records' }).click();
   await expect(selectedRecord(pipeId)).toBeVisible();

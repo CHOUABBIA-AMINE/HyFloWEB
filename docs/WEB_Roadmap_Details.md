@@ -4933,3 +4933,12 @@ Commit message: `feat(workspace): integrate segment inline navigation and coordi
 Exact failed SHA `3eb0db73c4e9b0d52f336fe31c39a70e0d6a5514`, run `51006768298`: verify 145 passed / 1 failed; live 01–03 passed; live 04 failed. Live embedded elevation assertions now require the observed six-decimal representation before and after cancel. Controlled company GIS keyboard activation is retried only while outside the asset route, with exact facility URL and all existing heading, membership and restoration assertions retained. Marker recreation is a suspected timing cause, not proven by the logs. No production behavior or authorization changes.
 
 Scope: 0 created / 3 updated / 0 deleted: `tests/workspace.spec.ts`, `tests/identity.live.spec.ts`, this register. No local suites or dependency downloads. Owner publication and exact-SHA CI pending; W13-C remains gated. Commit: `fix(workspace): stabilize W13-B map navigation and coordinate assertions`.
+
+
+#### W13-B — Owner-selected WEB presentation corrective candidate
+
+Baseline WEB `1f00df815166317b259d132a0d560a0065b5c468`, Build #368 passed per owner confirmation. UX acceptance remains open. Scope: `src/modules/topology/management/PipelineEditor.tsx`, `src/modules/topology/management/TopologyManagement.tsx`, `src/processes/workspace/PipelineWorkspace.tsx`, `src/shared/i18n/i18n.ts`, `src/design-system/styles.css`, `tests/workspace.spec.ts`, `tests/identity.spec.ts`, `tests/identity.live.spec.ts`, this register. Composition-style segment presentation, existing pagination, reference labels and supported autocomplete, collapsed inline coordinates, three-decimal engineering presentation with geographic precision retained. No starting-PK ordering, resequencing, extra duplicate checks, API changes or dependencies.
+
+Local API source inspection: `TopologyManagementRequests.SegmentCreate` and `SegmentTechnical` omit all three alloy IDs; `TopologyManagementService.lookupPage` has no alloy catalog. `Alloy` maps to T_10_03_10. Non-null unresolved alloy references display the existing unavailable-reference message, not invented names. Alloy autocomplete/name resolution remains blocked by the existing contract and is not accepted. Coordinate JSX moved out of the route state initializer into the render path; segment navigation disabled during dirty coordinate editing.
+
+No local tests/builds or dependency downloads. Archive integrity only; owner publication and CI pending. W13-C and W14 remain gated. Commit: `fix(workspace): refine segment management layout and inline coordinate editing`.
