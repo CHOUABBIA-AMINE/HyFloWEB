@@ -567,11 +567,18 @@ function MeasuredPlacementFeedback({ result, onDenied, suppressQualityWarnings =
 }
 
 function SelectedElevation({ route, onDenied }: { route: WorkspaceRouteGeometry; onDenied: () => void }) {
-  const { language, t } = useWorkspace();
-  const result = useMeasuredPlacement(route, undefined, true);
+  const { readWorkspace, language, t } = useWorkspace();
+  const id = route.pipeline.pipelineId;
+  const system = route.pipeline.systemScopeId!;
+  const decode = useCallback((value: unknown) => decodeSchematic(value, system, id), [system, id, language]);
+  const catalogue = useScopedRead(readWorkspace, id, workspaceSchematicPath(id), decode);
+  const graph = catalogue.value;
+  const result = useMeasuredPlacement(route, graph, !!graph);
+  const facilities = graph?.asOfDate === route.asOfDate ? graph.facilities : undefined;
   return <>
+    <AssetTabStatus result={catalogue} onDenied={onDenied} />
     <MeasuredPlacementFeedback result={result} onDenied={onDenied} suppressQualityWarnings />
-    {!result.loading && result.failure !== 'workspaceReadDenied' && <NetworkElevationProfile route={route} language={language} t={t} pipelineDetail
+    {graph && !catalogue.loading && !catalogue.failure && !result.loading && result.failure !== 'workspaceReadDenied' && <NetworkElevationProfile route={route} language={language} t={t} pipelineDetail facilities={facilities}
       placement={result.value?.kind === 'ready' ? result.value : undefined} />}
   </>;
 }
@@ -653,8 +660,7 @@ export function ApiPipelineInformation({ tab = 'information', evidence = false }
   const recorded = info?.information;
   const display = (value: string | number | null, unit?: string) => engineeringDisplay(value, language, t, unit);
 
-  const pipelineTitle = info ? (language === 'fr' ? `Informations — ${info.pipeline.label}` :
-    language === 'ar' ? `معلومات ${info.pipeline.label}` : `${info.pipeline.label} information`) : undefined;
+  const pipelineTitle = info?.pipeline.label;
 
   return <PipelineWorkspace title={pipelineTitle} key={pipelineId + ':' + language} context={context} pipelineId={pipelineId}
     system={system} state={location.state} mapState={returnContext}

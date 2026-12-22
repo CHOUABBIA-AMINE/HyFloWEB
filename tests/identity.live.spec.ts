@@ -1345,8 +1345,13 @@ test('@p105 reads exact asset pages and clears recorded alarms after server revo
     }
     expect(selectedReads).toEqual(Array(4).fill(identityPath+'/workspace'+pipeline+'/geometry'));
     const tabs = reader.getByRole('navigation', { name: 'Views', exact: true });
+    const beforeElevation = selectedReads.length;
+    const elevationCatalogue=responseFor(reader,'/workspace'+pipeline+'/schematic','GET');
     const elevationPlacements=responseFor(reader,'/workspace'+pipeline+'/placements','GET');
     await tabs.getByRole('link', { name: 'Elevation profile' }).click();
+    const catalogueReply=await elevationCatalogue;
+    expect(catalogueReply.status()).toBe(200);
+    expect(await catalogueReply.json()).toMatchObject({asOfDate:geometry.asOfDate});
     const placementReply=await elevationPlacements;
     expect(placementReply.status()).toBe(200);
     expect(await placementReply.json()).toMatchObject({pipelineId,asOfDate:geometry.asOfDate,placements:[]});
@@ -1354,6 +1359,8 @@ test('@p105 reads exact asset pages and clears recorded alarms after server revo
     await expect(reader.getByRole('region', { name: 'Longitudinal elevation profile' }).getByRole('img', { name: 'Elevation (m) · Chainage (km)', exact: true })).toBeVisible();
     await expect(reader.locator('.profile-details')).toHaveCount(0);
     await expect(reader.locator('.elevation-y-label')).toBeVisible();
+    expect(selectedReads.slice(beforeElevation)).toEqual([identityPath+'/workspace'+pipeline+'/geometry',
+      identityPath+'/workspace'+pipeline+'/schematic', identityPath+'/workspace'+pipeline+'/placements']);
     const visitPaths = [identityPath + '/workspace' + pipeline + '/geometry',
       identityPath + '/workspace' + pipeline + '/schematic'];
     // Await the actual HTTP reads and the destination view before taking any
@@ -2991,7 +2998,9 @@ test('Core network management with independent grants and recorded map readback 
         { sequence: 3, elevationM: 220, chainageKm: 9 },
       ]);
       const tabs = page.getByRole('navigation', { name: 'Views', exact: true });
+      const elevationCatalogue = responseFor(page, '/workspace/network/pipelines/' + pipeId + '/schematic', 'GET');
       await tabs.getByRole('link', { name: 'Elevation profile' }).click();
+      expect((await elevationCatalogue).status()).toBe(200);
       await expect(page.getByRole('region', { name: 'Longitudinal elevation profile' }).getByRole('img', { name: 'Elevation (m) · Chainage (km)', exact: true })).toBeVisible();
       await tabs.getByRole('link', { name: 'Physical Diagram' }).click();
       await expect(page.locator('.physical')).toBeVisible();

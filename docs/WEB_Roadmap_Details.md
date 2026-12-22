@@ -5033,3 +5033,16 @@ Align embedded Suppliers controls and header with Coordinates, including empty R
 Candidate scope: 0 created / 9 updated / 0 deleted: `src/modules/topology/diagram/PipelinePhysicalDiagram.tsx`, `src/processes/workspace/ApiWorkspaces.tsx`, `src/modules/topology/management/TopologyManagement.tsx`, `src/modules/topology/management/PipelineEditor.tsx`, `src/design-system/styles.css`, `tests/workspace.spec.ts`, `tests/identity.spec.ts`, `tests/identity.live.spec.ts`, `docs/WEB_Roadmap_Details.md`. Registration follows file-by-file implementation. Regression changes replace removed link interactions with independent evidence navigation and selection; selection transfer through the removed link is no longer exercised. Supplier autocomplete selection and submission coverage remains incomplete. No local tests, builds or dependency downloads; compilation, runtime behavior and visual acceptance remain unverified. Owner publication and exact-SHA CI pending. W13 remains open; W14 remains gated. Deferred API obligations and shared roadmap status unchanged.
 
 Commit: `fix(workspace): refine physical diagram and segment supplier controls`.
+
+
+#### W13-E — Corrective CI evidence — 2026-12-22
+
+Build #383 passed at `8f8588ce8127b1d4a3965e8f7f63b56632dfa87f` ([run 51069708805](https://github.com/CHOUABBIA-AMINE/HyFloWEB/actions/runs/51069708805)). This does not establish integrated W13 acceptance.
+
+#### W13-F — Pipeline heading, diagram codes and elevation facility filters — 2026-12-22
+
+Use the pipeline name alone as workspace title. Use an accessible Fit icon, facility and segment codes, and numeric chainage labels in the physical diagram. Reuse existing facility symbols and qualified recorded endpoint elevations in ordinary and measured elevation profiles. Retrieve the existing authorized schematic catalogue and filter facility annotations by actual facility type code, with all types enabled initially. Filtering must not alter curves or engineering records. No interpolation of facility heights is introduced; missing or ambiguous positioning remains unplotted. Facility types unavailable in the selected catalogue cannot be classified by inference. Preserve system-level profiles, authorization, navigation and engineering precision.
+
+Candidate scope: 0 created / 8 updated / 0 deleted: `docs/WEB_Roadmap_Details.md`, `src/design-system/styles.css`, `src/modules/topology/diagram/PipelinePhysicalDiagram.tsx`, `src/modules/topology/elevation/NetworkElevationProfile.tsx`, `src/processes/workspace/ApiWorkspaces.tsx`, `src/shared/i18n/i18n.ts`, `tests/identity.live.spec.ts`, `tests/workspace.spec.ts`. `workspaceApi.ts` and `tests/identity.spec.ts` inspected without modification. Registration follows file-by-file implementation. No API changes or new dependencies. No local tests, builds or dependency downloads. Acceptance requires exact-SHA CI, visual review of heading, diagram and markers, independent multi-type filtering, unchanged curves, and authorization/read-sequence regression checks. Multi-type filtering coverage remains incomplete. Owner publication and integrated W13 acceptance pending; W14 remains gated. Deferred API obligations and shared roadmap status unchanged.
+
+Commit: `feat(workspace): refine pipeline header and diagram labels and add elevation facility filters`.

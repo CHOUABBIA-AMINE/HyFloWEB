@@ -1599,3 +1599,13 @@ tbody th { font-weight: 600; }
 .physical-scroll .physical-pin:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .pipeline-segment-workspace .supplier-inline-row .pipeline-facility-autocomplete { min-inline-size: 0; width: 100%; }
 
+
+/* W13-F: selected pipeline elevation facility filters. */
+.elevation-profile > .physical-layers { padding-block: .5rem; margin-block-end: .75rem; border-bottom: 1px solid var(--border, #dbe8e6); }
+.elevation-profile > .physical-layers label { min-block-size: 2rem; max-inline-size: 100%; }
+.elevation-profile > .physical-layers bdi { overflow-wrap: anywhere; }
+.elevation-profile > .physical-layers input { flex-shrink: 0; }
+.elevation-profile > .physical-layers input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pipeline-elevation-chart .profile-facility-symbol { z-index: 2; }
+.pipeline-elevation-chart .profile-facility-symbol:hover { z-index: 3; }
+.physical-toolbar .graph-tools button svg { display: block; flex-shrink: 0; }

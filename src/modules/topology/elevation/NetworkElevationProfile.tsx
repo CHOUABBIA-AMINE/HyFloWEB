@@ -121,7 +121,8 @@ function paint(canvas: HTMLCanvasElement, plot: Plot, continuous = false) {
 }
 
 
-type Annotation={key:string; label:string; km:number; rawKm?:number; m:number; reference:SymbolReference};
+type Facility = { assetId: string; facilityTypeCode: string; markerKind: string };
+type Annotation={assetId:string; key:string; label:string; km:number; rawKm?:number; m:number; reference:SymbolReference};
 function profileAnnotations(route:RouteGeometry & {segmentDetails?:WorkspaceSegmentDetail[]}):Annotation[]{
   if(!route.elevationReference||!route.segmentDetails)return [];
   const result=new Map<string,Annotation>(),ambiguous=new Set<string>();
@@ -138,13 +139,13 @@ function profileAnnotations(route:RouteGeometry & {segmentDetails?:WorkspaceSegm
       if(previous&&(previous.m!==m||referenceKey(previous.reference)!==referenceKey(ref.graphicalSymbolRef)))ambiguous.add(key);
       // An overlapping segment may contradict the recorded height; never choose one by order.
       if(route.segments.some(other=>other.segmentId!==segment.segmentId&&other.startChainageKm<km&&other.endChainageKm>km))ambiguous.add(key);
-      result.set(key,{key,label:ref.label,km,m,reference:ref.graphicalSymbolRef});
+      result.set(key,{assetId:ref.assetId,key,label:ref.label,km,m,reference:ref.graphicalSymbolRef});
     }
   }
   return [...result.values()].filter(item=>!ambiguous.has(item.key));
 }
 
-function ProfileChart({ plot, language, t, annotations, pipelineDetail, description, derived = false }: { plot: Plot; language: Language; t: Translate; annotations:Annotation[]; pipelineDetail: boolean; description?: string; derived?: boolean }) {
+function ProfileChart({ plot, language, t, annotations, pipelineDetail, description, derived = false, facilityKinds }: { plot: Plot; language: Language; t: Translate; annotations:Annotation[]; pipelineDetail: boolean; description?: string; derived?: boolean; facilityKinds?: ReadonlyMap<string, string> }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [hover, setHover] = useState<{ km: number; m: number; recorded: boolean; rawKm?: number; connectionId?: string }>();
   const index = useRef(0);
@@ -199,7 +200,7 @@ function ProfileChart({ plot, language, t, annotations, pipelineDetail, descript
         <span key={a.key} className="profile-facility-symbol" role="img"
           aria-label={a.label+' · '+t('recordedHeight')+' · '+measure(a.rawKm??a.km, 'km')+' · '+measure(a.m, 'm')} title={a.label+' · '+measure(a.rawKm??a.km, 'km')+' · '+measure(a.m, 'm')}
           style={{left:100*fraction(a.km,horizontal)+'%',bottom:100*fraction(a.m,vertical)+'%'}}>
-          <FacilitySymbol reference={a.reference}/>
+          <FacilitySymbol reference={a.reference} kind={facilityKinds?.get(a.assetId)}/>
         </span>)}
       {!pipelineDetail && plot.interpolated && <span className="profile-key">{t('interpolatedHeight')}</span>}
       {hover && <output className="height-tip" style={{ left: fraction(hover.km, horizontal) < .5 ? 'auto' : '4px',
@@ -257,15 +258,15 @@ function measuredProfile(route: WorkspaceRouteGeometry, reach: ProjectedReach) {
       if(at.length!==1||projectGeometryPk(reach,Number(pk))!==projected)continue;
       const km=plottingNumber(projected);
       if(km===null)continue;
-      annotations.push({key:reach.row.connectionId+':'+ref.assetId+':'+pk,label:ref.label,
+      annotations.push({assetId:ref.assetId,key:reach.row.connectionId+':'+ref.assetId+':'+pk,label:ref.label,
         km,rawKm:Number(pk),m:at[0].elevationM!,reference:ref.graphicalSymbolRef});
     }
   }
   return {runs,annotations,label:original.label};
 }
 
-function MeasuredElevationBoards({ placement, route, language, t }: {
-  placement: ReadyPlacement; route: RouteGeometry; language: Language; t: Translate;
+function MeasuredElevationBoards({ placement, route, language, t, visible, facilityKinds }: {
+  placement: ReadyPlacement; route: RouteGeometry; language: Language; t: Translate; visible: (a: Annotation) => boolean; facilityKinds?: ReadonlyMap<string, string>;
 }) {
   const chartId=useId();
   const groups=new Map<string,ProjectedReach[]>();
@@ -301,15 +302,20 @@ function MeasuredElevationBoards({ placement, route, language, t }: {
             </li>;
           })}
         </ul>
-        {plot&&<ProfileChart plot={plot} language={language} t={t} annotations={pieces.flatMap(piece=>piece.annotations)} pipelineDetail derived description={chartId+'-'+root}/>}
+        {plot&&<ProfileChart plot={plot} language={language} t={t} annotations={pieces.filter(piece=>piece.reach.row.pipelineId===route.pipeline.pipelineId).flatMap(piece=>piece.annotations).filter(visible)} facilityKinds={facilityKinds} pipelineDetail derived description={chartId+'-'+root}/>}
       </section>;
     })}
   </div>;
 }
 
-export function NetworkElevationProfile({ route, language, t, system = false, pipelineDetail = false, placement }: {
-  route: RouteGeometry & {segmentDetails?:WorkspaceSegmentDetail[]}; language: Language; t: Translate; system?: boolean; pipelineDetail?: boolean; placement?: ReadyPlacement;
+export function NetworkElevationProfile({ route, language, t, system = false, pipelineDetail = false, placement, facilities }: {
+  route: RouteGeometry & {segmentDetails?:WorkspaceSegmentDetail[]}; language: Language; t: Translate; system?: boolean; pipelineDetail?: boolean; placement?: ReadyPlacement; facilities?: readonly Facility[];
 }) {
+  const [hiddenTypes, setHiddenTypes] = useState<string[]>([]);
+  const types = [...new Set(facilities?.map(f => f.facilityTypeCode) ?? [])].sort();
+  const facilityTypes = new Map(facilities?.map(f => [f.assetId, f.facilityTypeCode]));
+  const facilityKinds = new Map(facilities?.map(f => [f.assetId, f.markerKind]));
+  const visible = (a: Annotation) => !hiddenTypes.includes(facilityTypes.get(a.assetId) ?? '');
   const segments = useMemo(() => route.segments.map(profileSegment), [route.segments]);
   const measured = !!(pipelineDetail && placement?.projection.reaches.length);
   const fallback = useMemo(()=>{
@@ -360,8 +366,12 @@ export function NetworkElevationProfile({ route, language, t, system = false, pi
         </ul>
       )}
       </details>}
-      {measured&&placement&&<MeasuredElevationBoards placement={placement} route={route} language={language} t={t} />}
-      {plot ? <ProfileChart plot={plot} language={language} t={t} annotations={annotations} pipelineDetail={!!pipelineDetail} />
+      {pipelineDetail && types.length > 0 && <div className="physical-layers" role="group" aria-label={t('profileFacilityTypes')}>
+        {types.map(type => <label key={type}><input type="checkbox" checked={!hiddenTypes.includes(type)}
+          onChange={event => { const checked = event.target.checked; setHiddenTypes(previous => checked ? previous.filter(value => value !== type) : [...previous, type]); }}/><bdi>{type}</bdi></label>)}
+      </div>}
+      {measured&&placement&&<MeasuredElevationBoards placement={placement} route={route} language={language} t={t} visible={visible} facilityKinds={facilityKinds} />}
+      {plot ? <ProfileChart plot={plot} language={language} t={t} annotations={annotations.filter(visible)} facilityKinds={facilityKinds} pipelineDetail={!!pipelineDetail} />
         : !pipelineDetail&&(!measured||fallback.length>0)&&<p role="status">{t(fallback.some(row => row.count) ? 'profileInsufficient' : 'elevationEmpty')}</p>}
     </section>
   );

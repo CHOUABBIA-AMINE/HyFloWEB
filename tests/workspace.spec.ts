@@ -1130,7 +1130,7 @@ test('fits the system and selects a route from the geographic layer or keyboard'
   await expect(information).toHaveAttribute('href', '/network/pipelines/' + eastPipeline.pipelineId);
   await information.focus();
   await information.press('Enter');
-  await expect(page.getByRole('heading', { name: 'East pipeline information', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'East pipeline', exact: true })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Summary', exact: true }).getByRole('heading', { name: eastPipeline.code + ' · ' + eastPipeline.label, exact: true })).toHaveCount(0);
   await expect(page.locator('.pipeline-information .engineering-evidence')).toHaveCount(0);
   await page.goBack();
@@ -2253,14 +2253,14 @@ test('validates direct pipeline information against resource identity and author
     await retry.click();
     await expect.poll(() => reads.length).toBe(count);
     await expect(unavailable).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'East pipeline information', exact: true })).toHaveCount(0);
-    await expect(page.getByRole('heading', { name: 'West pipeline information', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'East pipeline', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'West pipeline', exact: true })).toHaveCount(0);
     await expect(page.getByRole('link', { name: 'Elevation', exact: true })).toHaveCount(0);
   }
   await expect(unavailable).toHaveText('This data is unavailable to your account.');
   scenario = 'empty';
   await retry.click();
-  await expect(page.getByRole('heading', { name: 'East pipeline information', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'East pipeline', exact: true })).toBeVisible();
   await expect(page.locator('.pipeline-information .engineering-evidence')).toHaveCount(0);
   await expect(page.locator('.segment-inspector')).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Composition', exact: true })).toHaveCount(0);
@@ -2301,7 +2301,7 @@ test('rejects malformed pipeline IDs and discards delayed information on scope c
   } finally {
     release();
   }
-  await expect(page.getByRole('heading', { name: 'East pipeline information', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'East pipeline', exact: true })).toHaveCount(0);
   expect(reads).toEqual([null]);
 });
 
@@ -5288,7 +5288,7 @@ test('W3 groups facts and selects physical intervals locally across languages', 
     await expect(page.getByText(fact, { exact: fact !== 'Overlapping intervals' })).toBeVisible();
   }
   const summary = page.getByRole('region', { name: 'Summary', exact: true });
-  await expect(page.getByRole('heading', { name: eastPipeline.label + ' information', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: eastPipeline.label, exact: true })).toBeVisible();
   await expect(summary.getByRole('heading', { name: eastPipeline.code + ' · ' + eastPipeline.label, exact: true })).toHaveCount(0);
   await expect(summary).not.toContainText('Current topology');
   await expect(page.getByRole('heading', { name: 'Lifecycle', exact: true })).toHaveCount(0);
@@ -5464,7 +5464,7 @@ test('W4B rejects malformed additive pipeline fields and clears protected eviden
   }}));
   await page.getByRole('link', {name:'Physical Diagram'}).click();
   await expect(page.locator('.physical-span')).toHaveCount(62);
-  await expect(page.locator('.physical svg text').last()).toHaveText('PK 62.000 km');
+  await expect(page.locator('.physical svg text').last()).toHaveText('62.000');
   await expect(page.locator('.physical .engineering-evidence')).toHaveCount(0);
 });
 
@@ -5575,7 +5575,7 @@ test('W4 rejects malformed graph reads, retries and clears protected evidence on
     await page.getByRole('button', { name: 'Retry' }).click();
     await response;
   }
-  await expect(page.locator('.physical')).toContainText('Private section');
+  await expect(page.locator('.physical-span bdi')).toHaveText('SEG_1');
   // A fresh direct evidence read must not depend on previously admitted geometry/graph.
   await openPath(page, '/network/pipelines/9/schematic/evidence');
   await expect(page.getByRole('alert')).toHaveText('This data is unavailable to your account.');
@@ -5612,10 +5612,13 @@ test('W4A draws eight physical spans with endpoint-only graph and filters unique
   const paths = diagram.locator('[data-span] path');
   await expect(paths).toHaveCount(8);
   expect(await paths.evaluateAll(rows => rows.every(el => el.getBoundingClientRect().width >= 80))).toBe(true);
-  await expect(diagram.locator('svg text').last()).toHaveText('PK 808.500 km');
+  await expect(diagram.locator('svg text').last()).toHaveText('808.500');
   const pin = diagram.locator('.physical-pin');
   await expect(pin).toHaveCount(1);
   await expect(pin.locator('.physical-pin-circle')).toBeVisible();
+  await expect(pin.locator('bdi')).toHaveText(facility.code);
+  await expect(diagram.locator('.physical-span bdi')).toHaveText(pk.slice(1).map((_, i) => 'SEG_' + (i + 1)));
+  await expect(diagram.getByRole('button', { name: 'Fit network', exact: true })).toHaveText('');
   await expect(diagram.locator('.physical-toolbar > .physical-layers')).toBeVisible();
   await expect(diagram.locator('.physical-toolbar > .graph-tools > button')).toHaveCount(4);
   await expect(diagram.locator('.physical-scroll svg path[stroke="#52817d"]')).toHaveCount(0);
@@ -5627,8 +5630,8 @@ test('W4A draws eight physical spans with endpoint-only graph and filters unique
   await expect(pin).toHaveCount(0);
   await expect(diagram.locator('article')).toHaveCount(0);
   await expect(diagram.getByRole('checkbox', { name: 'Chainage', exact: true })).toBeChecked();
-  await expect(diagram.getByRole('checkbox', { name: 'Segment names' })).toBeChecked();
-  await diagram.getByRole('checkbox', { name: 'Segment names' }).uncheck();
+  await expect(diagram.getByRole('checkbox', { name: 'Segment codes' })).toBeChecked();
+  await diagram.getByRole('checkbox', { name: 'Segment codes' }).uncheck();
   await expect(diagram.locator('.physical-span bdi')).toHaveCount(0);
   await expect(paths).toHaveCount(8);
   await diagram.getByRole('checkbox', { name: 'Chainage', exact: true }).uncheck();
@@ -5636,7 +5639,7 @@ test('W4A draws eight physical spans with endpoint-only graph and filters unique
   const reset = diagram.getByRole('button', { name: 'Reset filters', exact: true });
   await expect(reset).toHaveText('');
   await reset.click();
-  for (const name of ['Facilities', 'Segment names', 'Chainage']) {
+  for (const name of ['Facilities', 'Segment codes', 'Chainage']) {
     await expect(diagram.getByRole('checkbox', { name, exact: true })).toBeChecked();
   }
   await expect(pin).toBeVisible();
@@ -5672,7 +5675,7 @@ test('W4A shows a single 437 km span and rounded smooth profiles with bounded in
     if (id === '9') await signIn(page, path);
     else await openPath(page, path);
     await expect(page.locator('.physical-span')).toHaveCount(1);
-    await expect(page.locator('.physical svg text').last()).toHaveText('PK ' + end.toFixed(3) + ' km');
+    await expect(page.locator('.physical svg text').last()).toHaveText(end.toFixed(3));
     await page.getByRole('link', { name: 'Elevation profile' }).click();
     const profile = page.getByRole('region', { name: 'Longitudinal elevation profile' });
     await expect(profile.getByRole('heading', { name: 'Line ' + id, exact: true })).toBeVisible();
@@ -5857,6 +5860,15 @@ test('P1-04E.02 preserves recorded schematic and elevation symbol attribution',a
   await expect(page.locator('.profile-facility-symbol')).toHaveAttribute('aria-label',/Alpha station.*0\.000 km.*10\.000 m/);
   await expect(page.locator('.profile-facility-symbol [data-validated-symbol]')).toHaveCount(1);
   await expect(elevationPlot(page)).toBeVisible();
+  const filters = page.getByRole('group', { name: 'Facility types', exact: true });
+  await expect(filters.getByRole('checkbox')).toHaveCount(1);
+  const stationFilter = filters.getByRole('checkbox', { name: facility.facilityTypeCode, exact: true });
+  await expect(stationFilter).toBeChecked();
+  await stationFilter.uncheck();
+  await expect(page.locator('.profile-facility-symbol')).toHaveCount(0);
+  await expect(elevationPlot(page)).toBeVisible();
+  await stationFilter.check();
+  await expect(page.locator('.profile-facility-symbol [data-validated-symbol]')).toHaveCount(1);
 });
 
 
@@ -6156,6 +6168,9 @@ test('W4D-B discards a superseded placement read and admits a fresh retry', asyn
     root:true,parentConnectionId:null,junctionNodeId:null,parentTieKm:null,entryKm:'0',exitKm:'30',chainageBasis:'LOCAL',orientation:1,sourceVersion:'1',recordedAt:'2026-12-18T12:00:00Z'});
   const payload=(id:string,placements:ReachPlacement[])=>({companyId:'1',systemScopeId:alpha,pipelineId:id,asOfDate:first.asOfDate,publishedRevision:revision,placements});
   await page.route('**'+workspaceNetwork+'/pipelines/9/geometry*',route=>route.fulfill({json:first}));
+  await page.route('**'+workspaceNetwork+'/pipelines/9/schematic',route=>{
+    const g=graph(alpha);return route.fulfill({json:{...g,pipeline,connections:[{...g.connections[0],connectionId:'33',pipelineId:'9',segmentId:'1'}]}});
+  });
   await page.route('**'+workspaceNetwork+'/pipelines/10/geometry*',route=>route.fulfill({json:second}));
   let release!:()=>void, started!:()=>void;
   const pending=new Promise<void>(resolve=>{release=resolve;}), startedRead=new Promise<void>(resolve=>{started=resolve;});
@@ -6182,7 +6197,7 @@ test('W4D-B discards a superseded placement read and admits a fresh retry', asyn
   await expect(page.getByText('Delayed reach',{exact:true})).toHaveCount(0);
   empty=false;
   await openPath(page,'/network/pipelines/10');
-  await expect(page.getByRole('heading',{name:'Current branch information',exact:true})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Current branch',exact:true})).toBeVisible();
   await expect(page.locator('.elevation-profile')).toHaveCount(0);
   const freshRead = currentPlacement();
   await openPath(page,'/network/pipelines/10/elevation');
