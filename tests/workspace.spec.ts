@@ -6159,14 +6159,24 @@ test('W4D-B discards a superseded placement read and admits a fresh retry', asyn
   });
   await signIn(page,'/network/pipelines/9/elevation');
   await startedRead;
+  const currentPlacement = () => page.waitForResponse(response =>
+    new URL(response.url()).pathname.endsWith(workspaceNetwork+'/pipelines/10/placements') &&
+    response.request().method() === 'GET' && response.status() === 200);
+  const initialRead = currentPlacement();
   await openPath(page,'/network/pipelines/10/elevation');
+  expect((await (await initialRead).json()).placements).toEqual([]);
+  await expect(page.locator('.elevation-profile').getByRole('heading',{name:'Current branch',exact:true})).toBeVisible();
   await expect(page.locator('.branch-feedback')).toHaveCount(0);
   release();
   await expect(page.locator('.branch-profile')).toHaveCount(0);
   await expect(page.getByText('Delayed reach',{exact:true})).toHaveCount(0);
   empty=false;
   await openPath(page,'/network/pipelines/10');
+  await expect(page.getByRole('heading',{name:'Current branch information',exact:true})).toBeVisible();
+  await expect(page.locator('.elevation-profile')).toHaveCount(0);
+  const freshRead = currentPlacement();
   await openPath(page,'/network/pipelines/10/elevation');
+  expect((await (await freshRead).json()).placements).toEqual([make('10','2')]);
   await expect(page.locator('[data-profile-reach="33"]')).toContainText('Current reach');
   await expect(page.getByText('Delayed reach',{exact:true})).toHaveCount(0);
 });
