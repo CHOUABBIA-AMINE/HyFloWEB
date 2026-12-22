@@ -4983,3 +4983,16 @@ Baseline `4d25adb4e93bf2339f218bc5374790ce6429fdf4`, HyFloWEB Build #373, run `5
 Scope: 0 created / 5 updated / 0 deleted: `src/modules/topology/management/PipelineEditor.tsx`, `src/design-system/styles.css`, `tests/identity.spec.ts`, `tests/identity.live.spec.ts`, this register. Regression assertions cover placeholder, accessible name, absence of visible label and reason constraints. Registration follows the preceding four file modifications. No API changes, new dependencies, local tests/builds or dependency downloads. Owner publication, exact-SHA CI and visual acceptance pending. Existing Alloy and grouped-command limitations remain unchanged; W13-C and W14 remain gated.
 
 Commit: `fix(workspace): align coordinate input styling and simplify reason field`.
+
+
+#### W13-B — Owner acceptance and CI closure — 2026-12-22
+
+Owner explicitly approved W13-B functional and visual acceptance. Exact accepted WEB main SHA `22580cd66178fc9655d0f1f8bac660a8c1692f33`, [HyFloWEB Build #374](https://github.com/CHOUABBIA-AMINE/HyFloWEB/actions/runs/51035057469): completed successfully, verified on GitHub. W13-B is accepted. This is package acceptance, not integrated W13 or operational acceptance.
+
+Owner directs that remaining W13-B API work be handled at the end of Phase 1, including the Alloy reference lookup/name and autocomplete/edit contract limitations. Preserve these outstanding obligations; no API implementation is authorized by this entry. Existing grouped-command non-atomicity remains documented; deferred ordering, overlap and resequencing are not silently accepted or implemented.
+
+#### W13-C — Owner scope amendment — 2026-12-22
+
+Preserve existing facility symbol styling (shape, color, fill, transparency and dimensions); defer the registered transparent-symbol requirement. Retain line-end clearance without changing symbols, all other registered elevation/schematic requirements, existing maximum nine-file envelope and commit message. No geometry algorithm or API changes. W13-B predecessor acceptance gate is satisfied; W13-C remains separately executable and not yet implemented. W14 remains gated by integrated W13 acceptance.
+
+Documentation-only registration: 0 created / 1 updated / 0 deleted, this register. Shared roadmap W13 status remains open and unchanged in both repositories. Owner publication and applicable exact-SHA CI pending. Commit: `docs(roadmap): register W13-B acceptance and W13-C scope amendment`.
