@@ -2867,8 +2867,8 @@ test('Core network management with independent grants and recorded map readback 
     await expect(summarySection.locator('button[data-action]')).toHaveCount(1);
     await expect(summarySection.locator('.record-fields')).toBeVisible();
     const embedded = segmentDetail.getByRole('region', { name: 'Coordinates', exact: true });
-    const suppliers = segmentDetail.getByRole('region', { name: 'Suppliers', exact: true });
-    const supplierToggle = suppliers.getByRole('button', { name: /Suppliers/ });
+    const suppliersRegion = segmentDetail.getByRole('region', { name: 'Suppliers', exact: true });
+    const supplierToggle = suppliersRegion.getByRole('button', { name: /Suppliers/ });
     await expect(supplierToggle).toHaveAttribute('aria-expanded', 'false');
     const supplierRead = target.waitForResponse(r => new URL(r.url()).pathname.endsWith('/v1' + pipe + '/suppliers') && r.request().method() === 'GET');
     await supplierToggle.click();
