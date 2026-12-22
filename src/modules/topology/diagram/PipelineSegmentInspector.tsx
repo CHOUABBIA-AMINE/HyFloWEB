@@ -56,9 +56,16 @@ export function PipelineSegmentInspector({ route, language, t, assetLink, select
   const [selection, setSelection] = useState<{ route: typeof route; language: Language; id: string }>();
   const current = onSelect ? selectedSegmentId
     : selection?.route === route && selection.language === language ? selection.id : undefined;
-  const active = rows.find(row => row.detail.segmentId === current) ?? rows[0];
+  // An explicit contextual selection must not silently resolve to another segment.
+  const active = current === undefined ? rows[0] : rows.find(row => row.detail.segmentId === current);
   const [paging, setPaging] = useState({ route, language, page: 0, size: 10 });
   const { page, size } = paging.route === route && paging.language === language ? paging : { page: 0, size: 10 };
+  const selectedIndex = rows.findIndex(row => row.detail.segmentId === current);
+  useLayoutEffect(() => {
+    if (selectedIndex >= 0) setPaging(previous => ({ route, language,
+      page: Math.floor(selectedIndex / (previous.route === route && previous.language === language ? previous.size : 10)),
+      size: previous.route === route && previous.language === language ? previous.size : 10 }));
+  }, [route, language, selectedIndex]);
   const offset = page * size;
   const pages = Math.ceil(rows.length / size);
   const showPage = (page: number, nextSize = size) => setPaging({ route, language, page, size: nextSize });
@@ -74,7 +81,7 @@ export function PipelineSegmentInspector({ route, language, t, assetLink, select
     end > start && ratio(end - start) * width < 36);
   const count = new Intl.NumberFormat(language);
   const select = (id: string, index: number) => ({
-    'aria-pressed': id === active.detail.segmentId,
+    'aria-pressed': id === active?.detail.segmentId,
     onClick: () => {
       showPage(Math.floor(index / size));
       if (onSelect) onSelect(id);
@@ -93,7 +100,7 @@ export function PipelineSegmentInspector({ route, language, t, assetLink, select
     ['assetInstalled', d.installationDate], ['assetCommissioned', d.commissioningDate],
     ['segmentDeparture', endpoint(d.departureFacility)], ['segmentArrival', endpoint(d.arrivalFacility)],
   ] : [];
-  const inspector = d && <section aria-label={t('segmentSelected')} data-segment-id={d.segmentId}>
+  const inspector = d && active && <section aria-label={t('segmentSelected')} data-segment-id={d.segmentId}>
           <h3 aria-live="polite"><bdi>{active.segment.label}</bdi></h3>
           {engineeringLink && <div className="org-actions">{engineeringLink(d.segmentId, 'segments')}{engineeringLink(d.segmentId, 'coordinates')}</div>}
           {!active.segment.points.length && <p>{t('segmentNoPoints')}</p>}
@@ -105,7 +112,8 @@ export function PipelineSegmentInspector({ route, language, t, assetLink, select
   return <section className="panel segment-inspector" aria-label={t('assetComposition')}>
     <h2>{t('assetComposition')}</h2>
     <p>{t('segmentCount')} · {count.format(rows.length)}</p>
-    {!active ? <p>{t('segmentEmpty')}</p> : <>
+    {!rows.length ? <p>{t('segmentEmpty')}</p> : <>
+      {!active && <p role="status">{t('segmentUnknown')}</p>}
       <p><bdi dir="ltr">{t('segmentAxis')}</bdi>{discrete && <> · {t('segmentDiscrete')}</>}
         {overlap && <> · {t('segmentOverlap')}</>}</p>
       <div className="segment-axis" dir="ltr" ref={track} role="group" aria-label={t('segmentSelect')}>

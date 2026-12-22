@@ -136,7 +136,7 @@ export function App() {
             <Route path="management/identity" element={<IdentityManagement />} />
             <Route path="network/pipelines/:pipelineId" element={<ApiPipelineInformation />} />
             <Route path="network/pipelines/:pipelineId/segments" element={<ApiPipelineInformation tab="segments" />} />
-            <Route path="network/pipelines/:pipelineId/coordinates" element={<ApiPipelineInformation tab="coordinates" />} />
+            <Route path="network/pipelines/:pipelineId/coordinates" element={<Navigate to={{ pathname: "../segments", search: location.search, hash: location.hash }} relative="path" replace state={location.state} />} />
             <Route path="network/pipelines/:pipelineId/facilities" element={<ApiPipelineInformation tab="facilities" />} />
             <Route path="network/pipelines/:pipelineId/suppliers" element={<ApiPipelineInformation tab="suppliers" />} />
             <Route path="network/pipelines/:pipelineId/alarms" element={<Navigate to=".." relative="path" replace state={location.state} />} />

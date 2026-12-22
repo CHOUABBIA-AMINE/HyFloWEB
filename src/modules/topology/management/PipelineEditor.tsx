@@ -112,14 +112,16 @@ export function Editor({ scope, view, system, edit, done, stale, close, onDirty,
   function change(key: string, value: string) {
     confirm(false);
     onDirty?.(true);
-    const next = { ...draft, [key]: value };
-    if (key === 'pipelineId') next.pipelineSegmentId = '';
-    if (key === 'from' || key === 'to') for (const k of Object.keys(next)) if (k.startsWith(key + '.')) delete next[k];
-    update(next);
+    update(previous => {
+      const next = { ...previous, [key]: value };
+      if (key === 'pipelineId') next.pipelineSegmentId = '';
+      if (key === 'from' || key === 'to') for (const k of Object.keys(next)) if (k.startsWith(key + '.')) delete next[k];
+      return next;
+    });
   }
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!scope.writable || !send || pending.current || (!inline && !confirmed) || event.currentTarget.querySelector('[aria-busy="true"]')) return;
+    if (!scope.writable || !send || scope.writePending || pending.current || (!inline && !confirmed) || event.currentTarget.querySelector('[aria-busy="true"]')) return;
     const changed = sectionActions ? sectionActions.filter(a => api.fields(kind, a).some(k => (draft[k] ?? "") !== (row?.values[k] ?? ""))) : [action];
     if (!changed.length) { close(); return; }
     try { for (const a of changed) api.command(company, view, system, { ...edit, action: a }, draft); }
@@ -181,7 +183,7 @@ export function Editor({ scope, view, system, edit, done, stale, close, onDirty,
       <div className={inline ? 'org-actions pipeline-inline-actions' : 'org-actions'}>
         <button type="submit" aria-label={t('orgSubmit')} title={t('orgSubmit')}>{inline ?
           <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="m5 12 4 4L19 6"/></svg> : t('orgSubmit')}</button>
-        <button type="button" onClick={() => { if (!busy && !pending.current) { onDirty?.(false); close(); } }} aria-label={t('orgCancel')} title={t('orgCancel')}>{inline ?
+        <button type="button" onClick={() => { if (!busy && !scope.writePending && !pending.current) { onDirty?.(false); close(); } }} aria-label={t('orgCancel')} title={t('orgCancel')}>{inline ?
           <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="m6 6 12 12M18 6 6 18"/></svg> : t('orgCancel')}</button>
       </div>
   );
@@ -189,7 +191,7 @@ export function Editor({ scope, view, system, edit, done, stale, close, onDirty,
     {!inline && <h2>{heading} · {label(t, kind)} {kind === 'coordinates' && 'WGS84'}</h2>}
     {row && !inline && <p>{title(row, language)} {action === 'unlink' && caption(row.refs.facilityId, t)}</p>}
     {error && <p role="alert">{t(error)}</p>}
-    <fieldset disabled={busy || !scope.writable} className={inline ? 'pipeline-inline-fields' : undefined}>
+    <fieldset disabled={busy || scope.writePending || !scope.writable} className={inline ? 'pipeline-inline-fields' : undefined}>
       {inline && actions}
       {inline && renderInline ? renderInline(fields) : <div className="org-fields">{keys.map(key => fields[key])}</div>}
       {inline ? <label className="pipeline-inline-reason"><span>{t('orgReason')}</span>

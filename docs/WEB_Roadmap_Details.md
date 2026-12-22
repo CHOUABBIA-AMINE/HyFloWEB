@@ -4900,3 +4900,29 @@ Commit message: `fix(workspace): refine pipeline navigation and information layo
 Exact failed WEB SHA `caaeb7d27efa0ab4f0c48328a2719c2929ed2bc0`, run `50819109585`: routing and build passed; controlled browser suite 144 passed / 2 failed; live-identity-01 and -03 passed, -02 and -04 failed. The admitted engineering-origin workspace omitted the disabled Alarms button when operational geometry was unavailable. Include that disabled control for independently admitted engineering origins, without enabling alarm reads or broadening admission. The live facility alarm response waiter omitted the `facility:` resource prefix; align it with the existing workspace API path. The controlled composition test navigated after facility alarm denial using a synthetic history entry with the same location key; exercise composition pagination before denial and finish with the existing denial and data-clearing assertions. No authorization or data assertions removed.
 
 Corrective scope (0 created / 4 updated / 0 deleted): `src/processes/workspace/PipelineWorkspace.tsx`, `tests/workspace.spec.ts`, `tests/identity.live.spec.ts`, and this register. No API, dependency, workflow, shared roadmap or geometry algorithm changes. Local suites and dependency downloads not performed per owner instruction. Corrective publication and exact-SHA CI pending; W13-A remains open. Commit: `fix(workspace): correct W13-A alarm admission and regression checks`.
+
+
+### W13-B — Local implementation candidate — 2026-12-22
+
+Owner selected W13-B following WEB baseline `e769120a12a94e4f835e67f238fbcc18cbfb9146`, [Build #366](https://github.com/CHOUABBIA-AMINE/HyFloWEB/actions/runs/50820769719) SUCCESS. Existing API contract pin `1172ba838b901480fc30bbe8670e90d88f015ac5` retained.
+
+Candidate replacement scope: 0 create / 13 update / 0 delete:
+- `docs/WEB_Roadmap_Details.md`
+- `src/app/App.tsx`
+- `src/design-system/styles.css`
+- `src/modules/topology/diagram/PipelinePhysicalDiagram.tsx`
+- `src/modules/topology/diagram/PipelineSegmentInspector.tsx`
+- `src/modules/topology/management/PipelineEditor.tsx`
+- `src/modules/topology/management/TopologyManagement.tsx`
+- `src/processes/workspace/ApiWorkspaces.tsx`
+- `src/processes/workspace/PipelineWorkspace.tsx`
+- `src/shared/i18n/i18n.ts`
+- `tests/identity.live.spec.ts`
+- `tests/identity.spec.ts`
+- `tests/workspace.spec.ts`
+
+Candidate targets section-level segment editing, continuation-aware navigation, embedded coordinate management, legacy route compatibility, contextual links and localized controls. Existing named commands and standalone management retained. No API, dependency, workflow or shared roadmap changes.
+
+Validation limitations: individual replacement archives match local working-copy files. No local tests or dependency downloads per owner instruction. Multi-segment continuation-page navigation and legacy URL redirection remain explicit regression coverage gaps; acceptance of these behaviors and fresh authorized readback is pending. Candidate is not CI-passed or owner-accepted. W13-C remains gated by W13-B acceptance; W14 remains gated by W13 acceptance.
+
+Commit message: `feat(workspace): integrate segment inline navigation and coordinates`. Owner publication pending.

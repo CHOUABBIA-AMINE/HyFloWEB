@@ -160,7 +160,7 @@ export function PipelinePhysicalDiagram(props: Props) {
     if (!admittedSegments.has(id)) return null;
     const previous: unknown = location.state;
     const state = previous && typeof previous === 'object' ? previous : {};
-    return <Link to={'/network/pipelines/' + encodeURIComponent(route.pipeline.pipelineId) + '/' + tab}
+    return <Link to={'/network/pipelines/' + encodeURIComponent(route.pipeline.pipelineId) + '/segments'}
       state={{ ...state, engineeringSelection: { pipelineId: route.pipeline.pipelineId, segmentId: id } }}>
       {t(tab === 'segments' ? 'netSegments' : 'netCoordinates')}
     </Link>;

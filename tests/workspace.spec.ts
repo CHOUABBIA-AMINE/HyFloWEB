@@ -5294,6 +5294,7 @@ test('W3 groups facts and selects physical intervals locally across languages', 
   await expect(workspaceTabs.locator(':scope > *')).toHaveText(['Information', 'Elevation profile', '1D schematic', 'Telemetry', 'Alarms']);
   await expect(workspaceTabs.getByRole('button', { name: 'Alarms', exact: true })).toBeDisabled();
   await expect(workspaceTabs.locator('a[href$="/facilities"]')).toHaveCount(0);
+  await expect(workspaceTabs.locator('a[href$="/coordinates"]')).toHaveCount(0);
   const activeTab = workspaceTabs.locator('a[aria-current="page"]');
   await expect(activeTab).toHaveCSS('text-decoration-line', 'none');
   await expect(activeTab).toHaveCSS('border-bottom-width', '2px');
@@ -6149,7 +6150,7 @@ test('W4D-B projects true measured junctions in both views and fences unavailabl
   // W13: contextual links must target the admitted pipeline, including measured branches.
   const selectedInspector = page.locator('.physical [data-segment-id="2"]');
   await expect(selectedInspector.getByRole('link', {name:'Segments', exact:true})).toHaveAttribute('href','/network/pipelines/9/segments');
-  await expect(selectedInspector.getByRole('link', {name:'Coordinates', exact:true})).toHaveAttribute('href','/network/pipelines/9/coordinates');
+  await expect(selectedInspector.getByRole('link', {name:'Coordinates', exact:true})).toHaveAttribute('href','/network/pipelines/9/segments');
   const before=reads;
   await page.getByRole('link',{name:'Inspect recorded topology',exact:true}).click();
   await expect(page.locator('.network-schematic')).toBeVisible();

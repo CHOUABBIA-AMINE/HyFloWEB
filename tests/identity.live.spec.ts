@@ -2796,11 +2796,11 @@ test('Core network management with independent grants and recorded map readback 
   // W13: exercise independently admitted engineering tabs against the live API.
   const engineeringTabs = canonical.locator('.asset-tabs');
   await expect(engineeringTabs.getByText('Linked facilities', { exact: true })).toHaveCount(0);
+  await expect(engineeringTabs.getByRole('link', { name: 'Coordinates', exact: true })).toHaveCount(0);
   await expect(engineeringTabs.getByRole('button', { name: 'Alarms', exact: true })).toBeDisabled();
   await expect(engineeringTabs.locator(':scope > :last-child')).toHaveText('Alarms');
   for (const [label, suffix, readPath] of [
     ['Segments', 'segments', pipe + '/segments'],
-    ['Coordinates', 'coordinates', pipe + '/segments'],
     ['Suppliers', 'suppliers', pipe + '/suppliers'],
   ]) {
     const link = engineeringTabs.getByRole('link', { name: label, exact: true });
@@ -2842,6 +2842,28 @@ test('Core network management with independent grants and recorded map readback 
     expect((await call(scoped(coords), 200, undefined, bearer)).items.map((r: { coordinateId: string }) => r.coordinateId))
       .toEqual([first, middle, last]);
     await back(2);
+    // W13-B: exercise embedded coordinates with the admitted engineering origin retained.
+    await openRecord(pipeId);
+    await canonical.locator('.asset-tabs').getByRole('link', { name: 'Segments', exact: true }).click();
+    await canonical.locator('[data-record="' + segmentId + '"] button').click();
+    const segmentDetail = canonical.locator('[data-selected-record="' + segmentId + '"]');
+    await expect(segmentDetail.locator('.segment-position bdi')).toHaveText('1 / 1');
+    await expect(segmentDetail.getByRole('button', { name: 'Previous segment', exact: true })).toBeDisabled();
+    await expect(segmentDetail.getByRole('button', { name: 'Next segment', exact: true })).toBeDisabled();
+    const embedded = segmentDetail.locator('.segment-coordinates');
+    await embedded.locator('[data-record="' + first + '"] button').click();
+    await expect(embedded.locator('[data-value=sequence]')).toHaveText('1');
+    await expect(embedded.locator('[data-value=latitudeDeg]')).toHaveText('35.1234567');
+    await expect(embedded.locator('[data-value=elevationM]')).toHaveText('201');
+    await embedded.locator('[data-action=correct]').click();
+    await embedded.locator('[name=elevationM]').fill('202');
+    await embedded.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(embedded.locator('[data-value=elevationM]')).toHaveText('201');
+    expect((await call(scoped(system), 200, undefined, bearer)).version).toBe(version);
+    expect((await call(scoped(coords), 200, undefined, bearer)).items.map((r: { coordinateId: string }) => r.coordinateId))
+      .toEqual([first, middle, last]);
+    await canonical.getByRole('link', { name: 'Engineering records' }).click();
+    await expect(selectedRecord(pipeId)).toBeVisible();
     await section('suppliers');
     const suppliers = pipe + '/suppliers';
     const supplier = await save(suppliers, 'create', { partyId: party, pipelineSegmentId: segmentId, contractReference: 'SYNTHETIC' });

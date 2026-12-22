@@ -163,6 +163,8 @@ const messages = {
   netSystems: ["Pipeline systems", "Systèmes de transport", "أنظمة النقل"],
   netPipelines: ["Pipelines", "Canalisations", "خطوط الأنابيب"],
   netSegments: ["Segments", "Tronçons", "المقاطع"],
+  netPreviousSegment: ["Previous segment", "Tronçon précédent", "المقطع السابق"],
+  netNextSegment: ["Next segment", "Tronçon suivant", "المقطع التالي"],
   netCoordinates: ["Coordinates", "Coordonnées", "الإحداثيات"],
   netNodes: ["Nodes", "Nœuds", "العقد"],
   netConnections: ["Connections", "Connexions", "الوصلات"],

@@ -44,6 +44,8 @@ export function PipelineWorkspace({ context, pipelineId, system, state, mapState
   const stateForTabs = returnState ?? mapState;
   const selected = state && typeof state === 'object' && 'engineeringSelection' in state ? state.engineeringSelection : undefined;
   const selectedSegment = selected && typeof selected === 'object' && 'pipelineId' in selected && selected.pipelineId === pipelineId && 'segmentId' in selected && valid(selected.segmentId) ? selected.segmentId : undefined;
+  // Legacy coordinate URLs resolve to the same admitted segment workspace.
+  const engineeringTab = tab === 'coordinates' ? 'segments' : tab;
   const row = owner.row;
   const admittedOrigin = returnState && row && origin?.systemId === systemId;
   const savedPending = acknowledged && (loading || owner.loading || !owner.verified);
@@ -79,9 +81,9 @@ export function PipelineWorkspace({ context, pipelineId, system, state, mapState
     </>;
   };
   const base = '/network/pipelines/' + encodeURIComponent(pipelineId ?? '');
-  const tabs = ([['information','assetInformation'],['segments','netSegments'],['coordinates','netCoordinates'],['suppliers','netSuppliers'],['elevation','assetElevation'],['schematic','assetSchematic'],['alarms','assetAlarms']] as const)
-    .filter(([key]) => ['segments','coordinates','suppliers'].includes(key) ? Boolean(row && owner.admitted) : infoPresent || key === 'information' || (key === 'alarms' && Boolean(admittedOrigin))).map(([key,message]) => ({
-      label: t(message), to: base + (key === 'information' ? '' : '/' + key), active: key === tab, state: stateForTabs, disabled: key === 'alarms',
+  const tabs = ([['information','assetInformation'],['segments','netSegments'],['suppliers','netSuppliers'],['elevation','assetElevation'],['schematic','assetSchematic'],['alarms','assetAlarms']] as const)
+    .filter(([key]) => ['segments','suppliers'].includes(key) ? Boolean(row && owner.admitted) : infoPresent || key === 'information' || (key === 'alarms' && Boolean(admittedOrigin))).map(([key,message]) => ({
+      label: t(message), to: base + (key === 'information' ? '' : '/' + key), active: key === engineeringTab, state: stateForTabs, disabled: key === 'alarms',
     }));
   const endpoints = row && <section className="panel asset-detail pipeline-endpoints" aria-label={t('netEndpoints')}>
     <h2>{t('netEndpoints')}</h2>
@@ -115,7 +117,17 @@ export function PipelineWorkspace({ context, pipelineId, system, state, mapState
       {tab === 'information' && row && !infoPresent && <div className="asset-groups pipeline-information">{endpoints}</div>}
       {(['segments','coordinates','facilities','suppliers'] as string[]).includes(tab) && (row && owner.scope && systemId && pipelineId && !owner.failure ? <>
         {tab === 'facilities' && <p>{t('netSystems')} · {owner.system?.values.code}</p>}
-        <Directory key={tab + ':' + pipelineId + ':' + (selectedSegment ?? '')} {...owner.scope} embedded={{ view: { kind: tab === 'coordinates' ? selectedSegment ? 'coordinates' : 'segments' : tab as 'segments' | 'facilities' | 'suppliers', systemId, pipelineId: tab === 'facilities' ? undefined : pipelineId, segmentId: ['segments','coordinates'].includes(tab) ? selectedSegment : undefined, detail: tab === 'segments' && Boolean(selectedSegment) }, onAcknowledged: () => { context.clearMapPresentation?.(); }, onDirty: owner.setDirty, guard }} />
+        <Directory key={engineeringTab + ':' + systemId + ':' + pipelineId + ':' + (engineeringTab === 'segments' ? selectedSegment ?? '' : '')}
+          {...owner.scope} embedded={{
+            view: { kind: engineeringTab as 'segments' | 'facilities' | 'suppliers', systemId,
+              pipelineId: engineeringTab === 'facilities' ? undefined : pipelineId,
+              segmentId: engineeringTab === 'segments' ? selectedSegment : undefined,
+              detail: engineeringTab === 'segments' && Boolean(selectedSegment) },
+            // Directory verifies the command readback and refreshes the selected segment.
+            // Geometry is read afresh on entry; do not unmount the active editor to refresh an inactive projection.
+            onAcknowledged: () => { context.clearMapPresentation?.(); },
+            onDirty: owner.setDirty, guard,
+          }} />
       </> : <p role="status">{t(owner.loading ? 'workspaceReadLoading' : 'workspaceReadDenied')}</p>)}
       {tab === 'information' && owner.admitted && owner.readFailure && <p role="status">{t(owner.readFailure)}</p>}
     </div>

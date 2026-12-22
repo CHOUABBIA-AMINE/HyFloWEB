@@ -49,7 +49,7 @@ function Admission({ company, ...props }: Omit<Scope, 'company' | 'writable'> & 
   return <Directory {...props} company={String(company)} writable={Boolean(props.send && state.value.includes(api.managePermission))} />;
 }
 
-type Screen = { system?: api.Row; selected?: api.Row; page: api.Page<api.Row>; after: string };
+type Screen = { system?: api.Row; selected?: api.Row; page: api.Page<api.Row>; after: string; segmentOrder?: string[] };
 const start: View = { kind: 'systems' };
 const tabs = ['systems', 'pipelines', 'segments', 'nodes', 'connections'] as const;
 type Tab = typeof tabs[number];
@@ -84,7 +84,7 @@ function open(view: View, kind: api.Kind, rowId: string): View {
 }
 
 // Resource IDs are opaque. Scan continuation pages only to verify a nested command or unlink.
-async function load(scope: Scope, view: View, signal: AbortSignal, receipt?: Receipt): Promise<Screen> {
+async function load(scope: Scope, view: View, signal: AbortSignal, receipt?: Receipt, embedded = false): Promise<Screen> {
   const { kind, systemId } = view;
   const get = (url: string) => { signal.throwIfAborted(); return scope.read(url, signal); };
   const detail = async (type: api.Kind, key: string, stamp?: api.Stamp) =>
@@ -97,6 +97,23 @@ async function load(scope: Scope, view: View, signal: AbortSignal, receipt?: Rec
     : await detail(kind, kind === 'pipelines' ? view.pipelineId! : view.segmentId!, system) : undefined;
   if (view.detail && (!selected || receipt && (selected.id !== receipt.resourceId || receipt.code && selected.values.code !== receipt.code)))
     throw new Error('Mismatched readback');
+  // Resolve segment position from the admitted, unfiltered continuation chain.
+  // A detail outside the current register page is not an invented neighbour.
+  if (embedded && kind === 'segments' && selected) {
+    const segmentOrder: string[] = [];
+    let cursor = '0';
+    let selectedPage: api.Page<api.Row> | undefined;
+    let selectedAfter = '0';
+    while (true) {
+      const current = api.page(await get(listUrl(scope.company, { ...view, search: undefined }, cursor)), kind, view, cursor, system);
+      segmentOrder.push(...current.items.map(row => row.id));
+      if (current.items.some(row => row.id === selected.id)) { selectedPage = current; selectedAfter = cursor; }
+      if (!current.next) break;
+      cursor = current.next;
+    }
+    if (!selectedPage) throw new api.Changed();
+    return { system, selected, page: selectedPage, after: selectedAfter, segmentOrder };
+  }
   let after = view.after ?? '0';
   const seen = new Set(view.seen);
   while (true) {
@@ -137,7 +154,7 @@ async function load(scope: Scope, view: View, signal: AbortSignal, receipt?: Rec
   }
 }
 
-export function Directory(scope: Scope & { embedded?: { view: View; onAcknowledged: () => void; onDirty: (dirty: boolean) => void; guard: () => boolean } }) {
+export function Directory(scope: Scope & { embedded?: { view: View; nestedCoordinates?: boolean; onAcknowledged: () => void; onDirty: (dirty: boolean) => void; guard: () => boolean } }) {
   const { t, language, stop, writable, read, company, writePending } = scope;
   const location = useLocation();
   const navigateRoute = useNavigate();
@@ -153,6 +170,7 @@ export function Directory(scope: Scope & { embedded?: { view: View; onAcknowledg
   });
   const [screen, setScreen] = useState<Screen>();
   const [edit, setEdit] = useState<api.Edit>();
+  const [coordinateDirty, setCoordinateDirty] = useState(false);
   const [focusedTab, setFocusedTab] = useState<number>();
   const context = useRef<Context>({});
   const activeRead = useRef<AbortController | null>(null);
@@ -177,13 +195,13 @@ export function Directory(scope: Scope & { embedded?: { view: View; onAcknowledg
     else if ((next.pipelineId && next.pipelineId !== previous.pipelineId) || (next.kind === 'segments' && !next.detail))
       context.current = { systemId: previous.systemId, pipelineId: next.pipelineId, stamp: previous.stamp };
     scope.embedded?.onDirty(false);
-    setScreen(undefined); setEdit(undefined); setRoute({ view: next, receipt: ack, conflict });
+    setCoordinateDirty(false); setScreen(undefined); setEdit(undefined); setRoute({ view: next, receipt: ack, conflict });
   }
   useLayoutEffect(() => {
     if (!ready) return;
     const request = new AbortController();
     activeRead.current = request;
-    load(scope, view, request.signal, receipt).then(result => {
+    load(scope, view, request.signal, receipt, Boolean(scope.embedded)).then(result => {
       if (request.signal.aborted) return;
       if (result.system) {
         const previous = context.current;
@@ -300,7 +318,7 @@ export function Directory(scope: Scope & { embedded?: { view: View; onAcknowledg
   const canCreate = editable && kind !== 'nodes' && !(kind === 'systems' && selected);
   const register = page && <>
     <ManagementToolbar title={label(t, kind) + (kind === 'coordinates' ? ' · WGS84' : '')}
-      actions={canCreate && <button data-action="create" disabled={locked || Boolean(edit)}
+      actions={canCreate && <button data-action="create" disabled={locked || Boolean(edit) || coordinateDirty}
         onClick={() => setEdit({ kind, action: 'create' })}>{actionLabel(t, kind, 'create')}</button>}>
       {api.hasDetail(kind) && <form key={kind + ':' + (view.search ?? '')} className="org-actions" onSubmit={event => {
         event.preventDefault();
@@ -322,6 +340,13 @@ export function Directory(scope: Scope & { embedded?: { view: View; onAcknowledg
       <Pager after={screen!.after} next={page.next ?? null} move={choosePage} t={t} />
     </fieldset>
   </>;
+  const embeddedSegment = Boolean(scope.embedded && kind === 'segments' && selected);
+  const segmentPosition = selected && screen?.segmentOrder ? screen.segmentOrder.indexOf(selected.id) : -1;
+  function moveSegment(offset: number) {
+    const id = screen?.segmentOrder?.[segmentPosition + offset];
+    if (locked || edit || segmentPosition < 0 || !id) return;
+    navigate({ kind: 'segments', systemId, pipelineId, segmentId: id, detail: true, stamp: system });
+  }
   const inlineSegment = Boolean(scope.embedded && kind === 'segments' && selected && edit && edit.action !== 'create');
   const inspector = <>
     {(selected || edit) && <button type="button" className="net-back" disabled={locked} onClick={backToRecords}>{t('orgBackToRecords')}</button>}
@@ -334,22 +359,27 @@ export function Directory(scope: Scope & { embedded?: { view: View; onAcknowledg
       navigate({ ...view, after: undefined, stamp: undefined, seen: undefined, selectedId: undefined }, undefined, true);
     }} /> : selected ? <div data-selected-record={selected.id}>
       <ManagementDetail as="article">
-        <h2>{title(selected, language)}</h2>
+        <h2>{embeddedSegment ? selected.values.name || selected.values.code : title(selected, language)}</h2>
+        {embeddedSegment && segmentPosition >= 0 && <nav className="segment-position" aria-label={t('netSegments')}>
+          <button type="button" aria-label={t('netPreviousSegment' as Message)} disabled={locked || Boolean(edit) || segmentPosition === 0} onClick={() => moveSegment(-1)}>‹</button>
+          <bdi>{segmentPosition + 1} / {screen!.segmentOrder!.length}</bdi>
+          <button type="button" aria-label={t('netNextSegment' as Message)} disabled={locked || Boolean(edit) || segmentPosition + 1 === screen!.segmentOrder!.length} onClick={() => moveSegment(1)}>›</button>
+        </nav>}
         {!page?.items.some(row => row.id === selected.id) && <p>{t('netOutsidePage')}</p>}
-        {children[kind] && <div className="org-actions net-tabs">{children[kind]?.map(child =>
+        {!embeddedSegment && children[kind] && <div className="org-actions net-tabs">{children[kind]?.map(child =>
           <button key={child} data-section={child} disabled={locked} onClick={() => openChild(child)}>{label(t, child)}</button>)}</div>}
         {scope.embedded && kind === 'segments' ? <>
-          <Values row={selected} t={t} keys={['code']} />
           {api.actions(kind).map(action => {
-            const keys = api.fields(kind, action);
+            const keys = [...(action === 'profile' ? ['code'] : []), ...api.fields(kind, action),
+              ...(action === 'technical' ? ['constructionMaterialId', 'exteriorCoatingId', 'interiorCoatingId'].filter(key => key in selected.values) : [])];
             const active = inlineSegment && edit?.action === action;
             return <section className="pipeline-inline-section" key={action}>
-              <h3>{actionLabel(t, kind, action)}</h3>
+              <h3>{action === 'profile' ? t('factSummary') : action === 'technical' ? t('factPhysical') : label(t, action)}</h3>
               {active && edit ? <Editor key={selected.id + ':' + action} {...{ scope, view, system, edit, done }} inline
                 onDirty={scope.embedded?.onDirty} close={() => { scope.embedded?.onDirty(false); setEdit(undefined); }}
                 stale={() => navigate({ ...view, after: undefined, stamp: undefined, seen: undefined, selectedId: undefined }, undefined, true)}
                 renderInline={fields => <Values row={selected} t={t} keys={keys} editors={fields} />} /> : <>
-                {editable && !edit && <button type="button" data-action={action} disabled={locked}
+                {editable && !edit && !coordinateDirty && <button type="button" data-action={action} disabled={locked}
                   aria-label={actionLabel(t, kind, action)} title={actionLabel(t, kind, action)}
                   onClick={() => setEdit({ kind, action, row: selected })}>
                   <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="m16 3 5 5L8 21H3v-5z"/></svg>
@@ -358,9 +388,25 @@ export function Directory(scope: Scope & { embedded?: { view: View; onAcknowledg
               </>}
             </section>;
           })}
-          <Values row={selected} t={t} keys={Object.keys(selected.values).filter(key => key !== 'code' && !api.actions(kind).some(action => api.fields(kind, action).includes(key)))} />
+          <Values row={selected} t={t} keys={Object.keys(selected.values).filter(key => !['code', 'constructionMaterialId', 'exteriorCoatingId', 'interiorCoatingId'].includes(key) && !api.actions(kind).some(action => api.fields(kind, action).includes(key)))} />
         </> : <>{commandButtons}<Values row={selected} t={t} /></>}
       </ManagementDetail>
+      {embeddedSegment && !edit && scope.embedded && <section className="segment-coordinates" aria-label={t('netCoordinates')}>
+        <h3>{t('netCoordinates')}</h3>
+        <Directory key={selected.id + ':' + system?.version} {...scope} embedded={{
+          view: { kind: 'coordinates', systemId, pipelineId, segmentId: selected.id, stamp: system },
+          nestedCoordinates: true,
+          guard: scope.embedded.guard,
+          onDirty: dirty => { setCoordinateDirty(dirty); scope.embedded?.onDirty(dirty); },
+          onAcknowledged: () => {
+            scope.embedded?.onAcknowledged();
+            setCoordinateDirty(false);
+            scope.embedded?.onDirty(false);
+            setScreen(undefined);
+            setRoute({ view: { kind: 'segments', systemId, pipelineId, segmentId: selected.id, detail: true } });
+          },
+        }} />
+      </section>}
     </div> : <p>{t('orgSelectRecord')}</p>}
   </>;
   if (scope.embedded) return <section className="panel">
@@ -368,7 +414,7 @@ export function Directory(scope: Scope & { embedded?: { view: View; onAcknowledg
     {system?.revisionBlocked && <p role="note">{t('netFrozen')}</p>}
     {route.conflict && <p role="alert">{t('facConflict')}</p>}
     {receipt && screen && <p role="status" data-saved={receipt.resourceId}>{t('orgSaved')}</p>}
-    {kind === 'coordinates' && segmentId && <button disabled={locked} onClick={() => navigate({kind: 'segments', systemId, pipelineId})}>{t('netSegments')}</button>}
+    {kind === 'coordinates' && segmentId && !scope.embedded.nestedCoordinates && <button disabled={locked} onClick={() => navigate({kind: 'segments', systemId, pipelineId})}>{t('netSegments')}</button>}
     {screen ? <ManagementWorkspace registerLabel={label(t, kind)} detailLabel={t('netDetails')} register={register} detail={inspector} {...{registerRef, detailRef}} /> : <p role="status">{t('workspaceReadLoading')}</p>}
   </section>;
   return <>

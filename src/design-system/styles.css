@@ -1495,3 +1495,34 @@ tbody th { font-weight: 600; }
   flex: 1 1 0; inline-size: 0; min-inline-size: 0; border: 0; box-shadow: none;
   padding: 0; background: transparent; text-align: start;
 }
+
+/* W13-B: segment navigation and nested coordinate management. */
+.pipeline-workspace .segment-position {
+  display: flex; align-items: center; justify-content: center; gap: .75rem;
+  margin-block: .75rem; font-variant-numeric: tabular-nums;
+}
+.pipeline-workspace .segment-position > button {
+  display: inline-grid; place-items: center; inline-size: 2.25rem;
+  block-size: 2.25rem; padding: 0; border: 1px solid var(--border);
+  border-radius: .4rem; background: var(--panel); color: var(--ink); font-size: 1.4rem;
+}
+.pipeline-workspace .segment-position > button:disabled { opacity: .45; cursor: default; }
+.pipeline-workspace .segment-position > button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pipeline-workspace .segment-position > bdi { min-inline-size: 4rem; text-align: center; }
+.pipeline-workspace .segment-position:dir(rtl) > button { transform: scaleX(-1); }
+.pipeline-workspace .pipeline-inline-section .net-values > div > dd :is(input, select, textarea) {
+  box-sizing: border-box; inline-size: 100%; min-inline-size: 0; max-inline-size: 100%;
+}
+.pipeline-workspace .segment-coordinates {
+  min-inline-size: 0; margin-block-start: .75rem; padding: 1rem;
+  border: 1px solid var(--border); border-radius: .85rem; background: var(--panel);
+}
+.pipeline-workspace .segment-coordinates > h3 { margin-block: 0 .75rem; }
+.pipeline-workspace .segment-coordinates > .panel { padding: 0; border: 0; box-shadow: none; min-inline-size: 0; }
+.pipeline-workspace .segment-coordinates .management-workspace { grid-template-columns: minmax(0, 1fr); gap: .75rem; }
+.pipeline-workspace .segment-coordinates .net-register { max-block-size: 18rem; overflow-y: auto; }
+.pipeline-workspace .segment-coordinates .net-values { font-variant-numeric: tabular-nums; }
+@media (max-width: 600px) {
+  .pipeline-workspace .segment-coordinates { padding: .65rem; }
+  .pipeline-workspace .pipeline-inline-section { padding: .85rem; }
+}

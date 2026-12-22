@@ -2678,10 +2678,10 @@ test('Network named commands preserve parent, precision and coordinate order @p1
   // W13: admitted engineering tabs retain the canonical pipeline and parent scope.
   const engineeringTabs = canonical.locator('.asset-tabs');
   await expect(engineeringTabs.getByText('Linked facilities', { exact: true })).toHaveCount(0);
+  await expect(engineeringTabs.getByRole('link', { name: 'Coordinates', exact: true })).toHaveCount(0);
   await expect(engineeringTabs.getByRole('button', { name: 'Alarms', exact: true })).toBeDisabled();
   for (const [label, suffix, expectedRead] of [
     ['Segments', 'segments', pipe + '/segments'],
-    ['Coordinates', 'coordinates', pipe + '/segments'],
     ['Suppliers', 'suppliers', pipe + '/suppliers'],
   ]) {
     const link = engineeringTabs.getByRole('link', { name: label, exact: true });
@@ -2723,6 +2723,28 @@ test('Network named commands preserve parent, precision and coordinate order @p1
   await area.getByRole('button', { name: 'Next page' }).click();
   await expect(record(middle)).toBeVisible();
   await back(2);
+  // W13-B: independently admitted pipeline workspace embeds the selected segment's coordinates.
+  await openRecord(pipeId);
+  await canonical.locator('.asset-tabs').getByRole('link', { name: 'Segments', exact: true }).click();
+  await canonical.locator('[data-record="' + segmentId + '"] button').click();
+  const segmentDetail = canonical.locator('[data-selected-record="' + segmentId + '"]');
+  await expect(segmentDetail.locator('.segment-position bdi')).toHaveText('1 / 1');
+  await expect(segmentDetail.getByRole('button', { name: 'Previous segment', exact: true })).toBeDisabled();
+  await expect(segmentDetail.getByRole('button', { name: 'Next segment', exact: true })).toBeDisabled();
+  const embeddedCoordinates = segmentDetail.locator('.segment-coordinates');
+  await expect(embeddedCoordinates.locator('[data-record="' + first + '"]')).toBeVisible();
+  await embeddedCoordinates.locator('[data-record="' + first + '"] button').click();
+  await expect(embeddedCoordinates.locator('[data-value=latitudeDeg]')).toHaveText('35.1234567');
+  await expect(embeddedCoordinates.locator('[data-value=sequence]')).toHaveText('1');
+  await expect(embeddedCoordinates.locator('[data-value=elevationM]')).toHaveText('201');
+  const beforeCancel = revision;
+  await embeddedCoordinates.locator('[data-action=correct]').click();
+  await embeddedCoordinates.locator('[name=elevationM]').fill('202');
+  await embeddedCoordinates.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(embeddedCoordinates.locator('[data-value=elevationM]')).toHaveText('201');
+  expect(revision).toBe(beforeCancel);
+  await canonical.getByRole('link', { name: 'Engineering records' }).click();
+  await expect(selectedRecord(pipeId)).toBeVisible();
   await section('suppliers');
   const suppliers = pipe + '/suppliers';
   const supplier = await save(suppliers, 'create', { partyId: party, pipelineSegmentId: segmentId, contractReference: 'SYNTHETIC' });

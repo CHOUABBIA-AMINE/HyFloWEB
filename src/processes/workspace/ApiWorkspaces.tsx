@@ -708,11 +708,11 @@ export function ApiPipelineInformation({ tab = 'information', evidence = false }
         </div>
       </>}
       {tab === 'information' && !recorded && endpoints && <div className="asset-groups pipeline-information">{endpoints}</div>}
-      {(tab === 'segments' || (tab === 'information' && recorded)) && <PipelineSegmentInspector
+      {tab === 'information' && recorded && <PipelineSegmentInspector
         key={location.key + language + pipelineId} route={info} language={language} t={t} assetLink={assetLink}
         engineeringLink={(segmentId, target) => <Link
           onClick={event => { if (!guard()) event.preventDefault(); }}
-          to={pipelineLink(pipelineId) + '/' + target}
+          to={pipelineLink(pipelineId) + '/segments'}
           state={{ ...returnContext, engineeringSelection: { pipelineId, segmentId } }}>
           {t(target === 'segments' ? 'netSegments' : 'netCoordinates')}
         </Link>} />}
