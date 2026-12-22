@@ -2622,6 +2622,7 @@ test('Core network management with independent grants and recorded map readback 
     await call(scoped(manager + '/role-grants/' + temporary.id + '/revoke'), 204, { reason });
     await call(scoped(root), 200, undefined, readerAuth);
     await call(scoped(root), 403, undefined, writerAuth);
+    const referenceLabels = new Map<string, string>();
     async function lookup(kind: string, code: string) {
       const rows = await call(scoped('/topology/lookups/' + kind), 200, undefined, bearer);
       const row = rows.items.find((item: { code: string }) => item.code === code);

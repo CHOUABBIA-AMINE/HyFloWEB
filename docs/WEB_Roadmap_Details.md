@@ -4942,3 +4942,10 @@ Baseline WEB `1f00df815166317b259d132a0d560a0065b5c468`, Build #368 passed per o
 Local API source inspection: `TopologyManagementRequests.SegmentCreate` and `SegmentTechnical` omit all three alloy IDs; `TopologyManagementService.lookupPage` has no alloy catalog. `Alloy` maps to T_10_03_10. Non-null unresolved alloy references display the existing unavailable-reference message, not invented names. Alloy autocomplete/name resolution remains blocked by the existing contract and is not accepted. Coordinate JSX moved out of the route state initializer into the render path; segment navigation disabled during dirty coordinate editing.
 
 No local tests/builds or dependency downloads. Archive integrity only; owner publication and CI pending. W13-C and W14 remain gated. Commit: `fix(workspace): refine segment management layout and inline coordinate editing`.
+
+
+#### W13-B — Build #369 corrective candidate
+
+Exact failed SHA `062f3bebfcab89778de92e444c887bacd7823551`, run `51019206707`: verify failed with TS2304 at lines 2629 and 2670; live-identity-04 failed with ReferenceError in @p10607. Both failures arise from a missing test-local `referenceLabels` map. Declare it before the lookup helper in that test, preserving all lookup, authorization and persistence assertions. Live 01–03 passed; standard browser tests were skipped after the build failure.
+
+Scope: 0 created / 2 updated / 0 deleted: `tests/identity.live.spec.ts`, this register. No production changes, local tests or dependency downloads. Owner publication and exact-SHA CI pending; Alloy contract limitation unchanged; W13-C and W14 remain gated. Commit: `fix(workspace): initialize live segment reference labels`.
