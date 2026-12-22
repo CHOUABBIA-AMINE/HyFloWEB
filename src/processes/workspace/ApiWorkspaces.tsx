@@ -574,11 +574,34 @@ function SelectedElevation({ route, onDenied }: { route: WorkspaceRouteGeometry;
   const catalogue = useScopedRead(readWorkspace, id, workspaceSchematicPath(id), decode);
   const graph = catalogue.value;
   const result = useMeasuredPlacement(route, graph, !!graph);
-  const facilities = graph?.asOfDate === route.asOfDate ? graph.facilities : undefined;
+  // Segment endpoint references are independently admitted by geometry, but
+  // their facility type is not part of that contract. Resolve missing types
+  // through the existing protected asset detail endpoint, once per asset.
+  const readSegmentFacilities = useCallback(async (_path: string, signal: AbortSignal) => {
+    if (!readWorkspace || !graph || graph.asOfDate !== route.asOfDate) throw new Error('Missing matching catalogue');
+    const facilities = new Map(graph.facilities.map(facility => [facility.assetId, facility]));
+    const endpoints = new Set(route.segmentDetails.flatMap(detail =>
+      [detail.departureFacility?.assetId, detail.arrivalFacility?.assetId].filter((assetId): assetId is string => !!assetId)));
+    for (const assetId of endpoints) {
+      if (facilities.has(assetId)) continue;
+      if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
+      const detail = decodeWorkspaceAsset(await readWorkspace(workspaceAssetPath(assetId, language), signal), assetId);
+      if (detail.asOfDate !== route.asOfDate || !detail.asset.systemScopeIds.includes(system)) throw new Error('Mismatched facility context');
+      facilities.set(assetId, { assetId, code: detail.asset.code, label: detail.asset.label,
+        facilityTypeCode: detail.asset.facilityTypeCode, markerKind: detail.information.markerKind,
+        graphicalSymbolRef: detail.asset.graphicalSymbolRef });
+    }
+    return [...facilities.values()];
+  }, [readWorkspace, graph, route, language, system]);
+  const decodeFacilities = useCallback((value: unknown) => value as NonNullable<typeof graph>['facilities'], []);
+  const endpointCatalogue = useScopedRead(graph && !result.loading && result.failure !== 'workspaceReadDenied' ? readSegmentFacilities : undefined,
+    id, graph && !result.loading && result.failure !== 'workspaceReadDenied' ? workspaceSchematicPath(id) : undefined, decodeFacilities);
+  const facilities = endpointCatalogue.value;
   return <>
     <AssetTabStatus result={catalogue} onDenied={onDenied} />
     <MeasuredPlacementFeedback result={result} onDenied={onDenied} suppressQualityWarnings />
-    {graph && !catalogue.loading && !catalogue.failure && !result.loading && result.failure !== 'workspaceReadDenied' && <NetworkElevationProfile route={route} language={language} t={t} pipelineDetail facilities={facilities}
+    <AssetTabStatus result={endpointCatalogue} onDenied={onDenied} />
+    {graph && !endpointCatalogue.loading && !endpointCatalogue.failure && facilities && !catalogue.loading && !catalogue.failure && !result.loading && result.failure !== 'workspaceReadDenied' && <NetworkElevationProfile route={route} language={language} t={t} pipelineDetail facilities={facilities}
       placement={result.value?.kind === 'ready' ? result.value : undefined} />}
   </>;
 }

@@ -1244,7 +1244,7 @@ test('@p104-selection verifies protected company-map admission', async ({ page }
   await page.getByRole('button', { name: 'Center', exact: true }).click();
   expect(protectedReads).toEqual([]);
   await page.getByRole('button', { name: 'Open asset', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'R07 pipeline information', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'R07 pipeline', exact: true })).toBeVisible();
   await expect(picker).toHaveCount(0);
   expect(protectedReads.filter(read => read.path === identityPath + '/workspace/network/pipelines/' + mainId + '/geometry'))
     .toEqual(Array.from({ length: 2 }, () => ({ path: identityPath + '/workspace/network/pipelines/' + mainId + '/geometry', scope: null, status: 200 })));
@@ -1351,7 +1351,8 @@ test('@p105 reads exact asset pages and clears recorded alarms after server revo
     await tabs.getByRole('link', { name: 'Elevation profile' }).click();
     const catalogueReply=await elevationCatalogue;
     expect(catalogueReply.status()).toBe(200);
-    expect(await catalogueReply.json()).toMatchObject({asOfDate:geometry.asOfDate});
+    const elevationGraph = await catalogueReply.json();
+    expect(elevationGraph).toMatchObject({asOfDate:geometry.asOfDate});
     const placementReply=await elevationPlacements;
     expect(placementReply.status()).toBe(200);
     expect(await placementReply.json()).toMatchObject({pipelineId,asOfDate:geometry.asOfDate,placements:[]});
@@ -1359,8 +1360,12 @@ test('@p105 reads exact asset pages and clears recorded alarms after server revo
     await expect(reader.getByRole('region', { name: 'Longitudinal elevation profile' }).getByRole('img', { name: 'Elevation (m) · Chainage (km)', exact: true })).toBeVisible();
     await expect(reader.locator('.profile-details')).toHaveCount(0);
     await expect(reader.locator('.elevation-y-label')).toBeVisible();
+    const graphIds = new Set<string>(elevationGraph.facilities.map((row: { assetId: string }) => row.assetId));
+    const endpointIds = new Set<string>(geometry.segmentDetails.flatMap((row: { departureFacility: {assetId:string}|null; arrivalFacility: {assetId:string}|null }) =>
+      [row.departureFacility?.assetId, row.arrivalFacility?.assetId].filter((id): id is string => !!id)));
     expect(selectedReads.slice(beforeElevation)).toEqual([identityPath+'/workspace'+pipeline+'/geometry',
-      identityPath+'/workspace'+pipeline+'/schematic', identityPath+'/workspace'+pipeline+'/placements']);
+      identityPath+'/workspace'+pipeline+'/schematic', identityPath+'/workspace'+pipeline+'/placements',
+      ...[...endpointIds].filter(id => !graphIds.has(id)).map(id => identityPath+'/workspace/network/assets/'+encodeURIComponent(id))]);
     const visitPaths = [identityPath + '/workspace' + pipeline + '/geometry',
       identityPath + '/workspace' + pipeline + '/schematic'];
     // Await the actual HTTP reads and the destination view before taking any

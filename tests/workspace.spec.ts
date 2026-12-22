@@ -2266,7 +2266,7 @@ test('validates direct pipeline information against resource identity and author
   await expect(page.getByRole('heading', { name: 'Composition', exact: true })).toHaveCount(0);
   expect(reads).toEqual(Array(5).fill(null));
   await page.getByRole('combobox', { name: 'Language' }).selectOption('fr');
-  await expect(page.getByRole('heading', { name: 'Informations — East pipeline', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'East pipeline', exact: true })).toBeVisible();
   await page.locator('select').filter({ has: page.locator('option[value="ar"]') }).selectOption('ar');
   await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
   await expect(page.getByRole('link', { name: 'العودة إلى خريطة النظام' })).toBeVisible();
@@ -5841,6 +5841,7 @@ test('P1-04E.02 preserves recorded schematic and elevation symbol attribution',a
       facilities:source.facilities.map(item=>({...item,graphicalSymbolRef:reference})),
       connections:source.connections.map(row=>({...row,pipelineId:'9',segmentId:'1'}))}});
   });
+  await page.route('**'+workspaceNetwork+'/assets/facility%3A32?*', route => route.fulfill({json:resourceAsset({...facility,assetId:'facility:32',code:'END32',label:'No recorded height',facilityTypeCode:'TERMINAL'})}));
   let unavailable=true;
   await page.route('**'+api+'/graphical-symbols',route=>unavailable?route.fulfill({status:503}):route.fulfill({json:responsePage([symbolDefinition('1')])}));
   await signIn(page,'/network/pipelines/9/schematic');
@@ -5861,7 +5862,8 @@ test('P1-04E.02 preserves recorded schematic and elevation symbol attribution',a
   await expect(page.locator('.profile-facility-symbol [data-validated-symbol]')).toHaveCount(1);
   await expect(elevationPlot(page)).toBeVisible();
   const filters = page.getByRole('group', { name: 'Facility types', exact: true });
-  await expect(filters.getByRole('checkbox')).toHaveCount(1);
+  await expect(filters.getByRole('checkbox')).toHaveCount(2);
+  await expect(filters.getByRole('checkbox', { name: 'TERMINAL', exact: true })).toBeChecked();
   const stationFilter = filters.getByRole('checkbox', { name: facility.facilityTypeCode, exact: true });
   await expect(stationFilter).toBeChecked();
   await stationFilter.uncheck();
@@ -5869,6 +5871,19 @@ test('P1-04E.02 preserves recorded schematic and elevation symbol attribution',a
   await expect(elevationPlot(page)).toBeVisible();
   await stationFilter.check();
   await expect(page.locator('.profile-facility-symbol [data-validated-symbol]')).toHaveCount(1);
+  // A segment-only facility with a recorded endpoint height must also be
+  // positioned and independently filterable, even when absent from the graph.
+  await page.route('**'+workspaceNetwork+'/pipelines/9/geometry*', route=>route.fulfill({json:{...geometry,
+    segments:geometry.segments.map(segment=>({...segment,points:segment.points.map(point=>point.chainageKm===30?{...point,elevationM:25}:point)}))}}));
+  await page.getByRole('link',{name:'Physical Diagram',exact:true}).click();
+  await page.getByRole('link',{name:'Elevation profile',exact:true}).click();
+  await expect(page.locator('.profile-facility-symbol')).toHaveCount(2);
+  const terminalFilter = page.getByRole('group',{name:'Facility types',exact:true}).getByRole('checkbox',{name:'TERMINAL',exact:true});
+  await terminalFilter.uncheck();
+  await expect(page.locator('.profile-facility-symbol')).toHaveCount(1);
+  await expect(page.locator('.profile-facility-symbol')).toHaveAttribute('aria-label',/Alpha station/);
+  await terminalFilter.check();
+  await expect(page.locator('.profile-facility-symbol')).toHaveCount(2);
 });
 
 
