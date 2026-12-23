@@ -6223,7 +6223,7 @@ test('W4D-B discards a superseded placement read and admits a fresh retry', asyn
   await expect(page.getByText('Delayed reach',{exact:true})).toHaveCount(0);
   empty=false;
   await openPath(page,'/network/pipelines/10');
-  await expect(page.getByRole('heading',{name:'Current branch',exact:true})).toBeVisible();
+  await expect(page.getByRole('heading',{level:1,name:'Current branch',exact:true})).toBeVisible();
   await expect(page.locator('.elevation-profile')).toHaveCount(0);
   const freshRead = currentPlacement();
   await openPath(page,'/network/pipelines/10/elevation');
