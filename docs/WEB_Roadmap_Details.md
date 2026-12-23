@@ -5059,3 +5059,14 @@ Owner-selected WEB-only correction: use segment start/end chainage for departure
 Candidate scope: 0 created / 3 updated / 0 deleted: `src/modules/topology/elevation/NetworkElevationProfile.tsx`, `tests/workspace.spec.ts`, `docs/WEB_Roadmap_Details.md`. Registration follows file-by-file implementation. No API, schema or dependency changes. Dedicated interpolated-position and shared-endpoint deduplication regression tests remain outstanding; exact #385 test and register baseline blobs have not been independently verified. No local builds, tests or dependency downloads. Owner publication, exact-SHA CI and visual/functional acceptance remain pending. W13 remains open; W14 remains gated. Deferred API obligations and shared roadmap status unchanged.
 
 Commit: `fix(workspace): position facility markers on pipeline elevation curves`.
+
+
+### Phase 1 — W13 closure and common workspace standard — 2026-12-23
+
+W13 accepted by owner following WEB `bddf67bd82354d2c0a2de4a667368f0c9d2623c8`, [Build #387](https://github.com/CHOUABBIA-AMINE/HyFloWEB/actions/runs/51276637975) SUCCESS (independently verified). Remaining functional gaps, design changes and deferred improvements are postponed to end-of-Phase-1 consolidation. This supersedes earlier pending W13 status, without certifying outstanding regression coverage or operational acceptance.
+
+[Common Workspace Design and Interaction Standard](WORKSPACE_STANDARD.md) is the normative reference for subsequent workspace envelopes. W14 is the next candidate subject to registered prerequisites and separate selection. Preserve the topology architecture/UX gate, W9B → API-F2 → W9C → W15 → W16 → W17 and independent Phase 1 gates. No API implementation or simulation scope change.
+
+Documentation-only publication to both repositories; shared roadmap and standard identical. Commit: `docs(governance): adopt common workspace design and interaction standard`. Owner publishes to existing main and verifies applicable exact-SHA CI.
+
+Governance envelope: WEB creates docs/WORKSPACE_STANDARD.md and updates AGENTS.md, docs/ARCHITECTURE.md, docs/WEB_API_ROADMAP.md and this register. API creates docs/WORKSPACE_STANDARD.md and updates AGENTS.md and docs/WEB_API_ROADMAP.md. No deletions or source changes. Subsequent workspace envelopes identify applicable WS rules and acceptance evidence.

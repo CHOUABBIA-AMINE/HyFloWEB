@@ -38,3 +38,8 @@ This initial reorganization preserves the existing dependency graph, rather than
 ## Change control
 
 WEB-ARCH-01 moves files whole and corrects mechanically necessary relative import specifiers only. Preserve public exports, routes, navigation, state, effects, subscriptions, authorization, API request/response behavior, localization, styling, assets, demo behavior and test assertions. Do not add barrels, path aliases, new packages or frameworks, or split pages in this scope. New work must respect these boundaries and the repository's [agent instructions](../AGENTS.md) and [registered roadmap details](WEB_Roadmap_Details.md). Regression acceptance requires the existing full build and controlled browser checks plus all four live Identity lanes against the preserved API pin; it does not establish visual, SITE or production acceptance.
+
+
+## Common asset workspace standard
+
+Follow [WORKSPACE_STANDARD.md](WORKSPACE_STANDARD.md) for shared visual and interaction rules, canonical workspace identity, reuse and acceptance. Existing module boundaries and dependency direction remain authoritative.

@@ -13,3 +13,8 @@ Once an eligible registered implementation is authorized, execute it rather than
 ## Frontend source architecture
 
 - Follow [ARCHITECTURE.md](docs/ARCHITECTURE.md) for source ownership and dependency direction in subsequent work. Keep the existing stack and entrypoint; do not extend transitional dependency exceptions or undertake broader architectural remediation without a separately registered scope. Preserve business ownership and all existing governance above.
+
+
+## Common workspace standard — owner-directed 2026-12-23
+
+Apply [WS-01–WS-90 and the acceptance checklist](docs/WORKSPACE_STANDARD.md) to applicable workspace work. Preserve existing task selection, exact scope, ownership, authorization and acceptance gates. The standard does not select a task or authorize API changes. Keep the standard identical in both repositories.
