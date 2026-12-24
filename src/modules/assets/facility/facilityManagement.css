@@ -57,3 +57,28 @@
 @media (max-width: 480px) {
   .facility-management { --fac-label-column: minmax(0, 42%); }
 }
+
+/* W15 — contextual facility information; standalone register styles remain intact. */
+.facility-management-embedded,
+.facility-management-embedded .facility-embedded-detail,
+.facility-management-embedded .org-detail { min-inline-size: 0; inline-size: 100%; box-sizing: border-box; }
+.facility-management-embedded .org-detail { display: block; padding: 0; border: 0; box-shadow: none; background: transparent; }
+.facility-management-embedded .fac-section { padding: .85rem 1rem; margin-block: .65rem; }
+.facility-management-embedded .fac-values,
+.facility-management-embedded .org-command .org-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem 1rem; }
+.facility-management-embedded .fac-values > div,
+.facility-management-embedded .org-command .org-fields > label,
+.facility-management-embedded .org-command .org-fields > .fac-choice { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; align-items: start; gap: .3rem; min-inline-size: 0; }
+.facility-management-embedded .fac-choice > label { padding-block-start: 0; }
+.facility-management-embedded .org-command { margin: 0; padding: 0; border: 0; background: transparent; min-inline-size: 0; }
+.facility-management-embedded .org-command .org-fields { border: 0; padding: 0; margin: 0; min-inline-size: 0; }
+.facility-management-embedded .org-fields > :is(.fac-command-actions, .fac-command-reason, p, [aria-busy]) { grid-column: 1 / -1; }
+.facility-management-embedded .fac-command-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: .5rem; }
+.facility-management-embedded .fac-command-reason { box-sizing: border-box; inline-size: 100%; min-inline-size: 0; min-block-size: 4rem; resize: vertical; font: inherit; }
+.facility-management-embedded .fac-section-heading { margin-block-end: .65rem; }
+.facility-management-embedded .facility-children { min-inline-size: 0; overflow-wrap: anywhere; }
+@media (max-width: 600px) {
+  .facility-management-embedded .fac-values,
+  .facility-management-embedded .org-command .org-fields { grid-template-columns: minmax(0, 1fr); }
+  .facility-management-embedded .fac-section { padding: .65rem; }
+}

@@ -1915,6 +1915,66 @@ const facilityRecord = {
 };
 const facilityPage = (items: unknown[], nextAfterId: string | null = null) => ({ items, nextAfterId });
 
+test('W15 facility workspace independently admits owner records and cancels inline drafts @p10606', async ({ page }) => {
+  await mockManagementIdentity(page);
+  const assetId = 'facility:' + facilityId;
+  let permissions = ['facility.manage'];
+  let ownerReads = 0;
+  let writes = 0;
+  let operationalDenied = false;
+  await page.route(api + '/workspace/network/assets/*', route => {
+    if (operationalDenied) return route.fulfill({ status: 403 });
+    return route.fulfill({ json: {
+      asOfDate: '2026-12-10',
+      asset: { assetId, code: facilityRecord.code, label: facilityRecord.name, facilityTypeCode: 'STATION', location: null, systemScopeIds: [] },
+      information: { facilityTypeLabel: 'Station', facilityCategory: null, station: true, markerKind: 'STATION',
+        assetStatus: { code: 'CURRENT', label: 'Operating' }, productCodes: [], nominalCapacity: null,
+        capacityUnitCode: 'CUBIC_METRE_PER_HOUR', installationDate: null, commissioningDate: null },
+      systemContexts: [],
+    } });
+  });
+  await page.route(api + '/me/permissions*', route => route.fulfill({ json: { companyId: 1, permissionCodes: permissions } }));
+  await page.route(api + '/facilities**', route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    expect(url.searchParams.get('companyId')).toBe('1');
+    if (request.method() !== 'GET') { writes++; return route.fulfill({ status: 403 }); }
+    if (url.pathname.includes('/lookups/')) return route.fulfill({ json: facilityPage([facilityRef('1'), facilityRef('2')]) });
+    expect(url.pathname.endsWith('/facilities/' + facilityId)).toBe(true);
+    ownerReads++;
+    return route.fulfill({ json: facilityRecord });
+  });
+  const path = '/network/assets/' + encodeURIComponent(assetId);
+  await page.goto(path);
+  await signIn(page);
+  const embedded = page.locator('.facility-management-embedded');
+  await expect(page.getByRole('heading', { level: 1, name: facilityRecord.name, exact: true })).toBeVisible();
+  await expect(embedded.getByRole('alert')).toBeVisible();
+  expect(ownerReads).toBe(0);
+  permissions = ['facility.read'];
+  await page.goto(path);
+  await expect(embedded.getByText('Owner one', { exact: true })).toBeVisible();
+  await expect(embedded.getByRole('button', { name: 'Amend', exact: true })).toHaveCount(0);
+  permissions = ['facility.read', 'facility.manage'];
+  await page.goto(path);
+  await embedded.getByRole('button', { name: 'Amend', exact: true }).click();
+  const form = embedded.getByRole('form', { name: 'Amend', exact: true });
+  await form.getByLabel('Facility name', { exact: true }).fill('Discarded draft');
+  await expect(form.locator('textarea[name="reason"]')).toBeVisible();
+  await expect(form.getByRole('checkbox')).toHaveCount(0);
+  await form.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await embedded.getByRole('button', { name: 'Amend', exact: true }).click();
+  await expect(form.getByLabel('Facility name', { exact: true })).toHaveValue(facilityRecord.name);
+  await form.getByRole('button', { name: 'Cancel', exact: true }).click();
+  expect(writes).toBe(0);
+  const before = ownerReads;
+  operationalDenied = true;
+  await page.goto(path);
+  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(embedded).toHaveCount(0);
+  expect(ownerReads).toBe(before);
+});
+
 test('Core facilities use lossless scoped records and explicit versioned commands @p10606', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await mockManagementIdentity(page);

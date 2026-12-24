@@ -2531,9 +2531,21 @@ test('Core facility management with independent grants and recorded map readback
     await call(permissionPath + '/associate', 204, { reason }, curator);
     try {
       await openPath(page, '/network/assets/facility:' + station.facilityId);
-      await expect(page.getByRole('heading', { name: 'P10606 revised station', exact: true })).toBeVisible();
+      // W15: exercise the admitted information-first workspace against the real API.
+      await expect(page.getByRole('heading', { level: 1, name: 'P10606 revised station', exact: true })).toBeVisible();
+      const facilityWorkspace = page.locator('.facility-workspace').filter({ has: page.locator('.asset-tabs') });
+      const facilityTabs = facilityWorkspace.locator('.asset-tabs');
+      await expect(facilityTabs.getByRole('link', { name: 'Information', exact: true })).toHaveAttribute('aria-current', 'page');
+      await expect(facilityTabs.getByRole('link', { name: 'Composition', exact: true })).toBeVisible();
+      await expect(facilityTabs.getByRole('link', { name: 'Alarms', exact: true })).toBeVisible();
+      await expect(facilityTabs.getByRole('button', { name: 'Telemetry', exact: true })).toBeDisabled();
       await call('/workspace/network/assets/facility:' + station.facilityId + '?language=en', 200);
       await call('/workspace/network/assets/facility:' + created.facilityId + '?language=en', 403);
+      // A direct URL must not bypass operational admission or disclose owner content.
+      await openPath(page, '/network/assets/facility:' + created.facilityId);
+      await expect(page.getByRole('alert').filter({ hasText: 'This data is unavailable to your account.' })).toBeVisible();
+      await expect(page.locator('.facility-management-embedded')).toHaveCount(0);
+      await expect(page.getByRole('heading', { name: 'Revised isolated facility', exact: true })).toHaveCount(0);
     } finally {
       await call(permissionPath + '/remove', 204, { reason }, curator);
       await call(writer + '/platform-role-grants/' + catalogGrant.id + '/revoke', 204, { reason });

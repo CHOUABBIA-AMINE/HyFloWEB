@@ -1,3 +1,5 @@
+import { FacilityWorkspace, type FacilityTab } from './FacilityWorkspace';
+import { FacilityManagement } from '../../modules/assets/facility/FacilityManagement';
 import { PipelineSystemWorkspace, type PipelineSystemTab } from './PipelineSystemWorkspace';
 import { PipelineWorkspace } from './PipelineWorkspace';
 import { WorkspaceLayout as WorkspacePage } from '../../components/workspace/WorkspaceLayout';
@@ -455,21 +457,7 @@ function NetworkRoute({ view, scopeId, rediscover }: { view: 'map' | 'elevation'
   );
 }
 
-type AssetTab = 'information' | 'alarms' | 'elevation' | 'schematic' | 'composition';
 const pipelineTabs = ['information', 'alarms', 'elevation', 'schematic', 'segments', 'coordinates', 'facilities', 'suppliers'] as const;
-const facilityTabs = ['information', 'alarms', 'composition'] as const;
-const tabLabels: Record<AssetTab, Message> = { information: 'assetInformation', alarms: 'assetAlarms',
-  elevation: 'assetElevation', schematic: 'assetSchematic', composition: 'assetComposition' };
-
-function AssetTabs({ base, tab, tabs, state, t }: {
-  base: string; tab: AssetTab; tabs: readonly AssetTab[]; state: unknown; t: Translate;
-}) {
-  return <nav className="asset-tabs" aria-label={t('assetViews')}>
-    {tabs.map(key => <Link key={key} to={base + (key === 'information' ? '' : '/' + key)} state={state}
-      aria-current={key === tab ? 'page' : undefined}>{t(tabLabels[key])}</Link>)}
-    <button type="button" disabled>{t('assetTelemetry')}</button>
-  </nav>;
-}
 
 function catalogText(value: { code: string; label: string } | null) {
   return value && (value.code === value.label ? value.label : value.label + ' · ' + value.code);
@@ -991,7 +979,7 @@ function validResourcePath(id: string | undefined, build: (id: string) => string
   try { return build(id); } catch { return undefined; }
 }
 
-export function ApiAssetDetail({ tab = 'information' }: { tab?: typeof facilityTabs[number] }) {
+export function ApiAssetDetail({ tab = 'information' }: { tab?: FacilityTab }) {
   const { readWorkspace, language, t } = useWorkspace();
   const { id } = useParams();
   const location = useLocation();
@@ -1000,7 +988,8 @@ export function ApiAssetDetail({ tab = 'information' }: { tab?: typeof facilityT
   const decode = useCallback((value: unknown, id: string) => decodeWorkspaceAsset(value, id), [location.key]);
   const result = useScopedRead(readWorkspace, id, path, decode);
   const { blocked, onDenied, retry } = useAssetDenial(result, location.key + language);
-  const detail = blocked ? undefined : result.value;
+  const draftGuard = useRef<() => boolean>(() => true);
+  const detail = blocked || result.failure ? undefined : result.value;
   const asset = detail?.asset;
   const returnContext = history?.facility === id && history && asset?.systemScopeIds.includes(history.scopeId) ? history : undefined;
   const returnPath = returnContext
@@ -1008,13 +997,22 @@ export function ApiAssetDetail({ tab = 'information' }: { tab?: typeof facilityT
       ? resourceLink(returnContext.assetRegister, returnContext.scopeId)
       : networkLink(returnContext.scopeId, returnContext.fromSchematic ? 'schematic' : 'map')
     : '/network/map';
-  return <WorkspacePage title={asset?.label ?? t('asset')}>
-    <p><Link to={returnPath} state={returnContext}>{t('backNetwork')}</Link></p>
+  const status = <>
     {!path && <p role="alert">{t('workspaceReadDenied')}</p>}
     <ReadStatus result={blocked ? { loading: false, failure: 'workspaceReadDenied', retry } : result} t={t} />
-    {detail && asset && id && <>
-      <AssetTabs base={assetLink(id)} tab={tab} tabs={facilityTabs} state={returnContext} t={t} />
-      {tab === 'information' && <>
+  </>;
+  if (!detail || !asset || !id) return <FacilityWorkspace t={t} tab={tab}
+    admission={{ kind: 'unavailable', status: <><p><Link to="/network/map">{t('backNetwork')}</Link></p>{status}</> }}
+    availableTabs={[]} navigation={[]} guard={() => true} render={() => null}/>;
+  // The API network contract encodes the facility owner ID as facility:<decimal ID>.
+  // The operational decoder has already checked the returned ID against the requested ID.
+  // The management component independently admits the actor and reads the owner record.
+  const ownerId = facilityId.test(asset.assetId) ? asset.assetId.slice('facility:'.length) : undefined;
+  return <FacilityWorkspace t={t} tab={tab} admission={{ kind: 'admitted', assetId: id, name: asset.label, status }}
+    availableTabs={['information', 'composition', 'alarms']} state={returnContext}
+    navigation={[{ to: returnPath, state: returnContext, label: 'backNetwork' }]}
+    guard={() => draftGuard.current()} render={active => <>
+      {active === 'information' && <>
         <div className="facility-detail-symbol"><FacilitySymbol reference={referenceKey(asset.graphicalSymbolRef)===referenceKey(detail.information.graphicalSymbolRef)?asset.graphicalSymbolRef:undefined} kind={detail.information.markerKind} className="symbol-preview"/></div>
         <SymbolCatalogFeedback t={t} refs={[asset.graphicalSymbolRef,detail.information.graphicalSymbolRef]}/>
         <div className="asset-groups">
@@ -1038,8 +1036,8 @@ export function ApiAssetDetail({ tab = 'information' }: { tab?: typeof facilityT
           <FactGroup title="factSystems"><ContextReferences contexts={detail.systemContexts} /></FactGroup>
         </div>
       </>}
-      {tab === 'alarms' && <AssetAlarmTab key={id + language} id={id} facility onDenied={onDenied} />}
-      {tab === 'composition' && <AssetCompositionTab key={id + language} id={id} onDenied={onDenied} />}
-    </>}
-  </WorkspacePage>;
+      {active === 'information' && ownerId && <FacilityManagement key={ownerId + ':' + language} embedded={{ facilityId: ownerId, draftGuard, onAcknowledged: () => result.retry() }} />}
+      {active === 'alarms' && <AssetAlarmTab key={id + language} id={id} facility onDenied={onDenied} />}
+      {active === 'composition' && <AssetCompositionTab key={id + language} id={id} onDenied={onDenied} />}
+    </>}/>;
 }

@@ -12,7 +12,17 @@ import './facilityManagement.css';
 
 type Read = NonNullable<WorkspaceContext['readWorkspace']>;
 type Send = NonNullable<WorkspaceContext['commandWorkspace']>;
-type Scope = { read: Read; send?: Send; company: string; t: Translate; language: WorkspaceContext['language']; stop: (message: Message) => void; writable: boolean; setWritePending: (pending: boolean) => void; draftGuard: { current: () => boolean } };
+export type FacilityManagementEmbedding = {
+  /** Independently resolved management identity; never an operational asset ID by inference. */
+  facilityId: string;
+  draftGuard: { current: () => boolean };
+  onAcknowledged?: (facilityId: string, version: string) => void;
+};
+type FacilityManagementProps = {
+  embedded?: FacilityManagementEmbedding;
+  onOpenFacility?: (facilityId: string) => void;
+};
+type Scope = FacilityManagementProps & { read: Read; send?: Send; company: string; t: Translate; language: WorkspaceContext['language']; stop: (message: Message) => void; writable: boolean; setWritePending: (pending: boolean) => void; draftGuard: { current: () => boolean } };
 type Edit = { action: api.Action; association?: api.Association };
 const labels: Record<api.Action, Message> = {
   create: 'orgCreate', profile: 'orgAmend', ownership: 'facOwnership', status: 'partyChange', parent: 'facParent',
@@ -50,26 +60,28 @@ function Pager({ after, next, move, t, disabled = false, previous }: { after: st
   </div>;
 }
 
-export function FacilityManagement() {
+export function FacilityManagement({ embedded, onOpenFacility }: FacilityManagementProps = {}) {
   const { readWorkspace, commandWorkspace, language, t, profile, demoMode } = useOutletContext<WorkspaceContext>();
   const read = useMemo<Read | undefined>(() => !demoMode && readWorkspace ?
     ((path, signal) => readWorkspace(path, signal, language)) : undefined, [readWorkspace, language, demoMode]);
   const [revision, refresh] = useState(0);
   const [failure, setFailure] = useState<Message>();
   const [writePending, setWritePending] = useState(false);
-  const draftGuard = useRef<() => boolean>(() => true);
+  const localGuard = useRef<() => boolean>(() => true);
+  const draftGuard = embedded?.draftGuard ?? localGuard;
   const stop = useCallback((note: Message) => setFailure(note), []);
   useLayoutEffect(() => { setFailure(undefined); setWritePending(false); }, [read, profile]);
   const actor = useScopedRead(read, 'facility-profile:' + revision, '/me/profile', profileDecode);
-  return <ManagementPage area={t('management')} title={t('facFacilities')} className="facility-management management-enterprise" hint={t('facHint')}
-    actions={<div className="org-actions"><Link to="/management/facility-symbols" aria-disabled={writePending} onClick={event => { if (writePending || !draftGuard.current()) event.preventDefault(); }}>{t('symbolManagement')}</Link><button disabled={writePending} onClick={() => { if (draftGuard.current()) { setFailure(undefined); refresh(v => v + 1); } }}>{t('orgRefresh')}</button></div>}>
-    {failure || actor.failure ? <p role="alert">{t((failure || actor.failure)!)}</p>
+  const content = failure || actor.failure ? <p role="alert">{t((failure || actor.failure)!)}</p>
       : actor.value && read ? actor.value.userTypeCode === 'HUMAN'
-        ? <Admission key={actor.value.userId + ':' + actor.value.companyId + ':' + language + ':' + revision}
-          {...{ read, t, language, stop, setWritePending, draftGuard }} send={commandWorkspace} company={actor.value.companyId} />
+        ? <Admission key={actor.value.userId + ':' + actor.value.companyId + ':' + language + ':' + revision + ':' + (embedded?.facilityId ?? 'register')}
+          {...{ read, t, language, stop, setWritePending, draftGuard, embedded, onOpenFacility }} send={commandWorkspace} company={actor.value.companyId} />
         : <p role="alert">{t('orgHumanOnly')}</p>
-      : actor.loading ? <p role="status">{t('workspaceReadLoading')}</p> : <p>{t('workspaceReadDenied')}</p>}
-  </ManagementPage>;
+      : actor.loading ? <p role="status">{t('workspaceReadLoading')}</p> : <p>{t('workspaceReadDenied')}</p>;
+  const refreshButton = <button disabled={writePending} onClick={() => { if (draftGuard.current()) { setFailure(undefined); refresh(v => v + 1); } }}>{t('orgRefresh')}</button>;
+  if (embedded) return <section className="facility-management facility-management-embedded" aria-label={t('facDetails')}>{content}{failure && refreshButton}</section>;
+  return <ManagementPage area={t('management')} title={t('facFacilities')} className="facility-management management-enterprise" hint={t('facHint')}
+    actions={<div className="org-actions"><Link to="/management/facility-symbols" aria-disabled={writePending} onClick={event => { if (writePending || !draftGuard.current()) event.preventDefault(); }}>{t('symbolManagement')}</Link>{refreshButton}</div>}>{content}</ManagementPage>;
 }
 
 function Admission({ company, ...props }: Omit<Scope, 'company' | 'writable'> & { company: number }) {
@@ -141,7 +153,7 @@ function Directory(scope: Scope) {
   const [childHistory, setChildHistory] = useState<string[]>([]);
   const childPositions = useRef<Record<api.Section, { after: string; history: string[] }>>({ products: { after: '0', history: [] }, parties: { after: '0', history: [] } });
   const dirty = useRef(false);
-  const [selected, select] = useState<string>();
+  const [selected, select] = useState<string | undefined>(scope.embedded?.facilityId);
   const [section, open] = useState<api.Section>();
   const [tab, setTab] = useState<Tab>('facTab');
   const [revision, refresh] = useState(0);
@@ -158,7 +170,7 @@ function Directory(scope: Scope) {
   const focusPane = useRef<'register' | 'detail' | undefined>(undefined);
   const [focusedTab, setFocusedTab] = useState<number>();
   const activeIndex = tabs.indexOf(tab);
-  const list = useRows(scope, tab === 'facTab' ? api.root : undefined, api.summary, facilityKey, after, { search }, revision);
+  const list = useRows(scope, !scope.embedded && tab === 'facTab' ? api.root : undefined, api.summary, facilityKey, after, { search }, revision);
   const decode = useCallback((raw: unknown) => api.detail(raw, selected!), [selected]);
   const detail = useScopedRead(read, company + ':' + revision, tab === 'facTab' && selected ? api.scoped(api.path(selected), company) : undefined, decode);
   useLayoutEffect(() => { if (detail.failure) stop(detail.failure); }, [detail.failure, stop]);
@@ -169,6 +181,13 @@ function Directory(scope: Scope) {
   const matches = Boolean(ack && row && ack.facilityId === row.facilityId && BigInt(row.version) >= BigInt(ack.version) && (!ack.code || ack.code === row.code));
   const contradictoryChild = Boolean(ack?.action.startsWith('unlink-') && children?.items.some(item => item.associationId === ack.associationId));
   const saved = matches && (!ack?.associationId || Boolean(children && !contradictoryChild));
+  const notified = useRef<Ack | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (saved && ack && notified.current !== ack) {
+      notified.current = ack;
+      scope.embedded?.onAcknowledged?.(ack.facilityId, ack.version);
+    }
+  }, [saved, ack, scope.embedded]);
   useLayoutEffect(() => { if (ack && row && (!matches || contradictoryChild)) stop('orgCommandUnknown'); }, [ack, row, matches, contradictoryChild, stop]);
   useLayoutEffect(() => {
     if (focusPane.current === 'detail') inspector.current?.focus();
@@ -231,7 +250,7 @@ function Directory(scope: Scope) {
   }
   function stale() { dirty.current = false; setEdit(undefined); setAck(undefined); setConflict(true); refresh(v => v + 1); }
   const form = writable && edit && (edit.action === 'create' || row) && <Editor key={edit.action + ':' + row?.version + ':' + edit.association?.associationId}
-    {...{ scope, edit, row, done, stale }} setBusy={markBusy} markDirty={() => { dirty.current = true; }} close={() => { if (mayDiscard()) { setEdit(undefined); focusPane.current = selected ? 'detail' : 'register'; } }} />;
+    {...{ scope, edit, row, done, stale }} setBusy={markBusy} markDirty={() => { dirty.current = true; }} close={() => { if (scope.embedded ? !busy : mayDiscard()) { dirty.current = false; setEdit(undefined); focusPane.current = selected ? 'detail' : 'register'; } }} />;
   const register = <>
     <div className="fac-register-tools">
       {writable && list && <button type="button" disabled={busy} onClick={() => {
@@ -247,7 +266,7 @@ function Directory(scope: Scope) {
     </div>
     {list ? <>
       <ManagementRegister className="facility-register">{list.items.map(item => <li key={item.facilityId}>
-        <button type="button" title={item.code} disabled={busy} aria-pressed={item.facilityId === selected} onClick={() => navigate(item.facilityId)}>{item.name}</button>
+        <button type="button" title={item.code} disabled={busy} aria-pressed={item.facilityId === selected} onClick={() => { if (scope.onOpenFacility) { if (mayDiscard()) scope.onOpenFacility(item.facilityId); } else navigate(item.facilityId); }}>{item.name}</button>
         {list.items.filter(other => other.name === item.name).length > 1 && <small className="fac-disambiguator">{t('orgCode')}: {item.code}</small>}
       </li>)}</ManagementRegister>
       {!list.items.length && <p>{t('orgEmpty')}</p>}
@@ -255,7 +274,7 @@ function Directory(scope: Scope) {
     </> : <p role="status">{t('workspaceReadLoading')}</p>}
   </>;
   const content = <>
-    {(selected || edit?.action === 'create') && <button type="button" disabled={busy} onClick={() => navigate()}>{t('facBack')}</button>}
+    {!scope.embedded && (selected || edit?.action === 'create') && <button type="button" disabled={busy} onClick={() => navigate()}>{t('facBack')}</button>}
     {conflict && <p role="alert">{t('facConflict')}</p>}
     {!selected ? (edit?.action === 'create' ? form : <p>{t('orgSelectRecord')}</p>) : row ? <>
       {saved && <p role="status">{t('orgSaved')}</p>}
@@ -264,7 +283,7 @@ function Directory(scope: Scope) {
       {ack && !saved && <p role="status">{t('workspaceReadLoading')}</p>}
       <ManagementDetail as="article">
         <header className="fac-record-header">
-          <h2><FacilitySymbol reference={row.facilityType.graphicalSymbolRef} kind={row.facilityType.markerKind}/>{row.name}</h2>
+          {!scope.embedded && <h2><FacilitySymbol reference={row.facilityType.graphicalSymbolRef} kind={row.facilityType.markerKind}/>{row.name}</h2>}
           {edit?.action !== 'status' && <div className="fac-status-line"><span className="fac-status">{display(row.assetStatus, t)}</span>
             {writable && <EditButton label={t(labels.status)} disabled={busy || Boolean(ack && !saved)} onClick={() => begin({ action: 'status' })}/>}</div>}
         </header>
@@ -315,6 +334,7 @@ function Directory(scope: Scope) {
         blocked={busy || Boolean(ack && !saved)} previous={childHistory.at(-1)} move={cursor => { if (!mayDiscard()) return; setEdit(undefined); setAck(undefined); setChildHistory(items => cursor === items.at(-1) ? items.slice(0, -1) : [...items, childAfter]); moveChild(cursor); }} edit={begin} />}
     </> : <p role="status">{t('workspaceReadLoading')}</p>}
   </>;
+  if (scope.embedded) return <section className="facility-embedded-detail" ref={inspector} tabIndex={-1}>{content}</section>;
   return <>
     <div className="facility-tabs" role="tablist" aria-label={t('facFacilities')} ref={tabList}
       onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setFocusedTab(undefined); }}>
@@ -443,8 +463,11 @@ function Editor({ scope, edit, row, close, done, stale, setBusy: setWorkspaceBus
   const choice = (catalog: api.Catalog | 'facilities', name: string, label: Message, initial?: Option, optional = false, exclude?: string) =>
     <Choice {...{ scope, catalog, name, label, initial, optional, exclude }} />;
   const profile = action === 'create' || action === 'profile';
+  const controls = <div className="org-actions fac-command-actions"><button disabled={action === 'location' && mode === 'ASSIGN' && !point.value?.locationId}>{t('orgSubmit')}</button>
+    <button type="button" onClick={close}>{t('orgCancel')}</button></div>;
   return <ManagementCommand aria-label={t(labels[action])} onSubmit={submit} onChange={markDirty} autoComplete="off">
     <fieldset disabled={busy} className="org-fields">
+      {scope.embedded && controls}
       {action === 'create' && field('code', 'orgCode', null, true, 64)}
       {profile && <>
         {field('name', 'facName', row?.name, true)}
@@ -490,10 +513,11 @@ function Editor({ scope, edit, row, close, done, stale, setBusy: setWorkspaceBus
         {choice('party-roles', 'partyRoleId', 'partyRole')}
       </>}
       {association && <p>{'product' in association ? display(association.product, t) : display(association.party, t) + ' · ' + display(association.partyRole, t)}</p>}
-      {field('reason', 'orgReason', null, true, 255)}
-      <label><input type="checkbox" required />{t('partyConfirm')}</label>
-      <div className="org-actions"><button disabled={action === 'location' && mode === 'ASSIGN' && !point.value?.locationId}>{t('orgSubmit')}</button>
-        <button type="button" onClick={close}>{t('orgCancel')}</button></div>
+      {scope.embedded ? <textarea className="fac-command-reason" name="reason" aria-label={t('orgReason')} placeholder={t('orgReason')} required maxLength={255}/> : <>
+        {field('reason', 'orgReason', null, true, 255)}
+        <label><input type="checkbox" required />{t('partyConfirm')}</label>
+        {controls}
+      </>}
     </fieldset>
     {error && <p role="alert">{t(error)}</p>}
   </ManagementCommand>;

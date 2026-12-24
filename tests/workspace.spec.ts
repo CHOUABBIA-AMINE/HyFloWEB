@@ -2504,7 +2504,12 @@ test('company GIS traverses 102 routes and 53 facilities, filters membership and
     }
     await expect(page).toHaveURL(/\/network\/assets\/facility(?:%3A|:)1$/i, { timeout: 1000 });
   }).toPass({ timeout: 15000 });
-  await expect(page.getByRole('heading', { name: 'Company facility 1' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Company facility 1', exact: true })).toBeVisible();
+  const facilityTabs = page.getByRole('navigation', { name: 'Views', exact: true });
+  await expect(facilityTabs.getByRole('link', { name: 'Information', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(facilityTabs.getByRole('link', { name: 'Composition', exact: true })).toBeVisible();
+  await expect(facilityTabs.getByRole('link', { name: 'Alarms', exact: true })).toBeVisible();
+  await expect(facilityTabs.getByRole('button', { name: 'Telemetry', exact: true })).toBeDisabled();
   await expect(page.getByText('Represented 1', { exact: true }).last()).toBeVisible();
   await expect(page.getByText('Represented 2', { exact: true }).last()).toBeVisible();
   await expect(page.getByRole('link', { name: 'Back to Network' })).toHaveAttribute('href', '/network/map');
@@ -2512,6 +2517,12 @@ test('company GIS traverses 102 routes and 53 facilities, filters membership and
   await expect(filter).toHaveValue(represented[1].scopeId);
   await expect(choosePipeline(page)).toHaveValue('2');
   await expect(map.getByRole('link', { name: 'Station: Company facility 1', exact: true })).toBeVisible();
+  await facilityMarker.click();
+  await expect(page).toHaveURL(/\/network\/assets\/facility(?:%3A|:)1$/i);
+  await expect(page.getByRole('heading', { level: 1, name: 'Company facility 1', exact: true })).toBeVisible();
+  await page.goBack();
+  await expect(filter).toHaveValue(represented[1].scopeId);
+  await expect(choosePipeline(page)).toHaveValue('2');
 });
 
 for (const denyAt of ['list', 'continuation', 'geometry', 'detail'] as const) {
@@ -5243,6 +5254,8 @@ test('P1-05 opens authorized asset tabs, restores map layers, and clears data on
   await expect(tabs.getByRole('link', { name: 'Information', exact: true })).toHaveAttribute('aria-current', 'page');
   expect(paths).not.toContain('pipeline-alarms');
   await openPath(page, '/network/assets/facility%3A31/composition');
+  await expect(page.getByRole('heading', { level: 1, name: 'P1-05 station', exact: true })).toBeVisible();
+  await expect(tabs.getByRole('link', { name: 'Composition', exact: true })).toHaveAttribute('aria-current', 'page');
   await expect(page.getByText(/TEST-PUMP/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Telemetry' })).toBeDisabled();
   await page.getByRole('button', { name: 'Next child facilities' }).click();
