@@ -53,17 +53,19 @@ export function PipelineSystemWorkspace({ t, admission, tab, availableTabs, stat
   const enabled = new Set(availableTabs);
   return <WorkspaceLayout title={admission.name} mapFirst={tab === 'map'}>
     <div className="pipeline-system-workspace">
+      <div className="pipeline-system-navigation">
       <nav className="network-views" aria-label={t('networkViews')}>
         {navigation.map(item => <Link key={item.to + ':' + item.label} className="secondary"
           to={item.to} state={item.state} onClick={event => { if (!guard()) event.preventDefault(); }}>
           {t(item.label)}
         </Link>)}
       </nav>
-      {admission.status}
       <WorkspaceTabs label={t('assetViews')} guard={guard} tabs={tabs.map(([key, label]) => ({
         label: t(label), to: pipelineSystemLink(admission.scopeId, key), state,
         active: tab === key && enabled.has(key), disabled: !enabled.has(key),
       }))} />
+      </div>
+      {admission.status}
       {!enabled.has(tab) ? <p role="alert">{t('workspaceReadDenied')}</p> : <>
         {tab === 'information' && sections && <div className="asset-groups pipeline-system-information">
           {sections.map(section => <section key={section.id} className="panel asset-detail" aria-label={section.heading}>

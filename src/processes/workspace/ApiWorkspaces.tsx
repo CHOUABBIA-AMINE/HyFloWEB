@@ -213,7 +213,7 @@ function AdmittedPipelineSystem({ scopeId, view, state }: {
     </> }} tab={tab} availableTabs={[]} navigation={[]} guard={() => true} />;
   return <PipelineSystemWorkspace t={t} admission={{ kind: 'admitted', scopeId, name: admitted.label }}
     tab={tab} availableTabs={['information', 'pipelines', 'elevation', 'schematic', 'map']} state={state}
-    navigation={[{ to: '/network/map', label: 'networkMap' }, { to: '/network', label: 'workspaceResources' },
+    navigation={[{ to: '/network/map', label: 'sharedMapTitle' }, { to: '/network', label: 'workspaceResources' },
       { to: resourceLink('/network/assets', scopeId), label: 'table' }]}
     guard={() => true}>
     {tab === 'information' && <section className="panel asset-detail" aria-label={t('factSummary')}>

@@ -1644,3 +1644,9 @@ tbody th { font-weight: 600; }
   .pipeline-system-workspace .pipeline-inline-section:has(> .pipeline-inline-editor) > .management-toolbar-line { padding-inline-end: 0; }
   .pipeline-system-workspace .pipeline-inline-section > .pipeline-inline-editor > .pipeline-inline-fields > .pipeline-inline-actions { position: static; }
 }
+
+/* W14 regression repair: keep system navigation compact without hiding controls. */
+.network-map-page .pipeline-system-navigation { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .5rem; margin-block-end: .35rem; }
+.network-map-page .pipeline-system-navigation :is(.network-views, .asset-tabs) { margin: 0; gap: .25rem; }
+.network-map-page .pipeline-system-navigation .asset-tabs :is(a, button) { padding: .25rem .45rem; min-block-size: 2rem; font-size: .85rem; }
+.network-map-page .pipeline-system-navigation .network-views a { font-size: .85rem; padding: .25rem .45rem; }

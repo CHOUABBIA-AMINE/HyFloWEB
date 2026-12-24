@@ -517,7 +517,7 @@ test('loads the geographic map on demand and draws separate fitted route segment
     'East reachMapped · 2 recorded points',
   ]);
   await expect(page.getByRole('region', { name: 'Geographic pipeline map' })).toHaveCount(1);
-  await page.getByRole('link', { name: 'Network schematic', exact: true }).click();
+  await page.getByRole('link', { name: 'Physical Diagram', exact: true }).click();
   await expect(routeMap(page)).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Network schematic' })).toBeVisible();
 });
@@ -716,7 +716,7 @@ test('shares one pipeline with Map and bridges only bounded sample gaps in the e
   await expect(page.locator('.gis-endpoint')).not.toHaveCount(0);
   await expect(routeMap(page)).toHaveCount(0);
   await expect(choosePipeline(page)).toHaveValue(eastPipeline.pipelineId);
-  await page.getByRole('link', { name: 'Elevation', exact: true }).click();
+  await page.getByRole('link', { name: 'Elevation profile', exact: true }).click();
   await expect(elevationPlot(page)).toBeVisible();
   await expect(choosePipeline(page)).toHaveValue(eastPipeline.pipelineId);
   expect([pipelineReads, geometryReads]).toEqual([1, 2]);
@@ -1117,7 +1117,7 @@ test('fits the system and selects a route from the geographic layer or keyboard'
   await canvas.click({ position: { x: restoredCenter.x, y: restoredCenter.y + 4 } });
   await expect(choosePipeline(page)).toHaveValue(eastPipeline.pipelineId);
   await expect(ends.first()).toHaveClass(/gis-endpoint-selected/);
-  await page.getByRole('link', { name: 'Elevation', exact: true }).click();
+  await page.getByRole('link', { name: 'Elevation profile', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Longitudinal elevation profile' })).toContainText('East reach');
   await expect(choosePipeline(page)).toHaveValue(eastPipeline.pipelineId);
   await choosePipeline(page).press('Home');
@@ -1692,9 +1692,9 @@ test('defaults to a wide map with accessible collapsed settings and route detail
   await expect(page.getByRole('list', { name: 'Route segments' })).toContainText('Visible reach');
   await routeDetails.press('Enter');
 
-  await page.getByRole('navigation', { name: 'Network views' }).getByRole('link', { name: 'Network schematic' }).click();
+  await page.getByRole('navigation', { name: 'Views', exact: true }).getByRole('link', { name: 'Physical Diagram', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Network schematic' })).toBeVisible();
-  await page.getByRole('link', { name: 'Elevation', exact: true }).click();
+  await page.getByRole('link', { name: 'Elevation profile', exact: true }).click();
   await expect(choosePipeline(page)).toHaveValue(westPipeline.pipelineId);
   await page.getByRole('link', { name: 'Map', exact: true }).click();
   await expect(map.locator('.gis-endpoint')).toHaveCount(2);
@@ -2398,6 +2398,10 @@ function companyPage<T extends { pipelineId?: string; assetId?: string; systemSc
 }
 test('company GIS traverses 102 routes and 53 facilities, filters membership and recovers one geometry', async ({ page }) => {
   await companySession(page);
+  // The selected system must also be independently admitted by the workspace directory.
+  await page.route('**' + workspaceNetwork + '/contexts*', route => route.fulfill({ json: responsePage(
+    represented.map(row => ({ contextId: row.scopeId, label: row.label })),
+  ) }));
   const pipelines = Array.from({ length: 102 }, (_, i) => ({ ...mapPipeline(String(i + 1), 'Company route ' + (i + 1)), systemScopeId: represented[i % 22].scopeId }));
   const assets = Array.from({ length: 53 }, (_, i) => ({
     ...facility, assetId: 'facility:' + (i + 1), code: 'C' + (i + 1), label: 'Company facility ' + (i + 1),
