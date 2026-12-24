@@ -1,3 +1,4 @@
+import { PipelineSystemWorkspace, type PipelineSystemTab } from './PipelineSystemWorkspace';
 import { PipelineWorkspace } from './PipelineWorkspace';
 import { WorkspaceLayout as WorkspacePage } from '../../components/workspace/WorkspaceLayout';
 import { InformationFields } from '../../components/workspace/InformationFields';
@@ -171,6 +172,7 @@ export function ApiNetwork() {
   const history = networkHistory(location.state);
   const context = history?.scopeId === scopeId ? history : undefined;
   const company = scopeId.startsWith('company:');
+  if (!company) return <AdmittedPipelineSystem key={scopeId} scopeId={scopeId} view={view} state={context} />;
   const routeView = view === 'elevation' ? 'elevation' : view === 'map' || company ? 'map' : undefined;
   return (
     <WorkspacePage title={t('topology')} mapFirst={routeView === 'map'}>
@@ -185,6 +187,59 @@ export function ApiNetwork() {
         routeView ? <ApiNetworkRoute key={scopeId} scopeId={scopeId} view={routeView} /> : <ApiNetworkSchematic key={scopeId} scopeId={scopeId} />}
     </WorkspacePage>
   );
+}
+
+// Resolve the operational locator through the admitted context directory, not
+// through a numeric management identifier or navigation state.
+function AdmittedPipelineSystem({ scopeId, view, state }: {
+  scopeId: string; view: string | null; state?: ReturnType<typeof networkHistory>;
+}) {
+  const { t } = useWorkspace();
+  const directory = useWorkspacePage('/workspace/network/contexts', decodeContextPage, appendWorkspacePage);
+  const admitted = directory.value?.items.find(item => item.contextId === scopeId);
+  const cursor = directory.value?.nextAfterId;
+  useEffect(() => {
+    if (!admitted && cursor && !directory.loading && !directory.failure) directory.loadMore();
+  });
+  const tab: PipelineSystemTab = view === null ? 'information' :
+    (['information', 'pipelines', 'facilities', 'nodes', 'connections', 'elevation', 'schematic', 'map'] as const)
+      .find(item => item === view) ?? 'information';
+  if (!admitted || directory.failure) return <PipelineSystemWorkspace t={t}
+    admission={{ kind: 'unavailable', status: <>
+      <ReadStatus result={directory} t={t} />
+      {!directory.failure && (directory.loading || cursor) && <p role="status">{t('workspaceReadLoading')}</p>}
+      {!directory.loading && !directory.failure && !cursor && <p role="alert">{t('workspaceReadDenied')}</p>}
+      <Link to="/network">{t('workspaceResources')}</Link>
+    </> }} tab={tab} availableTabs={[]} navigation={[]} guard={() => true} />;
+  return <PipelineSystemWorkspace t={t} admission={{ kind: 'admitted', scopeId, name: admitted.label }}
+    tab={tab} availableTabs={['information', 'pipelines', 'elevation', 'schematic', 'map']} state={state}
+    navigation={[{ to: '/network/map', label: 'networkMap' }, { to: '/network', label: 'workspaceResources' },
+      { to: resourceLink('/network/assets', scopeId), label: 'table' }]}
+    guard={() => true}>
+    {tab === 'information' && <section className="panel asset-detail" aria-label={t('factSummary')}>
+      <h2>{t('factSummary')}</h2>
+      <InformationFields missing={t('netUnknown')} fields={[{ key: 'name', label: t('netName'), value: admitted.label }]} />
+    </section>}
+    {tab === 'pipelines' && <SystemPipelineMembers scopeId={scopeId} />}
+    {(tab === 'map' || tab === 'elevation') && <ApiNetworkRoute key={scopeId} scopeId={scopeId} view={tab} />}
+    {tab === 'schematic' && <ApiNetworkSchematic key={scopeId} scopeId={scopeId} />}
+  </PipelineSystemWorkspace>;
+}
+
+function SystemPipelineMembers({ scopeId }: { scopeId: string }) {
+  const { readWorkspace, t } = useWorkspace();
+  const path = scopedPath('/network/pipelines', scopeId);
+  const page = useScopedRead(readWorkspace, scopeId, path, decodePipelinePage, appendPipelinePage);
+  return <section className="panel asset-detail" aria-label={t('netPipelines')}>
+    <h2>{t('netPipelines')}</h2>
+    <ReadStatus result={page} t={t} />
+    {page.value && !page.failure && <ul className="workspace-resource-list">
+      {page.value.items.map(item => <li key={item.pipelineId}><Link to={pipelineLink(item.pipelineId)}
+        state={{ scopeId, pipelineId: item.pipelineId }}><bdi>{item.label}</bdi></Link></li>)}
+    </ul>}
+    {page.value?.nextAfterId && !page.failure && <button type="button" className="secondary" disabled={page.loading}
+      onClick={() => page.more(scopedPath('/network/pipelines', scopeId, { afterId: page.value!.nextAfterId! }))}>{t('mapLoadPipelines')}</button>}
+  </section>;
 }
 
 function ApiNetworkRoute({ view, scopeId }: { view: 'map' | 'elevation'; scopeId: string }) {

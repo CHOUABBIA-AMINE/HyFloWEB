@@ -165,6 +165,7 @@ test('shows authorized inventory blocks and follows an independently read schema
   await page.getByRole('button', { name: 'Network', exact: true }).click();
   await page.getByRole('link', { name: 'Network topology' }).click();
   await page.getByRole('link', { name: 'Alpha', exact: true }).click();
+  await page.locator('.pipeline-system-workspace .asset-tabs').getByRole('link', { name: 'Physical Diagram', exact: true }).click();
   await expect(page.getByRole('list', { name: 'Network connections' })).toContainText('FORWARD');
   const schematic = page.getByRole('region', { name: 'Network schematic' });
   await expect(schematic.getByText('Not to scale')).toBeVisible();
@@ -6392,4 +6393,32 @@ test('R09 fences telemetry admission and clears protected observations on denial
   mode='denied';await page.getByRole('button',{name:'Record observation'}).click();
   await expect(page.getByRole('alert')).toHaveText('This data is unavailable to your account.');
   await expect(page.getByLabel('Measurement point',{exact:true})).toHaveCount(0);
+});
+
+
+test('W14 admits system identity before reading paginated pipeline membership', async ({ page }) => {
+  const reads: Array<{ scope: string | null; cursor: string | null }> = [];
+  await page.route('**' + api + '/network/pipelines?*', route => {
+    const url = new URL(route.request().url());
+    const scope = url.searchParams.get('scopeId'), cursor = url.searchParams.get('afterId');
+    reads.push({ scope, cursor });
+    expect(scope).toBe(alpha);
+    return route.fulfill({ json: { ...context(alpha),
+      items: [cursor === null ? westPipeline : eastPipeline], nextAfterId: cursor === null ? westPipeline.pipelineId : null } });
+  });
+  await signIn(page, '/network?context=pipeline-system%3A10');
+  const tabs = page.locator('.pipeline-system-workspace .asset-tabs');
+  await expect(page.getByRole('heading', { level: 1, name: 'Alpha', exact: true })).toBeVisible();
+  await expect(tabs.getByRole('link', { name: 'Information', exact: true })).toHaveAttribute('aria-current', 'page');
+  expect(reads).toEqual([]);
+  await tabs.getByRole('link', { name: 'Pipelines', exact: true }).click();
+  await expect(page.getByRole('link', { name: westPipeline.label, exact: true })).toHaveAttribute('href', '/network/pipelines/' + westPipeline.pipelineId);
+  await page.getByRole('button', { name: 'Load more pipelines', exact: true }).click();
+  await expect(page.getByRole('link', { name: eastPipeline.label, exact: true })).toHaveAttribute('href', '/network/pipelines/' + eastPipeline.pipelineId);
+  await expect(page.getByRole('link', { name: westPipeline.label, exact: true })).toBeVisible();
+  expect(reads).toEqual([{ scope: alpha, cursor: null }, { scope: alpha, cursor: westPipeline.pipelineId }]);
+  await openPath(page, '/network?context=pipeline-system%3A999&view=pipelines');
+  await expect(page.getByRole('alert')).toHaveText('This data is unavailable to your account.');
+  await expect(page.getByRole('link', { name: westPipeline.label, exact: true })).toHaveCount(0);
+  expect(reads).toHaveLength(2);
 });

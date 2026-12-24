@@ -131,6 +131,7 @@ async function load(scope: Scope, view: View, signal: AbortSignal, receipt?: Rec
     if (receipt && !selected) throw new Error('Missing segment supplier readback');
     return { system, selected, page: { items }, after: '0' };
   }
+  if (embedded && kind === 'systems' && selected) return { system, selected, page: { items: [selected] }, after: '0' };
   let after = view.after ?? '0';
   const seen = new Set(view.seen);
   while (true) {
@@ -172,7 +173,7 @@ async function load(scope: Scope, view: View, signal: AbortSignal, receipt?: Rec
   }
 }
 
-export function Directory(scope: Scope & { embedded?: { view: View; nestedCoordinates?: boolean; nestedSuppliers?: boolean; onCollapse?: () => void; onAcknowledged: () => void; onDirty: (dirty: boolean) => void; guard: () => boolean } }) {
+export function Directory(scope: Scope & { embedded?: { view: View; nestedCoordinates?: boolean; nestedSuppliers?: boolean; systemInformation?: boolean; onCollapse?: () => void; onAcknowledged: () => void; onDirty: (dirty: boolean) => void; guard: () => boolean } }) {
   const { t, language, stop, writable, read, company, writePending } = scope;
   const location = useLocation();
   const navigateRoute = useNavigate();
@@ -373,10 +374,12 @@ export function Directory(scope: Scope & { embedded?: { view: View; nestedCoordi
     if (locked || edit || coordinateDirty || segmentPosition < 0 || !id) return;
     navigate({ kind: 'segments', systemId, pipelineId, segmentId: id, detail: true, stamp: system });
   }
+  const systemInformation = Boolean(scope.embedded?.systemInformation && kind === 'systems' && view.detail);
+  const inlineSystem = Boolean(systemInformation && selected && edit && edit.action !== 'create');
   const inlineSegment = Boolean(scope.embedded && kind === 'segments' && selected && edit && edit.action !== 'create');
   const inspector = <>
-    {!segmentWorkspace && (selected || edit) && <button type="button" className="net-back" disabled={locked} onClick={backToRecords}>{t('orgBackToRecords')}</button>}
-    {edit && editable && !inlineSegment ? <Editor {...{ scope, view, system, edit, done }} onDirty={scope.embedded?.onDirty} close={() => {
+    {!segmentWorkspace && !systemInformation && (selected || edit) && <button type="button" className="net-back" disabled={locked} onClick={backToRecords}>{t('orgBackToRecords')}</button>}
+    {edit && editable && !inlineSegment && !inlineSystem ? <Editor {...{ scope, view, system, edit, done }} onDirty={scope.embedded?.onDirty} close={() => {
       scope.embedded?.onDirty(false);
       pendingFocus.current = selected ? 'detail' : 'register';
       setEdit(undefined);
@@ -385,16 +388,40 @@ export function Directory(scope: Scope & { embedded?: { view: View; nestedCoordi
       navigate({ ...view, after: undefined, stamp: undefined, seen: undefined, selectedId: undefined }, undefined, true);
     }} /> : selected ? <div data-selected-record={selected.id}>
       <article className={embeddedSegment ? "physical-facts segment-management-detail" : "org-detail"}>
-        <div className="management-toolbar-line"><h2>{embeddedSegment ? selected.values.name || selected.values.code : title(selected, language)}</h2>
+        <div className="management-toolbar-line">{!systemInformation && <h2>{embeddedSegment ? selected.values.name || selected.values.code : title(selected, language)}</h2>}
           {embeddedSegment && segmentPosition >= 0 && <nav className="segment-position" aria-label={t('netSegments')}>
           <button type="button" aria-label={t('netPreviousSegment' as Message)} disabled={locked || Boolean(edit) || coordinateDirty || segmentPosition === 0} onClick={() => moveSegment(-1)}>‹</button>
           <bdi>{segmentPosition + 1} / {screen!.segmentOrder!.length}</bdi>
           <button type="button" aria-label={t('netNextSegment' as Message)} disabled={locked || Boolean(edit) || coordinateDirty || segmentPosition + 1 === screen!.segmentOrder!.length} onClick={() => moveSegment(1)}>›</button>
         </nav>}{embeddedSegment && createIcon}</div>
         {!page?.items.some(row => row.id === selected.id) && <p>{t('netOutsidePage')}</p>}
-        {!embeddedSegment && children[kind] && <div className="org-actions net-tabs">{children[kind]?.map(child =>
+        {!embeddedSegment && !systemInformation && children[kind] && <div className="org-actions net-tabs">{children[kind]?.map(child =>
           <button key={child} data-section={child} disabled={locked} onClick={() => openChild(child)}>{label(t, child)}</button>)}</div>}
-        {scope.embedded && kind === 'segments' ? <>
+        {systemInformation ? <>
+          {([
+            { heading: t('factSummary'), actions: ['profile', 'ownership', 'status', 'product'] },
+            { heading: label(t, 'lifecycle'), actions: ['lifecycle'] },
+          ] as { heading: string; actions: api.Action[] }[]).map(group => {
+            const action = group.actions[0];
+            const active = inlineSystem && edit?.action === action;
+            const keys = [...new Set(group.actions.flatMap(a => [
+              ...(a === 'profile' ? ['code'] : []), ...api.fields(kind, a),
+            ]))];
+            const fields = (editors: Readonly<Record<string, ReactNode>> = {}) => <InformationFields
+              missing={t('netUnknown')} editors={editors} fields={keys.map(key => ({ key, label: label(t, key), value: displayValue(selected, key, t, language) }))} />;
+            return <section className="panel asset-detail pipeline-inline-section" aria-label={group.heading} key={action}>
+              <div className="management-toolbar-line"><h2>{group.heading}</h2>
+                {editable && !edit && <button type="button" data-action={action} disabled={locked}
+                  aria-label={group.heading + ' · ' + actionLabel(t, kind, action)} title={actionLabel(t, kind, action)} onClick={() => setEdit({ kind, action, row: selected })}>✎</button>}
+              </div>
+              {active && edit ? <Editor key={selected.id + ':' + action} {...{ scope, view, system, edit, done }} inline
+                sectionActions={group.actions} onDirty={scope.embedded?.onDirty}
+                close={() => { scope.embedded?.onDirty(false); setEdit(undefined); }}
+                stale={() => navigate({ ...view, stamp: undefined }, undefined, true)}
+                renderInline={editors => fields(editors)} /> : fields()}
+            </section>;
+          })}
+        </> : scope.embedded && kind === 'segments' ? <>
           {([
             { heading: t('factSummary'), actions: ['profile', 'status', 'manager', 'endpoints'] },
             { heading: t('netChainage'), actions: ['chainage'] },
@@ -520,12 +547,12 @@ export function Directory(scope: Scope & { embedded?: { view: View; nestedCoordi
     </div>;
   }
   if (scope.embedded) return <section className="panel">
-    {system && !segmentWorkspace && <p className="net-version">{t('netVersion')} <bdi>{system.version}</bdi></p>}
+    {system && !segmentWorkspace && !systemInformation && <p className="net-version">{t('netVersion')} <bdi>{system.version}</bdi></p>}
     {system?.revisionBlocked && <p role="note">{t('netFrozen')}</p>}
     {route.conflict && <p role="alert">{t('facConflict')}</p>}
     {receipt && screen && <p role="status" data-saved={receipt.resourceId}>{t('orgSaved')}</p>}
     {kind === 'coordinates' && segmentId && !scope.embedded.nestedCoordinates && <button disabled={locked} onClick={() => navigate({kind: 'segments', systemId, pipelineId})}>{t('netSegments')}</button>}
-    {screen ? segmentWorkspace ? <section ref={detailRef} tabIndex={-1} aria-label={t('netDetails')}>{inspector}</section> : <ManagementWorkspace registerLabel={label(t, kind)} detailLabel={t('netDetails')} register={register} detail={inspector} {...{registerRef, detailRef}} /> : <p role="status">{t('workspaceReadLoading')}</p>}
+    {screen ? segmentWorkspace || systemInformation ? <section ref={detailRef} tabIndex={-1} aria-label={t('netDetails')}>{inspector}</section> : <ManagementWorkspace registerLabel={label(t, kind)} detailLabel={t('netDetails')} register={register} detail={inspector} {...{registerRef, detailRef}} /> : <p role="status">{t('workspaceReadLoading')}</p>}
   </section>;
   return <>
     <div className="net-primary-tabs" role="tablist" aria-label={t('netTitle')} ref={tabList}

@@ -264,8 +264,22 @@ test('@r07 verifies and measures the live GIS handover', async ({ page, browser 
   await expect(page.getByRole('combobox', { name: 'Operating scope' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Network', exact: true }).click();
   await page.getByRole('link', { name: 'Network topology' }).click();
-  const alphaGraph = responseFor(page, '/network/schematic', 'GET');
   await page.getByRole('link', { name: 'R07 Alpha', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'R07 Alpha', exact: true })).toBeVisible();
+  const systemTabs = page.getByRole('navigation', { name: 'Views', exact: true });
+  await expect(systemTabs.getByRole('link', { name: 'Information', exact: true })).toHaveAttribute('aria-current', 'page');
+  const membership = responseFor(page, '/network/pipelines', 'GET');
+  await systemTabs.getByRole('link', { name: 'Pipelines', exact: true }).click();
+  const memberResponse = await membership;
+  expect(memberResponse.status()).toBe(200);
+  expect(new URL(memberResponse.url()).searchParams.get('scopeId')).toBe(alpha.contextId);
+  const members = await memberResponse.json();
+  expect(members.items.map((item: { code: string }) => item.code).sort()).toEqual(['R07_BRANCH', 'R07_PIPE']);
+  for (const member of members.items) {
+    await expect(page.getByRole('region', { name: 'Pipelines', exact: true }).getByRole('link', { name: member.label, exact: true })).toHaveAttribute('href', '/network/pipelines/' + member.pipelineId);
+  }
+  const alphaGraph = responseFor(page, '/network/schematic', 'GET');
+  await systemTabs.getByRole('link', { name: 'Physical Diagram', exact: true }).click();
   expect((await alphaGraph).status()).toBe(200);
   const schematic = page.getByRole('region', { name: 'Network schematic' });
   await expect(schematic.getByText('Not to scale')).toBeVisible();
@@ -310,7 +324,7 @@ test('@r07 verifies and measures the live GIS handover', async ({ page, browser 
   await schematicSelector.selectOption('');
   await expect(page.getByRole('list', { name: 'Network connections' })).toContainText('R07_EDGE');
   const trials = [];
-  const views = page.getByRole('navigation', { name: 'Network views' });
+  const views = page.getByRole('navigation', { name: 'Views', exact: true });
   const profileRequests: string[] = [];
   const countProfileRequest = (request: import('@playwright/test').Request) => {
     const path = new URL(request.url()).pathname;
@@ -321,7 +335,7 @@ test('@r07 verifies and measures the live GIS handover', async ({ page, browser 
   const branchProfileResponse = page.waitForResponse(async response =>
     response.ok() && /\/network\/pipelines\/[1-9][0-9]*\/geometry$/.test(new URL(response.url()).pathname)
     && (await response.json()).pipeline.code === 'R07_BRANCH');
-  await views.getByRole('link', { name: 'Elevation', exact: true }).click();
+  await views.getByRole('link', { name: 'Elevation profile', exact: true }).click();
   const systemProfiles = page.getByRole('region', { name: 'System profiles', exact: true });
   await expect(systemProfiles.getByRole('img').first()).toBeVisible();
   const firstUsableMs = await page.evaluate(start => Math.round(performance.now() - start), profileStart);
@@ -362,11 +376,11 @@ test('@r07 verifies and measures the live GIS handover', async ({ page, browser 
   console.log('R07.5.3 live system profiles ' + JSON.stringify({
     chromium: browser.version(), profileRequests: profileRequests.length, firstUsableMs, ...profileWorkload,
   }));
-  await views.getByRole('link', { name: 'Network schematic' }).click();
+  await views.getByRole('link', { name: 'Physical Diagram', exact: true }).click();
   await expect(schematic).toBeVisible();
   for (let trial = 0; trial < 4; trial++) {
     trials.push(await measureUsableMap(page));
-    await views.getByRole('link', { name: 'Network schematic' }).click();
+    await views.getByRole('link', { name: 'Physical Diagram', exact: true }).click();
     await expect(schematic).toBeVisible();
   }
   console.log('R07.3.7 map workload ' + JSON.stringify({ chromium: browser.version(), trials }));
@@ -383,7 +397,7 @@ test('@r07 verifies and measures the live GIS handover', async ({ page, browser 
   await expect(page.getByRole('status')).toHaveText('No connections for this operating scope.');
   await expect(schematic).toHaveCount(0);
   await expect(page.getByText('R07 station', { exact: false })).toHaveCount(0);
-  await views.getByRole('link', { name: 'Elevation', exact: true }).click();
+  await views.getByRole('link', { name: 'Elevation profile', exact: true }).click();
   await expect(page.getByText('No pipelines for this operating scope.', { exact: true })).toBeVisible();
   await expect(systemProfiles).toHaveCount(0);
 
@@ -548,7 +562,7 @@ test('@r07 verifies and measures the live GIS handover', async ({ page, browser 
   await expect(gis.locator('.gis-endpoint')).toHaveCount(4);
   await expect(gis.locator('.gis-facility')).toHaveCount(2);
 
-  await page.getByRole('link', { name: 'Elevation', exact: true }).click();
+  await page.getByRole('link', { name: 'Elevation profile', exact: true }).click();
   const profile = page.getByRole('region', { name: 'Longitudinal elevation profile' });
   await expect(profile.getByRole('img', { name: 'Elevation (m) · Chainage (km)' })).toBeVisible();
   await profile.locator('.profile-details summary').click();
@@ -563,7 +577,7 @@ test('@r07 verifies and measures the live GIS handover', async ({ page, browser 
   await page.getByRole('link', { name: 'Map', exact: true }).click();
   await expect(gis.locator('.gis-endpoint')).toHaveCount(4);
   await selectRouteOnMap(gis, branch.pipelineId);
-  await page.getByRole('link', { name: 'Elevation', exact: true }).click();
+  await page.getByRole('link', { name: 'Elevation profile', exact: true }).click();
   await expect(pipelineSelector).toHaveValue(branch.pipelineId);
   await expect(profile.locator('.profile-details')).toContainText('R07 branch segment');
   if (!await profile.locator('.profile-details').evaluate(el => el.hasAttribute('open'))) await profile.locator('summary').click();

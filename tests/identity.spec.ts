@@ -3589,3 +3589,28 @@ test('P1-04E.02 manages symbols and types with independent API authority',async(
   await expect(workspace.getByText('Acknowledged; register readback not yet available',{exact:false})).toBeVisible();
   expect(commands).toEqual(['POST','POST','PUT','type']);
 });
+
+// W14: an operating-scope selector is not authority to open a system workspace.
+test('W14 rejects direct system membership navigation without workspace admission', async ({ page }) => {
+  await mockScopeSession(page);
+  const scope = 'pipeline-system:10';
+  await page.route(scopePath, route => route.fulfill({ json: { items: [scopeItem('10', 'Former system')], nextAfterId: null } }));
+  let directoryReads = 0;
+  let protectedReads = 0;
+  await page.route(api + '/workspace/network/contexts*', route => {
+    directoryReads++;
+    return route.fulfill({ json: emptyScopes });
+  });
+  await page.route(api + '/network/pipelines?*', route => {
+    protectedReads++;
+    return route.fulfill({ status: 403 });
+  });
+  await page.goto('/network?' + new URLSearchParams({ context: scope, view: 'pipelines' }));
+  await expect(page).toHaveURL(/\/login$/);
+  await signIn(page);
+  await expect(page.getByRole('alert')).toHaveText('This data is unavailable to your account.');
+  expect(directoryReads).toBeGreaterThan(0);
+  expect(protectedReads).toBe(0);
+  await expect(page.locator('.pipeline-system-workspace')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Former system', exact: true })).toHaveCount(0);
+});

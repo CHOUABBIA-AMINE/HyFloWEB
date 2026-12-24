@@ -2,6 +2,10 @@ export const languages = ['en', 'fr', 'ar'] as const;
 export type Language = (typeof languages)[number];
 
 const messages = {
+  systemWorkspaceBack: ["Back to pipeline system", "Retour au système de pipelines", "العودة إلى منظومة الأنابيب"],
+  systemWorkspaceMembersEmpty: ["No pipelines available in this system.", "Aucune canalisation disponible dans ce système.", "لا توجد خطوط أنابيب متاحة في هذه المنظومة."],
+  systemWorkspaceManagementUnavailable: ["System management information is unavailable to your account.", "Les informations de gestion du système sont indisponibles pour votre compte.", "معلومات إدارة المنظومة غير متاحة لحسابك."],
+  systemWorkspaceProjectionUnavailable: ["Change acknowledged; current system information is unavailable. Refresh before editing again.", "Modification confirmée ; les informations actuelles du système sont indisponibles. Actualisez avant toute nouvelle modification.", "تم تأكيد التغيير؛ معلومات المنظومة الحالية غير متاحة. حدّث البيانات قبل التعديل مجددًا."],
   pipelineDiscard: ["Discard unsaved changes?", "Abandonner les modifications non enregistrées ?", "هل تريد تجاهل التغييرات غير المحفوظة؟"],
   pipelineProjectionUnavailable: ["Change acknowledged; current management or operational projection is unavailable. Refresh before editing again.", "Modification confirmée ; la projection de gestion ou d’exploitation est indisponible. Actualisez avant toute modification.", "تم تأكيد التغيير؛ بيانات الإدارة أو التشغيل غير متاحة. حدّث البيانات قبل التعديل مجددًا."],
   pipelineEngineeringRecords: ["Engineering records", "Dossiers techniques", "السجلات الهندسية"],
