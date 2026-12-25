@@ -1959,6 +1959,15 @@ test('W15 facility workspace independently admits owner records and cancels inli
   permissions = ['facility.read'];
   await openAuthenticatedFacility();
   await expect(embedded.getByText('Owner one', { exact: true })).toBeVisible();
+  // W15 visual grouping: independently authorized owner fields appear in the
+  // single Summary as distinct values, not in a collapsed technical drawer.
+  const summary = embedded.getByRole('region', { name: 'Summary', exact: true });
+  await expect(summary.getByText(facilityRecord.code, { exact: true })).toBeVisible();
+  await expect(summary.getByText(facilityRecord.name, { exact: true })).toBeVisible();
+  await expect(summary.getByText('Not recorded', { exact: true }).first()).toBeVisible();
+  await expect(summary.getByText('Owner one', { exact: true })).toBeVisible();
+  // The technical drawer retains identifiers and record version, not a second code.
+  await expect(embedded.locator('.fac-technical .fac-values')).not.toContainText(facilityRecord.code);
   expect(ownerReads).toBeGreaterThan(0);
   await expect(embedded.getByRole('button', { name: 'Amend', exact: true })).toHaveCount(0);
   permissions = ['facility.read', 'facility.manage'];

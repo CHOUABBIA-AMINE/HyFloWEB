@@ -37,8 +37,8 @@ const display = (ref: api.Lookup, t: Translate) => ref.label?.trim() || t('facLa
 const referenceLabel = (id: string | null | undefined, label: string | null | undefined, t: Translate) => id ? label?.trim() || t('facLabelUnavailable') : null;
 const recordedUnit = (code: string | null, t: Translate) => code === api.capacityUnitCode ? 'm³/h' : code ? t('facUnitUnavailable') : '';
 
-function Values({ fields, t }: { fields: [Message, string | number | null | undefined][]; t: Translate }) {
-  return <dl className="fac-values">{fields.map(([label, value]) => <div key={label}><dt>{t(label)}</dt><dd><bdi>{value ?? '—'}</bdi></dd></div>)}</dl>;
+function Values({ fields, t, missing = '—' }: { fields: [Message, string | number | null | undefined][]; t: Translate; missing?: string }) {
+  return <dl className="fac-values">{fields.map(([label, value]) => <div key={label}><dt>{t(label)}</dt><dd><bdi>{value ?? missing}</bdi></dd></div>)}</dl>;
 }
 function EditButton({ label, disabled, onClick }: { label: string; disabled: boolean; onClick: () => void }) {
   return <button type="button" className="fac-edit-button" aria-label={label} title={label} disabled={disabled} onClick={onClick}>
@@ -293,7 +293,7 @@ function Directory(scope: Scope) {
         {writable && edit?.action !== action && <EditButton label={t(labels[action])}
           disabled={busy || Boolean(edit) || Boolean(ack && !saved)} onClick={() => begin({ action })}/>}
       </div>
-      {edit?.action === action ? form : <Values t={t} fields={fields}/>}
+      {edit?.action === action ? form : <Values t={t} missing={t('netUnknown')} fields={fields}/>}
     </div>;
   const embeddedAssociations = <section className="fac-section fac-associations" data-fac-section="associations">
     <h2>{t('facAssociations')}</h2>
@@ -324,6 +324,9 @@ function Directory(scope: Scope) {
             </div>
             <div className="fac-embedded-groups">
               {embeddedGroup('profile', 'facProfileSection', [
+                // The accepted Pipeline Summary shows code and name as separate
+                // fields; keep the immutable code visible without concatenation.
+                ['orgCode', row.code], ['facName', row.name],
                 ['facType', display(row.facilityType, t)], ['facCategory', categoryText(row.facilityType, t)],
                 ['assetNominalCapacity', row.nominalCapacity ? [row.nominalCapacity, recordedUnit(row.capacityUnitCode, t)].filter(Boolean).join(' ') : null],
                 ['facInstalled', row.installationDate], ['facCommissioned', row.commissioningDate],
@@ -348,7 +351,7 @@ function Directory(scope: Scope) {
               {writable && edit?.action !== 'location' && <EditButton label={t(labels.location)}
                 disabled={busy || Boolean(edit) || Boolean(ack && !saved)} onClick={() => begin({ action: 'location' })}/>}
             </div>
-            {edit?.action === 'location' ? form : <Values t={t} fields={[
+            {edit?.action === 'location' ? form : <Values t={t} missing={t('netUnknown')} fields={[
               ['facLocationName', row.location?.[language === 'ar' ? 'nameAr' : language === 'fr' ? 'nameFr' : 'nameEn'] || row.location?.nameEn || row.location?.nameFr || row.location?.nameAr],
               ['facLatitude', row.location?.latitudeDeg], ['facLongitude', row.location?.longitudeDeg],
               ['elevationAxis', row.location?.elevationM],
@@ -357,8 +360,8 @@ function Directory(scope: Scope) {
           </section>
           {embeddedAssociations}
           <details className="fac-technical"><summary>{t('facTechnicalDetails')}</summary>
-            <Values t={t} fields={[
-              ['orgCode', row.code], ['orgId', row.facilityId], ['facVersion', row.version],
+            <Values t={t} missing={t('netUnknown')} fields={[
+              ['orgId', row.facilityId], ['facVersion', row.version],
               ['companyLocation', row.locationId], ['facLocalityIdentifier', row.location?.localityId],
               ['facTypeIdentifier', row.facilityType.id], ['facStatusIdentifier', row.assetStatus.id],
               ['facOwnerIdentifier', row.ownerOrganizationUnitId], ['facManagerIdentifier', row.managerOrganizationUnitId],
