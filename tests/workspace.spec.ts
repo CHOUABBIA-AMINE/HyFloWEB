@@ -171,11 +171,16 @@ test('shows authorized inventory blocks and follows an independently read schema
   await expect(schematic.getByText('Not to scale')).toBeVisible();
   await schematic.getByRole('link', { name: /Alpha station node/ }).press('Enter');
   await expect(page.getByRole('heading', { name: 'Alpha station' })).toBeVisible();
-  for (const name of ['Summary', 'Products and capacity', 'Lifecycle and location', 'Systems and revisions']) {
+  for (const name of ['Summary', 'Transport context', 'Systems and revisions']) {
     await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
   }
+  const facilityInformation = page.locator('.facility-information');
+  await expect(facilityInformation.locator('.asset-groups')).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Summary' })).not.toContainText(facility.code);
   await expect(page.getByRole('region', { name: 'Summary' })).toContainText('Station');
+  const views = page.getByRole('navigation', { name: 'Views', exact: true });
+  await expect(views.locator('a, button')).toHaveText(['Information', 'Composition', 'Telemetry', 'Alarms']);
+  await expect(views.getByRole('link', { name: 'Information', exact: true })).toHaveCSS('text-decoration-line', 'none');
   await expect(page.getByText('Latest published system revision', { exact: false })).toBeVisible();
   await openResource(page, beta, '/network?view=schematic');
   await expect(page.getByText('Alpha station', { exact: false })).toHaveCount(0);

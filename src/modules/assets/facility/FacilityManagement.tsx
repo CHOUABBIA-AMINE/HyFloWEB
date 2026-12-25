@@ -17,6 +17,7 @@ export type FacilityManagementEmbedding = {
   facilityId: string;
   draftGuard: { current: () => boolean };
   onAcknowledged?: (facilityId: string, version: string) => void;
+  onAdmittedRead?: (readable: boolean) => void;
 };
 type FacilityManagementProps = {
   embedded?: FacilityManagementEmbedding;
@@ -37,10 +38,14 @@ const referenceLabel = (id: string | null | undefined, label: string | null | un
 const recordedUnit = (code: string | null, t: Translate) => code === api.capacityUnitCode ? 'm³/h' : code ? t('facUnitUnavailable') : '';
 
 function Values({ fields, t }: { fields: [Message, string | number | null | undefined][]; t: Translate }) {
-  return <dl className="fac-values">{fields.map(([label, value]) => <div key={label}><dt>{t(label)}</dt><dd>{value ?? '—'}</dd></div>)}</dl>;
+  return <dl className="fac-values">{fields.map(([label, value]) => <div key={label}><dt>{t(label)}</dt><dd><bdi>{value ?? '—'}</bdi></dd></div>)}</dl>;
 }
 function EditButton({ label, disabled, onClick }: { label: string; disabled: boolean; onClick: () => void }) {
-  return <button type="button" className="fac-edit-button" aria-label={label} title={label} disabled={disabled} onClick={onClick}><span aria-hidden="true">✎</span></button>;
+  return <button type="button" className="fac-edit-button" aria-label={label} title={label} disabled={disabled} onClick={onClick}>
+    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="m16 3 5 5-12 12-6 1 1-6Z"/><path d="m13 6 5 5"/>
+    </svg>
+  </button>;
 }
 const profileDecode = (value: unknown) => managementProfile(value);
 
@@ -175,6 +180,14 @@ function Directory(scope: Scope) {
   const detail = useScopedRead(read, company + ':' + revision, tab === 'facTab' && selected ? api.scoped(api.path(selected), company) : undefined, decode);
   useLayoutEffect(() => { if (detail.failure) stop(detail.failure); }, [detail.failure, stop]);
   const row = detail.value;
+  // The caller may suppress duplicate operational projection fields only after
+  // this independently admitted owner record has passed its exact-ID decoder.
+  const onAdmittedRead = scope.embedded?.onAdmittedRead;
+  const ownerAdmitted = Boolean(row && scope.embedded && row.facilityId === scope.embedded.facilityId);
+  useLayoutEffect(() => {
+    onAdmittedRead?.(ownerAdmitted);
+    return () => onAdmittedRead?.(false);
+  }, [onAdmittedRead, ownerAdmitted]);
   const decodeChild = useMemo(() => api.child(section ?? 'products', selected ?? ''), [section, selected]);
   const children = useRows(scope, row && section ? api.path(row.facilityId) + '/' + section : undefined,
     decodeChild, associationKey, childAfter, {}, revision);
@@ -273,6 +286,27 @@ function Directory(scope: Scope) {
       <Pager {...{ after, t }} disabled={busy} next={list.nextAfterId} previous={history.at(-1)} move={pageMove} />
     </> : <p role="status">{t('workspaceReadLoading')}</p>}
   </>;
+  type EmbeddedFields = [Message, string | number | null | undefined][];
+  const embeddedGroup = (action: api.Action, heading: Message, fields: EmbeddedFields) =>
+    <div className="fac-embedded-group" key={action} data-fac-section={action} data-editing={edit?.action === action}>
+      <div className="fac-section-heading"><h3>{t(heading)}</h3>
+        {writable && edit?.action !== action && <EditButton label={t(labels[action])}
+          disabled={busy || Boolean(edit) || Boolean(ack && !saved)} onClick={() => begin({ action })}/>}
+      </div>
+      {edit?.action === action ? form : <Values t={t} fields={fields}/>}
+    </div>;
+  const embeddedAssociations = <section className="fac-section fac-associations" data-fac-section="associations">
+    <h2>{t('facAssociations')}</h2>
+    <div className="org-actions fac-association-tabs">{(['products', 'parties'] as const).map(child =>
+      <button type="button" key={child} disabled={busy || Boolean(ack && !saved)}
+        aria-pressed={section === child} onClick={() => activateChild(child)}>
+        {t(child === 'products' ? 'mapProducts' : 'partyParties')}
+      </button>)}</div>
+    {section && <Children {...{ scope, section, form }} after={childAfter} result={children}
+      blocked={busy || Boolean(ack && !saved)} previous={childHistory.at(-1)}
+      move={cursor => { if (!mayDiscard()) return; setEdit(undefined); setAck(undefined);
+        setChildHistory(items => cursor === items.at(-1) ? items.slice(0, -1) : [...items, childAfter]); moveChild(cursor); }} edit={begin} />}
+  </section>;
   const content = <>
     {!scope.embedded && (selected || edit?.action === 'create') && <button type="button" disabled={busy} onClick={() => navigate()}>{t('facBack')}</button>}
     {conflict && <p role="alert">{t('facConflict')}</p>}
@@ -281,6 +315,58 @@ function Directory(scope: Scope) {
       {saved && ack?.associationId && ack.action !== 'unlink-product' && ack.action !== 'unlink-party' &&
         !children?.items.some(item => item.associationId === ack.associationId) && <p>{t('facLinkPage')}</p>}
       {ack && !saved && <p role="status">{t('workspaceReadLoading')}</p>}
+      {scope.embedded ? <>
+        <ManagementDetail as="article">
+          <section className="fac-section" data-fac-section="summary" aria-label={t('factSummary')}>
+            <div className="fac-summary-heading">
+              <h2>{t('factSummary')}</h2>
+              <FacilitySymbol reference={row.facilityType.graphicalSymbolRef} kind={row.facilityType.markerKind}/>
+            </div>
+            <div className="fac-embedded-groups">
+              {embeddedGroup('profile', 'facProfileSection', [
+                ['facType', display(row.facilityType, t)], ['facCategory', categoryText(row.facilityType, t)],
+                ['assetNominalCapacity', row.nominalCapacity ? [row.nominalCapacity, recordedUnit(row.capacityUnitCode, t)].filter(Boolean).join(' ') : null],
+                ['facInstalled', row.installationDate], ['facCommissioned', row.commissioningDate],
+                ['facManager', referenceLabel(row.managerOrganizationUnitId, row.managerLabel, t)],
+                ['facSupplier', referenceLabel(row.supplierPartyId, row.supplierLabel, t)],
+              ])}
+              {embeddedGroup('status', 'assetStatus', [['orgStatus', display(row.assetStatus, t)]])}
+              {embeddedGroup('ownership', 'facOwnershipSection', [['facOwner', referenceLabel(row.ownerOrganizationUnitId, row.ownerLabel, t)]])}
+            </div>
+          </section>
+          <section className="fac-section" data-fac-section="lifecycle-hierarchy" aria-label={t('facLifecycleHierarchy')}>
+            <h2>{t('facLifecycleHierarchy')}</h2>
+            <div className="fac-embedded-groups">
+              {embeddedGroup('parent', 'facHierarchySection', [['orgParent', referenceLabel(row.parentFacilityId, row.parentLabel, t)]])}
+              {embeddedGroup('lifecycle', 'facLifecycleSection', [
+                ['facDecommissioned', row.decommissioningDate], ['facRetired', row.retirementDate],
+              ])}
+            </div>
+          </section>
+          <section className="fac-section" data-fac-section="location" aria-label={t('facLocationSection')}>
+            <div className="fac-section-heading"><h2>{t('facLocationSection')}</h2>
+              {writable && edit?.action !== 'location' && <EditButton label={t(labels.location)}
+                disabled={busy || Boolean(edit) || Boolean(ack && !saved)} onClick={() => begin({ action: 'location' })}/>}
+            </div>
+            {edit?.action === 'location' ? form : <Values t={t} fields={[
+              ['facLocationName', row.location?.[language === 'ar' ? 'nameAr' : language === 'fr' ? 'nameFr' : 'nameEn'] || row.location?.nameEn || row.location?.nameFr || row.location?.nameAr],
+              ['facLatitude', row.location?.latitudeDeg], ['facLongitude', row.location?.longitudeDeg],
+              ['elevationAxis', row.location?.elevationM],
+              ['partyLocality', row.location?.localityId ? t('facLabelUnavailable') : null],
+            ]}/>}
+          </section>
+          {embeddedAssociations}
+          <details className="fac-technical"><summary>{t('facTechnicalDetails')}</summary>
+            <Values t={t} fields={[
+              ['orgCode', row.code], ['orgId', row.facilityId], ['facVersion', row.version],
+              ['companyLocation', row.locationId], ['facLocalityIdentifier', row.location?.localityId],
+              ['facTypeIdentifier', row.facilityType.id], ['facStatusIdentifier', row.assetStatus.id],
+              ['facOwnerIdentifier', row.ownerOrganizationUnitId], ['facManagerIdentifier', row.managerOrganizationUnitId],
+              ['facSupplierIdentifier', row.supplierPartyId], ['facParentIdentifier', row.parentFacilityId],
+            ]}/>
+          </details>
+        </ManagementDetail>
+      </> : <>
       <ManagementDetail as="article">
         <header className="fac-record-header">
           {!scope.embedded && <h2><FacilitySymbol reference={row.facilityType.graphicalSymbolRef} kind={row.facilityType.markerKind}/>{row.name}</h2>}
@@ -332,6 +418,7 @@ function Directory(scope: Scope) {
         }}>{t(child === 'products' ? 'mapProducts' : 'partyParties')}</button>)}</div>
       {section && <Children {...{ scope, section, form }} after={childAfter} result={children}
         blocked={busy || Boolean(ack && !saved)} previous={childHistory.at(-1)} move={cursor => { if (!mayDiscard()) return; setEdit(undefined); setAck(undefined); setChildHistory(items => cursor === items.at(-1) ? items.slice(0, -1) : [...items, childAfter]); moveChild(cursor); }} edit={begin} />}
+      </>}
     </> : <p role="status">{t('workspaceReadLoading')}</p>}
   </>;
   if (scope.embedded) return <section className="facility-embedded-detail" ref={inspector} tabIndex={-1}>{content}</section>;

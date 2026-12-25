@@ -82,3 +82,127 @@
   .facility-management-embedded .org-command .org-fields { grid-template-columns: minmax(0, 1fr); }
   .facility-management-embedded .fac-section { padding: .65rem; }
 }
+
+
+/* W15 owner visual review (#395): match the accepted Pipeline Workspace grammar.
+   Standalone facility management is unchanged; these rules are scoped to the
+   canonical facility workspace and its embedded detail only. */
+.facility-workspace .asset-tabs a:is(:link, :visited, :hover, :focus-visible, :active) {
+  text-decoration: none;
+}
+.facility-workspace .facility-information { display: grid; gap: .9rem; min-inline-size: 0; }
+.facility-workspace .facility-information-section,
+.facility-management-embedded .fac-section {
+  border: 0; border-block-end: 1px solid var(--border); border-radius: 0;
+  background: transparent; box-shadow: none; margin: 0;
+  padding: .85rem 0 1.2rem; min-inline-size: 0;
+}
+.facility-workspace .facility-information-section > h2,
+.facility-management-embedded .fac-section > h2,
+.facility-management-embedded .fac-section-heading > h2 {
+  color: var(--accent-dark); font-size: 1.12rem; font-weight: 700;
+  line-height: 1.35; margin: 0 0 .85rem;
+}
+.facility-management-embedded .fac-section-heading > h2 { margin-block-end: 0; }
+.facility-workspace .facility-section-heading {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: .75rem; margin-block-end: .75rem;
+}
+.facility-workspace .facility-section-heading > h2 { margin: 0; color: var(--accent-dark); font-size: 1.12rem; }
+.facility-management-embedded { display: block; inline-size: 100%; min-inline-size: 0; }
+.facility-management-embedded .org-detail,
+.facility-management-embedded .facility-embedded-detail,
+.facility-management-embedded .org-detail > article {
+  border: 0; border-radius: 0; box-shadow: none;
+  background: transparent; padding: 0; margin: 0;
+}
+.facility-management-embedded .fac-section-heading h3 {
+  font-size: .98rem; font-weight: 650; color: var(--ink);
+}
+.facility-management-embedded .fac-embedded-groups {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem 1.4rem;
+}
+.facility-management-embedded .fac-embedded-group {
+  min-inline-size: 0; border: 0; padding: 0;
+}
+.facility-management-embedded .fac-embedded-group[data-fac-section="profile"],
+.facility-management-embedded .fac-embedded-group[data-editing="true"] {
+  grid-column: 1 / -1;
+}
+.facility-management-embedded .fac-embedded-group .fac-values,
+.facility-management-embedded .fac-section > .fac-values {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .8rem 1.5rem;
+}
+.facility-management-embedded .fac-values > div {
+  display: flex; flex-direction: column; align-items: start;
+  gap: .22rem; min-inline-size: 0;
+}
+.facility-management-embedded .fac-values dt {
+  color: var(--muted); font-size: .87rem; font-weight: 400;
+}
+.facility-management-embedded .fac-values dd {
+  color: var(--ink); font-weight: 650; overflow-wrap: anywhere;
+}
+.facility-management-embedded .fac-edit-button {
+  display: inline-grid; place-items: center;
+  inline-size: 2.25rem; block-size: 2.25rem; min-inline-size: 2.25rem;
+  border: 1px solid var(--border); border-radius: .4rem;
+  padding: 0; background: transparent; color: var(--ink);
+}
+.facility-management-embedded .fac-edit-button:enabled:hover { border-color: var(--accent); }
+.facility-management-embedded .fac-edit-button:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 2px;
+}
+.facility-management-embedded .fac-command-actions { justify-content: flex-end; }
+.facility-management-embedded .fac-command-actions > button {
+  min-block-size: 2.25rem; padding: .35rem .7rem; border-radius: .4rem;
+}
+.facility-management-embedded .fac-command-reason { grid-column: 1 / -1; }
+.facility-management-embedded .fac-technical {
+  margin-block: .65rem 0; border: 0; border-block-end: 1px solid var(--border);
+  border-radius: 0; background: transparent; padding: .7rem 0 1rem;
+}
+.facility-management-embedded .fac-association-tabs { margin-block: .5rem; }
+.facility-management-embedded .fac-association-tabs button[aria-pressed="true"] {
+  background: var(--accent-dark); color: white; border-color: var(--accent-dark);
+}
+.facility-management-embedded .fac-associations .facility-children { padding: 0; background: transparent; border: 0; }
+.facility-workspace .facility-operational-context .record-fields,
+.facility-workspace .facility-operational-fallback .record-fields {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .8rem 1.5rem; margin-block: .2rem 1rem;
+}
+.facility-workspace .facility-information-section .record-fields > div {
+  display: flex; flex-direction: column; align-items: start;
+  min-inline-size: 0; gap: .22rem; padding: 0; border: 0;
+}
+.facility-workspace .facility-information-section .record-fields dt {
+  color: var(--muted); font-weight: 400; font-size: .87rem;
+}
+.facility-workspace .facility-information-section .record-fields dd {
+  color: var(--ink); font-weight: 650; margin: 0; text-align: start;
+}
+.facility-workspace .facility-system-contexts { margin-block-start: .6rem; }
+.facility-workspace .facility-system-contexts > h3 {
+  font-size: .98rem; font-weight: 650; margin: 0 0 .5rem;
+}
+.facility-workspace .facility-system-contexts .network-reference { margin-block: .2rem; }
+@media (max-width: 690px) {
+  .facility-management-embedded .fac-embedded-groups,
+  .facility-management-embedded .fac-embedded-group .fac-values,
+  .facility-management-embedded .fac-section > .fac-values,
+  .facility-workspace .facility-operational-context .record-fields,
+  .facility-workspace .facility-operational-fallback .record-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.facility-management-embedded .fac-summary-heading {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: .75rem; margin-block-end: .85rem;
+}
+.facility-management-embedded .fac-summary-heading h2 {
+  color: var(--accent-dark); font-size: 1.12rem; font-weight: 700; margin: 0;
+}

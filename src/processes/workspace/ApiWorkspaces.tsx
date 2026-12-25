@@ -989,6 +989,15 @@ export function ApiAssetDetail({ tab = 'information' }: { tab?: FacilityTab }) {
   const result = useScopedRead(readWorkspace, id, path, decode);
   const { blocked, onDenied, retry } = useAssetDenial(result, location.key + language);
   const draftGuard = useRef<() => boolean>(() => true);
+  // Only suppress duplicate operational fields after independently authorized
+  // facility-owner detail readback, never from route identity or map state.
+  const [ownerRead, setOwnerRead] = useState<{ assetId: string; admitted: boolean }>();
+  const onOwnerRead = useCallback((admitted: boolean) => {
+    if (!id) return;
+    setOwnerRead(previous => previous?.assetId === id && previous.admitted === admitted
+      ? previous : { assetId: id, admitted });
+  }, [id]);
+
   const detail = blocked || result.failure ? undefined : result.value;
   const asset = detail?.asset;
   const returnContext = history?.facility === id && history && asset?.systemScopeIds.includes(history.scopeId) ? history : undefined;
@@ -1012,31 +1021,49 @@ export function ApiAssetDetail({ tab = 'information' }: { tab?: FacilityTab }) {
     availableTabs={['information', 'composition', 'alarms']} state={returnContext}
     navigation={[{ to: returnPath, state: returnContext, label: 'backNetwork' }]}
     guard={() => draftGuard.current()} render={active => <>
-      {active === 'information' && <>
-        <div className="facility-detail-symbol"><FacilitySymbol reference={referenceKey(asset.graphicalSymbolRef)===referenceKey(detail.information.graphicalSymbolRef)?asset.graphicalSymbolRef:undefined} kind={detail.information.markerKind} className="symbol-preview"/></div>
-        <SymbolCatalogFeedback t={t} refs={[asset.graphicalSymbolRef,detail.information.graphicalSymbolRef]}/>
-        <div className="asset-groups">
-          <FactGroup title="factSummary" fields={[
-            ['kind', detail.information.facilityTypeLabel],
-            ['assetCategory', detail.information.facilityCategory?.label ?? null],
-            ['assetStatus', detail.information.assetStatus.label],
-            ['station', t(detail.information.station ? 'assetYes' : 'assetNo')], ['assetMarkerKind', t(detail.information.markerKind.toLowerCase() === 'station' ? 'station'
+      {active === 'information' && <div className="facility-information">
+        {/* Keep independently authorized operational facts available if the owner
+            record is denied or missing; never duplicate them once it is admitted. */}
+        {(!ownerId || ownerRead?.assetId !== id || !ownerRead.admitted) &&
+          <section className="facility-information-section facility-operational-fallback"
+            aria-label={t('factSummary')} data-facility-fallback>
+            <div className="facility-section-heading">
+              <h2>{t('factSummary')}</h2>
+              <FacilitySymbol reference={referenceKey(asset.graphicalSymbolRef)===referenceKey(detail.information.graphicalSymbolRef)?asset.graphicalSymbolRef:undefined}
+                kind={detail.information.markerKind} />
+            </div>
+            <AssetFields language={language} t={t} fields={[
+              ['kind', detail.information.facilityTypeLabel],
+              ['assetCategory', detail.information.facilityCategory?.label ?? null],
+              ['assetStatus', detail.information.assetStatus.label],
+              ['assetNominalCapacity', detail.information.nominalCapacity, 'm³/h'],
+              ['assetInstalled', detail.information.installationDate],
+              ['assetCommissioned', detail.information.commissioningDate],
+              ['companyLocation', t(asset.location ? 'companyLocated' : 'companyUnlocated')],
+            ]} />
+          </section>}
+        {ownerId && <FacilityManagement key={ownerId + ':' + language}
+          embedded={{ facilityId: ownerId, draftGuard, onAdmittedRead: onOwnerRead,
+            onAcknowledged: () => result.retry() }} />}
+        <section className="facility-information-section facility-operational-context"
+          aria-label={t('facOperationalContext')}>
+          <h2>{t('facOperationalContext')}</h2>
+          <AssetFields language={language} t={t} fields={[
+            ['station', t(detail.information.station ? 'assetYes' : 'assetNo')],
+            ['assetMarkerKind', t(detail.information.markerKind.toLowerCase() === 'station' ? 'station'
               : detail.information.markerKind.toLowerCase() === 'terminal' ? 'terminal'
               : detail.information.markerKind.toLowerCase() === 'compressor' ? 'graphCompressor'
               : detail.information.markerKind.toLowerCase() === 'pump' ? 'graphPump' : 'graphOther')],
-          ]} />
-          <FactGroup title="factProducts" fields={[
             ['product', detail.information.productCodes.map(code => productName(code, t)).join(', ') || null],
-            ['assetNominalCapacity', detail.information.nominalCapacity, 'm³/h'],
+            ['factDate', detail.asOfDate],
           ]} />
-          <FactGroup title="factLocation" fields={[
-            ['assetInstalled', detail.information.installationDate], ['assetCommissioned', detail.information.commissioningDate],
-            ['factDate', detail.asOfDate], ['companyLocation', t(asset.location ? 'companyLocated' : 'companyUnlocated')],
-          ]} />
-          <FactGroup title="factSystems"><ContextReferences contexts={detail.systemContexts} /></FactGroup>
-        </div>
-      </>}
-      {active === 'information' && ownerId && <FacilityManagement key={ownerId + ':' + language} embedded={{ facilityId: ownerId, draftGuard, onAcknowledged: () => result.retry() }} />}
+          <div className="facility-system-contexts">
+            <h3>{t('factSystems')}</h3>
+            <ContextReferences contexts={detail.systemContexts} />
+          </div>
+          <SymbolCatalogFeedback t={t} refs={[asset.graphicalSymbolRef, detail.information.graphicalSymbolRef]}/>
+        </section>
+      </div>}
       {active === 'alarms' && <AssetAlarmTab key={id + language} id={id} facility onDenied={onDenied} />}
       {active === 'composition' && <AssetCompositionTab key={id + language} id={id} onDenied={onDenied} />}
     </>}/>;

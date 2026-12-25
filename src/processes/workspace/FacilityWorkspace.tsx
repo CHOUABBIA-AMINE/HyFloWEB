@@ -39,6 +39,15 @@ export function FacilityWorkspace({ t, admission, tab, availableTabs, state,
     return <WorkspaceLayout title={t('asset')}>{admission.status}</WorkspaceLayout>;
   }
   const enabled = new Set(availableTabs);
+  const links = tabs.map(([key, label]) => ({
+    label: t(label), to: facilityLink(admission.assetId, key), state,
+    active: key === tab && enabled.has(key), disabled: !enabled.has(key),
+  }));
+  // Follow the accepted Pipeline Workspace order: disabled telemetry before alarms.
+  const orderedTabs = [...links.slice(0, 2), {
+    label: t('assetTelemetry'), to: facilityLink(admission.assetId) + '/telemetry',
+    active: false, disabled: true,
+  }, ...links.slice(2)];
   return <WorkspaceLayout title={admission.name}>
     <div className="facility-workspace">
       <nav className="network-views" aria-label={t('networkViews')}>
@@ -48,12 +57,7 @@ export function FacilityWorkspace({ t, admission, tab, availableTabs, state,
           {t(item.label)}
         </Link>)}
       </nav>
-      <WorkspaceTabs label={t('assetViews')} guard={guard}
-        disabledLabel={t('assetTelemetry')}
-        tabs={tabs.map(([key, label]) => ({
-          label: t(label), to: facilityLink(admission.assetId, key), state,
-          active: key === tab && enabled.has(key), disabled: !enabled.has(key),
-        }))} />
+      <WorkspaceTabs label={t('assetViews')} guard={guard} tabs={orderedTabs} />
       {admission.status}
       {enabled.has(tab) ? render(tab) : <p role="alert">{t('workspaceReadDenied')}</p>}
     </div>
