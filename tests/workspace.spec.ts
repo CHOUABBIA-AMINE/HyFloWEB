@@ -2405,7 +2405,10 @@ test('company GIS traverses 102 routes and 53 facilities, filters membership and
   const pipelines = Array.from({ length: 102 }, (_, i) => ({ ...mapPipeline(String(i + 1), 'Company route ' + (i + 1)), systemScopeId: represented[i % 22].scopeId }));
   const assets = Array.from({ length: 53 }, (_, i) => ({
     ...facility, assetId: 'facility:' + (i + 1), code: 'C' + (i + 1), label: 'Company facility ' + (i + 1),
-    facilityTypeCode: i === 1 ? 'TERMINAL' : 'STATION', location: i === 52 ? null : { latitudeDeg: 34 + i / 1000, longitudeDeg: 2 + i / 1000 },
+    facilityTypeCode: i === 1 ? 'TERMINAL' : 'STATION', // Keep the target marker pointer-accessible. Other synthetic fixtures deliberately cluster,
+    // but the W15 mouse-navigation assertion must not be blocked by a different marker.
+    location: i === 52 ? null : i === 0 ? { latitudeDeg: 34.2, longitudeDeg: 2.2 }
+      : { latitudeDeg: 34 + i / 1000, longitudeDeg: 2 + i / 1000 },
     systemScopeIds: i === 0 ? [represented[0].scopeId, represented[1].scopeId] : [represented[i % 22].scopeId],
   }));
   const listCursors: (string | null)[] = [], assetCursors: (string | null)[] = [], reads: string[] = [];

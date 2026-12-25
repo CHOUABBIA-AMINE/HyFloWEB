@@ -1926,11 +1926,11 @@ test('W15 facility workspace independently admits owner records and cancels inli
     if (operationalDenied) return route.fulfill({ status: 403 });
     return route.fulfill({ json: {
       asOfDate: '2026-12-10',
-      asset: { assetId, code: facilityRecord.code, label: facilityRecord.name, facilityTypeCode: 'STATION', location: null, systemScopeIds: [] },
+      asset: { assetId, code: facilityRecord.code, label: facilityRecord.name, facilityTypeCode: 'STATION', location: null, systemScopeIds: ['pipeline-system:1'] },
       information: { facilityTypeLabel: 'Station', facilityCategory: null, station: true, markerKind: 'STATION',
         assetStatus: { code: 'CURRENT', label: 'Operating' }, productCodes: [], nominalCapacity: null,
         capacityUnitCode: 'CUBIC_METRE_PER_HOUR', installationDate: null, commissioningDate: null },
-      systemContexts: [],
+      systemContexts: [{ scopeId: 'pipeline-system:1', label: 'Synthetic system', latestPublishedRevision: null }],
     } });
   });
   await page.route(api + '/me/permissions*', route => route.fulfill({ json: { companyId: 1, permissionCodes: permissions } }));
