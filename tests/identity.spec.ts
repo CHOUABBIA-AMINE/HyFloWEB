@@ -1945,31 +1945,44 @@ test('W15 facility workspace independently admits owner records and cancels inli
     return route.fulfill({ json: facilityRecord });
   });
   const path = '/network/assets/' + encodeURIComponent(assetId);
-  await page.goto(path);
-  await signIn(page);
+  // A full navigation reinitializes the in-memory session. Reauthenticate each
+  // permission scenario instead of asserting against a redirected login page.
+  const openAuthenticatedFacility = async () => {
+    await page.goto(path);
+    await signIn(page);
+  };
+  await openAuthenticatedFacility();
   const embedded = page.locator('.facility-management-embedded');
   await expect(page.getByRole('heading', { level: 1, name: facilityRecord.name, exact: true })).toBeVisible();
   await expect(embedded.getByRole('alert')).toBeVisible();
   expect(ownerReads).toBe(0);
   permissions = ['facility.read'];
-  await page.goto(path);
+  await openAuthenticatedFacility();
   await expect(embedded.getByText('Owner one', { exact: true })).toBeVisible();
+  expect(ownerReads).toBeGreaterThan(0);
   await expect(embedded.getByRole('button', { name: 'Amend', exact: true })).toHaveCount(0);
   permissions = ['facility.read', 'facility.manage'];
-  await page.goto(path);
+  await openAuthenticatedFacility();
   await embedded.getByRole('button', { name: 'Amend', exact: true }).click();
   const form = embedded.getByRole('form', { name: 'Amend', exact: true });
   await form.getByLabel('Facility name', { exact: true }).fill('Discarded draft');
   await expect(form.locator('textarea[name="reason"]')).toBeVisible();
   await expect(form.getByRole('checkbox')).toHaveCount(0);
+  // Dismissing the unsaved-draft confirmation must retain the draft.
+  page.once('dialog', dialog => dialog.dismiss());
   await form.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(form.getByLabel('Facility name', { exact: true })).toHaveValue('Discarded draft');
+  // Accepting the same confirmation must discard it, without a write.
+  page.once('dialog', dialog => dialog.accept());
+  await form.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(form).toHaveCount(0);
   await embedded.getByRole('button', { name: 'Amend', exact: true }).click();
   await expect(form.getByLabel('Facility name', { exact: true })).toHaveValue(facilityRecord.name);
   await form.getByRole('button', { name: 'Cancel', exact: true }).click();
   expect(writes).toBe(0);
   const before = ownerReads;
   operationalDenied = true;
-  await page.goto(path);
+  await openAuthenticatedFacility();
   await expect(page.getByRole('alert')).toBeVisible();
   await expect(embedded).toHaveCount(0);
   expect(ownerReads).toBe(before);
