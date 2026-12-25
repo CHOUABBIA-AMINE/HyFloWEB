@@ -171,8 +171,9 @@ test('shows authorized inventory blocks and follows an independently read schema
   await expect(schematic.getByText('Not to scale')).toBeVisible();
   await schematic.getByRole('link', { name: /Alpha station node/ }).press('Enter');
   await expect(page.getByRole('heading', { name: 'Alpha station' })).toBeVisible();
-  for (const name of ['Summary', 'Transport context', 'Systems and revisions']) {
-    await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Summary', exact: true })).toBeVisible();
+  for (const name of ['Transport context', 'Systems and revisions']) {
+    await expect(page.getByRole('heading', { name, exact: true })).toHaveCount(0);
   }
   const facilityInformation = page.locator('.facility-information');
   await expect(facilityInformation.locator('.asset-groups')).toHaveCount(0);
@@ -181,7 +182,7 @@ test('shows authorized inventory blocks and follows an independently read schema
   const views = page.getByRole('navigation', { name: 'Views', exact: true });
   await expect(views.locator('a, button')).toHaveText(['Information', 'Composition', 'Telemetry', 'Alarms']);
   await expect(views.getByRole('link', { name: 'Information', exact: true })).toHaveCSS('text-decoration-line', 'none');
-  await expect(page.getByText('Latest published system revision', { exact: false })).toBeVisible();
+  await expect(facilityInformation.getByText('Latest published system revision', { exact: false })).toHaveCount(0);
   await openResource(page, beta, '/network?view=schematic');
   await expect(page.getByText('Alpha station', { exact: false })).toHaveCount(0);
   expect(detailUrls).toEqual(['http://127.0.0.1:4174' + workspaceNetwork + '/assets/' + facility.assetId + '?language=en']);
@@ -2526,6 +2527,9 @@ test('company GIS traverses 102 routes and 53 facilities, filters membership and
   // surface and do not need an independently authorized management owner read.
   const facilityPanel = page.locator('.facility-workspace .facility-information-section').first();
   await expect(facilityPanel).toBeVisible();
+  await expect(facilityPanel).toHaveAttribute('data-facility-fallback', 'true');
+  await expect(facilityPanel.getByText('Facility category', { exact: false })).toHaveCount(0);
+  await expect(facilityPanel.getByRole('button', { name: 'Amend', exact: true })).toHaveCount(0);
   await expect(facilityPanel).toHaveCSS('background-color', 'rgb(255, 255, 255)');
   await expect(facilityPanel).toHaveCSS('border-top-width', '1px');
   await expect(facilityPanel).not.toHaveCSS('box-shadow', 'none');
@@ -2537,8 +2541,8 @@ test('company GIS traverses 102 routes and 53 facilities, filters membership and
   await expect(firstFacilityField).toHaveCSS('flex-direction', 'column');
   await expect(firstFacilityField).toHaveCSS('border-bottom-width', '1px');
   await expect(firstFacilityField.locator('dd')).toHaveCSS('font-weight', '650');
-  await expect(page.getByText('Represented 1', { exact: true }).last()).toBeVisible();
-  await expect(page.getByText('Represented 2', { exact: true }).last()).toBeVisible();
+  await expect(page.locator('.facility-information').getByText('Represented 1', { exact: true })).toHaveCount(0);
+  await expect(page.locator('.facility-information').getByText('Represented 2', { exact: true })).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Back to Network' })).toHaveAttribute('href', '/network/map');
   await page.goBack();
   await expect(filter).toHaveValue(represented[1].scopeId);

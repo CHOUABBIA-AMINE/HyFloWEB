@@ -182,3 +182,69 @@ export function appointmentPair(raw: unknown, user: number, company: number, rea
   if (read.id === manage.id || object(value.readGrant).validTo !== null || object(value.manageGrant).validTo !== null) return invalid();
   return { read, manage };
 }
+
+
+// Section drafts use existing commands; they are not atomic transactions.
+export type InformationSection = 'summary' | 'lifecycle';
+export type SectionAction = 'profile' | 'ownership' | 'status' | 'lifecycle';
+export type SectionStep = { action: SectionAction; request: ApiCommand };
+
+export function sectionPlan(section: InformationSection, draft: FormData, company: string, row: Detail): SectionStep[] {
+  const data = new FormData();
+  const copy = (key: string) => { const value = draft.get(key); if (typeof value !== 'string') return invalid(); data.set(key, value); };
+  const preserve = (key: string, value: string | null) => data.set(key, value ?? '');
+  copy('reason');
+  const profileValues = { name: row.name, nominalCapacity: row.nominalCapacity,
+    installationDate: row.installationDate, commissioningDate: row.commissioningDate,
+    managerOrganizationUnitId: row.managerOrganizationUnitId, supplierPartyId: row.supplierPartyId,
+    facilityTypeId: row.facilityType.id };
+  for (const [key, value] of Object.entries(profileValues)) {
+    if (section === 'summary' ? !['installationDate', 'commissioningDate'].includes(key) : ['installationDate', 'commissioningDate'].includes(key)) copy(key);
+    else preserve(key, value);
+  }
+  const steps: SectionStep[] = [];
+  const add = (action: SectionAction, previous: Record<string, unknown>) => {
+    const request = command(action, data, company, row);
+    const body = object(request.body);
+    if (Object.entries(previous).some(([key, value]) => body[key] !== value)) steps.push({ action, request });
+  };
+  add('profile', profileValues);
+  if (section === 'summary') {
+    copy('ownerOrganizationUnitId'); copy('assetStatusId');
+    add('ownership', { ownerOrganizationUnitId: row.ownerOrganizationUnitId });
+    add('status', { assetStatusId: row.assetStatus.id });
+  } else {
+    copy('decommissioningDate'); copy('retirementDate');
+    add('lifecycle', { decommissioningDate: row.decommissioningDate, retirementDate: row.retirementDate });
+  }
+  return steps;
+}
+
+export class SectionSaveError extends Error {
+  constructor(readonly acknowledged: readonly SectionAction[], readonly original: unknown) {
+    super('Facility section save interrupted; authoritative refresh required');
+  }
+}
+
+// Callbacks must use the existing company-scoped authenticated transport.
+// Stop on any failure, including an intervening version change; never retry.
+export async function saveSection(plan: readonly SectionStep[], initial: Detail,
+  send: (request: ApiCommand) => Promise<unknown>, read: () => Promise<unknown>, signal: AbortSignal) {
+  let current = initial;
+  const acknowledged: SectionAction[] = [];
+  try {
+    for (const step of plan) {
+      if (signal.aborted) throw new Error('Aborted');
+      const request = { ...step.request, body: { ...object(step.request.body), expectedVersion: current.version } };
+      const receipt = acknowledge(await send(request), step.action, current);
+      acknowledged.push(step.action);
+      if (signal.aborted) throw new Error('Aborted');
+      const refreshed = detail(await read(), initial.facilityId);
+      if (refreshed.version !== receipt.version) return invalid();
+      current = refreshed;
+    }
+    return { row: current, acknowledged };
+  } catch (error) {
+    throw new SectionSaveError(acknowledged, error);
+  }
+}

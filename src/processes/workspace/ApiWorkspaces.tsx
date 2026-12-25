@@ -6,7 +6,7 @@ import { WorkspaceLayout as WorkspacePage } from '../../components/workspace/Wor
 import { InformationFields } from '../../components/workspace/InformationFields';
 import { engineeringDisplay } from '../../shared/presentation/engineeringDisplay';
 import { PipelinePhysicalDiagram } from '../../modules/topology/diagram/PipelinePhysicalDiagram';
-import { FacilitySymbol, SymbolCatalogFeedback, useFacilityCatalog } from '../../features/facility-symbols/FacilitySymbol';
+import { FacilitySymbol, useFacilityCatalog } from '../../features/facility-symbols/FacilitySymbol';
 import { referenceKey } from '../../features/facility-symbols/facilitySymbols';
 import { productLabel } from '../../modules/topology/map/companyMapLayerRules';
 import { PipelineSegmentInspector } from '../../modules/topology/diagram/PipelineSegmentInspector';
@@ -1034,7 +1034,6 @@ export function ApiAssetDetail({ tab = 'information' }: { tab?: FacilityTab }) {
             </div>
             <AssetFields language={language} t={t} fields={[
               ['kind', detail.information.facilityTypeLabel],
-              ['assetCategory', detail.information.facilityCategory?.label ?? null],
               ['assetStatus', detail.information.assetStatus.label],
               ['assetNominalCapacity', detail.information.nominalCapacity, 'm³/h'],
               ['assetInstalled', detail.information.installationDate],
@@ -1045,24 +1044,6 @@ export function ApiAssetDetail({ tab = 'information' }: { tab?: FacilityTab }) {
         {ownerId && <FacilityManagement key={ownerId + ':' + language}
           embedded={{ facilityId: ownerId, draftGuard, onAdmittedRead: onOwnerRead,
             onAcknowledged: () => result.retry() }} />}
-        <section className="facility-information-section facility-operational-context"
-          aria-label={t('facOperationalContext')}>
-          <h2>{t('facOperationalContext')}</h2>
-          <AssetFields language={language} t={t} fields={[
-            ['station', t(detail.information.station ? 'assetYes' : 'assetNo')],
-            ['assetMarkerKind', t(detail.information.markerKind.toLowerCase() === 'station' ? 'station'
-              : detail.information.markerKind.toLowerCase() === 'terminal' ? 'terminal'
-              : detail.information.markerKind.toLowerCase() === 'compressor' ? 'graphCompressor'
-              : detail.information.markerKind.toLowerCase() === 'pump' ? 'graphPump' : 'graphOther')],
-            ['product', detail.information.productCodes.map(code => productName(code, t)).join(', ') || null],
-            ['factDate', detail.asOfDate],
-          ]} />
-          <div className="facility-system-contexts">
-            <h3>{t('factSystems')}</h3>
-            <ContextReferences contexts={detail.systemContexts} />
-          </div>
-          <SymbolCatalogFeedback t={t} refs={[asset.graphicalSymbolRef, detail.information.graphicalSymbolRef]}/>
-        </section>
       </div>}
       {active === 'alarms' && <AssetAlarmTab key={id + language} id={id} facility onDenied={onDenied} />}
       {active === 'composition' && <AssetCompositionTab key={id + language} id={id} onDenied={onDenied} />}

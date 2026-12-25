@@ -1921,6 +1921,9 @@ test('W15 facility workspace independently admits owner records and cancels inli
   let permissions = ['facility.manage'];
   let ownerReads = 0;
   let writes = 0;
+  let current = { ...facilityRecord };
+  let failure: 'stale' | 'partial' | undefined;
+  const commands: string[] = [];
   let operationalDenied = false;
   await page.route(api + '/workspace/network/assets/*', route => {
     if (operationalDenied) return route.fulfill({ status: 403 });
@@ -1938,11 +1941,22 @@ test('W15 facility workspace independently admits owner records and cancels inli
     const request = route.request();
     const url = new URL(request.url());
     expect(url.searchParams.get('companyId')).toBe('1');
-    if (request.method() !== 'GET') { writes++; return route.fulfill({ status: 403 }); }
+    if (request.method() !== 'GET') {
+      writes++;
+      const body = request.postDataJSON();
+      expect(body.expectedVersion).toBe(current.version);
+      expect(body.reason).toBe('Synthetic change');
+      const action = url.pathname.split('/').at(-1)!;
+      commands.push(action);
+      if (failure === 'stale' || (failure === 'partial' && action === 'ownership')) return route.fulfill({ status: 409 });
+      expect(action).toBe('profile');
+      current = { ...current, name: body.name, version: String(BigInt(current.version) + 1n) };
+      return route.fulfill({ json: { facilityId, version: current.version, associationId: null } });
+    }
     if (url.pathname.includes('/lookups/')) return route.fulfill({ json: facilityPage([facilityRef('1'), facilityRef('2')]) });
     expect(url.pathname.endsWith('/facilities/' + facilityId)).toBe(true);
     ownerReads++;
-    return route.fulfill({ json: facilityRecord });
+    return route.fulfill({ json: current });
   });
   const path = '/network/assets/' + encodeURIComponent(assetId);
   // A full navigation reinitializes the in-memory session. Reauthenticate each
@@ -1966,20 +1980,22 @@ test('W15 facility workspace independently admits owner records and cancels inli
   await expect(summary.getByText(facilityRecord.name, { exact: true })).toBeVisible();
   await expect(summary.getByText('Not recorded', { exact: true }).first()).toBeVisible();
   await expect(summary.getByText('Owner one', { exact: true })).toBeVisible();
-  // The technical drawer retains identifiers and record version, not a second code.
-  await expect(embedded.locator('.fac-technical .fac-values')).not.toContainText(facilityRecord.code);
+  await expect(embedded.locator('.fac-technical')).toHaveCount(0);
   expect(ownerReads).toBeGreaterThan(0);
   await expect(embedded.getByRole('button', { name: 'Amend', exact: true })).toHaveCount(0);
   permissions = ['facility.read', 'facility.manage'];
   await openAuthenticatedFacility();
-  // Each visual section has a single title and its independently authorized
-  // command controls are placed at that section heading, not nested headings.
-  const summaryHeading = embedded.locator('[data-fac-section="summary"] .fac-summary-heading');
-  await expect(summaryHeading.getByRole('button')).toHaveCount(3);
-  await expect(embedded.locator('[data-fac-section="summary"] h3')).toHaveCount(0);
-  const lifecycleHeading = embedded.locator('[data-fac-section="lifecycle-hierarchy"] > .fac-section-heading');
-  await expect(lifecycleHeading.getByRole('button')).toHaveCount(2);
-  await expect(embedded.locator('[data-fac-section="lifecycle-hierarchy"] h3')).toHaveCount(0);
+  // Each information section owns exactly one contextual edit control.
+  for (const key of ['summary', 'lifecycle', 'location', 'hierarchy']) {
+    const panel = embedded.locator(`[data-fac-section="${key}"]`);
+    await expect(panel).toBeVisible();
+    await expect(panel.locator('.fac-section-heading').getByRole('button')).toHaveCount(1);
+    await expect(panel.locator('h3')).toHaveCount(0);
+  }
+  for (const key of ['products', 'parties']) {
+    await expect(embedded.locator(`[data-fac-section="${key}"]`).getByRole('button', { expanded: false })).toBeVisible();
+  }
+  const summaryHeading = embedded.locator('[data-fac-section="summary"] .fac-section-heading');
   await summaryHeading.getByRole('button', { name: 'Amend', exact: true }).click();
   const form = embedded.getByRole('form', { name: 'Amend', exact: true });
   await form.getByLabel('Facility name', { exact: true }).fill('Discarded draft');
@@ -1987,12 +2003,35 @@ test('W15 facility workspace independently admits owner records and cancels inli
   await expect(form.getByRole('checkbox')).toHaveCount(0);
   // Embedded section Cancel discards the local draft immediately; unlike
   // navigation away from a dirty workspace, it does not ask for confirmation.
-  await form.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await summaryHeading.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(form).toHaveCount(0);
-  await embedded.getByRole('button', { name: 'Amend', exact: true }).click();
+  await summaryHeading.getByRole('button', { name: 'Amend', exact: true }).click();
   await expect(form.getByLabel('Facility name', { exact: true })).toHaveValue(facilityRecord.name);
-  await form.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await summaryHeading.getByRole('button', { name: 'Cancel', exact: true }).click();
   expect(writes).toBe(0);
+  const saveName = async (name: string) => {
+    await summaryHeading.getByRole('button', { name: 'Amend', exact: true }).click();
+    await form.getByLabel('Facility name', { exact: true }).fill(name);
+    await form.locator('textarea[name="reason"]').fill('Synthetic change');
+  };
+  await saveName('Saved facility');
+  await summaryHeading.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(summary.getByText('Saved facility', { exact: true })).toBeVisible();
+  expect(commands).toEqual(['profile']);
+  failure = 'stale';
+  await saveName('Stale draft');
+  await summaryHeading.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(embedded.getByRole('alert')).toBeVisible();
+  await expect(summary.getByText('Saved facility', { exact: true })).toBeVisible();
+  failure = 'partial';
+  await saveName('Partially saved facility');
+  const owner = form.getByRole('combobox', { name: 'Owner', exact: true });
+  await owner.click();
+  await page.getByRole('option').filter({ hasText: facilityRef('2').label }).click();
+  await summaryHeading.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(embedded.getByRole('alert')).toContainText('Some changes were acknowledged');
+  expect(commands.slice(-2)).toEqual(['profile', 'ownership']);
+  expect(current.name).toBe('Partially saved facility');
   const before = ownerReads;
   operationalDenied = true;
   await openAuthenticatedFacility();

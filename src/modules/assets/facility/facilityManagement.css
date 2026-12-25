@@ -341,3 +341,96 @@
 .facility-workspace .facility-management-embedded .fac-embedded-group {
   min-inline-size: 0;
 }
+
+/* W15 consolidated section layout. Scope all overrides to the canonical
+   embedded workspace; standalone management retains its existing layout. */
+.facility-workspace .facility-management-embedded .org-detail > .fac-section {
+  margin: 0;
+}
+.facility-workspace .facility-management-embedded .fac-section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .5rem 1rem;
+  margin-block-end: .75rem;
+}
+.facility-workspace .facility-management-embedded .fac-section-heading > h2 {
+  margin: 0;
+  min-inline-size: 0;
+}
+.facility-workspace .facility-management-embedded .fac-section > .fac-values,
+.facility-workspace .facility-management-embedded .fac-section .org-command .org-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .65rem 1.5rem;
+}
+.facility-workspace .facility-management-embedded .fac-section .org-command .org-fields > :is(label, .fac-choice, .facility-reference-autocomplete) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  align-items: start;
+  gap: .3rem;
+  min-inline-size: 0;
+}
+.facility-workspace .facility-management-embedded .facility-reference-autocomplete,
+.facility-workspace .facility-management-embedded .facility-reference-autocomplete .MuiAutocomplete-root {
+  inline-size: 100%;
+  min-inline-size: 0;
+}
+.facility-workspace .facility-management-embedded .fac-section .fac-command-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .5rem;
+  grid-column: 1 / -1;
+  margin: 0;
+}
+.facility-workspace .facility-management-embedded .fac-section-heading > .fac-command-actions {
+  margin-inline-start: auto;
+}
+.facility-workspace .facility-management-embedded .fac-command-actions > button {
+  min-block-size: 2.25rem;
+  min-inline-size: 2.25rem;
+  border-radius: .4rem;
+}
+.facility-workspace .facility-management-embedded .fac-command-reason {
+  grid-column: 1 / -1;
+  inline-size: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+}
+.facility-workspace .facility-management-embedded .fac-associations > h2 {
+  margin: 0;
+}
+.facility-workspace .facility-management-embedded .fac-associations > h2 > button {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  inline-size: 100%;
+  min-block-size: 2.25rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+.facility-workspace .facility-management-embedded .fac-associations > h2 > button:enabled {
+  cursor: pointer;
+}
+.facility-workspace .facility-management-embedded .fac-associations > h2 > button:focus-visible,
+.facility-workspace .facility-management-embedded .fac-command-actions > button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.facility-workspace .facility-management-embedded .fac-associations > .facility-children {
+  margin-block-start: .75rem;
+}
+@media (max-width: 600px) {
+  .facility-workspace .facility-management-embedded .fac-section > .fac-values,
+  .facility-workspace .facility-management-embedded .fac-section .org-command .org-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
