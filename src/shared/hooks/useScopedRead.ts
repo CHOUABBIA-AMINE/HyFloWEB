@@ -63,6 +63,12 @@ export function useScopedRead<T>(
       if (state?.continuation) void start(state.continuation, state.value);
       else if (path) void start(path);
     },
+    revalidateAdmitted: () => {
+      // An explicit post-command reread may retain a previously admitted value
+      // for this exact resource while loading, to avoid unmounting its editor.
+      // A 401/403 clears it, and changed path/resource/reader/decoder cannot reuse it.
+      if (path) void start(path, state?.failure ? undefined : state?.value);
+    },
     more: (next: string | undefined) => {
       if (next && append && state?.value !== undefined && !state.loading) void start(next, state.value);
     },

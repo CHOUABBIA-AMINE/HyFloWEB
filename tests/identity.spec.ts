@@ -2143,12 +2143,16 @@ test('W15 explicitly manages Pipeline System Facility memberships with system-ow
   await page.getByRole('listbox').getByRole('option', { name: 'Synthetic system' }).click();
   await panel.getByRole('textbox', { name: 'Reason' }).fill('Synthetic association');
   await panel.getByRole('button', { name: 'Submit' }).click();
+  // An acknowledged topology association must refresh the operational view
+  // without unmounting the currently expanded, independently admitted editor.
+  await expect(panel.getByRole('button', { name: 'Pipeline Systems' })).toHaveAttribute('aria-expanded', 'true');
   await expect(panel.getByText('Synthetic system', { exact: true })).toBeVisible();
   expect(writes).toEqual(['link']);
   await panel.getByRole('button', { name: 'Unlink Pipeline System' }).click();
   await panel.getByRole('textbox', { name: 'Reason' }).fill('Synthetic association');
   await panel.getByRole('button', { name: 'Submit' }).click();
   await expect(panel.getByText('No records on this page.')).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Pipeline Systems' })).toHaveAttribute('aria-expanded', 'true');
   expect(writes).toEqual(['link', 'unlink']);
 });
 

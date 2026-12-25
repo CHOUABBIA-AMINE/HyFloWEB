@@ -1043,7 +1043,7 @@ export function ApiAssetDetail({ tab = 'information' }: { tab?: FacilityTab }) {
           </section>}
         {ownerId && <FacilityManagement key={ownerId + ':' + language}
           embedded={{ facilityId: ownerId, draftGuard, onAdmittedRead: onOwnerRead,
-            onAcknowledged: () => result.retry(), onAssociationChanged: () => result.retry() }} />}
+            onAcknowledged: () => result.retry(), onAssociationChanged: () => result.revalidateAdmitted() }} />}
       </div>}
       {active === 'alarms' && <AssetAlarmTab key={id + language} id={id} facility onDenied={onDenied} />}
       {active === 'composition' && <AssetCompositionTab key={id + language} id={id} onDenied={onDenied} />}
