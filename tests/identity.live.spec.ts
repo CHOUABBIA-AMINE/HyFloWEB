@@ -386,7 +386,10 @@ test('@r07 verifies and measures the live GIS handover', async ({ page, browser 
   console.log('R07.3.7 map workload ' + JSON.stringify({ chromium: browser.version(), trials }));
   await schematic.getByRole('link', { name: /R07 station node/ }).click();
   await expect(page.getByRole('heading', { name: 'R07 station' })).toBeVisible();
-  await expect(page.getByText('Latest published system revision', { exact: false })).toContainText('2');
+  // W15 Facility information intentionally no longer shows operational revision metadata.
+  // Preserve the schematic-node navigation and assert the authorized client Summary instead.
+  await expect(page.getByRole('region', { name: 'Summary', exact: true }).first()).toBeVisible();
+  await expect(page.getByText('Latest published system revision', { exact: false })).toHaveCount(0);
 
   const betaGraph = responseFor(page, '/network/schematic', 'GET');
   await openPath(page, networkView(beta.contextId, 'schematic'));

@@ -266,6 +266,7 @@ const messages = {
   facOperationalContext: ["Transport context","Contexte du transport","سياق النقل"],
   facLocationSection: ["Location","Localisation","الموقع"],
   facLocationName: ["Location name","Nom du lieu","اسم الموقع"],
+  facLocationCode: ["Location code","Code du lieu","رمز الموقع"],
   facTechnicalDetails: ["Technical details","Détails techniques","التفاصيل التقنية"],
   facLocalityIdentifier: ["Locality ID","Identifiant de localité","معرف المحلية"],
   facTypeIdentifier: ["Type ID","Identifiant du type","معرف النوع"],

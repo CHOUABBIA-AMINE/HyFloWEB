@@ -38,8 +38,8 @@ const display = (ref: api.Lookup, t: Translate) => ref.label?.trim() || t('facLa
 const referenceLabel = (id: string | null | undefined, label: string | null | undefined, t: Translate) => id ? label?.trim() || t('facLabelUnavailable') : null;
 const recordedUnit = (code: string | null, t: Translate) => code === api.capacityUnitCode ? 'm³/h' : code ? t('facUnitUnavailable') : '';
 
-function Values({ fields, t, missing = '—' }: { fields: [Message, string | number | null | undefined][]; t: Translate; missing?: string }) {
-  return <dl className="fac-values">{fields.map(([label, value]) => <div key={label}><dt>{t(label)}</dt><dd><bdi>{value ?? missing}</bdi></dd></div>)}</dl>;
+function Values({ fields, t, missing = '—', className = '' }: { fields: [Message, string | number | null | undefined][]; t: Translate; missing?: string; className?: string }) {
+  return <dl className={'fac-values ' + className}>{fields.map(([label, value]) => <div key={label}><dt>{t(label)}</dt><dd><bdi>{value ?? missing}</bdi></dd></div>)}</dl>;
 }
 function EditButton({ label, disabled, onClick }: { label: string; disabled: boolean; onClick: () => void }) {
   return <button type="button" className="fac-edit-button" aria-label={label} title={label} disabled={disabled} onClick={onClick}>
@@ -267,9 +267,13 @@ function Directory(scope: Scope) {
   function stale() { dirty.current = false; setEdit(undefined); setAck(undefined); setConflict(true); refresh(v => v + 1); }
   function closeEditor() { if (scope.embedded ? !busy : mayDiscard()) { dirty.current = false; setEdit(undefined); focusPane.current = selected ? 'detail' : 'register'; } }
   function unchanged() { closeEditor(); setNotice('facSectionUnchanged'); }
-  const headingControls = <div className="org-actions fac-command-actions">
-    <button type="submit" form={editorId} disabled={busy}>{t('facSectionSave')}</button>
-    <button type="button" disabled={busy} onClick={closeEditor}>{t('orgCancel')}</button>
+  const headingControls = <div className="org-actions pipeline-inline-actions fac-command-actions">
+    <button type="submit" form={editorId} aria-label={t('orgSubmit')} title={t('orgSubmit')} disabled={busy}>
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="m5 12 4 4L19 6"/></svg>
+    </button>
+    <button type="button" aria-label={t('orgCancel')} title={t('orgCancel')} disabled={busy} onClick={closeEditor}>
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="m6 6 12 12M18 6 6 18"/></svg>
+    </button>
   </div>;
   const form = writable && edit && (edit.action === 'create' || row) && <Editor key={edit.action + ':' + row?.version + ':' + edit.association?.associationId}
     {...{ scope, edit, row, done, stale, unchanged, editorId }} setBusy={markBusy} markDirty={() => { dirty.current = true; }} close={() => { if (scope.embedded ? !busy : mayDiscard()) { dirty.current = false; setEdit(undefined); focusPane.current = selected ? 'detail' : 'register'; } }} />;
@@ -311,7 +315,7 @@ function Directory(scope: Scope) {
         if (section !== child) activateChild(child);
         else if (mayDiscard()) { setEdit(undefined); setAck(undefined); open(undefined); }
       }}>{section === child ? '▾' : '▸'} {t(child === 'products' ? 'mapProducts' : 'partyParties')}</button></h2>
-      {section === child && <Children {...{ scope, section: child, form }} after={childAfter} result={children}
+      {section === child && <Children {...{ scope, section: child, form }} activeEdit={edit} after={childAfter} result={children}
         blocked={busy || Boolean(ack && !saved)} previous={childHistory.at(-1)}
         move={cursor => { if (!mayDiscard()) return; setEdit(undefined); setAck(undefined);
           setChildHistory(items => cursor === items.at(-1) ? items.slice(0, -1) : [...items, childAfter]); moveChild(cursor); }} edit={begin} />}
@@ -333,6 +337,7 @@ function Directory(scope: Scope) {
             ['facOwner', referenceLabel(row.ownerOrganizationUnitId, row.ownerLabel, t)],
             ['facManager', referenceLabel(row.managerOrganizationUnitId, row.managerLabel, t)],
             ['facSupplier', referenceLabel(row.supplierPartyId, row.supplierLabel, t)],
+            ['orgParent', referenceLabel(row.parentFacilityId, row.parentLabel, t)],
             ['assetNominalCapacity', row.nominalCapacity ? [row.nominalCapacity, recordedUnit(row.capacityUnitCode, t)].filter(Boolean).join(' ') : null],
           ], 'summary')}
           {embeddedSection('lifecycle', 'facWorkspaceLifecycle', 'lifecycle', [
@@ -344,14 +349,8 @@ function Directory(scope: Scope) {
               {edit?.action === 'location' ? headingControls : writable && <EditButton label={t(labels.location)}
                 disabled={busy || Boolean(edit) || Boolean(ack && !saved)} onClick={() => begin({ action: 'location' })}/>}
             </div>
-            {edit?.action === 'location' ? form : <Values t={t} missing={t('netUnknown')} fields={[
-              ['facLocationName', row.location?.[language === 'ar' ? 'nameAr' : language === 'fr' ? 'nameFr' : 'nameEn'] || row.location?.nameEn || row.location?.nameFr || row.location?.nameAr],
-              ['facLatitude', row.location?.latitudeDeg], ['facLongitude', row.location?.longitudeDeg],
-              ['elevationAxis', row.location?.elevationM],
-              ['partyLocality', row.location?.localityId ? t('facLabelUnavailable') : null],
-            ]}/>}
+            {edit?.action === 'location' ? form : <LocationValues scope={scope} row={row}/>}
           </section>
-          {embeddedSection('hierarchy', 'facHierarchySection', 'parent', [['orgParent', referenceLabel(row.parentFacilityId, row.parentLabel, t)]])}
           {embeddedAssociations}
         </ManagementDetail>
       </> : <>
@@ -429,15 +428,42 @@ function Directory(scope: Scope) {
   </>;
 }
 
-function Children({ scope, section, after, result, move, edit, form, blocked, previous }: {
+
+/** Read reference labels only after the facility detail has been independently admitted.
+ * The detail exposes localityId, not location code or country. Resolve the locality
+ * by its exact cursor, then its country; never display an ID as a human label. */
+function LocationValues({ scope, row }: { scope: Scope; row: api.Detail }) {
+  const localityId = row.location?.localityId;
+  const localityAfter = localityId ? (BigInt(localityId) - 1n).toString() : '0';
+  const decodeLocality = useCallback((raw: unknown) => api.page(raw, api.lookup, lookupKey, localityAfter), [localityAfter]);
+  const locality = useScopedRead(scope.read, scope.company, localityId ? api.scoped(api.root + '/lookups/localities', scope.company, { afterId: localityAfter }) : undefined, decodeLocality);
+  const matchedLocality = locality.value?.items.find(item => item.id === localityId);
+  const countryId = matchedLocality?.countryId;
+  const countryAfter = countryId ? (BigInt(countryId) - 1n).toString() : '0';
+  const decodeCountry = useCallback((raw: unknown) => api.page(raw, api.lookup, lookupKey, countryAfter), [countryAfter]);
+  const country = useScopedRead(scope.read, scope.company, countryId ? api.scoped(api.root + '/lookups/countries', scope.company, { afterId: countryAfter }) : undefined, decodeCountry);
+  useLayoutEffect(() => { if (locality.failure) scope.stop(locality.failure); }, [locality.failure, scope.stop]);
+  useLayoutEffect(() => { if (country.failure) scope.stop(country.failure); }, [country.failure, scope.stop]);
+  const preferredName = row.location?.[scope.language === 'ar' ? 'nameAr' : scope.language === 'fr' ? 'nameFr' : 'nameEn'];
+  return <Values t={scope.t} missing={scope.t('netUnknown')} className="fac-location-values" fields={[
+    ['facLocationName', preferredName || row.location?.nameEn || row.location?.nameFr || row.location?.nameAr],
+    ['partyCountry', country.value?.items.find(item => item.id === countryId)?.label],
+    ['partyLocality', matchedLocality?.label],
+    ['facLatitude', row.location?.latitudeDeg], ['facLongitude', row.location?.longitudeDeg],
+    ['elevationAxis', row.location?.elevationM],
+  ]}/>;
+}
+
+function Children({ scope, section, after, result, move, edit, form, blocked, previous, activeEdit }: {
   scope: Scope; section: api.Section; after: string;
   result?: { items: api.Association[]; nextAfterId: string | null };
-  move: (cursor: string) => void; edit: (value: Edit) => void; form: React.ReactNode; blocked: boolean; previous?: string;
+  move: (cursor: string) => void; edit: (value: Edit) => void; form: React.ReactNode; blocked: boolean; previous?: string; activeEdit?: Edit;
 }) {
   const { t, writable } = scope;
   if (!result) return <p role="status">{t('workspaceReadLoading')}</p>;
   const action = section === 'products' ? 'product' : 'party';
-  return <section aria-label={t(section === 'products' ? 'mapProducts' : 'partyParties')}>
+  const inline = Boolean(scope.embedded);
+  if (!inline) return <section aria-label={t(section === 'products' ? 'mapProducts' : 'partyParties')}>
     {writable && <button type="button" disabled={blocked} onClick={() => edit({ action })}>{t(labels[action])}</button>}
     {form}
     <ManagementRegister className="facility-children">{result.items.map(item => <li key={item.associationId}>
@@ -447,6 +473,33 @@ function Children({ scope, section, after, result, move, edit, form, blocked, pr
     {!result.items.length && <p>{t('orgEmpty')}</p>}
     <Pager {...{ after, move, t }} disabled={blocked} next={result.nextAfterId} previous={previous} />
   </section>;
+  return <div className="coordinate-inline-register fac-association-register">
+    <div className="management-toolbar-line">
+      <span>{t(section === 'products' ? 'mapProducts' : 'partyParties')}</span>
+      {writable && <button type="button" className="fac-edit-button" disabled={blocked} aria-label={t(labels[action])} title={t(labels[action])} onClick={() => edit({ action })}>
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 5v14M5 12h14"/></svg>
+      </button>}
+    </div>
+    <div className={'coordinate-inline-row coordinate-inline-heading fac-association-row' + (section === 'parties' ? ' fac-party-row' : '')}>
+      <span>{t(section === 'products' ? 'mapProducts' : 'partyParties')}</span>
+      {section === 'parties' && <span>{t('partyRole')}</span>}
+      <span />
+    </div>
+    {form && activeEdit?.action === action && <div className="fac-association-inline-form fac-association-create-row">{form}</div>}
+    {result.items.map(item => <div key={item.associationId} data-record={item.associationId}>
+      <div className={'coordinate-inline-row fac-association-row' + (section === 'parties' ? ' fac-party-row' : '')}>
+        <span>{'product' in item ? display(item.product, t) : display(item.party, t)}</span>
+        {section === 'parties' && <span>{'partyRole' in item ? display(item.partyRole, t) : '—'}</span>}
+        {writable ? <button type="button" className="fac-edit-button" disabled={blocked || Boolean(activeEdit)} aria-label={t('facUnlink')} title={t('facUnlink')} onClick={() => edit({ action: 'product' in item ? 'unlink-product' : 'unlink-party', association: item })}>
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="m4 7 16 0M10 7V5h4v2M7 7l1 13h8l1-13"/></svg>
+        </button> : <span/>}
+      </div>
+      {form && activeEdit?.association?.associationId === item.associationId &&
+        <div className="fac-association-inline-form fac-association-edit-row">{form}</div>}
+    </div>)}
+    {!result.items.length && <p>{t('orgEmpty')}</p>}
+    <Pager {...{ after, move, t }} disabled={blocked} next={result.nextAfterId} previous={previous} />
+  </div>;
 }
 
 type Option = { id: string; label: string };
@@ -493,11 +546,12 @@ function LegacyChoice({ scope, catalog, name, label, optional = false, initial, 
 function Choice(props: Parameters<typeof LegacyChoice>[0]) {
   const { scope, catalog, name, label, initial, optional, country, exclude, change } = props;
   const [value, setValue] = useState<Option | null>(initial ?? null);
+  useLayoutEffect(() => { setValue(initial ?? null); }, [initial?.id]);
   if (!scope.embedded || !['owners', 'parties', 'countries', 'localities', 'facilities'].includes(catalog)) return <LegacyChoice {...props}/>;
-  return <div className="fac-choice"><span>{scope.t(label)}</span><FacilityReferenceAutocomplete
+  return <div className={'fac-choice fac-field-' + name}><label htmlFor={'fac-reference-' + name}>{scope.t(label)}</label><FacilityReferenceAutocomplete
     read={scope.read} company={scope.company} t={scope.t} stop={scope.stop}
     catalog={catalog as 'owners' | 'parties' | 'countries' | 'localities' | 'facilities'}
-    {...{ name, label, value, country, exclude }} required={!optional}
+    {...{ name, label, value, country, exclude }} inputId={'fac-reference-' + name} required={!optional}
     onChange={next => { scope.markReferenceDirty?.(); setValue(next); change?.(next?.id); }}/></div>;
 }
 const recorded = (t: Translate, id?: string | null, label?: string | null): Option | undefined => id ? { id, label: label?.trim() || t('facLabelUnavailable') } : undefined;
@@ -510,6 +564,12 @@ function Editor({ scope, edit, row, close, done, stale, unchanged, editorId, set
   const [source, setSource] = useState<string>();
   const [country, setCountry] = useState<string>();
   const [countryChanged, markCountryChanged] = useState(false);
+  const localityIdForEdit = action === 'location' ? row?.location?.localityId : undefined;
+  const localityCursor = localityIdForEdit ? (BigInt(localityIdForEdit) - 1n).toString() : '0';
+  const decodeEditingLocality = useCallback((raw: unknown) => api.page(raw, api.lookup, lookupKey, localityCursor), [localityCursor]);
+  const editingLocality = useScopedRead(read, company, localityIdForEdit ? api.scoped(api.root + '/lookups/localities', company, { afterId: localityCursor }) : undefined, decodeEditingLocality);
+  const initialCountryId = editingLocality.value?.items.find(item => item.id === localityIdForEdit)?.countryId;
+  useLayoutEffect(() => { if (!countryChanged && initialCountryId) setCountry(initialCountryId); }, [countryChanged, initialCountryId]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Message>();
   const pending = useRef<AbortController | null>(null);
@@ -564,17 +624,23 @@ function Editor({ scope, edit, row, close, done, stale, unchanged, editorId, set
     }
   }
   const field = (name: string, label: Message, value?: string | number | null, required = false, maxLength = 160, type = 'text', unit = '') =>
-    <label>{t(label)}{unit ? ' (' + unit + ')' : ''}<input {...{ name, required, maxLength, type }} defaultValue={value ?? ''} /></label>;
+    <label className={'fac-field fac-field-' + name}>{t(label)}{unit ? ' (' + unit + ')' : ''}<input aria-label={t(label)} {...{ name, required, maxLength, type }} defaultValue={value ?? ''} /></label>;
   const editorScope = { ...scope, markReferenceDirty: markDirty };
   const choice = (catalog: api.Catalog | 'facilities', name: string, label: Message, initial?: Option, optional = false, exclude?: string) =>
     <Choice {...{ scope: editorScope, catalog, name, label, initial, optional, exclude }} />;
   const profile = action === 'create' || action === 'profile';
   const summarySection = edit.section === 'summary';
   const lifecycleSection = edit.section === 'lifecycle';
-  const controls = <div className="org-actions fac-command-actions"><button disabled={action === 'location' && mode === 'ASSIGN' && !point.value?.locationId}>{t('orgSubmit')}</button>
-    <button type="button" onClick={close}>{t('orgCancel')}</button></div>;
+  const controls = <div className={scope.embedded ? 'org-actions pipeline-inline-actions fac-command-actions' : 'org-actions fac-command-actions'}>
+    <button type="submit" aria-label={t('orgSubmit')} title={t('orgSubmit')} disabled={action === 'location' && mode === 'ASSIGN' && !point.value?.locationId}>
+      {scope.embedded ? <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="m5 12 4 4L19 6"/></svg> : t('orgSubmit')}
+    </button>
+    <button type="button" aria-label={t('orgCancel')} title={t('orgCancel')} onClick={close}>
+      {scope.embedded ? <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="m6 6 12 12M18 6 6 18"/></svg> : t('orgCancel')}
+    </button>
+  </div>;
   return <ManagementCommand id={editorId} aria-label={t(labels[action])} onSubmit={submit} onChange={markDirty} autoComplete="off">
-    <fieldset disabled={busy} className="org-fields">
+    <fieldset disabled={busy} className={scope.embedded ? "org-fields pipeline-inline-fields fac-inline-fields" + (action === 'location' ? " fac-location-inline-fields" : "") : "org-fields"}>
       {scope.embedded && ['product', 'party', 'unlink-product', 'unlink-party'].includes(action) && controls}
       {action === 'create' && field('code', 'orgCode', null, true, 64)}
       {profile && <>
@@ -588,7 +654,7 @@ function Editor({ scope, edit, row, close, done, stale, unchanged, editorId, set
       </>}
       {(summarySection || action === 'create' || action === 'ownership') && choice('owners', 'ownerOrganizationUnitId', 'facOwner', recorded(t, row?.ownerOrganizationUnitId, row?.ownerLabel))}
       {(summarySection || action === 'create' || action === 'status') && choice('asset-statuses', 'assetStatusId', 'orgStatus', row && recorded(t, row.assetStatus.id, display(row.assetStatus, t)))}
-      {(action === 'create' || action === 'parent') && choice('facilities', 'parentFacilityId', 'orgParent', recorded(t, row?.parentFacilityId, row?.parentLabel), true, row?.facilityId)}
+      {(action === 'create' || action === 'parent' || summarySection) && choice('facilities', 'parentFacilityId', 'orgParent', recorded(t, row?.parentFacilityId, row?.parentLabel), true, row?.facilityId)}
       {action === 'lifecycle' && <>
         {lifecycleSection && field('installationDate', 'facInstalled', row?.installationDate, false, 10, 'date')}
         {lifecycleSection && field('commissioningDate', 'facCommissioned', row?.commissioningDate, false, 10, 'date')}
@@ -596,7 +662,7 @@ function Editor({ scope, edit, row, close, done, stale, unchanged, editorId, set
         {field('retirementDate', 'facRetired', row?.retirementDate, false, 10, 'date')}
       </>}
       {action === 'location' && <>
-        <label>{t('facLocationMode')}<select name="mode" value={mode} onChange={event => { setMode(event.target.value); setSource(undefined); setCountry(undefined); markCountryChanged(true); }}>
+        <label className="fac-location-operation">{t('facLocationMode')}<select name="mode" value={mode} onChange={event => { setMode(event.target.value); setSource(undefined); setCountry(undefined); markCountryChanged(true); }}>
           <option value="REPLACE">{t('facReplace')}</option><option value="ASSIGN">{t('facAssign')}</option><option value="CLEAR">{t('facClear')}</option>
         </select></label>
         {mode === 'ASSIGN' && <>
@@ -605,15 +671,16 @@ function Editor({ scope, edit, row, close, done, stale, unchanged, editorId, set
           {point.value && <p>{t('facLatitude')}: {point.value.location?.latitudeDeg ?? '—'}, {t('facLongitude')}: {point.value.location?.longitudeDeg ?? '—'}</p>}
         </>}
         {mode === 'REPLACE' && <>
+          <label className="fac-field fac-field-locationCode">{t('facLocationCode')}<input value={t('netUnknown')} readOnly aria-label={t('facLocationCode')}/></label>
           {field('nameAr', 'orgNameAr', row?.location?.nameAr, false, 120)}
           {field('nameFr', 'orgNameFr', row?.location?.nameFr, false, 120)}
           {field('nameEn', 'orgNameEn', row?.location?.nameEn, false, 120)}
+          <Choice scope={editorScope} catalog="countries" name="countryId" label="partyCountry" optional initial={recorded(t, country)} change={next => { if (next !== country) { setCountry(next); markCountryChanged(true); } }} />
+          <Choice key={country ?? 'all'} scope={editorScope} catalog="localities" name="localityId" label="partyLocality" optional country={country}
+            initial={countryChanged ? undefined : recorded(t, row?.location?.localityId)} />
           {field('latitudeDeg', 'facLatitude', row?.location?.latitudeDeg, true)}
           {field('longitudeDeg', 'facLongitude', row?.location?.longitudeDeg, true)}
           {field('elevationM', 'elevationAxis', row?.location?.elevationM)}
-          <Choice scope={editorScope} catalog="countries" name="countryId" label="partyCountry" optional change={next => { if (next !== country) { setCountry(next); markCountryChanged(true); } }} />
-          <Choice key={country ?? 'all'} scope={scope} catalog="localities" name="localityId" label="partyLocality" optional country={country}
-            initial={countryChanged ? undefined : recorded(t, row?.location?.localityId)} />
           <p className="fac-copy-point">{t('facCopyPoint')}</p>
         </>}
       </>}

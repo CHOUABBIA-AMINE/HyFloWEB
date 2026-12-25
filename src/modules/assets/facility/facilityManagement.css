@@ -434,3 +434,104 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* W15 #403 corrective visual parity — reuse accepted Pipeline inline grammar.
+   Standalone Facility Management remains untouched. */
+.facility-workspace .facility-management-embedded .fac-inline-fields {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: .65rem 1.5rem;
+}
+.facility-workspace .facility-management-embedded .fac-inline-fields > :is(label, .fac-choice) {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: .2rem;
+  border-block-end: 1px solid var(--border);
+  padding-block: .6rem;
+  min-inline-size: 0;
+  font-weight: 400;
+  color: var(--muted);
+}
+.facility-workspace .facility-management-embedded .fac-inline-fields > :is(label, .fac-choice) :is(input, select) {
+  font: inherit;
+  color: var(--ink);
+  font-weight: 500;
+  border-radius: .35rem;
+  box-sizing: border-box;
+  min-inline-size: 0;
+  inline-size: 100%;
+}
+.facility-workspace .facility-management-embedded .fac-inline-fields .fac-choice > label {
+  color: var(--muted);
+  margin: 0;
+  padding: 0;
+  font-weight: 400;
+}
+.facility-workspace .facility-management-embedded .fac-section[data-fac-section="summary"] > .fac-values {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.facility-workspace .facility-management-embedded .fac-section[data-fac-section="location"] .fac-location-values,
+.facility-workspace .facility-management-embedded .fac-location-inline-fields {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.facility-workspace .facility-management-embedded .fac-location-inline-fields > label:has(select[name="mode"]) {
+  grid-column: 1 / -1;
+}
+.facility-workspace .facility-management-embedded .fac-location-inline-fields > .fac-field-locationCode {grid-column: 1; grid-row: 2;}
+.facility-workspace .facility-management-embedded .fac-location-inline-fields > .fac-field-nameAr {grid-column: 1;grid-row: 3;}
+.facility-workspace .facility-management-embedded .fac-location-inline-fields > .fac-field-nameFr {grid-column: 2;grid-row: 3;}
+.facility-workspace .facility-management-embedded .fac-location-inline-fields > .fac-field-nameEn {grid-column: 3;grid-row: 3;}
+.facility-workspace .facility-management-embedded .fac-location-inline-fields > .fac-field-countryId {grid-column: 1;grid-row: 4;}
+.facility-workspace .facility-management-embedded .fac-location-inline-fields > .fac-field-localityId {grid-column: 2;grid-row: 4;}
+.facility-workspace .facility-management-embedded .fac-location-inline-fields > .fac-field-latitudeDeg {grid-column: 1;grid-row: 5;}
+.facility-workspace .facility-management-embedded .fac-location-inline-fields > .fac-field-longitudeDeg {grid-column: 2;grid-row: 5;}
+.facility-workspace .facility-management-embedded .fac-location-inline-fields > .fac-field-elevationM {grid-column: 3;grid-row: 5;}
+.facility-workspace .facility-management-embedded .fac-location-inline-fields > .fac-copy-point {grid-column: 1 / -1;}
+.facility-workspace .facility-management-embedded .fac-command-actions.pipeline-inline-actions {justify-content: flex-end;gap:.35rem;}
+.facility-workspace .facility-management-embedded .fac-command-actions.pipeline-inline-actions > button {
+  display: grid;place-items: center;min-inline-size: 2rem;min-block-size: 2rem;padding: .25rem;
+  border-radius: .35rem; background: transparent; color: var(--accent-dark);
+}
+.facility-workspace .facility-management-embedded .fac-association-register {display: grid; gap: .35rem; min-inline-size: 0;}
+.facility-workspace .facility-management-embedded .fac-association-register .management-toolbar-line {display:flex;justify-content:space-between;align-items:center;}
+.facility-workspace .facility-management-embedded .fac-association-row {display:grid;grid-template-columns:minmax(0,1fr) 2.25rem;align-items:center;gap:.6rem;padding:.4rem .2rem;border-block-end:1px solid var(--border);}
+.facility-workspace .facility-management-embedded .fac-association-row.fac-party-row {grid-template-columns:minmax(0,1fr) minmax(0,1fr) 2.25rem;}
+.facility-workspace .facility-management-embedded .fac-association-row.coordinate-inline-heading {color:var(--muted);font-weight:650;}
+.facility-workspace .facility-management-embedded .fac-association-inline-form .fac-inline-fields {grid-template-columns: repeat(2,minmax(0,1fr));}
+.facility-workspace .facility-management-embedded .fac-association-inline-form .fac-inline-fields > .fac-command-actions {grid-column: 1 / -1;}
+@media(max-width: 980px) {
+  .facility-workspace .facility-management-embedded .fac-inline-fields,
+  .facility-workspace .facility-management-embedded .fac-section[data-fac-section="summary"] > .fac-values {grid-template-columns: repeat(2,minmax(0,1fr));}
+}
+@media(max-width: 600px) {
+  .facility-workspace .facility-management-embedded .fac-inline-fields,
+  .facility-workspace .facility-management-embedded .fac-section[data-fac-section="summary"] > .fac-values,
+  .facility-workspace .facility-management-embedded .fac-section[data-fac-section="location"] .fac-location-values,
+  .facility-workspace .facility-management-embedded .fac-location-inline-fields {grid-template-columns: minmax(0,1fr);}
+  .facility-workspace .facility-management-embedded .fac-location-inline-fields > :is(label,.fac-choice) {grid-column:auto!important;grid-row:auto!important;}
+  .facility-workspace .facility-management-embedded .fac-association-row.fac-party-row {grid-template-columns:minmax(0,1fr) minmax(0,1fr) 2.25rem;}
+}
+
+/* #403 follow-up: same control geometry and native-input treatment as Pipeline. */
+.facility-workspace .facility-management-embedded .fac-command-actions.pipeline-inline-actions > button {
+  display: inline-grid; place-items: center; inline-size: 2.25rem; block-size: 2.25rem;
+  min-inline-size: 2.25rem; padding: 0; border: 1px solid var(--border);
+  border-radius: .4rem; background: var(--panel); color: var(--ink);
+}
+.facility-workspace .facility-management-embedded .fac-command-actions.pipeline-inline-actions > button:hover:not(:disabled) { border-color: var(--accent); }
+.facility-workspace .facility-management-embedded .fac-inline-fields > label:not(.fac-command-reason) > input:not([type="checkbox"]) {
+  display: block; width: 100%; max-width: 100%; box-sizing: border-box; font: inherit;
+  background: var(--panel); border: 1px solid var(--border); border-radius: .25rem;
+  padding: .35rem .5rem; min-block-size: 2rem;
+}
+.facility-workspace .facility-management-embedded .fac-inline-fields .facility-reference-autocomplete input.MuiAutocomplete-input {
+  border: 0; border-radius: 0; background: transparent; box-shadow: none;
+  min-block-size: 0; inline-size: 0; min-inline-size: 30px; padding: 0; outline: none;
+}
+.facility-workspace .facility-management-embedded .fac-association-register .fac-association-edit-row {
+  margin-block: .35rem .75rem; border-block-end: 1px solid var(--border);
+}
+.facility-workspace .facility-management-embedded .fac-association-register .fac-association-create-row { margin-block: .35rem .75rem; }
+
+.facility-workspace .facility-management-embedded .fac-location-inline-fields > .fac-location-operation { grid-column: 1 / -1; }

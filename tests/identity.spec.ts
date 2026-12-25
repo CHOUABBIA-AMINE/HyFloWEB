@@ -1986,17 +1986,22 @@ test('W15 facility workspace independently admits owner records and cancels inli
   permissions = ['facility.read', 'facility.manage'];
   await openAuthenticatedFacility();
   // Each information section owns exactly one contextual edit control.
-  for (const key of ['summary', 'lifecycle', 'location', 'hierarchy']) {
+  for (const key of ['summary', 'lifecycle', 'location']) {
     const panel = embedded.locator(`[data-fac-section="${key}"]`);
     await expect(panel).toBeVisible();
     await expect(panel.locator('.fac-section-heading').getByRole('button')).toHaveCount(1);
     await expect(panel.locator('h3')).toHaveCount(0);
   }
+  await expect(summary.getByText('Parent unit', { exact: true })).toBeVisible();
+  await expect(embedded.locator('[data-fac-section="hierarchy"]')).toHaveCount(0);
   for (const key of ['products', 'parties']) {
     await expect(embedded.locator(`[data-fac-section="${key}"]`).getByRole('button', { expanded: false })).toBeVisible();
   }
+  await expect(embedded.locator('[data-fac-section="location"] .fac-location-values > div')).toHaveCount(6);
   const summaryHeading = embedded.locator('[data-fac-section="summary"] .fac-section-heading');
   await summaryHeading.getByRole('button', { name: 'Amend', exact: true }).click();
+  await expect(summaryHeading.getByRole('button', { name: 'Submit', exact: true }).locator('svg')).toHaveCount(1);
+  await expect(summaryHeading.getByRole('button', { name: 'Cancel', exact: true }).locator('svg')).toHaveCount(1);
   const form = embedded.getByRole('form', { name: 'Amend', exact: true });
   await form.getByLabel('Facility name', { exact: true }).fill('Discarded draft');
   await expect(form.locator('textarea[name="reason"]')).toBeVisible();
@@ -2015,20 +2020,21 @@ test('W15 facility workspace independently admits owner records and cancels inli
     await form.locator('textarea[name="reason"]').fill('Synthetic change');
   };
   await saveName('Saved facility');
-  await summaryHeading.getByRole('button', { name: 'Save', exact: true }).click();
+  await summaryHeading.getByRole('button', { name: 'Submit', exact: true }).click();
   await expect(summary.getByText('Saved facility', { exact: true })).toBeVisible();
   expect(commands).toEqual(['profile']);
   failure = 'stale';
   await saveName('Stale draft');
-  await summaryHeading.getByRole('button', { name: 'Save', exact: true }).click();
+  await summaryHeading.getByRole('button', { name: 'Submit', exact: true }).click();
   await expect(embedded.getByRole('alert')).toBeVisible();
   await expect(summary.getByText('Saved facility', { exact: true })).toBeVisible();
   failure = 'partial';
   await saveName('Partially saved facility');
   const owner = form.getByRole('combobox', { name: 'Owner', exact: true });
+  await expect(owner).toBeVisible();
   await owner.click();
   await page.getByRole('option').filter({ hasText: facilityRef('2').label }).click();
-  await summaryHeading.getByRole('button', { name: 'Save', exact: true }).click();
+  await summaryHeading.getByRole('button', { name: 'Submit', exact: true }).click();
   await expect(embedded.getByRole('alert')).toContainText('Some changes were acknowledged');
   expect(commands.slice(-2)).toEqual(['profile', 'ownership']);
   expect(current.name).toBe('Partially saved facility');

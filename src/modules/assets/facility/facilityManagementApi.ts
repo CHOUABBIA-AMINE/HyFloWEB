@@ -186,7 +186,7 @@ export function appointmentPair(raw: unknown, user: number, company: number, rea
 
 // Section drafts use existing commands; they are not atomic transactions.
 export type InformationSection = 'summary' | 'lifecycle';
-export type SectionAction = 'profile' | 'ownership' | 'status' | 'lifecycle';
+export type SectionAction = 'profile' | 'ownership' | 'status' | 'parent' | 'lifecycle';
 export type SectionStep = { action: SectionAction; request: ApiCommand };
 
 export function sectionPlan(section: InformationSection, draft: FormData, company: string, row: Detail): SectionStep[] {
@@ -210,7 +210,8 @@ export function sectionPlan(section: InformationSection, draft: FormData, compan
   };
   add('profile', profileValues);
   if (section === 'summary') {
-    copy('ownerOrganizationUnitId'); copy('assetStatusId');
+    copy('ownerOrganizationUnitId'); copy('assetStatusId'); copy('parentFacilityId');
+    add('parent', { parentFacilityId: row.parentFacilityId });
     add('ownership', { ownerOrganizationUnitId: row.ownerOrganizationUnitId });
     add('status', { assetStatusId: row.assetStatus.id });
   } else {

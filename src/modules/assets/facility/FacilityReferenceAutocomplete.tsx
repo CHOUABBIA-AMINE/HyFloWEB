@@ -13,6 +13,7 @@ type Props = {
   stop: (message: Message) => void;
   catalog: 'owners' | 'parties' | 'countries' | 'localities' | 'facilities';
   name: string;
+  inputId?: string;
   label: Message;
   value: FacilityReference | null;
   onChange: (value: FacilityReference | null) => void;
@@ -24,7 +25,7 @@ type Props = {
 
 /** Controlled reference selector: the parent owns the draft and resets it on Cancel. */
 export function FacilityReferenceAutocomplete({ read, company, t, stop, catalog, name, label,
-  value, onChange, country, exclude, required = false, disabled = false }: Props) {
+  value, onChange, country, exclude, inputId, required = false, disabled = false }: Props) {
   const [search, setSearch] = useState('');
   const decode = useCallback((raw: unknown) => api.page(raw, (item): FacilityReference => {
     if (catalog === 'facilities') {
@@ -56,7 +57,7 @@ export function FacilityReferenceAutocomplete({ read, company, t, stop, catalog,
         if (reason === 'input' || reason === 'clear') setSearch(input.slice(0, 160));
       }}
       onChange={(_, reference) => { onChange(reference); setSearch(''); }}
-      renderInput={params => <TextField {...params} fullWidth size="small"
+      renderInput={params => <TextField {...params} id={inputId} fullWidth size="small"
         placeholder={t('orgChoose')} required={required && !selected}
         slotProps={{ ...params.slotProps, htmlInput: { ...params.slotProps.htmlInput,
           'aria-label': t(label), maxLength: 160 } }} />}
