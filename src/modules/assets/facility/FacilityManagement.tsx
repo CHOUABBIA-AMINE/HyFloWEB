@@ -287,12 +287,17 @@ function Directory(scope: Scope) {
     </> : <p role="status">{t('workspaceReadLoading')}</p>}
   </>;
   type EmbeddedFields = [Message, string | number | null | undefined][];
+  // Keep independently versioned owner commands while consolidating their
+  // presentation beneath the parent section heading. The action names remain
+  // accessible and only one editor can be active at a time.
+  const embeddedActions = (actions: api.Action[]) => writable ? <div className="fac-section-actions">
+    {actions.map(action => <EditButton key={action} label={t(labels[action])}
+      disabled={busy || Boolean(edit) || Boolean(ack && !saved)}
+      onClick={() => begin({ action })}/>)}
+  </div> : null;
   const embeddedGroup = (action: api.Action, heading: Message, fields: EmbeddedFields) =>
-    <div className="fac-embedded-group" key={action} data-fac-section={action} data-editing={edit?.action === action}>
-      <div className="fac-section-heading"><h3>{t(heading)}</h3>
-        {writable && edit?.action !== action && <EditButton label={t(labels[action])}
-          disabled={busy || Boolean(edit) || Boolean(ack && !saved)} onClick={() => begin({ action })}/>}
-      </div>
+    <div className="fac-embedded-group" key={action} role="group" aria-label={t(heading)}
+      data-fac-section={action} data-editing={edit?.action === action}>
       {edit?.action === action ? form : <Values t={t} missing={t('netUnknown')} fields={fields}/>}
     </div>;
   const embeddedAssociations = <section className="fac-section fac-associations" data-fac-section="associations">
@@ -319,8 +324,11 @@ function Directory(scope: Scope) {
         <ManagementDetail as="article">
           <section className="fac-section" data-fac-section="summary" aria-label={t('factSummary')}>
             <div className="fac-summary-heading">
-              <h2>{t('factSummary')}</h2>
-              <FacilitySymbol reference={row.facilityType.graphicalSymbolRef} kind={row.facilityType.markerKind}/>
+              <div className="fac-summary-title">
+                <h2>{t('factSummary')}</h2>
+                <FacilitySymbol reference={row.facilityType.graphicalSymbolRef} kind={row.facilityType.markerKind}/>
+              </div>
+              {embeddedActions(['profile', 'status', 'ownership'])}
             </div>
             <div className="fac-embedded-groups">
               {embeddedGroup('profile', 'facProfileSection', [
@@ -338,7 +346,10 @@ function Directory(scope: Scope) {
             </div>
           </section>
           <section className="fac-section" data-fac-section="lifecycle-hierarchy" aria-label={t('facLifecycleHierarchy')}>
-            <h2>{t('facLifecycleHierarchy')}</h2>
+            <div className="fac-section-heading">
+              <h2>{t('facLifecycleHierarchy')}</h2>
+              {embeddedActions(['parent', 'lifecycle'])}
+            </div>
             <div className="fac-embedded-groups">
               {embeddedGroup('parent', 'facHierarchySection', [['orgParent', referenceLabel(row.parentFacilityId, row.parentLabel, t)]])}
               {embeddedGroup('lifecycle', 'facLifecycleSection', [

@@ -1972,7 +1972,15 @@ test('W15 facility workspace independently admits owner records and cancels inli
   await expect(embedded.getByRole('button', { name: 'Amend', exact: true })).toHaveCount(0);
   permissions = ['facility.read', 'facility.manage'];
   await openAuthenticatedFacility();
-  await embedded.getByRole('button', { name: 'Amend', exact: true }).click();
+  // Each visual section has a single title and its independently authorized
+  // command controls are placed at that section heading, not nested headings.
+  const summaryHeading = embedded.locator('[data-fac-section="summary"] .fac-summary-heading');
+  await expect(summaryHeading.getByRole('button')).toHaveCount(3);
+  await expect(embedded.locator('[data-fac-section="summary"] h3')).toHaveCount(0);
+  const lifecycleHeading = embedded.locator('[data-fac-section="lifecycle-hierarchy"] > .fac-section-heading');
+  await expect(lifecycleHeading.getByRole('button')).toHaveCount(2);
+  await expect(embedded.locator('[data-fac-section="lifecycle-hierarchy"] h3')).toHaveCount(0);
+  await summaryHeading.getByRole('button', { name: 'Amend', exact: true }).click();
   const form = embedded.getByRole('form', { name: 'Amend', exact: true });
   await form.getByLabel('Facility name', { exact: true }).fill('Discarded draft');
   await expect(form.locator('textarea[name="reason"]')).toBeVisible();

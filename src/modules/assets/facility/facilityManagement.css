@@ -309,3 +309,35 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+
+/* W15 #401: parent-heading edit controls replace unnecessary subheadings.
+   Actions stay distinct for versioned commands; no new aggregate editor. */
+.facility-workspace .facility-management-embedded .fac-summary-title,
+.facility-workspace .facility-management-embedded .fac-section-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .5rem;
+  min-inline-size: 0;
+}
+.facility-workspace .facility-management-embedded .fac-section-actions {
+  justify-content: flex-end;
+  margin-inline-start: auto;
+}
+.facility-workspace .facility-management-embedded .fac-summary-heading,
+.facility-workspace .facility-management-embedded
+.fac-section[data-fac-section="lifecycle-hierarchy"] > .fac-section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .5rem 1rem;
+}
+.facility-workspace .facility-management-embedded
+.fac-section[data-fac-section="lifecycle-hierarchy"] > .fac-section-heading h2 {
+  margin: 0;
+}
+.facility-workspace .facility-management-embedded .fac-embedded-group {
+  min-inline-size: 0;
+}
