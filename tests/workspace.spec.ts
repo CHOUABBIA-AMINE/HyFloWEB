@@ -2529,6 +2529,14 @@ test('company GIS traverses 102 routes and 53 facilities, filters membership and
   await expect(facilityPanel).toHaveCSS('background-color', 'rgb(255, 255, 255)');
   await expect(facilityPanel).toHaveCSS('border-top-width', '1px');
   await expect(facilityPanel).not.toHaveCSS('box-shadow', 'none');
+  // W15 field parity: Pipeline-style vertical labels, separators and
+  // responsive information grid remain available for operational-only readers.
+  const facilityFields = facilityPanel.locator('.record-fields');
+  await expect(facilityFields).toBeVisible();
+  const firstFacilityField = facilityFields.locator(':scope > div').first();
+  await expect(firstFacilityField).toHaveCSS('flex-direction', 'column');
+  await expect(firstFacilityField).toHaveCSS('border-bottom-width', '1px');
+  await expect(firstFacilityField.locator('dd')).toHaveCSS('font-weight', '650');
   await expect(page.getByText('Represented 1', { exact: true }).last()).toBeVisible();
   await expect(page.getByText('Represented 2', { exact: true }).last()).toBeVisible();
   await expect(page.getByRole('link', { name: 'Back to Network' })).toHaveAttribute('href', '/network/map');
