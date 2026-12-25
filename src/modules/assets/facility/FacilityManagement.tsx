@@ -9,6 +9,7 @@ import { companyPermissions, managementProfile, withQuery, type Decoder } from '
 import { useScopedRead } from '../../../shared/hooks/useScopedRead';
 import * as api from './facilityManagementApi';
 import { FacilityReferenceAutocomplete } from './FacilityReferenceAutocomplete';
+import { FacilitySystemAssociations } from './FacilitySystemAssociations';
 import './facilityManagement.css';
 
 type Read = NonNullable<WorkspaceContext['readWorkspace']>;
@@ -19,12 +20,13 @@ export type FacilityManagementEmbedding = {
   draftGuard: { current: () => boolean };
   onAcknowledged?: (facilityId: string, version: string) => void;
   onAdmittedRead?: (readable: boolean) => void;
+  onAssociationChanged?: () => void;
 };
 type FacilityManagementProps = {
   embedded?: FacilityManagementEmbedding;
   onOpenFacility?: (facilityId: string) => void;
 };
-type Scope = FacilityManagementProps & { markReferenceDirty?: () => void; read: Read; send?: Send; company: string; t: Translate; language: WorkspaceContext['language']; stop: (message: Message) => void; writable: boolean; setWritePending: (pending: boolean) => void; draftGuard: { current: () => boolean } };
+type Scope = FacilityManagementProps & { markReferenceDirty?: () => void; read: Read; send?: Send; company: string; t: Translate; language: WorkspaceContext['language']; stop: (message: Message) => void; writable: boolean; systemReadable: boolean; systemWritable: boolean; setWritePending: (pending: boolean) => void; draftGuard: { current: () => boolean } };
 type Edit = { action: api.Action; association?: api.Association; section?: 'summary' | 'lifecycle' };
 const labels: Record<api.Action, Message> = {
   create: 'orgCreate', profile: 'orgAmend', ownership: 'facOwnership', status: 'partyChange', parent: 'facParent',
@@ -90,13 +92,14 @@ export function FacilityManagement({ embedded, onOpenFacility }: FacilityManagem
     actions={<div className="org-actions"><Link to="/management/facility-symbols" aria-disabled={writePending} onClick={event => { if (writePending || !draftGuard.current()) event.preventDefault(); }}>{t('symbolManagement')}</Link>{refreshButton}</div>}>{content}</ManagementPage>;
 }
 
-function Admission({ company, ...props }: Omit<Scope, 'company' | 'writable'> & { company: number }) {
+function Admission({ company, ...props }: Omit<Scope, 'company' | 'writable' | 'systemReadable' | 'systemWritable'> & { company: number }) {
   const decode = useCallback((raw: unknown) => companyPermissions(raw, company), [company]);
   const state = useScopedRead(props.read, String(company), withQuery('/me/permissions', { companyId: company }), decode);
   if (state.failure || state.value && !state.value.includes(api.readPermission))
     return <p role="alert">{props.t(state.failure ?? 'workspaceReadDenied')}</p>;
   if (!state.value) return <p role="status">{props.t('workspaceReadLoading')}</p>;
-  return <Directory {...props} company={String(company)} writable={Boolean(props.send && state.value.includes(api.managePermission))} />;
+  return <Directory {...props} company={String(company)} writable={Boolean(props.send && state.value.includes(api.managePermission))}
+    systemReadable={state.value.includes('topology.read')} systemWritable={Boolean(props.send && state.value.includes('topology.manage'))} />;
 }
 
 const tabs = ['facTab', 'facCategories', 'facTypes'] as const;
@@ -159,6 +162,7 @@ function Directory(scope: Scope) {
   const [childHistory, setChildHistory] = useState<string[]>([]);
   const childPositions = useRef<Record<api.Section, { after: string; history: string[] }>>({ products: { after: '0', history: [] }, parties: { after: '0', history: [] } });
   const dirty = useRef(false);
+  const [systemEditing, setSystemEditing] = useState(false);
   const [selected, select] = useState<string | undefined>(scope.embedded?.facilityId);
   const [section, open] = useState<api.Section>();
   const [tab, setTab] = useState<Tab>('facTab');
@@ -211,7 +215,7 @@ function Directory(scope: Scope) {
     focusPane.current = undefined;
   });
   function mayDiscard() {
-    if (busy) return false;
+    if (busy || systemEditing) return false;
     if (dirty.current && !window.confirm(t('facDiscardDraft'))) return false;
     dirty.current = false;
     return true;
@@ -255,7 +259,7 @@ function Directory(scope: Scope) {
     tabList.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
   }
   function begin(next: Edit) {
-    if (!mayDiscard()) return;
+    if (systemEditing || !mayDiscard()) return;
     if (!['product', 'party', 'unlink-product', 'unlink-party'].includes(next.action)) open(undefined);
     setAck(undefined); setConflict(false); setNotice(undefined); setEdit(next);
   }
@@ -304,7 +308,7 @@ function Directory(scope: Scope) {
     const active = edit?.action === action && edit.section === group;
     return <section className="fac-section" data-fac-section={key} aria-label={t(heading)}>
       <div className="fac-section-heading"><h2>{t(heading)}</h2>
-        {active ? headingControls : writable && <EditButton label={t(labels[action])} disabled={busy || Boolean(edit) || Boolean(ack && !saved)} onClick={() => begin({ action, section: group })}/>}
+        {active ? headingControls : writable && <EditButton label={t(labels[action])} disabled={busy || systemEditing || Boolean(edit) || Boolean(ack && !saved)} onClick={() => begin({ action, section: group })}/>}
       </div>
       {active ? form : <Values t={t} missing={t('netUnknown')} fields={fields}/>}
     </section>;
@@ -317,7 +321,7 @@ function Directory(scope: Scope) {
           else if (mayDiscard()) { setEdit(undefined); setAck(undefined); open(undefined); }
         }}>{section === child ? '▾' : '▸'} {t(child === 'products' ? 'mapProducts' : 'facPartner')}</button></h2>
         {section === child && writable && (edit?.action === (child === 'products' ? 'product' : 'party') ? headingControls :
-          <button type="button" className="fac-edit-button" disabled={busy || Boolean(edit) || Boolean(ack && !saved)}
+          <button type="button" className="fac-edit-button" disabled={busy || systemEditing || Boolean(edit) || Boolean(ack && !saved)}
             aria-label={t(labels[child === 'products' ? 'product' : 'party'])} title={t(labels[child === 'products' ? 'product' : 'party'])}
             onClick={() => begin({ action: child === 'products' ? 'product' : 'party' })}>
             <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 5v14M5 12h14"/></svg>
@@ -355,11 +359,16 @@ function Directory(scope: Scope) {
           <section className="fac-section" data-fac-section="location" aria-label={t('facLocationSection')}>
             <div className="fac-section-heading"><h2>{t('facLocationSection')}</h2>
               {edit?.action === 'location' ? headingControls : writable && <EditButton label={t(labels.location)}
-                disabled={busy || Boolean(edit) || Boolean(ack && !saved)} onClick={() => begin({ action: 'location' })}/>}
+                disabled={busy || systemEditing || Boolean(edit) || Boolean(ack && !saved)} onClick={() => begin({ action: 'location' })}/>}
             </div>
             {edit?.action === 'location' ? form : <LocationValues scope={scope} row={row}/>}
           </section>
           {embeddedAssociations}
+          <FacilitySystemAssociations facilityId={row.facilityId} company={company} t={t} language={language}
+            read={read} send={scope.send} readable={scope.systemReadable} writable={scope.systemWritable}
+            disabled={busy || Boolean(edit) || Boolean(ack && !saved)} setPending={markBusy}
+            onDirty={dirtyValue => { dirty.current = dirtyValue; }} onEditingChange={setSystemEditing}
+            onFinished={scope.embedded?.onAssociationChanged} />
         </ManagementDetail>
       </> : <>
       <ManagementDetail as="article">

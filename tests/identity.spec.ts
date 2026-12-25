@@ -2068,6 +2068,90 @@ test('W15 facility workspace independently admits owner records and cancels inli
   expect(ownerReads).toBe(before);
 });
 
+
+test('W15 explicitly manages Pipeline System Facility memberships with system-owned versions @p10606', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await mockManagementIdentity(page);
+  const assetId = 'facility:' + facilityId;
+  let permissions = ['facility.read', 'topology.read'];
+  let version = '4';
+  let association: null | { facilityId: string; associationId: string; systemId: string; version: string;
+    revisionBlocked: boolean; system: { id: string; code: string; label: string; active: boolean } } = null;
+  const writes: string[] = [];
+  const system = () => ({ systemId: '2', version, code: 'SYN_SYS_2', nameAr: 'منظومة اختبارية', nameFr: 'Système synthétique',
+    nameEn: 'Synthetic system', revisionBlocked: false });
+  await page.route(api + '/me/permissions*', route => route.fulfill({ json: { companyId: 1, permissionCodes: permissions } }));
+  await page.route(api + '/workspace/network/assets/*', route => route.fulfill({ json: {
+    asOfDate: '2026-12-10',
+    asset: { assetId, code: facilityRecord.code, label: facilityRecord.name, facilityTypeCode: 'STATION', location: null,
+      systemScopeIds: ['pipeline-system:1'] },
+    information: { facilityTypeLabel: 'Station', facilityCategory: null, station: true, markerKind: 'STATION',
+      assetStatus: { code: 'CURRENT', label: 'Operating' }, productCodes: [], nominalCapacity: null,
+      capacityUnitCode: 'CUBIC_METRE_PER_HOUR', installationDate: null, commissioningDate: null },
+    systemContexts: [{ scopeId: 'pipeline-system:1', label: 'Operating projection only', latestPublishedRevision: null }],
+  } }));
+  await page.route(api + '/facilities**', route => {
+    const u = new URL(route.request().url());
+    expect(u.searchParams.get('companyId')).toBe('1');
+    if (u.pathname.endsWith('/facilities/' + facilityId)) return route.fulfill({ json: facilityRecord });
+    if (u.pathname.includes('/lookups/')) return route.fulfill({ json: facilityPage([facilityRef('1'), facilityRef('2')]) });
+    return route.fulfill({ json: facilityPage([facilityRecord]) });
+  });
+  await page.route(api + '/topology/**', route => {
+    const request = route.request(), u = new URL(request.url());
+    expect(u.searchParams.get('companyId')).toBe('1');
+    if (u.pathname.endsWith('/topology/facilities/' + facilityId + '/systems')) {
+      const cursor = BigInt(u.searchParams.get('afterId') ?? '0');
+      return route.fulfill({ json: { facilityId,
+        items: association && BigInt(association.associationId) > cursor ? [association] : [], nextAfterId: null } });
+    }
+    if (u.pathname.endsWith('/topology/systems') && request.method() === 'GET') return route.fulfill({ json: {
+      items: [system()], nextAfterId: null,
+    } });
+    if (u.pathname.endsWith('/topology/systems/2') && request.method() === 'GET') return route.fulfill({ json: system() });
+    if (request.method() === 'POST') {
+      const body = request.postDataJSON();
+      expect(body.expectedVersion).toBe(version);
+      expect(body.reason).toBe('Synthetic association');
+      if (u.pathname.endsWith('/topology/systems/2/facilities')) {
+        expect(body.facilityId).toBe(facilityId);
+        writes.push('link'); version = String(BigInt(version) + 1n);
+        association = { associationId: '23', facilityId, systemId: '2', version, revisionBlocked: false,
+          system: { id: '2', code: 'SYN_SYS_2', label: 'Synthetic system', active: true } };
+        return route.fulfill({ status: 201, json: { systemId: '2', version, resourceId: '23' } });
+      }
+      if (u.pathname.endsWith('/topology/systems/2/facilities/23/unlink')) {
+        expect(association).not.toBeNull();
+        writes.push('unlink'); version = String(BigInt(version) + 1n); association = null;
+        return route.fulfill({ status: 200, json: { systemId: '2', version, resourceId: '23' } });
+      }
+    }
+    throw new Error('Unexpected topology request: ' + request.method() + ' ' + u.pathname);
+  });
+  const open = async () => { await page.goto('/network/assets/' + encodeURIComponent(assetId)); await signIn(page); };
+  await open();
+  const panel = page.locator('.facility-management-embedded [data-fac-section="systems"]');
+  await panel.getByRole('button', { name: 'Pipeline Systems' }).click();
+  await expect(panel.getByText('No records on this page.')).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Link Pipeline System' })).toHaveCount(0);
+  expect(writes).toHaveLength(0);
+  permissions = ['facility.read', 'topology.read', 'topology.manage'];
+  await open();
+  await panel.getByRole('button', { name: 'Pipeline Systems' }).click();
+  await panel.getByRole('button', { name: 'Link Pipeline System' }).click();
+  await panel.getByRole('combobox', { name: 'Pipeline System' }).click();
+  await page.getByRole('listbox').getByRole('option', { name: 'Synthetic system' }).click();
+  await panel.getByRole('textbox', { name: 'Reason' }).fill('Synthetic association');
+  await panel.getByRole('button', { name: 'Submit' }).click();
+  await expect(panel.getByText('Synthetic system', { exact: true })).toBeVisible();
+  expect(writes).toEqual(['link']);
+  await panel.getByRole('button', { name: 'Unlink Pipeline System' }).click();
+  await panel.getByRole('textbox', { name: 'Reason' }).fill('Synthetic association');
+  await panel.getByRole('button', { name: 'Submit' }).click();
+  await expect(panel.getByText('No records on this page.')).toBeVisible();
+  expect(writes).toEqual(['link', 'unlink']);
+});
+
 test('Core facilities use lossless scoped records and explicit versioned commands @p10606', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await mockManagementIdentity(page);
