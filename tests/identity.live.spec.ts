@@ -1481,9 +1481,14 @@ test('@p105 reads exact asset pages and clears recorded alarms after server revo
     await expect(reader.locator('.schematic-evidence')).toContainText('Arrival');
     expect(selectedReads).toEqual([...readsBeforeSelection, ...Array.from({ length: westEdges.length }, () => [...visitPaths,identityPath+'/workspace'+pipeline+'/placements',...visitPaths]).flat()]);
     await openPath(reader, facility);
-    for (const name of ['Summary', 'Products and capacity', 'Lifecycle and location', 'Systems and revisions']) {
-      await expect(reader.getByRole('heading', { name, exact: true })).toBeVisible();
-    }
+    // W15 unifies operational and independently admitted facility-owner fields.
+    // Retain the authorized summary and transport-context assertions rather than
+    // requiring the four duplicate P1-05 panels removed by the accepted layout change.
+    await expect(reader.getByRole('region', { name: 'Summary', exact: true })).toBeVisible();
+    const transportContext = reader.getByRole('region', { name: 'Transport context', exact: true });
+    await expect(transportContext).toBeVisible();
+    await expect(transportContext.getByText('Records as of', { exact: true })).toBeVisible();
+    await expect(transportContext.getByRole('heading', { name: 'Systems and revisions', exact: true })).toBeVisible();
     await expect(reader.getByRole('heading', { name: west.departureFacility.label, exact: true })).toBeVisible();
     await expect(reader.getByRole('region', { name: 'Summary' })).not.toContainText('R07_STATION');
     await openPath(reader, facility + '/composition');
