@@ -2522,6 +2522,13 @@ test('company GIS traverses 102 routes and 53 facilities, filters membership and
   await expect(facilityTabs.getByRole('link', { name: 'Information', exact: true })).toHaveCSS('border-bottom-width', '2px');
   await expect(facilityTabs.getByRole('link', { name: 'Composition', exact: true })).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   await expect(facilityTabs.getByRole('link', { name: 'Composition', exact: true })).toHaveCSS('border-top-width', '0px');
+  // W15 panel parity: operational-only readers retain the same Pipeline white
+  // surface and do not need an independently authorized management owner read.
+  const facilityPanel = page.locator('.facility-workspace .facility-information-section').first();
+  await expect(facilityPanel).toBeVisible();
+  await expect(facilityPanel).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  await expect(facilityPanel).toHaveCSS('border-top-width', '1px');
+  await expect(facilityPanel).not.toHaveCSS('box-shadow', 'none');
   await expect(page.getByText('Represented 1', { exact: true }).last()).toBeVisible();
   await expect(page.getByText('Represented 2', { exact: true }).last()).toBeVisible();
   await expect(page.getByRole('link', { name: 'Back to Network' })).toHaveAttribute('href', '/network/map');

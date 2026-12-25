@@ -206,3 +206,40 @@
 .facility-management-embedded .fac-summary-heading h2 {
   color: var(--accent-dark); font-size: 1.12rem; font-weight: 700; margin: 0;
 }
+
+
+/* W15 visual parity, package 2 (#398): mirror the Pipeline .panel surface.
+   Retain the neutral workspace canvas and the shared tab styling. Keep these
+   rules scoped to admitted Facility information; the standalone register and
+   commands, protected reads, and panel hierarchy are otherwise unchanged. */
+.facility-workspace .facility-information-section,
+.facility-workspace .facility-management-embedded .fac-section,
+.facility-workspace .facility-management-embedded .fac-technical {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: .85rem;
+  box-shadow: 0 2px 5px #1a3e3210;
+  padding: 1.2rem;
+  min-inline-size: 0;
+  box-sizing: border-box;
+}
+/* The embedded detail is a layout container, not an enclosing white card.
+   Only its semantic child sections receive the Pipeline panel surface. */
+.facility-workspace .facility-management-embedded .org-detail {
+  display: grid;
+  gap: .9rem;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+}
+.facility-workspace .facility-management-embedded .fac-edit-button {
+  background: var(--panel);
+}
+@media (max-width: 600px) {
+  .facility-workspace .facility-information-section,
+  .facility-workspace .facility-management-embedded .fac-section,
+  .facility-workspace .facility-management-embedded .fac-technical {
+    padding: .85rem;
+  }
+}
