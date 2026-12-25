@@ -712,7 +712,10 @@ function Editor({ scope, edit, row, close, done, stale, unchanged, editorId, set
       {scope.embedded ? (action === 'unlink-product' || action === 'unlink-party' ? <>
         <input className="fac-command-reason fac-unlink-reason" name="reason" type="text" aria-label={t('orgReason')} placeholder={t('orgReason')} required maxLength={255}/>
         {controls}
-      </> : <textarea className="fac-command-reason" name="reason" aria-label={t('orgReason')} placeholder={t('orgReason')} required maxLength={255}/>) : <>
+      </> : action === 'product' || action === 'party' ? <div className="fac-association-reason-cell">
+        <input className="fac-command-reason fac-association-reason" type="text" name="reason" aria-label={t('orgReason')}
+          placeholder={t('orgReason')} required maxLength={255}/>
+      </div> : <textarea className="fac-command-reason" name="reason" aria-label={t('orgReason')} placeholder={t('orgReason')} required maxLength={255}/>) : <>
         {field('reason', 'orgReason', null, true, 255)}
         <label><input type="checkbox" required />{t('partyConfirm')}</label>
         {controls}

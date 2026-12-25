@@ -680,3 +680,17 @@
   .facility-workspace .facility-management-embedded .fac-association-register .fac-association-row {min-inline-size: 36rem;}
   .facility-workspace .facility-management-embedded .fac-association-register .fac-association-row.fac-party-row {min-inline-size: 45rem;}
 }
+
+/* W15 #407 owner polish: match Pipeline Suppliers' compact, single-line Reason
+   input for embedded Product/Partner creation. The cell gets the same vertical
+   padding and separator as the adjacent selectors, so their controls align. */
+.facility-workspace .facility-management-embedded .fac-association-create-row .fac-association-inline-fields > .fac-association-reason-cell {
+  display: flex; align-items: center; min-inline-size: 0;
+  border-block-end: 1px solid var(--border); padding-block: .6rem;
+}
+.facility-workspace .facility-management-embedded .fac-association-create-row .fac-association-reason-cell > input.fac-association-reason {
+  display: block; box-sizing: border-box; inline-size: 100%; min-inline-size: 0; max-inline-size: 100%;
+  min-block-size: 2rem; block-size: 2rem; margin: 0; padding: .35rem .5rem;
+  font: inherit; font-weight: 400; color: var(--ink);
+  background: var(--panel); border: 1px solid var(--border); border-radius: .25rem;
+}
