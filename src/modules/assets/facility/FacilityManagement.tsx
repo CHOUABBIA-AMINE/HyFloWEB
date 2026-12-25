@@ -162,7 +162,9 @@ function Directory(scope: Scope) {
   const [childHistory, setChildHistory] = useState<string[]>([]);
   const childPositions = useRef<Record<api.Section, { after: string; history: string[] }>>({ products: { after: '0', history: [] }, parties: { after: '0', history: [] } });
   const dirty = useRef(false);
-  const [systemEditing, setSystemEditing] = useState(false);
+  const [systemDraft, setSystemEditing] = useState(false);
+  const [connectionEditing, setConnectionEditing] = useState(false);
+  const systemEditing = systemDraft || connectionEditing;
   const [selected, select] = useState<string | undefined>(scope.embedded?.facilityId);
   const [section, open] = useState<api.Section>();
   const [tab, setTab] = useState<Tab>('facTab');
@@ -366,9 +368,11 @@ function Directory(scope: Scope) {
           {embeddedAssociations}
           <FacilitySystemAssociations facilityId={row.facilityId} company={company} t={t} language={language}
             read={read} send={scope.send} readable={scope.systemReadable} writable={scope.systemWritable}
-            disabled={busy || Boolean(edit) || Boolean(ack && !saved)} setPending={markBusy}
+            disabled={busy || connectionEditing || Boolean(edit) || Boolean(ack && !saved)} setPending={markBusy}
             onDirty={dirtyValue => { dirty.current = dirtyValue; }} onEditingChange={setSystemEditing}
             onFinished={scope.embedded?.onAssociationChanged} />
+          <ConnectedFacilities scope={scope} row={row} disabled={busy || detail.loading || systemDraft || Boolean(edit) || Boolean(ack && !saved)}
+            setPending={markBusy} onEditingChange={setConnectionEditing} onFinished={() => { detail.revalidateAdmitted(); scope.embedded?.onAssociationChanged?.(); }} />
         </ManagementDetail>
       </> : <>
       <ManagementDetail as="article">
@@ -732,4 +736,92 @@ function Editor({ scope, edit, row, close, done, stale, unchanged, editorId, set
     </fieldset>
     {error && <p role="alert">{t(error)}</p>}
   </ManagementCommand>;
+}
+
+
+// Assets-owned explicit connections; never derive these from operational topology.
+function ConnectedFacilities({ scope, row, disabled, setPending, onEditingChange, onFinished }: {
+  scope: Scope; row: api.Detail; disabled: boolean; setPending: (value: boolean) => void;
+  onEditingChange: (value: boolean) => void; onFinished: () => void;
+}) {
+  const { t, read, send, company, language, writable, stop } = scope;
+  const formId = useId();
+  const [open, setOpen] = useState(false);
+  const [after, move] = useState('0');
+  const [history, setHistory] = useState<string[]>([]);
+  const [revision, refresh] = useState(0);
+  const [editing, setEditing] = useState<{ action: api.ConnectionAction; selected?: api.Connection }>();
+  const [pending, setLocalPending] = useState(false);
+  const [failure, setFailure] = useState<Message>();
+  const [uncertain, setUncertain] = useState(false);
+  const [success, setSuccess] = useState(false);
+  const request = useRef<AbortController | null>(null);
+  const origin = row.facilityId;
+  const decode = useCallback((raw: unknown) => api.connectionPage(raw, origin, after), [origin, after]);
+  const list = useScopedRead(read, company + ':' + origin + ':' + revision, open ? api.connectionsPath(origin, company, after) : undefined, decode);
+  useLayoutEffect(() => { onEditingChange(Boolean(editing) || uncertain); return () => onEditingChange(false); }, [Boolean(editing), uncertain, onEditingChange]);
+  useLayoutEffect(() => { if (list.failure) stop(list.failure); }, [list.failure, stop]);
+  useLayoutEffect(() => () => { request.current?.abort(); setPending(false); }, [setPending]);
+  const locked = disabled || pending || uncertain || !list.value || list.loading;
+  const close = () => { setEditing(undefined); setFailure(undefined); };
+  const start = (action: api.ConnectionAction, selected?: api.Connection) => { setSuccess(false); setFailure(undefined); setEditing({ action, selected }); };
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (locked || !writable || !send || !editing || request.current) return;
+    const data = new FormData(event.currentTarget);
+    const controller = new AbortController(); request.current = controller;
+    setLocalPending(true); setPending(true); setFailure(undefined); setSuccess(false);
+    let dispatched = false;
+    try {
+      const command = api.connectionCommand(editing.action, data, company, row, editing.selected);
+      dispatched = true;
+      const ack = api.acknowledgeConnection(await send(command, controller.signal, language), editing.action, row, editing.selected);
+      const cursor = (BigInt(ack.connectionId) - 1n).toString();
+      const checked = api.connectionPage(await read(api.connectionsPath(origin, company, cursor), controller.signal), origin, cursor);
+      const found = checked.items.find(item => item.connectionId === ack.connectionId);
+      const current = api.detail(await read(api.scoped(api.path(origin), company), controller.signal), origin);
+      if (controller.signal.aborted) return;
+      if (current.version !== ack.facilityVersion || (editing.action === 'connect'
+        ? !found || found.peer.facilityId !== data.get('peerFacilityId') || found.version !== ack.connectionVersion : Boolean(found))) throw new Error('Connection readback mismatch');
+      close(); setSuccess(true); move('0'); setHistory([]); refresh(n => n + 1); onFinished();
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      const status = error instanceof IdentityApiError ? error.status : 0;
+      setFailure(status === 409 ? 'facConflict' : status === 401 || status === 403 ? 'workspaceReadDenied' : 'orgCommandUnknown');
+      if (status === 401 || status === 403) { close(); stop('workspaceReadDenied'); }
+      else if (status === 409) { setEditing(undefined); refresh(n => n + 1); onFinished(); }
+      else if (dispatched) setUncertain(true);
+    } finally {
+      request.current = null;
+      if (!controller.signal.aborted) { setLocalPending(false); setPending(false); }
+    }
+  }
+  const icon = (path: string) => <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d={path}/></svg>;
+  const controls = (form?: string) => <div className="org-actions pipeline-inline-actions fac-command-actions">
+    <button type="submit" form={form} disabled={locked} aria-label={t('orgSubmit')} title={t('orgSubmit')}>{icon('m5 12 4 4L19 6')}</button>
+    <button type="button" disabled={pending || uncertain} aria-label={t('orgCancel')} title={t('orgCancel')} onClick={close}>{icon('m6 6 12 12M18 6 6 18')}</button>
+  </div>;
+  const reason = <input name="reason" type="text" aria-label={t('orgReason')} placeholder={t('orgReason')} maxLength={255} required disabled={locked}/>;
+  return <section className="fac-section fac-associations fac-system-associations fac-connection-associations" data-fac-section="connections">
+    <div className="fac-section-heading fac-association-section-heading"><h2><button type="button" aria-expanded={open} disabled={pending || Boolean(editing) || uncertain} onClick={() => setOpen(v => !v)}>{open ? '▾' : '▸'} {t('facConnectedFacilities')}</button></h2>
+      {open && writable && (editing?.action === 'connect' ? controls(formId) : <button type="button" className="fac-edit-button" disabled={locked || Boolean(editing)} aria-label={t('facLinkConnection')} title={t('facLinkConnection')} onClick={() => start('connect')}>{icon('M12 5v14M5 12h14')}</button>)}
+    </div>
+    {open && <>
+      {failure && <p role="alert">{t(failure)}</p>}
+      {uncertain && !pending && <button type="button" onClick={() => { setUncertain(false); close(); refresh(n => n + 1); onFinished(); }}>{t('orgRefresh')}</button>}
+      {success && <p role="status">{t('orgSaved')}</p>}
+      {list.loading && <p role="status">{t('workspaceReadLoading')}</p>}
+      {list.value && <div className="fac-system-association-register coordinate-inline-register">
+        <div className="fac-system-association-row fac-system-association-header"><span>{t('facConnectedFacility')}</span><span/><span/></div>
+        {editing?.action === 'connect' && <form id={formId} className="fac-system-association-row fac-system-association-create" onSubmit={submit}>
+          <Choice scope={scope} catalog="facilities" name="peerFacilityId" label="facConnectedFacility" exclude={origin} hideLabel/>{reason}<span/>
+        </form>}
+        {list.value.items.map(item => editing?.selected?.connectionId === item.connectionId ?
+          <form key={item.connectionId} className="fac-system-association-row" data-record={item.connectionId} onSubmit={submit}><span>{item.peer.name}</span>{reason}{controls()}</form> :
+          <div key={item.connectionId} className="fac-system-association-row" data-record={item.connectionId}><span>{item.peer.name}</span><span/>{writable ? <button type="button" className="fac-edit-button" disabled={locked || Boolean(editing)} aria-label={t('facUnlink')} title={t('facUnlink')} onClick={() => start('unlink-connection', item)}>{icon('m4 7 16 0M10 7V5h4v2M7 7l1 13h8l1-13')}</button> : <span/>}</div>)}
+        {!list.value.items.length && <p>{t('orgEmpty')}</p>}
+        <Pager after={after} next={list.value.nextAfterId} previous={history.at(-1)} t={t} disabled={locked || Boolean(editing)} move={next => { setHistory(h => next === h.at(-1) ? h.slice(0,-1) : [...h,after]); move(next); }}/>
+      </div>}
+    </>}
+  </section>;
 }

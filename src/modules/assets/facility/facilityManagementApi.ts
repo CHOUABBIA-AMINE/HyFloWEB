@@ -249,3 +249,47 @@ export async function saveSection(plan: readonly SectionStep[], initial: Detail,
     throw new SectionSaveError(acknowledged, error);
   }
 }
+
+// W15-A: connection revisions are distinct from Facility aggregate revisions.
+// API contract pinned to ccc587f79380024aa9d3c1d64d27bb9860294c0d.
+const decodeConnection = fields({ connectionId: id, version: cursor, peer: summary });
+export type Connection = ReturnType<typeof decodeConnection>;
+export function connection(origin: string): Decoder<Connection> {
+  const originId = id(origin);
+  return raw => {
+    const row = decodeConnection(raw);
+    return row.peer.facilityId === originId ? invalid() : row;
+  };
+}
+export function connectionPage(raw: unknown, origin: string, after: string) {
+  return page(raw, connection(origin), row => row.connectionId, after);
+}
+export function connectionsPath(origin: string, company: string, after = '0') {
+  return scoped(path(origin) + '/connections', company, { afterId: cursor(after) });
+}
+export type ConnectionAction = 'connect' | 'unlink-connection';
+export function connectionCommand(action: ConnectionAction, data: FormData, company: string,
+  origin: Detail, selected?: Connection): ApiCommand {
+  const reason = required(text(data.get('reason')).trim());
+  if (reason.length > 255) return invalid();
+  const target = path(origin.facilityId) + '/connections';
+  if (action === 'connect') {
+    const peerFacilityId = id(data.get('peerFacilityId'));
+    if (peerFacilityId === origin.facilityId) return invalid();
+    return { path: scoped(target, company), method: 'POST', expectedStatus: 201,
+      body: { peerFacilityId, expectedVersion: cursor(origin.version), reason } };
+  }
+  if (!selected || id(selected.peer.facilityId) === origin.facilityId) return invalid();
+  return { path: scoped(target + '/' + id(selected.connectionId) + '/unlink', company),
+    method: 'POST', expectedStatus: 200, body: { expectedVersion: cursor(selected.version), reason } };
+}
+const connectionReceipt = fields({ facilityId: id, facilityVersion: cursor,
+  connectionId: id, connectionVersion: nullable(cursor) });
+export function acknowledgeConnection(raw: unknown, action: ConnectionAction, origin: Detail, selected?: Connection) {
+  const row = connectionReceipt(raw);
+  if (row.facilityId !== origin.facilityId || BigInt(row.facilityVersion) <= BigInt(cursor(origin.version))) return invalid();
+  if (action === 'connect') {
+    if (row.connectionVersion === null || BigInt(row.facilityVersion) !== BigInt(origin.version) + 1n) return invalid();
+  } else if (!selected || row.connectionId !== selected.connectionId || row.connectionVersion !== null) return invalid();
+  return row;
+}

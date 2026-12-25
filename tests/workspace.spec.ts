@@ -6470,3 +6470,122 @@ test('W14 admits system identity before reading paginated pipeline membership', 
   await expect(page.getByRole('link', { name: westPipeline.label, exact: true })).toHaveCount(0);
   expect(reads).toHaveLength(2);
 });
+
+// W15-A: contract tests use synthetic identities above Number.MAX_SAFE_INTEGER.
+test('W15-A connection contracts preserve identity, scope and independent revisions', async () => {
+  const api = await import('../src/modules/assets/facility/facilityManagementApi');
+  const originId = '9007199254740993', peerId = '9007199254740995', connectionId = '9007199254740997';
+  const ref = { id: '1', code: 'STATION', label: 'Station', active: true, countryId: null,
+    categoryId: null, categoryCode: null, categoryLabel: null, station: null, markerKind: null, graphicalSymbolRef: null };
+  const summary = (facilityId: string) => ({ facilityId, code: 'S' + facilityId, name: 'Synthetic ' + facilityId,
+    version: '8', facilityType: ref, assetStatus: ref, locationId: null, decommissioningDate: null, retirementDate: null });
+  const origin = api.detail({ ...summary(originId), nominalCapacity: null, capacityUnitCode: null,
+    installationDate: null, commissioningDate: null, ownerOrganizationUnitId: '1', ownerLabel: 'Owner',
+    managerOrganizationUnitId: null, managerLabel: null, supplierPartyId: null, supplierLabel: null,
+    parentFacilityId: null, parentLabel: null, location: null }, originId);
+  const entry = { connectionId, version: '2', peer: summary(peerId) };
+  const selected = api.connectionPage({ items: [entry], nextAfterId: connectionId }, originId, '0').items[0];
+  expect(selected.connectionId).toBe(connectionId);
+  expect(api.connection(peerId)({ ...entry, peer: summary(originId) }).connectionId).toBe(connectionId);
+  expect(() => api.connection(originId)({ ...entry, peer: summary(originId) })).toThrow();
+  expect(() => api.connectionPage({ items: [entry, entry], nextAfterId: null }, originId, '0')).toThrow();
+  expect(() => api.connectionPage({ items: [entry], nextAfterId: '1' }, originId, '0')).toThrow();
+  expect(() => api.connection(originId)({ ...entry, connectionId: Number(connectionId) })).toThrow();
+  const data = new FormData(); data.set('peerFacilityId', peerId); data.set('reason', 'Synthetic link');
+  const link = api.connectionCommand('connect', data, '1', origin);
+  expect(link.body).toEqual({ peerFacilityId: peerId, expectedVersion: '8', reason: 'Synthetic link' });
+  expect(link.expectedStatus).toBe(201);
+  const url = new URL(link.path, 'https://example.invalid');
+  expect(url.pathname).toBe(`/facilities/${originId}/connections`);
+  expect(url.searchParams.get('companyId')).toBe('1');
+  const unlink = api.connectionCommand('unlink-connection', data, '1', origin, selected);
+  expect(unlink.body).toEqual({ expectedVersion: '2', reason: 'Synthetic link' });
+  expect(unlink.expectedStatus).toBe(200);
+  expect(new URL(unlink.path, 'https://example.invalid').pathname).toBe(`/facilities/${originId}/connections/${connectionId}/unlink`);
+  const ack = { facilityId: originId, facilityVersion: '9', connectionId, connectionVersion: '0' };
+  expect(api.acknowledgeConnection(ack, 'connect', origin)).toEqual(ack);
+  expect(() => api.acknowledgeConnection({ ...ack, facilityVersion: '8' }, 'connect', origin)).toThrow();
+  expect(() => api.acknowledgeConnection({ ...ack, facilityId: peerId }, 'connect', origin)).toThrow();
+  expect(() => api.acknowledgeConnection({ ...ack, connectionVersion: null }, 'connect', origin)).toThrow();
+  expect(api.acknowledgeConnection({ ...ack, connectionVersion: null }, 'unlink-connection', origin, selected).connectionId).toBe(connectionId);
+  expect(() => api.acknowledgeConnection(ack, 'unlink-connection', origin, selected)).toThrow();
+  data.set('peerFacilityId', originId);
+  expect(() => api.connectionCommand('connect', data, '1', origin)).toThrow();
+  data.set('reason', ' ');
+  expect(() => api.connectionCommand('unlink-connection', data, '1', origin, selected)).toThrow();
+});
+
+
+// W15-A controlled browser acceptance: admission, lazy reads, cancel and denial.
+test('W15-A connected facilities require independent admission and lazy reads', async ({ page }) => {
+  const permissions = ['facility.read', 'facility.manage'];
+  await r09Admission(page, () => permissions);
+  const origin = '31', peer = '32';
+  const ref = { id: '1', code: 'STATION', label: 'Station', active: true, countryId: null,
+    categoryId: null, categoryCode: null, categoryLabel: null, station: null, markerKind: null, graphicalSymbolRef: null };
+  const summary = (facilityId: string, name: string) => ({ facilityId, code: 'F' + facilityId, name, version: '8',
+    facilityType: ref, assetStatus: ref, locationId: null, decommissioningDate: null, retirementDate: null });
+  let record = { ...summary(origin, 'Alpha station'), nominalCapacity: null, capacityUnitCode: null,
+    installationDate: null, commissioningDate: null, ownerOrganizationUnitId: '1', ownerLabel: 'Owner one',
+    managerOrganizationUnitId: null, managerLabel: null, supplierPartyId: null, supplierLabel: null,
+    parentFacilityId: null, parentLabel: null, location: null };
+  let reads = 0, writes = 0, denied = false, stale = true, linked = true;
+  await page.route('**' + workspaceNetwork + '/assets/*', route => route.fulfill({ json: {
+    asOfDate: '2026-12-06', asset: { ...facility, location: null, systemScopeIds: [alpha] },
+    information: { facilityTypeLabel: 'Station', facilityCategory: null, station: true, markerKind: 'STATION',
+      assetStatus: { code: 'CURRENT', label: 'Operating' }, productCodes: [], nominalCapacity: null,
+      capacityUnitCode: 'CUBIC_METRE_PER_HOUR', installationDate: null, commissioningDate: null },
+    systemContexts: [{ scopeId: alpha, label: 'Alpha', latestPublishedRevision: null }],
+  } }));
+  await page.route('**' + api + '/facilities**', route => {
+    const request = route.request(), url = new URL(request.url());
+    expect(url.searchParams.get('companyId')).toBe('1');
+    if (request.method() !== 'GET') {
+      writes++;
+      expect(url.pathname).toBe(api + '/facilities/31/connections/41/unlink');
+      expect(request.postDataJSON()).toEqual({ expectedVersion: '2', reason: stale ? 'Stale removal' : 'Confirmed removal' });
+      if (stale) return route.fulfill({ status: 409 });
+      linked = false; record = { ...record, version: '9' };
+      return route.fulfill({ json: { facilityId: origin, facilityVersion: '9', connectionId: '41', connectionVersion: null } });
+    }
+    if (url.pathname.endsWith('/connections')) {
+      reads++;
+      return denied ? route.fulfill({ status: 403 }) : route.fulfill({ json: {
+        items: linked ? [{ connectionId: '41', version: '2', peer: summary(peer, 'Peer station') }] : [], nextAfterId: null } });
+    }
+    if (url.pathname.endsWith('/facilities')) return route.fulfill({ json: { items: [summary(origin, 'Alpha station'), summary(peer, 'Peer station')], nextAfterId: null } });
+    expect(url.pathname.endsWith('/facilities/' + origin)).toBe(true);
+    return route.fulfill({ json: record });
+  });
+  const path = '/network/assets/' + encodeURIComponent(facility.assetId);
+  await signIn(page, path);
+  const section = page.locator('[data-fac-section="connections"]');
+  const toggle = section.getByRole('button', { name: /Connected Facilities/ });
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  expect(reads).toBe(0);
+  await toggle.click();
+  await expect(section.getByText('Peer station', { exact: true })).toBeVisible();
+  await section.getByRole('button', { name: 'Unlink', exact: true }).click();
+  await section.getByRole('textbox', { name: 'Reason', exact: true }).fill('Canceled removal');
+  await section.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(section.getByRole('textbox', { name: 'Reason', exact: true })).toHaveCount(0);
+  expect(writes).toBe(0);
+  await section.getByRole('button', { name: 'Unlink', exact: true }).click();
+  await section.getByRole('textbox', { name: 'Reason', exact: true }).fill('Stale removal');
+  await section.getByRole('button', { name: 'Submit', exact: true }).click();
+  await expect(section.getByRole('alert')).toContainText('conflicts with current data');
+  await expect(section.getByText('Peer station', { exact: true })).toBeVisible();
+  expect(writes).toBe(1);
+  stale = false;
+  await section.getByRole('button', { name: 'Unlink', exact: true }).click();
+  await section.getByRole('textbox', { name: 'Reason', exact: true }).fill('Confirmed removal');
+  await section.getByRole('button', { name: 'Submit', exact: true }).click();
+  await expect(section.getByText('Server confirmed the action.', { exact: true })).toBeVisible();
+  await expect(section.getByText('Peer station', { exact: true })).toHaveCount(0);
+  expect(writes).toBe(2);
+  await toggle.click();
+  denied = true;
+  await toggle.click();
+  await expect(page.locator('.facility-management-embedded').getByRole('alert')).toBeVisible();
+  await expect(section.getByText('Peer station', { exact: true })).toHaveCount(0);
+});

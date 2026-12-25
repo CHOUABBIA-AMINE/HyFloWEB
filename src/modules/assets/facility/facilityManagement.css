@@ -737,3 +737,13 @@
 .facility-workspace .facility-management-embedded .fac-system-association-create .MuiOutlinedInput-root {
   min-block-size: 2.25rem; box-sizing: border-box;
 }
+
+
+/* W15-A: Connected Facilities shares the accepted Pipeline Systems row geometry. */
+.facility-workspace .facility-management-embedded .fac-connection-associations .fac-association-section-heading > .org-actions {
+  display: flex; align-items: center; justify-content: end; flex-wrap: nowrap;
+  gap: .3rem; margin: 0;
+}
+.facility-workspace .facility-management-embedded .fac-connection-associations .fac-system-association-create > :first-child {
+  min-inline-size: 0; inline-size: 100%; margin: 0;
+}

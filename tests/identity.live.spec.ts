@@ -2287,12 +2287,15 @@ test('Core facility management with independent grants and recorded map readback
     [root + '/{facilityId}/status', 'put', '200', 'FacilityStatus', 'CommandResult'],
     [root + '/{facilityId}/location', 'put', '200', 'FacilityLocation', 'CommandResult'],
     [root + '/{facilityId}/products/{associationId}/unlink', 'post', '200', 'FacilityUnlink', 'CommandResult'],
+    [root + '/{facilityId}/connections', 'post', '201', 'FacilityConnectionLink', 'ConnectionCommandResult'],
+    [root + '/{facilityId}/connections/{connectionId}/unlink', 'post', '200', 'FacilityUnlink', 'ConnectionCommandResult'],
     ['/identity/users/{userId}/role-grants/facility-manager-initialize', 'post', '201', 'InitializeFacilityManagerRequest', 'FacilityManagerAppointmentResponse'],
   ]) {
     const operation = docs.paths['/v1' + path][method];
     expect(operation.requestBody.content['application/json'].schema.$ref).toBe('#/components/schemas/' + request);
     expect(JSON.stringify(operation.responses[status].content)).toContain('#/components/schemas/' + response + '"');
   }
+  expect(JSON.stringify(docs.paths['/v1/facilities/{facilityId}/connections'].get.responses['200'])).toContain('ConnectionPage');
   await call(scoped(root), 403);
   async function prepare(username: string) {
     const user = await call(scoped('/identity/users'), 201, { username, email: username + '@example.invalid', userTypeCode: 'HUMAN', reason });
@@ -2485,12 +2488,47 @@ test('Core facility management with independent grants and recorded map readback
     await click('Unlink');
     await save(row + '/parties/' + association.associationId + '/unlink', 200, 'POST');
     expect((await call(scoped(row), 200, undefined, bearer)).supplierPartyId).toBe(supplier);
+    // W15-A: exercise the real HTTP contract with the independently admitted manager.
+    async function verifyConnection(peerPath: string, peerId: string, sameType: boolean) {
+      const origin = await call(scoped(row), 200, undefined, bearer);
+      const peer = await call(scoped(peerPath), 200, undefined, bearer);
+      expect(origin.facilityType.id === peer.facilityType.id).toBe(sameType);
+      const link = { peerFacilityId: peerId, expectedVersion: origin.version, reason };
+      await call(scoped(row + '/connections'), 403, link, readerAuth);
+      await call(scoped(row + '/connections'), 409, { ...link, peerFacilityId: created.facilityId }, bearer);
+      const ack = await call(scoped(row + '/connections'), 201, link, bearer);
+      expect(ack).toMatchObject({ facilityId: created.facilityId, connectionVersion: '0' });
+      expect(BigInt(ack.facilityVersion)).toBe(BigInt(origin.version) + 1n);
+      const cursor = (BigInt(ack.connectionId) - 1n).toString();
+      const pagePath = (path: string) => scoped(path + '/connections') + '&afterId=' + cursor;
+      const forward = await call(pagePath(row), 200, undefined, readerAuth);
+      const reverse = await call(pagePath(peerPath), 200, undefined, bearer);
+      expect(forward.items).toContainEqual(expect.objectContaining({ connectionId: ack.connectionId,
+        version: ack.connectionVersion, peer: expect.objectContaining({ facilityId: peerId }) }));
+      expect(reverse.items).toContainEqual(expect.objectContaining({ connectionId: ack.connectionId,
+        version: ack.connectionVersion, peer: expect.objectContaining({ facilityId: created.facilityId }) }));
+      await call(scoped(row + '/connections'), 403, undefined, writerAuth);
+      await call(scoped(peerPath + '/connections'), 409, { peerFacilityId: created.facilityId, expectedVersion: peer.version, reason }, bearer);
+      await call(scoped(row + '/connections'), 409, link, bearer);
+      const unlink = scoped(row + '/connections/' + ack.connectionId + '/unlink');
+      await call(unlink, 409, { expectedVersion: (BigInt(ack.connectionVersion) + 1n).toString(), reason }, bearer);
+      await call(unlink, 403, { expectedVersion: ack.connectionVersion, reason }, readerAuth);
+      const removed = await call(unlink, 200, { expectedVersion: ack.connectionVersion, reason }, bearer);
+      expect(removed).toMatchObject({ facilityId: created.facilityId, connectionId: ack.connectionId, connectionVersion: null });
+      for (const path of [row, peerPath]) {
+        const current = await call(pagePath(path), 200, undefined, bearer);
+        expect(current.items.some((item: { connectionId: string }) => item.connectionId === ack.connectionId)).toBe(false);
+        await call(scoped(path), 200, undefined, bearer);
+      }
+    }
+    await verifyConnection(stationPath, station.facilityId, false);
     await click('All facilities');
     await select('R07_STATION', station.name);
     await click('Amend');
     await fill('name', 'P10606 revised station');
     await choose('facilityTypeId', terminal);
     await save(stationPath + '/profile');
+    await verifyConnection(stationPath, station.facilityId, true);
     await click('Change location');
     await fill('latitudeDeg', '34.125');
     await fill('longitudeDeg', '2.125');

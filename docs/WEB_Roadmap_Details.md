@@ -5326,3 +5326,11 @@ Add the configuration editor under Equipment Composition. One tracked edit revis
 #### W15-E — Facility Physical Diagram
 
 Add a separate Physical Diagram tab reading the same admitted D revision and geometry semantics. Render hydraulic and mechanical edges distinctly. Reuse GraphicalSymbol and only viewport primitives independent of TopologyX. Provide pan/zoom/Fit, code labels and double-click navigation. Preserve existing Information, Composition and Alarms paths. Show empty, incomplete and denied states from the API contract. Candidate addition `src/modules/assets/facility/FacilityPhysicalDiagram.tsx`; candidate updates `src/app/App.tsx`, `src/processes/workspace/ApiWorkspaces.tsx`, `facilityManagement.css` under the Facility module, `src/shared/i18n/i18n.ts` and the applicable workspace/live tests. Verify deterministic series/parallel/mixed rendering, distinct edge semantics and same-revision navigation/readback. Commit `feat(workspace): render facility physical diagrams`.
+
+### W15-A/WEB candidate preparation - 2026-12-25
+
+WEB baseline `07bc20eeb9ef0ca872f880431c55a6837ba498fd` (Build #413 passed); API pin `ccc587f79380024aa9d3c1d64d27bb9860294c0d` (Build #441 passed). Candidate scope: Facility API client, management component, CSS, localization, workspace and live identity tests, workflow pin and this append-only register. Commit `feat(workspace): add connected facilities management`. New compilation, live HTTP and browser acceptance remain pending; controlled browser coverage requires completion. No local builds/tests or publication. W15-B remains unselected.
+
+### W15-A/WEB candidate packaging follow-up - 2026-12-25
+
+Added controlled browser assertions for lazy connection retrieval, canceled unlink, stale unlink, acknowledged unlink with authoritative readback and denied retrieval. Block connection commands during Facility detail revalidation. Existing API contract and live HTTP assertions retained. Browser link creation and independent permission scenarios still require additional acceptance evidence; no local compilation or test execution. Candidate ZIP contains the eight registered paths only. No publication or new CI.
