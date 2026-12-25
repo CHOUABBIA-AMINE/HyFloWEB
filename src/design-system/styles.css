@@ -1420,9 +1420,9 @@ tbody th { font-weight: 600; }
 }
 
 /* W13 owner refinement: match the existing Network management tab treatment. */
-.pipeline-workspace .asset-tabs { gap: .15rem; margin-block: .65rem; }
-.pipeline-workspace .asset-tabs :is(a, button) { border: 0; border-block-end: 2px solid transparent; border-radius: .3rem .3rem 0 0; background: transparent; color: var(--muted); padding: .55rem .8rem; min-inline-size: 0; overflow-wrap: anywhere; text-decoration: none; }
-.pipeline-workspace .asset-tabs a[aria-current="page"] { border-block-end-color: var(--accent); background: #e8f3ef; color: var(--accent-dark); font-weight: 600; }
+:is(.pipeline-workspace, .facility-workspace) .asset-tabs { gap: .15rem; margin-block: .65rem; }
+:is(.pipeline-workspace, .facility-workspace) .asset-tabs :is(a, button) { border: 0; border-block-end: 2px solid transparent; border-radius: .3rem .3rem 0 0; background: transparent; color: var(--muted); padding: .55rem .8rem; min-inline-size: 0; overflow-wrap: anywhere; text-decoration: none; }
+:is(.pipeline-workspace, .facility-workspace) .asset-tabs a[aria-current="page"] { border-block-end-color: var(--accent); background: #e8f3ef; color: var(--accent-dark); font-weight: 600; }
 .pipeline-workspace .pipeline-endpoints { position: relative; }
 .pipeline-workspace .pipeline-endpoints:has(> .pipeline-edit-actions) > h2 { padding-inline-end: 3rem; }
 .pipeline-workspace .pipeline-endpoints:has(> .pipeline-inline-editor) > h2 { padding-inline-end: 6rem; }
@@ -1431,7 +1431,7 @@ tbody th { font-weight: 600; }
 .pipeline-workspace .pipeline-facility-autocomplete { min-inline-size: 0; width: 100%; }
 
 /* W13 refinement: use the pipeline section presentation for embedded segment editors. */
-.pipeline-workspace .asset-tabs a:is(:link, :visited, :hover, :focus-visible, :active) { text-decoration: none; }
+:is(.pipeline-workspace, .facility-workspace) .asset-tabs a:is(:link, :visited, :hover, :focus-visible, :active) { text-decoration: none; }
 .pipeline-workspace .pipeline-information > .pipeline-endpoints > h2,
 .pipeline-workspace .pipeline-inline-section > h3 { font-size: 1.12rem; line-height: 1.35; font-weight: 700; color: var(--accent-dark); margin: 0; }
 .pipeline-workspace .pipeline-information > .pipeline-endpoints .record-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }

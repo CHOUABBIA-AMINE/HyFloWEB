@@ -2518,6 +2518,10 @@ test('company GIS traverses 102 routes and 53 facilities, filters membership and
   await expect(facilityTabs.getByRole('link', { name: 'Composition', exact: true })).toBeVisible();
   await expect(facilityTabs.getByRole('link', { name: 'Alarms', exact: true })).toBeVisible();
   await expect(facilityTabs.getByRole('button', { name: 'Telemetry', exact: true })).toBeDisabled();
+  await expect(facilityTabs.getByRole('link', { name: 'Information', exact: true })).toHaveCSS('background-color', 'rgb(232, 243, 239)');
+  await expect(facilityTabs.getByRole('link', { name: 'Information', exact: true })).toHaveCSS('border-bottom-width', '2px');
+  await expect(facilityTabs.getByRole('link', { name: 'Composition', exact: true })).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await expect(facilityTabs.getByRole('link', { name: 'Composition', exact: true })).toHaveCSS('border-top-width', '0px');
   await expect(page.getByText('Represented 1', { exact: true }).last()).toBeVisible();
   await expect(page.getByText('Represented 2', { exact: true }).last()).toBeVisible();
   await expect(page.getByRole('link', { name: 'Back to Network' })).toHaveAttribute('href', '/network/map');
