@@ -708,7 +708,7 @@
   border-block-end: 1px solid var(--border); min-inline-size: 32rem;
 }
 .facility-workspace .facility-management-embedded .fac-system-association-header {
-  color: var(--muted); font-weight: 400;
+  color: var(--muted); font-weight: 650;
 }
 .facility-workspace .facility-management-embedded .fac-system-association-row:not(.fac-system-association-header) > span:first-child {
   font-weight: 650; overflow-wrap: anywhere; min-inline-size: 0;
@@ -726,6 +726,7 @@
 }
 .facility-workspace .facility-management-embedded .fac-system-association-row > .org-actions {
   display: flex; justify-content: end; gap: .3rem; flex-wrap: nowrap; margin: 0;
+  grid-column: 3; grid-row: 1; align-items: center; min-inline-size: 0;
 }
 .facility-workspace .facility-management-embedded .fac-system-association-row > button.fac-edit-button {
   justify-self: end;
