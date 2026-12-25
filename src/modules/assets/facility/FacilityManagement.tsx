@@ -511,9 +511,9 @@ function Children({ scope, section, after, result, move, edit, form, blocked, pr
 }
 
 type Option = { id: string; label: string };
-function LegacyChoice({ scope, catalog, name, label, optional = false, initial, country, exclude, change }: {
+function LegacyChoice({ scope, catalog, name, label, optional = false, initial, country, exclude, change, hideLabel = false }: {
   scope: Scope; catalog: api.Catalog | 'facilities'; name: string; label: Message; optional?: boolean;
-  initial?: Option; country?: string; exclude?: string; change?: (value?: string) => void;
+  initial?: Option; country?: string; exclude?: string; change?: (value?: string) => void; hideLabel?: boolean;
 }) {
   const { t } = scope;
   const [after, move] = useState('0');
@@ -536,10 +536,10 @@ function LegacyChoice({ scope, catalog, name, label, optional = false, initial, 
   const options = data?.items.filter(item => item.id !== exclude) ?? [];
   const selectId = useId();
   return <fieldset className="org-selector fac-choice">
-    <label htmlFor={selectId}>{t(label)}</label>
+    {!hideLabel && <label htmlFor={selectId}>{t(label)}</label>}
     <div className="fac-choice-controls">
     {searchable && <input type="search" aria-label={t('orgSearch') + ': ' + t(label)} placeholder={t('orgSearch')} maxLength={160} onChange={event => { setSearch(event.target.value.trim()); move('0'); }} />}
-    <select id={selectId} name={name} required={!optional} value={chosen?.id ?? ''} onChange={event => {
+    <select id={selectId} name={name} aria-label={t(label)} required={!optional} value={chosen?.id ?? ''} onChange={event => {
       const option = options.find(item => item.id === event.target.value);
       setChosen(option); change?.(option?.id);
     }}>
@@ -552,11 +552,11 @@ function LegacyChoice({ scope, catalog, name, label, optional = false, initial, 
   </fieldset>;
 }
 function Choice(props: Parameters<typeof LegacyChoice>[0]) {
-  const { scope, catalog, name, label, initial, optional, country, exclude, change } = props;
+  const { scope, catalog, name, label, initial, optional, country, exclude, change, hideLabel = false } = props;
   const [value, setValue] = useState<Option | null>(initial ?? null);
   useLayoutEffect(() => { setValue(initial ?? null); }, [initial?.id]);
   if (!scope.embedded || !['owners', 'parties', 'countries', 'localities', 'facilities'].includes(catalog)) return <LegacyChoice {...props}/>;
-  return <div className={'fac-choice fac-field-' + name}><label htmlFor={'fac-reference-' + name}>{scope.t(label)}</label><FacilityReferenceAutocomplete
+  return <div className={'fac-choice fac-field-' + name}>{!hideLabel && <label htmlFor={'fac-reference-' + name}>{scope.t(label)}</label>}<FacilityReferenceAutocomplete
     read={scope.read} company={scope.company} t={scope.t} stop={scope.stop}
     catalog={catalog as 'owners' | 'parties' | 'countries' | 'localities' | 'facilities'}
     {...{ name, label, value, country, exclude }} inputId={'fac-reference-' + name} required={!optional}
@@ -634,8 +634,8 @@ function Editor({ scope, edit, row, close, done, stale, unchanged, editorId, set
   const field = (name: string, label: Message, value?: string | number | null, required = false, maxLength = 160, type = 'text', unit = '') =>
     <label className={'fac-field fac-field-' + name}>{t(label)}{unit ? ' (' + unit + ')' : ''}<input aria-label={t(label)} {...{ name, required, maxLength, type }} defaultValue={value ?? ''} /></label>;
   const editorScope = { ...scope, markReferenceDirty: markDirty };
-  const choice = (catalog: api.Catalog | 'facilities', name: string, label: Message, initial?: Option, optional = false, exclude?: string) =>
-    <Choice {...{ scope: editorScope, catalog, name, label, initial, optional, exclude }} />;
+  const choice = (catalog: api.Catalog | 'facilities', name: string, label: Message, initial?: Option, optional = false, exclude?: string, hideLabel = false) =>
+    <Choice {...{ scope: editorScope, catalog, name, label, initial, optional, exclude, hideLabel }} />;
   const profile = action === 'create' || action === 'profile';
   const summarySection = edit.section === 'summary';
   const lifecycleSection = edit.section === 'lifecycle';
@@ -703,10 +703,10 @@ function Editor({ scope, edit, row, close, done, stale, unchanged, editorId, set
           <p className="fac-copy-point">{t('facCopyPoint')}</p>
         </>}
       </>}
-      {action === 'product' && choice('products', 'productId', 'product')}
+      {action === 'product' && choice('products', 'productId', 'product', undefined, false, undefined, Boolean(scope.embedded))}
       {action === 'party' && <>
-        {choice('parties', 'partyId', 'facPartner')}
-        {choice('party-roles', 'partyRoleId', 'partyRole')}
+        {choice('parties', 'partyId', 'facPartner', undefined, false, undefined, Boolean(scope.embedded))}
+        {choice('party-roles', 'partyRoleId', 'partyRole', undefined, false, undefined, Boolean(scope.embedded))}
       </>}
       {association && !scope.embedded && <p>{'product' in association ? display(association.product, t) : display(association.party, t) + ' · ' + display(association.partyRole, t)}</p>}
       {scope.embedded ? (action === 'unlink-product' || action === 'unlink-party' ? <>

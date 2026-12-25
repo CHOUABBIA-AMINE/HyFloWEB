@@ -5238,3 +5238,12 @@ Base: HyFloWEB `c27ed535b6625470c1d537261495cc19f992a83e` (#405); Actions run `5
 Owner screenshot corrections: Summary information and inline editors are **row-major**, with first row Type, Code (noneditable), Name; second row Owner, Manager, Parent; third row Supplier, Status, Capacity. Product and Partner unlink editors use an additional table reason column: a single-line accessible input without an external label, displayed within the selected row alongside check/X action icons. Both associations retain explicit authorization, required reason and existing versioned unlink API. Do not alter API contracts or standalone management behavior.
 
 Envelope: `src/modules/assets/facility/FacilityManagement.tsx`, `src/modules/assets/facility/facilityManagement.css`, `tests/identity.spec.ts`, and append-only `docs/WEB_Roadmap_Details.md`. Local builds and tests not executed by owner instruction. CI and owner visual acceptance pending. Commit message: `fix(workspace): correct W15 summary rows and inline unlink reasons`.
+
+
+### W15 #406 passed — owner-selected Product/Partner redundant-label polish (2026-12-25)
+
+Base: HyFloWEB `7acb6556e06a3534d939e520d06d4ab9cf93cd04` (#406); exact-SHA GitHub Actions `51798735680` completed SUCCESS. API remains `fbf44828c9dcefe31a9bb75e747c4314beea37a4`. CI pass is not owner visual acceptance.
+
+Scope: remove visible duplicate field labels from **embedded** Product and Partner association create controls because the respective table headings already identify Product, Partner and Party Role columns. Preserve accessible input names (`aria-label` on the native catalog selector and existing MUI autocomplete input); retain all labels in standalone Facility Management and other Facility editing sections. Do not change unlink-reason requirements, selectors, API endpoints, authorization, optimistic versions, tests or the accepted Pipeline workspace.
+
+Envelope: `src/modules/assets/facility/FacilityManagement.tsx`, and this append-only register. No local test/build was run, by owner request. Acceptance: exact-SHA CI and owner check that Product/Partner create rows contain only the controls aligned under the table headers while accessible names remain exposed. Suggested commit: `fix(workspace): remove redundant facility association field labels`. W15 remains open until owner approval.
