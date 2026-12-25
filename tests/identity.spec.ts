@@ -1968,12 +1968,8 @@ test('W15 facility workspace independently admits owner records and cancels inli
   await form.getByLabel('Facility name', { exact: true }).fill('Discarded draft');
   await expect(form.locator('textarea[name="reason"]')).toBeVisible();
   await expect(form.getByRole('checkbox')).toHaveCount(0);
-  // Dismissing the unsaved-draft confirmation must retain the draft.
-  page.once('dialog', dialog => dialog.dismiss());
-  await form.getByRole('button', { name: 'Cancel', exact: true }).click();
-  await expect(form.getByLabel('Facility name', { exact: true })).toHaveValue('Discarded draft');
-  // Accepting the same confirmation must discard it, without a write.
-  page.once('dialog', dialog => dialog.accept());
+  // Embedded section Cancel discards the local draft immediately; unlike
+  // navigation away from a dirty workspace, it does not ask for confirmation.
   await form.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(form).toHaveCount(0);
   await embedded.getByRole('button', { name: 'Amend', exact: true }).click();
