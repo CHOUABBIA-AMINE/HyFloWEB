@@ -5229,3 +5229,12 @@ Acceptance pending: exact-SHA CI, owner review of the row editing affordances an
 - Selects use the accepted Pipeline native-select geometry; MUI autocomplete retains its own outline.
 - Synthetic test explicitly accepts authorized `/facilities` list reads needed by the Parent autocomplete, without weakening the exact-ID management detail or company-scoping guard.
 - #404 verify failed in identity.spec.ts on an unhandled collection GET and a subsequent icon assertion; all four live-identity CI lanes passed. No local tests or builds performed. Owner applies ZIP and validates via exact-SHA CI and visual acceptance.
+
+
+### W15 #405 failure — owner-selected row alignment correction (2026-12-25)
+
+Base: HyFloWEB `c27ed535b6625470c1d537261495cc19f992a83e` (#405); Actions run `51796810630` completed FAILURE in `verify` only. All four live identity lanes passed. The `tests/identity.spec.ts` W15 synthetic test used a global option selector matching native Facility Type/Status `<option>` elements as well as the active MUI autocomplete option; restrict selection to the autocomplete listbox, retaining exact name.
+
+Owner screenshot corrections: Summary information and inline editors are **row-major**, with first row Type, Code (noneditable), Name; second row Owner, Manager, Parent; third row Supplier, Status, Capacity. Product and Partner unlink editors use an additional table reason column: a single-line accessible input without an external label, displayed within the selected row alongside check/X action icons. Both associations retain explicit authorization, required reason and existing versioned unlink API. Do not alter API contracts or standalone management behavior.
+
+Envelope: `src/modules/assets/facility/FacilityManagement.tsx`, `src/modules/assets/facility/facilityManagement.css`, `tests/identity.spec.ts`, and append-only `docs/WEB_Roadmap_Details.md`. Local builds and tests not executed by owner instruction. CI and owner visual acceptance pending. Commit message: `fix(workspace): correct W15 summary rows and inline unlink reasons`.

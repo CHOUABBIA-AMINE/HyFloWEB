@@ -485,20 +485,26 @@ function Children({ scope, section, after, result, move, edit, form, blocked, pr
     <div className={'coordinate-inline-row coordinate-inline-heading fac-association-row' + (section === 'parties' ? ' fac-party-row' : '')}>
       <span>{t(section === 'products' ? 'mapProducts' : 'facPartner')}</span>
       {section === 'parties' && <span>{t('partyRole')}</span>}
-      <span />
+      <span aria-hidden="true" />
+      <span aria-hidden="true" />
     </div>
     {form && activeEdit?.action === action && <div className="fac-association-inline-form fac-association-create-row">{form}</div>}
-    {result.items.map(item => <div key={item.associationId} data-record={item.associationId}>
-      <div className={'coordinate-inline-row fac-association-row' + (section === 'parties' ? ' fac-party-row' : '')}>
-        <span>{'product' in item ? display(item.product, t) : display(item.party, t)}</span>
-        {section === 'parties' && <span>{'partyRole' in item ? display(item.partyRole, t) : '—'}</span>}
-        {writable ? <button type="button" className="fac-edit-button" disabled={blocked || Boolean(activeEdit)} aria-label={t('facUnlink')} title={t('facUnlink')} onClick={() => edit({ action: 'product' in item ? 'unlink-product' : 'unlink-party', association: item })}>
-          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="m4 7 16 0M10 7V5h4v2M7 7l1 13h8l1-13"/></svg>
-        </button> : <span/>}
-      </div>
-      {form && activeEdit?.association?.associationId === item.associationId &&
-        <div className="fac-association-inline-form fac-association-edit-row">{form}</div>}
-    </div>)}
+    {result.items.map(item => {
+      const deleting = activeEdit?.association?.associationId === item.associationId &&
+        (activeEdit?.action === 'unlink-product' || activeEdit?.action === 'unlink-party');
+      return <div key={item.associationId} data-record={item.associationId}>
+        <div className={'coordinate-inline-row fac-association-row' + (section === 'parties' ? ' fac-party-row' : '') + (deleting ? ' fac-association-delete-row' : '')}>
+          <span>{'product' in item ? display(item.product, t) : display(item.party, t)}</span>
+          {section === 'parties' && <span>{'partyRole' in item ? display(item.partyRole, t) : '—'}</span>}
+          {deleting ? form : <>
+            <span aria-hidden="true" />
+            {writable ? <button type="button" className="fac-edit-button" disabled={blocked || Boolean(activeEdit)} aria-label={t('facUnlink')} title={t('facUnlink')} onClick={() => edit({ action: 'product' in item ? 'unlink-product' : 'unlink-party', association: item })}>
+              <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="m4 7 16 0M10 7V5h4v2M7 7l1 13h8l1-13"/></svg>
+            </button> : <span/>}
+          </>}
+        </div>
+      </div>;
+    })}
     {!result.items.length && <p>{t('orgEmpty')}</p>}
     <Pager {...{ after, move, t }} disabled={blocked} next={result.nextAfterId} previous={previous} />
   </div>;
@@ -643,7 +649,7 @@ function Editor({ scope, edit, row, close, done, stale, unchanged, editorId, set
   </div>;
   return <ManagementCommand id={editorId} aria-label={t(labels[action])} onSubmit={submit} onChange={markDirty} autoComplete="off">
     <fieldset disabled={busy} className={scope.embedded ? "org-fields pipeline-inline-fields fac-inline-fields" + (summarySection ? " fac-summary-inline-fields" : action === 'location' ? " fac-location-inline-fields" : action === 'product' || action === 'party' ? " fac-association-inline-fields" : "") : "org-fields"}>
-      {scope.embedded && ['unlink-product', 'unlink-party'].includes(action) && controls}
+
       {action === 'create' && field('code', 'orgCode', null, true, 64)}
       {summarySection && <>
         {choice('facility-types', 'facilityTypeId', 'facType', row && recorded(t, row.facilityType.id, display(row.facilityType, t)))}
@@ -702,8 +708,11 @@ function Editor({ scope, edit, row, close, done, stale, unchanged, editorId, set
         {choice('parties', 'partyId', 'facPartner')}
         {choice('party-roles', 'partyRoleId', 'partyRole')}
       </>}
-      {association && <p>{'product' in association ? display(association.product, t) : display(association.party, t) + ' · ' + display(association.partyRole, t)}</p>}
-      {scope.embedded ? <textarea className="fac-command-reason" name="reason" aria-label={t('orgReason')} placeholder={t('orgReason')} required maxLength={255}/> : <>
+      {association && !scope.embedded && <p>{'product' in association ? display(association.product, t) : display(association.party, t) + ' · ' + display(association.partyRole, t)}</p>}
+      {scope.embedded ? (action === 'unlink-product' || action === 'unlink-party' ? <>
+        <input className="fac-command-reason fac-unlink-reason" name="reason" type="text" aria-label={t('orgReason')} placeholder={t('orgReason')} required maxLength={255}/>
+        {controls}
+      </> : <textarea className="fac-command-reason" name="reason" aria-label={t('orgReason')} placeholder={t('orgReason')} required maxLength={255}/>) : <>
         {field('reason', 'orgReason', null, true, 255)}
         <label><input type="checkbox" required />{t('partyConfirm')}</label>
         {controls}

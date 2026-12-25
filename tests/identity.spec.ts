@@ -1916,6 +1916,7 @@ const facilityRecord = {
 const facilityPage = (items: unknown[], nextAfterId: string | null = null) => ({ items, nextAfterId });
 
 test('W15 facility workspace independently admits owner records and cancels inline drafts @p10606', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
   await mockManagementIdentity(page);
   const assetId = 'facility:' + facilityId;
   let permissions = ['facility.manage'];
@@ -1996,6 +1997,13 @@ test('W15 facility workspace independently admits owner records and cancels inli
   }
   await expect(summary.getByText('Parent unit', { exact: true })).toBeVisible();
   await expect(summary.locator('.fac-values > div')).toHaveCount(9);
+  const readRow = await summary.locator('.fac-values > div').evaluateAll(items => items.slice(0, 3).map(element => {
+    const { x, y } = element.getBoundingClientRect(); return { x, y };
+  }));
+  expect(readRow).toHaveLength(3);
+  expect(Math.max(...readRow.map(item => item.y)) - Math.min(...readRow.map(item => item.y))).toBeLessThan(3);
+  expect(readRow[0].x).toBeLessThan(readRow[1].x);
+  expect(readRow[1].x).toBeLessThan(readRow[2].x);
   expect(await summary.locator('.fac-values dt').allTextContents()).toEqual([
     'Facility type', 'Code', 'Facility name', 'Owner organization unit', 'Manager organization unit', 'Parent unit', 'Supplier', 'Status', 'Nominal capacity',
   ]);
@@ -2013,6 +2021,13 @@ test('W15 facility workspace independently admits owner records and cancels inli
   await expect(form.locator('textarea[name="reason"]')).toBeVisible();
   await expect(form.getByRole('checkbox')).toHaveCount(0);
   await expect(form.getByLabel('Code', { exact: true })).toHaveAttribute('readonly', '');
+  const editRow = await form.locator('.fac-summary-inline-fields > :is(label, .fac-choice)').evaluateAll(items => items.slice(0, 3).map(element => {
+    const { x, y } = element.getBoundingClientRect(); return { x, y };
+  }));
+  expect(editRow).toHaveLength(3);
+  expect(Math.max(...editRow.map(item => item.y)) - Math.min(...editRow.map(item => item.y))).toBeLessThan(3);
+  expect(editRow[0].x).toBeLessThan(editRow[1].x);
+  expect(editRow[1].x).toBeLessThan(editRow[2].x);
   // Embedded section Cancel discards the local draft immediately; unlike
   // navigation away from a dirty workspace, it does not ask for confirmation.
   await summaryHeading.getByRole('button', { name: 'Cancel', exact: true }).click();
@@ -2040,7 +2055,7 @@ test('W15 facility workspace independently admits owner records and cancels inli
   const owner = form.getByRole('combobox', { name: 'Owner organization unit', exact: true });
   await expect(owner).toBeVisible();
   await owner.click();
-  await page.getByRole('option').filter({ hasText: facilityRef('2').label }).click();
+  await page.getByRole('listbox').getByRole('option', { name: facilityRef('2').label, exact: true }).click();
   await summaryHeading.getByRole('button', { name: 'Submit', exact: true }).click();
   await expect(embedded.getByRole('alert')).toContainText('Some changes were acknowledged');
   expect(commands.slice(-2)).toEqual(['profile', 'ownership']);

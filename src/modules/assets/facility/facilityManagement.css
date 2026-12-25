@@ -540,7 +540,7 @@
 .facility-workspace .facility-management-embedded .fac-section[data-fac-section="summary"] > .fac-values,
 .facility-workspace .facility-management-embedded .fac-summary-inline-fields {
   display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
-  grid-template-rows: repeat(3, minmax(0, auto)); grid-auto-flow: column;
+  grid-template-rows: repeat(3, minmax(0, auto)); grid-auto-flow: row;
   gap: .65rem 1.5rem;
 }
 .facility-workspace .facility-management-embedded .fac-summary-inline-fields > :is(label, .fac-choice) {
@@ -604,7 +604,7 @@
 /* Override the generic two-column command field rule at its actual specificity. */
 .facility-workspace .facility-management-embedded .fac-section[data-fac-section="summary"] .org-command .org-fields.fac-summary-inline-fields {
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  grid-template-rows: repeat(3, auto); grid-auto-flow: column;
+  grid-template-rows: repeat(3, auto); grid-auto-flow: row;
 }
 .facility-workspace .facility-management-embedded .fac-section[data-fac-section="location"] .org-command .org-fields.fac-location-inline-fields {
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -636,4 +636,47 @@
   .facility-workspace .facility-management-embedded .fac-section[data-fac-section="location"] .org-command .org-fields.fac-location-inline-fields {
     grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; grid-auto-flow: row;
   }
+}
+
+/* W15 #405: Summary groups run across rows, not down columns.
+   Product/Partner unlink embeds the reason in a dedicated table column. */
+.facility-workspace .facility-management-embedded .fac-section[data-fac-section="summary"] > .fac-values,
+.facility-workspace .facility-management-embedded .fac-section[data-fac-section="summary"] .org-command .org-fields.fac-summary-inline-fields {
+  grid-auto-flow: row;
+}
+.facility-workspace .facility-management-embedded .fac-association-register .fac-association-row {
+  grid-template-columns: minmax(0,1fr) minmax(0,1fr) 5.1rem;
+}
+.facility-workspace .facility-management-embedded .fac-association-register .fac-association-row.fac-party-row {
+  grid-template-columns: repeat(3, minmax(0,1fr)) 5.1rem;
+}
+.facility-workspace .facility-management-embedded .fac-association-register .fac-association-delete-row > .org-command {
+  grid-column: 2 / -1; min-inline-size: 0; margin: 0; padding: 0;
+}
+.facility-workspace .facility-management-embedded .fac-association-register .fac-association-delete-row.fac-party-row > .org-command {
+  grid-column: 3 / -1;
+}
+.facility-workspace .facility-management-embedded .fac-association-register .fac-association-delete-row .org-fields.fac-inline-fields {
+  display: grid; grid-template-columns: minmax(0,1fr) max-content; grid-auto-flow: column;
+  align-items: center; gap: .6rem; border: 0; padding: 0; margin: 0;
+}
+.facility-workspace .facility-management-embedded .fac-association-register .fac-association-delete-row .fac-unlink-reason {
+  grid-column: 1; grid-row: 1; min-block-size: 2rem; block-size: 2rem; min-inline-size: 0;
+  inline-size: 100%; box-sizing: border-box; resize: none; margin: 0;
+  padding: .35rem .5rem; font: inherit; color: var(--ink);
+  border: 1px solid var(--border); border-radius: .25rem; background: var(--panel);
+}
+.facility-workspace .facility-management-embedded .fac-association-register .fac-association-delete-row .fac-command-actions {
+  grid-column: 2; grid-row: 1; display: flex; flex-wrap: nowrap;
+  justify-content: end; gap: .3rem; margin: 0;
+}
+.facility-workspace .facility-management-embedded .fac-association-register .fac-association-delete-row .fac-command-actions > button {
+  inline-size: 2.25rem; min-inline-size: 2.25rem;
+}
+@media (max-width: 600px) {
+  .facility-workspace .facility-management-embedded .fac-association-register {
+    overflow-x: auto;
+  }
+  .facility-workspace .facility-management-embedded .fac-association-register .fac-association-row {min-inline-size: 36rem;}
+  .facility-workspace .facility-management-embedded .fac-association-register .fac-association-row.fac-party-row {min-inline-size: 45rem;}
 }
