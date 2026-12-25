@@ -1954,6 +1954,8 @@ test('W15 facility workspace independently admits owner records and cancels inli
       return route.fulfill({ json: { facilityId, version: current.version, associationId: null } });
     }
     if (url.pathname.includes('/lookups/')) return route.fulfill({ json: facilityPage([facilityRef('1'), facilityRef('2')]) });
+    // Parent-unit autocomplete makes a company-scoped collection read. It is not a detail read.
+    if (url.pathname.endsWith('/facilities')) return route.fulfill({ json: facilityPage([facilityRecord]) });
     expect(url.pathname.endsWith('/facilities/' + facilityId)).toBe(true);
     ownerReads++;
     return route.fulfill({ json: current });
@@ -1993,6 +1995,10 @@ test('W15 facility workspace independently admits owner records and cancels inli
     await expect(panel.locator('h3')).toHaveCount(0);
   }
   await expect(summary.getByText('Parent unit', { exact: true })).toBeVisible();
+  await expect(summary.locator('.fac-values > div')).toHaveCount(9);
+  expect(await summary.locator('.fac-values dt').allTextContents()).toEqual([
+    'Facility type', 'Code', 'Facility name', 'Owner organization unit', 'Manager organization unit', 'Parent unit', 'Supplier', 'Status', 'Nominal capacity',
+  ]);
   await expect(embedded.locator('[data-fac-section="hierarchy"]')).toHaveCount(0);
   for (const key of ['products', 'parties']) {
     await expect(embedded.locator(`[data-fac-section="${key}"]`).getByRole('button', { expanded: false })).toBeVisible();
@@ -2006,6 +2012,7 @@ test('W15 facility workspace independently admits owner records and cancels inli
   await form.getByLabel('Facility name', { exact: true }).fill('Discarded draft');
   await expect(form.locator('textarea[name="reason"]')).toBeVisible();
   await expect(form.getByRole('checkbox')).toHaveCount(0);
+  await expect(form.getByLabel('Code', { exact: true })).toHaveAttribute('readonly', '');
   // Embedded section Cancel discards the local draft immediately; unlike
   // navigation away from a dirty workspace, it does not ask for confirmation.
   await summaryHeading.getByRole('button', { name: 'Cancel', exact: true }).click();
@@ -2030,7 +2037,7 @@ test('W15 facility workspace independently admits owner records and cancels inli
   await expect(summary.getByText('Saved facility', { exact: true })).toBeVisible();
   failure = 'partial';
   await saveName('Partially saved facility');
-  const owner = form.getByRole('combobox', { name: 'Owner', exact: true });
+  const owner = form.getByRole('combobox', { name: 'Owner organization unit', exact: true });
   await expect(owner).toBeVisible();
   await owner.click();
   await page.getByRole('option').filter({ hasText: facilityRef('2').label }).click();

@@ -5218,3 +5218,14 @@ Acceptance pending: exact-SHA CI, owner review of the row editing affordances an
 #403 corrective envelope detail: association editor is placed under its selected row (and the create editor immediately below the heading), using icon controls. Location existing country is derived from the authorized locality lookup. The code remains read-only unavailable pending an actual domain contract.
 
 #403 live-identity-02 failure: the live GIS handover test still expected the intentionally removed `Latest published system revision` Facility UI field at line 389; corrected the presentation assertion to require authorized Summary, retain the navigation step and assert removed revision text is absent. Synthetic W15 `verify` failure was Owner combobox accessibility and is repaired through an explicitly associated label and stable field ID. These changes are unexecuted until CI on a new owner-applied commit.
+
+
+### W15 #404 corrective envelope (owner-selected; baseline e0f91c2c1715ba7d6c84d27eda34e1e02cc4d414)
+- Scope: `FacilityManagement.tsx`, `facilityManagement.css`, `i18n.ts`, `identity.spec.ts`, this append-only register. No API contract or dependency change.
+- Summary display and inline editing are three visually equal columns, vertically grouped: Type / read-only Code / Name; Owner / Manager / Parent; Supplier / Status / Capacity.
+- Location uses three equal-width columns; Location operation occupies one column; select styling matches accepted Pipeline inline controls.
+- Products create has a single title-toolbar Add or Save/Cancel; no duplicate subheading; inline Product and reason share a row.
+- External counterparties' embedded title, table header and edit field become Partner; Partner, Party role and reason share a row.
+- Selects use the accepted Pipeline native-select geometry; MUI autocomplete retains its own outline.
+- Synthetic test explicitly accepts authorized `/facilities` list reads needed by the Parent autocomplete, without weakening the exact-ID management detail or company-scoping guard.
+- #404 verify failed in identity.spec.ts on an unhandled collection GET and a subsequent icon assertion; all four live-identity CI lanes passed. No local tests or builds performed. Owner applies ZIP and validates via exact-SHA CI and visual acceptance.

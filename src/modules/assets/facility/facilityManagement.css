@@ -535,3 +535,105 @@
 .facility-workspace .facility-management-embedded .fac-association-register .fac-association-create-row { margin-block: .35rem .75rem; }
 
 .facility-workspace .facility-management-embedded .fac-location-inline-fields > .fac-location-operation { grid-column: 1 / -1; }
+
+/* #404 corrective: explicit owner-approved Facility layouts (Pipeline field grammar). */
+.facility-workspace .facility-management-embedded .fac-section[data-fac-section="summary"] > .fac-values,
+.facility-workspace .facility-management-embedded .fac-summary-inline-fields {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: repeat(3, minmax(0, auto)); grid-auto-flow: column;
+  gap: .65rem 1.5rem;
+}
+.facility-workspace .facility-management-embedded .fac-summary-inline-fields > :is(label, .fac-choice) {
+  grid-column: auto; grid-row: auto; min-width: 0;
+}
+.facility-workspace .facility-management-embedded .fac-summary-inline-fields > .fac-command-reason {
+  grid-column: 1 / -1; grid-row: 4; width: 100%;
+}
+.facility-workspace .facility-management-embedded .fac-section[data-fac-section="location"] .fac-location-values,
+.facility-workspace .facility-management-embedded .fac-location-inline-fields {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .65rem 1.5rem;
+}
+.facility-workspace .facility-management-embedded .fac-location-inline-fields > .fac-location-operation,
+.facility-workspace .facility-management-embedded .fac-location-inline-fields > label:has(select[name="mode"]) {
+  grid-column: 1 / span 1; grid-row: 1;
+}
+/* Native Select styles match Pipeline's inline select geometry; MUI keeps its own outline. */
+.facility-workspace .facility-management-embedded .fac-inline-fields > .fac-choice select,
+.facility-workspace .facility-management-embedded .fac-inline-fields > .fac-location-operation select {
+  display: block; box-sizing: border-box; inline-size: 100%; max-inline-size: 100%;
+  min-inline-size: 0; min-block-size: 2rem; padding: .35rem .5rem;
+  color: var(--ink); background: var(--panel); border: 1px solid var(--border);
+  border-radius: .25rem; font: inherit; font-weight: 500;
+}
+.facility-workspace .facility-management-embedded .fac-association-section-heading {
+  display: flex; justify-content: space-between; align-items: center;
+}
+.facility-workspace .facility-management-embedded .fac-association-section-heading > h2 { margin: 0; min-width: 0; }
+.facility-workspace .facility-management-embedded .fac-association-section-heading > .fac-command-actions { margin-inline-start: auto; }
+.facility-workspace .facility-management-embedded .fac-association-inline-form.fac-association-create-row { margin-block: .35rem .75rem; }
+.facility-workspace .facility-management-embedded .fac-association-create-row .fac-association-inline-fields {
+  display: grid; grid-auto-flow: row; grid-template-rows: auto;
+  grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem;
+  align-items: end; min-width: 0;
+}
+.facility-workspace .facility-management-embedded [data-fac-section="parties"] .fac-association-create-row .fac-association-inline-fields {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.facility-workspace .facility-management-embedded .fac-association-create-row .fac-association-inline-fields > .fac-command-reason {
+  grid-column: auto; grid-row: auto; inline-size: 100%; min-block-size: 2rem;
+  block-size: 2rem; resize: vertical; margin: 0; align-self: end;
+}
+.facility-workspace .facility-management-embedded .fac-association-create-row .fac-association-inline-fields > :is(.fac-choice, .fac-command-reason) {
+  border-block-end: 1px solid var(--border); padding-block: .6rem;
+}
+@media (max-width: 900px) {
+  .facility-workspace .facility-management-embedded .fac-section[data-fac-section="summary"] > .fac-values,
+  .facility-workspace .facility-management-embedded .fac-summary-inline-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: auto; grid-auto-flow: row;
+  }
+}
+@media (max-width: 600px) {
+  .facility-workspace .facility-management-embedded .fac-section[data-fac-section="summary"] > .fac-values,
+  .facility-workspace .facility-management-embedded .fac-summary-inline-fields,
+  .facility-workspace .facility-management-embedded .fac-association-create-row .fac-association-inline-fields,
+  .facility-workspace .facility-management-embedded [data-fac-section="parties"] .fac-association-create-row .fac-association-inline-fields {
+    grid-template-columns: minmax(0, 1fr); grid-auto-flow: row;
+  }
+  .facility-workspace .facility-management-embedded .fac-location-inline-fields > .fac-location-operation { grid-column: auto; grid-row: auto; }
+}
+/* Override the generic two-column command field rule at its actual specificity. */
+.facility-workspace .facility-management-embedded .fac-section[data-fac-section="summary"] .org-command .org-fields.fac-summary-inline-fields {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: repeat(3, auto); grid-auto-flow: column;
+}
+.facility-workspace .facility-management-embedded .fac-section[data-fac-section="location"] .org-command .org-fields.fac-location-inline-fields {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.facility-workspace .facility-management-embedded .fac-associations .fac-association-create-row .org-command .org-fields.fac-association-inline-fields {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-flow: row; grid-template-rows: auto;
+}
+.facility-workspace .facility-management-embedded .fac-associations[data-fac-section="parties"] .fac-association-create-row .org-command .org-fields.fac-association-inline-fields {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.facility-workspace .facility-management-embedded .fac-associations .fac-association-section-heading > h2 > button {
+  display: inline-flex; align-items: center; gap: .5rem; min-block-size: 2.25rem;
+  padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer;
+  text-align: start;
+}
+.facility-workspace .facility-management-embedded .fac-associations .fac-association-section-heading > h2 > button:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 2px;
+}
+@media (max-width: 900px) {
+  .facility-workspace .facility-management-embedded .fac-section[data-fac-section="summary"] .org-command .org-fields.fac-summary-inline-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: auto; grid-auto-flow: row;
+  }
+}
+@media (max-width: 600px) {
+  .facility-workspace .facility-management-embedded .fac-section[data-fac-section="summary"] .org-command .org-fields.fac-summary-inline-fields,
+  .facility-workspace .facility-management-embedded .fac-associations .fac-association-create-row .org-command .org-fields.fac-association-inline-fields,
+  .facility-workspace .facility-management-embedded .fac-associations[data-fac-section="parties"] .fac-association-create-row .org-command .org-fields.fac-association-inline-fields,
+  .facility-workspace .facility-management-embedded .fac-section[data-fac-section="location"] .org-command .org-fields.fac-location-inline-fields {
+    grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; grid-auto-flow: row;
+  }
+}

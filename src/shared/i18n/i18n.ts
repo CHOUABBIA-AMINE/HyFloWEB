@@ -324,6 +324,7 @@ const messages = {
   partyDetails: ["Party details", "Détail de la contrepartie", "تفاصيل الطرف"],
   partyOpenInterval: ["Open interval", "Période ouverte", "فترة مفتوحة"],
   partyParties: ["External counterparties", "Contreparties externes", "الأطراف الخارجية"],
+  facPartner: ["Partner", "Partenaire", "الشريك"],
   partyManager: ["First shared party manager", "Premier responsable des contreparties", "أول مسؤول للأطراف الخارجية"],
   partyKnown: ["Known account ID", "Identifiant du compte connu", "معرّف الحساب المعروف"],
   partyLegal: ["Legal name", "Raison sociale", "الاسم القانوني"],

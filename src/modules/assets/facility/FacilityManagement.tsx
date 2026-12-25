@@ -311,10 +311,18 @@ function Directory(scope: Scope) {
   };
   const embeddedAssociations = (['products', 'parties'] as const).map(child =>
     <section key={child} className="fac-section fac-associations" data-fac-section={child}>
-      <h2><button type="button" aria-expanded={section === child} disabled={busy || Boolean(ack && !saved)} onClick={() => {
-        if (section !== child) activateChild(child);
-        else if (mayDiscard()) { setEdit(undefined); setAck(undefined); open(undefined); }
-      }}>{section === child ? '▾' : '▸'} {t(child === 'products' ? 'mapProducts' : 'partyParties')}</button></h2>
+      <div className="fac-section-heading fac-association-section-heading">
+        <h2><button type="button" aria-expanded={section === child} disabled={busy || Boolean(ack && !saved)} onClick={() => {
+          if (section !== child) activateChild(child);
+          else if (mayDiscard()) { setEdit(undefined); setAck(undefined); open(undefined); }
+        }}>{section === child ? '▾' : '▸'} {t(child === 'products' ? 'mapProducts' : 'facPartner')}</button></h2>
+        {section === child && writable && (edit?.action === (child === 'products' ? 'product' : 'party') ? headingControls :
+          <button type="button" className="fac-edit-button" disabled={busy || Boolean(edit) || Boolean(ack && !saved)}
+            aria-label={t(labels[child === 'products' ? 'product' : 'party'])} title={t(labels[child === 'products' ? 'product' : 'party'])}
+            onClick={() => begin({ action: child === 'products' ? 'product' : 'party' })}>
+            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 5v14M5 12h14"/></svg>
+          </button>)}
+      </div>
       {section === child && <Children {...{ scope, section: child, form }} activeEdit={edit} after={childAfter} result={children}
         blocked={busy || Boolean(ack && !saved)} previous={childHistory.at(-1)}
         move={cursor => { if (!mayDiscard()) return; setEdit(undefined); setAck(undefined);
@@ -332,12 +340,12 @@ function Directory(scope: Scope) {
       {scope.embedded ? <>
         <ManagementDetail as="article">
           {embeddedSection('summary', 'factSummary', 'profile', [
-            ['orgCode', row.code], ['facName', row.name], ['facType', display(row.facilityType, t)],
-            ['orgStatus', display(row.assetStatus, t)],
+            ['facType', display(row.facilityType, t)], ['orgCode', row.code], ['facName', row.name],
             ['facOwner', referenceLabel(row.ownerOrganizationUnitId, row.ownerLabel, t)],
             ['facManager', referenceLabel(row.managerOrganizationUnitId, row.managerLabel, t)],
-            ['facSupplier', referenceLabel(row.supplierPartyId, row.supplierLabel, t)],
             ['orgParent', referenceLabel(row.parentFacilityId, row.parentLabel, t)],
+            ['facSupplier', referenceLabel(row.supplierPartyId, row.supplierLabel, t)],
+            ['orgStatus', display(row.assetStatus, t)],
             ['assetNominalCapacity', row.nominalCapacity ? [row.nominalCapacity, recordedUnit(row.capacityUnitCode, t)].filter(Boolean).join(' ') : null],
           ], 'summary')}
           {embeddedSection('lifecycle', 'facWorkspaceLifecycle', 'lifecycle', [
@@ -474,14 +482,8 @@ function Children({ scope, section, after, result, move, edit, form, blocked, pr
     <Pager {...{ after, move, t }} disabled={blocked} next={result.nextAfterId} previous={previous} />
   </section>;
   return <div className="coordinate-inline-register fac-association-register">
-    <div className="management-toolbar-line">
-      <span>{t(section === 'products' ? 'mapProducts' : 'partyParties')}</span>
-      {writable && <button type="button" className="fac-edit-button" disabled={blocked} aria-label={t(labels[action])} title={t(labels[action])} onClick={() => edit({ action })}>
-        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 5v14M5 12h14"/></svg>
-      </button>}
-    </div>
     <div className={'coordinate-inline-row coordinate-inline-heading fac-association-row' + (section === 'parties' ? ' fac-party-row' : '')}>
-      <span>{t(section === 'products' ? 'mapProducts' : 'partyParties')}</span>
+      <span>{t(section === 'products' ? 'mapProducts' : 'facPartner')}</span>
       {section === 'parties' && <span>{t('partyRole')}</span>}
       <span />
     </div>
@@ -640,10 +642,21 @@ function Editor({ scope, edit, row, close, done, stale, unchanged, editorId, set
     </button>
   </div>;
   return <ManagementCommand id={editorId} aria-label={t(labels[action])} onSubmit={submit} onChange={markDirty} autoComplete="off">
-    <fieldset disabled={busy} className={scope.embedded ? "org-fields pipeline-inline-fields fac-inline-fields" + (action === 'location' ? " fac-location-inline-fields" : "") : "org-fields"}>
-      {scope.embedded && ['product', 'party', 'unlink-product', 'unlink-party'].includes(action) && controls}
+    <fieldset disabled={busy} className={scope.embedded ? "org-fields pipeline-inline-fields fac-inline-fields" + (summarySection ? " fac-summary-inline-fields" : action === 'location' ? " fac-location-inline-fields" : action === 'product' || action === 'party' ? " fac-association-inline-fields" : "") : "org-fields"}>
+      {scope.embedded && ['unlink-product', 'unlink-party'].includes(action) && controls}
       {action === 'create' && field('code', 'orgCode', null, true, 64)}
-      {profile && <>
+      {summarySection && <>
+        {choice('facility-types', 'facilityTypeId', 'facType', row && recorded(t, row.facilityType.id, display(row.facilityType, t)))}
+        <label className="fac-field fac-field-code">{t('orgCode')}<input aria-label={t('orgCode')} value={row?.code ?? ''} readOnly /></label>
+        {field('name', 'facName', row?.name, true)}
+        {choice('owners', 'ownerOrganizationUnitId', 'facOwner', recorded(t, row?.ownerOrganizationUnitId, row?.ownerLabel))}
+        {choice('owners', 'managerOrganizationUnitId', 'facManager', recorded(t, row?.managerOrganizationUnitId, row?.managerLabel), true)}
+        {choice('facilities', 'parentFacilityId', 'orgParent', recorded(t, row?.parentFacilityId, row?.parentLabel), true, row?.facilityId)}
+        {choice('parties', 'supplierPartyId', 'facSupplier', recorded(t, row?.supplierPartyId, row?.supplierLabel), true)}
+        {choice('asset-statuses', 'assetStatusId', 'orgStatus', row && recorded(t, row.assetStatus.id, display(row.assetStatus, t)))}
+        {field('nominalCapacity', 'assetNominalCapacity', row?.nominalCapacity, false, 20, 'text', recordedUnit(row?.capacityUnitCode ?? null, t))}
+      </>}
+      {profile && !summarySection && <>
         {field('name', 'facName', row?.name, true)}
         {field('nominalCapacity', 'assetNominalCapacity', row?.nominalCapacity, false, 20, 'text', recordedUnit(action === 'create' ? api.capacityUnitCode : row?.capacityUnitCode ?? null, t))}
         {!summarySection && field('installationDate', 'facInstalled', row?.installationDate, false, 10, 'date')}
@@ -652,9 +665,9 @@ function Editor({ scope, edit, row, close, done, stale, unchanged, editorId, set
         {choice('parties', 'supplierPartyId', 'facSupplier', recorded(t, row?.supplierPartyId, row?.supplierLabel), true)}
         {choice('facility-types', 'facilityTypeId', 'facType', row && recorded(t, row.facilityType.id, display(row.facilityType, t)))}
       </>}
-      {(summarySection || action === 'create' || action === 'ownership') && choice('owners', 'ownerOrganizationUnitId', 'facOwner', recorded(t, row?.ownerOrganizationUnitId, row?.ownerLabel))}
-      {(summarySection || action === 'create' || action === 'status') && choice('asset-statuses', 'assetStatusId', 'orgStatus', row && recorded(t, row.assetStatus.id, display(row.assetStatus, t)))}
-      {(action === 'create' || action === 'parent' || summarySection) && choice('facilities', 'parentFacilityId', 'orgParent', recorded(t, row?.parentFacilityId, row?.parentLabel), true, row?.facilityId)}
+      {(action === 'create' || action === 'ownership') && choice('owners', 'ownerOrganizationUnitId', 'facOwner', recorded(t, row?.ownerOrganizationUnitId, row?.ownerLabel))}
+      {(action === 'create' || action === 'status') && choice('asset-statuses', 'assetStatusId', 'orgStatus', row && recorded(t, row.assetStatus.id, display(row.assetStatus, t)))}
+      {(action === 'create' || action === 'parent') && choice('facilities', 'parentFacilityId', 'orgParent', recorded(t, row?.parentFacilityId, row?.parentLabel), true, row?.facilityId)}
       {action === 'lifecycle' && <>
         {lifecycleSection && field('installationDate', 'facInstalled', row?.installationDate, false, 10, 'date')}
         {lifecycleSection && field('commissioningDate', 'facCommissioned', row?.commissioningDate, false, 10, 'date')}
@@ -686,7 +699,7 @@ function Editor({ scope, edit, row, close, done, stale, unchanged, editorId, set
       </>}
       {action === 'product' && choice('products', 'productId', 'product')}
       {action === 'party' && <>
-        {choice('parties', 'partyId', 'partyParties')}
+        {choice('parties', 'partyId', 'facPartner')}
         {choice('party-roles', 'partyRoleId', 'partyRole')}
       </>}
       {association && <p>{'product' in association ? display(association.product, t) : display(association.party, t) + ' · ' + display(association.partyRole, t)}</p>}
