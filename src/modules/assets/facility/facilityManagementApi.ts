@@ -333,3 +333,32 @@ export function compositionReadback(raw: unknown, child: Detail, receipt: Return
       row.version !== receipt.version || row.parentFacilityId !== (expectedParent === null ? null : id(expectedParent))) return invalid();
   return row;
 }
+
+// W15-C: Facility-indexed Equipment installations, pinned to API 702ff39790071743e600108b522a903cc3574cec.
+export const equipmentReadPermission = 'equipment.read';
+export const equipmentManagePermission = 'equipment.manage';
+export const installationManagePermission = 'equipment-installation.manage';
+const decodeEquipmentComposition = fields({
+  installationId: id, equipmentId: id, equipmentVersion: cursor,
+  code: required, name: required, equipmentType: lookup,
+  installationDate: calendarDate, commissioningDate: optionalDate, removalDate: optionalDate,
+});
+export type EquipmentCompositionEntry = ReturnType<typeof decodeEquipmentComposition>;
+export function equipmentCompositionPath(facility: string, company: string, asOfDate: string,
+  after = '0', limit = 100) {
+  if (!Number.isInteger(limit) || limit < 1 || limit > 100) return invalid();
+  return scoped(path(facility) + '/equipment', company, {
+    asOfDate: calendarDate(asOfDate), afterId: cursor(after), limit: String(limit),
+  });
+}
+export function equipmentCompositionPage(raw: unknown, asOfDate: string, after: string, limit = 100) {
+  const date = calendarDate(asOfDate);
+  if (!Number.isInteger(limit) || limit < 1 || limit > 100) return invalid();
+  const decoded = page(raw, value => {
+    const row = decodeEquipmentComposition(value);
+    if (row.installationDate > date || (row.removalDate !== null && row.removalDate <= date)) return invalid();
+    return row;
+  }, row => row.installationId, after);
+  if (decoded.items.length > limit) return invalid();
+  return decoded;
+}

@@ -542,7 +542,7 @@ function AssetAlarmTab({ id, facility, onDenied }: { id: string; facility: boole
   </section>;
 }
 
-function AssetCompositionTab({ id, onDenied, facilitiesManaged = false }: { id: string; onDenied: () => void; facilitiesManaged?: boolean }) {
+function AssetCompositionTab({ id, onDenied, facilitiesManaged = false, equipmentManaged = false }: { id: string; onDenied: () => void; facilitiesManaged?: boolean; equipmentManaged?: boolean }) {
   const { readWorkspace, language, t } = useWorkspace();
   const [child, setChild] = useState<string | null>(null);
   const [equipment, setEquipment] = useState<string | null>(null);
@@ -561,7 +561,7 @@ function AssetCompositionTab({ id, onDenied, facilitiesManaged = false }: { id: 
         {contents.children.nextAfterId && <button type="button" className="secondary" onClick={() => setChild(contents.children.nextAfterId)}>{t('assetNextChildren')}</button>}
         {child && <button type="button" className="secondary" onClick={() => setChild(null)}>{t('assetFirstPage')}</button>}
       </section>}
-      <section className="panel"><h2>{t('assetEquipment')}</h2>
+      {!equipmentManaged && <section className="panel"><h2>{t('assetEquipment')}</h2>
         {contents.equipment.items.length === 0 && <p>{t('assetNoEquipment')}</p>}
         <ul className="asset-records">{contents.equipment.items.map(item => <li key={item.installationId}>
           <h3><bdi>{item.label} · {item.code}</bdi></h3>
@@ -573,7 +573,7 @@ function AssetCompositionTab({ id, onDenied, facilitiesManaged = false }: { id: 
         </li>)}</ul>
         {contents.equipment.nextAfterId && <button type="button" className="secondary" onClick={() => setEquipment(contents.equipment.nextAfterId)}>{t('assetNextEquipment')}</button>}
         {equipment && <button type="button" className="secondary" onClick={() => setEquipment(null)}>{t('assetFirstPage')}</button>}
-      </section>
+      </section>}
     </>}
   </section>;
 }
@@ -986,14 +986,18 @@ export function ApiAssetDetail({ tab = 'information' }: { tab?: FacilityTab }) {
   const location = useLocation();
   const navigate = useNavigate();
   const [compositionRevision, setCompositionRevision] = useState(0);
-  const compositionScope = `${id}:${location.key}:${language}`;
+  const compositionScope = `${id}:${location.pathname}:${language}`;
   const [compositionFallback, setCompositionFallback] = useState<string>();
   const onOperationalFallback = useCallback((allowed: boolean) => {
     setCompositionFallback(allowed ? compositionScope : undefined);
   }, [compositionScope]);
+  const [equipmentFallback, setEquipmentFallback] = useState<string>();
+  const onEquipmentFallback = useCallback((allowed: boolean) => {
+    setEquipmentFallback(allowed ? compositionScope : undefined);
+  }, [compositionScope]);
   const history = networkHistory(location.state);
   const path = validResourcePath(id, id => workspaceAssetPath(id, language));
-  const decode = useCallback((value: unknown, id: string) => decodeWorkspaceAsset(value, id), [location.key]);
+  const decode = useCallback((value: unknown, id: string) => decodeWorkspaceAsset(value, id), [location.pathname]);
   const result = useScopedRead(readWorkspace, id, path, decode);
   const { blocked, onDenied, retry } = useAssetDenial(result, location.key + language);
   const draftGuard = useRef<() => boolean>(() => true);
@@ -1056,11 +1060,13 @@ export function ApiAssetDetail({ tab = 'information' }: { tab?: FacilityTab }) {
       {active === 'alarms' && <AssetAlarmTab key={id + language} id={id} facility onDenied={onDenied} />}
       {active === 'composition' && <>
         {ownerId && <FacilityComposition key={ownerId + ':' + language}
-          facilityId={ownerId} draftGuard={draftGuard} onOperationalFallback={onOperationalFallback}
+          facilityId={ownerId} draftGuard={draftGuard} onOperationalFallback={onOperationalFallback} onEquipmentFallback={onEquipmentFallback}
           onOpenFacility={childId => { if (pipelineIdentifier.test(childId)) void navigate(assetLink('facility:' + childId)); }}
+          onOpenEquipment={equipmentId => { if (pipelineIdentifier.test(equipmentId)) void navigate('/management/equipment', { state: { facilityEquipmentDetail: equipmentId } }); }}
           onChanged={() => { setCompositionRevision(value => value + 1); result.revalidateAdmitted(); }} />}
         <AssetCompositionTab key={id + ':' + language + ':' + compositionRevision} id={id}
-          facilitiesManaged={Boolean(ownerId) && compositionFallback !== compositionScope} onDenied={onDenied} />
+          facilitiesManaged={Boolean(ownerId) && compositionFallback !== compositionScope}
+          equipmentManaged={Boolean(ownerId) && equipmentFallback !== compositionScope} onDenied={onDenied} />
       </>}
     </>}/>;
 }

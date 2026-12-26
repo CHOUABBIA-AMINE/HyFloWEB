@@ -5,6 +5,7 @@ export { cursor, id, appointmentPair };
 export const root = '/equipment';
 export const readPermission = 'equipment.read';
 export const managePermission = 'equipment.manage';
+export const installationManagePermission = 'equipment-installation.manage';
 export type Section = 'installations' | 'attributes';
 export type Action = 'create' | 'profile' | 'ownership' | 'status' | 'lifecycle' | 'install' | 'commission' | 'remove' | 'attribute' | 'supersede' | 'end';
 export type Catalog = 'owners' | 'equipment-types' | 'models' | 'asset-statuses' | 'definitions' | 'units' | 'facilities' | 'systems' | 'pipelines' | 'segments' | 'parties';
@@ -214,4 +215,37 @@ export function acknowledge(raw: unknown, edit: Edit, row?: Detail) {
 export function appointmentCommand(user: number, company: number, readRole: number, manageRole: number, reason: string): ApiCommand {
   const request = facilityAppointment(user, company, readRole, manageRole, reason.trim());
   return { ...request, path: request.path.replace('/facility-manager-initialize', '/equipment-manager-initialize') };
+}
+
+// W15-C: permission selection is operation-specific; server authorization remains authoritative.
+export function writePermission(action: Action): string {
+  return action === 'install' || action === 'commission' || action === 'remove'
+    ? installationManagePermission : managePermission;
+}
+
+// Facility-only association using the independently admitted Equipment detail.
+export function facilityInstallationCommand(company: string, facilityId: string,
+  equipment: Detail, installationDate: string, reasonText: string): ApiCommand {
+  const reason = required(reasonText.trim());
+  if (reason.length > 255) invalid();
+  return { path: scoped(path(equipment.equipmentId) + '/installations', company),
+    method: 'POST', expectedStatus: 201, body: {
+      expectedVersion: cursor(equipment.version), reason,
+      facilityId: id(facilityId), installationDate: calendarDate(installationDate),
+      commissioningDate: null, removalDate: null, systemId: null, pipelineId: null,
+      pipelineSegmentId: null, installerPartyId: null,
+    } };
+}
+
+// Remove a recorded Facility installation without deleting Equipment or history.
+export function facilityRemovalCommand(company: string, equipment: Detail,
+  installation: import('../facility/facilityManagementApi').EquipmentCompositionEntry,
+  removalDate: string, reasonText: string): ApiCommand {
+  const reason = required(reasonText.trim()), effective = calendarDate(removalDate);
+  if (reason.length > 255 || installation.equipmentId !== equipment.equipmentId ||
+      installation.equipmentVersion !== equipment.version || installation.removalDate !== null ||
+      effective < installation.installationDate ||
+      (installation.commissioningDate !== null && effective < installation.commissioningDate)) invalid();
+  return { path: scoped(path(equipment.equipmentId) + '/installations/' + id(installation.installationId) + '/remove', company),
+    method: 'PUT', expectedStatus: 200, body: { expectedVersion: cursor(equipment.version), reason, removalDate: effective } };
 }

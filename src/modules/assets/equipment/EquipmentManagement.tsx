@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { ManagementCommand, ManagementDetail, ManagementPage, ManagementRegister, ManagementWorkspace, ManagementToolbar, ManagementSection } from '../../../shell/ManagementLayout';
-import { useOutletContext } from 'react-router';
+import { useLocation, useNavigate, useOutletContext } from 'react-router';
 import type { Message, Translate } from '../../../shared/i18n/i18n';
 import { IdentityApiError } from '../../../api/client/identityApi';
 import type { WorkspaceContext } from '../../../shell/Shell';
@@ -9,7 +9,14 @@ import { useScopedRead } from '../../../shared/hooks/useScopedRead';
 import * as api from './equipmentManagementApi';
 
 type Read = NonNullable<WorkspaceContext['readWorkspace']>;
-type Scope = { read: Read; send?: WorkspaceContext['commandWorkspace']; company: string; t: Translate; language: WorkspaceContext['language']; stop: (message: Message) => void; writable: boolean; writePending: boolean; setWritePending: (value: boolean) => void };
+type CreationOrigin = { companyId: string; facilityId: string };
+function creationOrigin(state: unknown): CreationOrigin | undefined {
+  if (!state || typeof state !== 'object' || !('facilityEquipmentCreate' in state)) return;
+  const origin = state.facilityEquipmentCreate;
+  if (!origin || typeof origin !== 'object' || !('companyId' in origin) || !('facilityId' in origin)) return;
+  try { return { companyId: api.id(origin.companyId), facilityId: api.id(origin.facilityId) }; } catch { return; }
+}
+type Scope = { installationWritable: boolean; returnFromCreate?: (equipmentId?: string) => void; read: Read; send?: WorkspaceContext['commandWorkspace']; company: string; t: Translate; language: WorkspaceContext['language']; stop: (message: Message) => void; writable: boolean; writePending: boolean; setWritePending: (value: boolean) => void };
 const labels: Record<api.Action, Message> = { create: 'orgCreate', profile: 'netProfile', ownership: 'facOwnership', status: 'netStatus',
   lifecycle: 'facLifecycle', install: 'eqInstall', commission: 'eqCommission', remove: 'eqRemove', attribute: 'eqAddValue', supersede: 'eqSupersede', end: 'eqEnd' };
 const profileDecode = (raw: unknown) => managementProfile(raw);
@@ -28,6 +35,9 @@ function useFailure(scope: Scope, failure?: 'workspaceReadDenied' | 'workspaceRe
   useLayoutEffect(() => { if (failure) stop(failure); }, [failure, stop]);
 }
 export function EquipmentManagement() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const origin = creationOrigin(location.state);
   const { readWorkspace, commandWorkspace, language, t, profile, demoMode } = useOutletContext<WorkspaceContext>();
   const read = useMemo<Read | undefined>(() => !demoMode && readWorkspace ? (path, signal) => readWorkspace(path, signal, language) : undefined, [readWorkspace, language, demoMode]);
   const [revision, refresh] = useState(0);
@@ -43,20 +53,30 @@ export function EquipmentManagement() {
     setFailure(uncertain.current ? 'orgCommandUnknown' : undefined);
     setWritePending(false);
   }, [read, profile]);
+  const returnFromCreate = origin && !actor.loading && actor.value && String(actor.value.companyId) === origin.companyId
+    ? (equipmentId?: string) => { void navigate('/network/assets/' + encodeURIComponent('facility:' + origin.facilityId) + '/composition', {
+        replace: true, state: equipmentId ? { facilityEquipmentReturn: { ...origin, equipmentId } } : undefined,
+      }); } : undefined;
   return <ManagementPage area={t('management')} title={t('eqTitle')} className="equipment-management management-enterprise" hint={t('eqHint')}
     actions={<button disabled={writePending} onClick={() => { uncertain.current = false; setFailure(undefined); refresh(v => v + 1); }}>{t('orgRefresh')}</button>}>
-    {failure || actor.failure ? <p role="alert">{t((failure || actor.failure)!)}</p> : actor.value && read ?
+    {origin && actor.value && !actor.loading && String(actor.value.companyId) !== origin.companyId ? <p role="alert">{t('workspaceReadDenied')}</p> : failure || actor.failure ? <p role="alert">{t((failure || actor.failure)!)}</p> : actor.value && !actor.loading && read ?
       actor.value.userTypeCode === 'HUMAN' ? <Admission key={actor.value.userId + ':' + actor.value.companyId + ':' + language + ':' + revision}
-        {...{ read, t, language, stop, writePending, setWritePending }} send={commandWorkspace} company={actor.value.companyId} /> : <p role="alert">{t('orgHumanOnly')}</p>
+        {...{ read, t, language, stop, writePending, setWritePending }} send={commandWorkspace} company={actor.value.companyId} returnFromCreate={returnFromCreate} /> : <p role="alert">{t('orgHumanOnly')}</p>
       : <p role="status">{t(actor.loading ? 'workspaceReadLoading' : 'workspaceReadDenied')}</p>}
   </ManagementPage>;
 }
-function Admission({ company, ...props }: Omit<Scope, 'company' | 'writable'> & { company: number }) {
+function Admission({ company, ...props }: Omit<Scope, 'company' | 'writable' | 'installationWritable'> & { company: number }) {
   const decode = useCallback((raw: unknown) => companyPermissions(raw, company), [company]);
   const state = useScopedRead(props.read, String(company), withQuery('/me/permissions', { companyId: company }), decode);
   if (state.failure || state.value && !state.value.includes(api.readPermission)) return <p role="alert">{props.t(state.failure ?? 'workspaceReadDenied')}</p>;
   if (!state.value) return <p role="status">{props.t('workspaceReadLoading')}</p>;
-  return <EquipmentTabs {...props} company={String(company)} writable={Boolean(props.send && state.value.includes(api.managePermission))} />;
+  const writable = Boolean(props.send && state.value.includes(api.managePermission));
+  const scope = { ...props, company: String(company), writable,
+    installationWritable: Boolean(props.send && state.value.includes(api.installationManagePermission)) };
+  if (props.returnFromCreate) return writable
+    ? <Directory {...scope} />
+    : <><p role="alert">{props.t('workspaceReadDenied')}</p><button type="button" onClick={() => props.returnFromCreate?.()}>{props.t('orgCancel')}</button></>;
+  return <EquipmentTabs {...scope} />;
 }
 const tabs = ['eqTab', 'facTypes'] as const;
 type Tab = typeof tabs[number];
@@ -176,14 +196,18 @@ function Types(scope: Scope) {
   </div>;
 }
 function Directory(scope: Scope) {
+  const location = useLocation();
   const { read, company, t, writable, stop, writePending } = scope;
   const [search, setSearch] = useState('');
   const [after, move] = useState('0');
   const [childAfter, moveChild] = useState('0');
-  const [selected, select] = useState<string>();
+  const [selected, select] = useState<string>(() => {
+    if (scope.returnFromCreate) return undefined;
+    try { return api.id(location.state?.facilityEquipmentDetail); } catch { return undefined; }
+  });
   const [section, open] = useState<api.Section>();
   const [revision, refresh] = useState(0);
-  const [edit, setEdit] = useState<api.Edit>();
+  const [edit, setEdit] = useState<api.Edit>(() => scope.returnFromCreate ? { action: 'create' } : undefined);
   const [saved, setSaved] = useState<api.Ack>();
   const [conflict, setConflict] = useState(false);
   const master = useRef<HTMLElement>(null), inspector = useRef<HTMLElement>(null);
@@ -208,7 +232,7 @@ function Directory(scope: Scope) {
     select(id); open(tab); moveChild('0');
   }
   function start(value: api.Edit) {
-    if (writePending) return;
+    if (writePending || !(api.writePermission(value.action) === api.installationManagePermission ? scope.installationWritable : writable)) return;
     setSaved(undefined); setConflict(false); setEdit(value); if (!selected) focusPane.current = 'detail';
   }
   function turnPage(value: string) {
@@ -220,15 +244,17 @@ function Directory(scope: Scope) {
     setEdit(undefined); setSaved(undefined); moveChild(value);
   }
   function done(ack: api.Ack) {
+    if (edit?.action === 'create' && scope.returnFromCreate) { scope.returnFromCreate(ack.equipmentId); return; }
     setEdit(undefined); setSaved(ack); setConflict(false); select(ack.equipmentId); moveChild('0'); refresh(v => v + 1);
   }
   function stale() { setEdit(undefined); setSaved(undefined); setConflict(true); moveChild('0'); refresh(v => v + 1); }
   const close = () => {
     if (writePending) return;
+    if (scope.returnFromCreate) { scope.returnFromCreate(); return; }
     if (!selected) focusPane.current = 'register';
     setEdit(undefined);
   };
-  const form = writable && edit && (edit.action === 'create' || row) &&
+  const form = edit && (api.writePermission(edit.action) === api.installationManagePermission ? scope.installationWritable : writable) && (edit.action === 'create' || row) &&
     <Editor key={edit.action + ':' + row?.version + ':' + (edit.child && api.childKey(edit.child))} {...{ scope, edit, row, done, stale, close }} />;
   const register = <>
     <ManagementToolbar title={t('eqTab')} actions={writable && !selected && list.value &&
@@ -272,6 +298,7 @@ function Directory(scope: Scope) {
       {section && <History key={section + ':' + revision + ':' + row.version} {...{ scope, section, row, start, form }} after={childAfter} move={turnChild} />}
     </> : <p role="status">{t('workspaceReadLoading')}</p>}
   </>;
+  if (scope.returnFromCreate) return <>{form || <button type="button" disabled={writePending} onClick={close}>{t('orgCancel')}</button>}</>;
   return <div className="eq-workspace" data-eq-selected={Boolean(selected || edit)}>
     <ManagementWorkspace registerLabel={t('eqRegister')} detailLabel={t('eqDetails')} registerRef={master} detailRef={inspector} register={register} detail={content} />
   </div>;
@@ -286,7 +313,7 @@ function History({ scope, section, row, after, move, start, form }: {
   if (!result.value) return <p role="status">{t('workspaceReadLoading')}</p>;
   const action = section === 'installations' ? 'install' : 'attribute';
   return <section aria-label={t(section === 'installations' ? 'eqInstallations' : 'eqAttributes')}>
-    {writable && <button data-action={action} disabled={writePending} onClick={() => start({ action })}>{t(labels[action])}</button>}{form}
+    {(section === 'installations' ? scope.installationWritable : writable) && <button data-action={action} disabled={writePending} onClick={() => start({ action })}>{t(labels[action])}</button>}{form}
     <ManagementRegister className="eq-history">{result.value.items.map(child => <li key={api.childKey(child)} data-record={api.childKey(child)}>
       <strong>#{api.childKey(child)}</strong>
       {'installationId' in child ? <>
@@ -297,7 +324,7 @@ function History({ scope, section, row, after, move, start, form }: {
           ['eqInstaller', display(child.installerParty, child.installerPartyId, t)], ['eqEvidence', child.evidenceFileId],
         ]} />
         {child.revisionBlocked && <p role="note">{t('eqFrozen')}</p>}
-        {writable && <div className="org-actions">
+        {scope.installationWritable && <div className="org-actions">
           {!child.commissioningDate && (!child.removalDate || child.removalDate > new Date().toISOString().slice(0, 10)) &&
             <button data-action="commission" disabled={writePending} onClick={() => start({ action: 'commission', child })}>{t(labels.commission)}</button>}
           {!child.removalDate && <button data-action="remove" disabled={writePending} onClick={() => start({ action: 'remove', child })}>{t(labels.remove)}</button>}
@@ -403,7 +430,7 @@ function Editor({ scope, edit, row, close, done, stale }: { scope: Scope; edit: 
   }, [setWritePending, stop]);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending.current || !send || !confirmed || event.currentTarget.querySelector('[aria-busy="true"]')) return;
+    if (!(api.writePermission(action) === api.installationManagePermission ? scope.installationWritable : scope.writable) || pending.current || !send || !confirmed || event.currentTarget.querySelector('[aria-busy="true"]')) return;
     let command;
     try { command = api.command(edit, new FormData(event.currentTarget), company, row, choices); }
     catch { setError('orgInvalid'); return; }
@@ -414,7 +441,7 @@ function Editor({ scope, edit, row, close, done, stale }: { scope: Scope; edit: 
       if (request.signal.aborted) return;
       const ack = api.acknowledge(raw, edit, row); acknowledged = true;
       await verify(scope, ack, edit, command.body as object, request.signal, row);
-      if (!request.signal.aborted) done(ack);
+      if (!request.signal.aborted) { pending.current = null; done(ack); }
     } catch (err) {
       if (request.signal.aborted) return;
       const status = err instanceof IdentityApiError ? err.status : 0;

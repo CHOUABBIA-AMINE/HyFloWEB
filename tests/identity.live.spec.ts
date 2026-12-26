@@ -3181,6 +3181,7 @@ test('Core equipment management with independent grants and retained composition
   }
   const docs = await (await page.request.get('/hyflo/api/api-docs',{ headers: { Authorization: admin } })).json();
   const masterPath = root + '/{equipmentId}';
+  expect(JSON.stringify(docs.paths['/v1/facilities/{facilityId}/equipment'].get.responses['200'])).toContain('EquipmentPage');
   expect(JSON.stringify(docs.paths['/v1/equipment'].get.responses['200'])).toContain('EquipmentPage');
   for (const [path,method,status,request,response] of [
     [root,'post','201','EquipmentCreate','EquipmentCommandResult'],
@@ -3317,6 +3318,19 @@ test('Core equipment management with independent grants and retained composition
         await call(path+'/associate',204,{reason},curator);
         restored.push(path);
       }
+      // W15-C: extend only the disposable roles through the authorized catalog curator.
+      const compositionAt = (day:string) => scoped('/facilities/'+outlet+'/equipment?asOfDate='+day+'&limit=100');
+      await call(compositionAt('2021-01-01'),403,undefined,readerAuth);
+      for (const [roleId,key] of [[readRole,'facility.read'],[readRole,'equipment-installation.manage']]) {
+        const permission = catalog.find((p:{code:string})=>p.code===key);
+        expect(permission).toMatchObject({supported:true,platformPermission:false});
+        const path = '/platform/roles/'+roleId+'/permissions/'+permission.id;
+        await call(path+'/associate',204,{reason},curator);
+        restored.push(path);
+      }
+      await button(target,'Refresh access and records').click();
+      await call(compositionAt('2021-01-01'),200,undefined,readerAuth);
+      await call(compositionAt('2021-01-01'),403,undefined,writerAuth);
       const top = '/topology/systems', topLookup = '/topology/lookups/';
       const systemType = (await lookup('system-types','R07_TRANSPORT',{},admin,topLookup)).id;
       const pipelineType = (await lookup('pipeline-types','R07_GAS',{},admin,topLookup)).id;
@@ -3417,7 +3431,12 @@ test('Core equipment management with independent grants and retained composition
         name:'P10608 revised pump',ownerOrganizationUnitId:unit,assetStatusId:reviewed});
       await call(scoped(row+'/profile'),409,{name:'Stale',serialNumber:null,batchNumber:null,manufacturingDate:null,expectedVersion:'0',reason},bearer,'PUT');
       await section('installations');
+      await call(scoped(row+'/installations'),403,{installationDate:'2021-01-01',facilityId:outlet,expectedVersion:version,reason},writerAuth);
       const placement=await save('install',row+'/installations',{installationDate:'2021-01-01',facilityId:outlet});
+      const recorded = await call(compositionAt('2021-01-01'),200,undefined,bearer);
+      expect(recorded.items).toContainEqual(expect.objectContaining({installationId:placement,equipmentId,equipmentVersion:version,installationDate:'2021-01-01'}));
+      expect((await call(compositionAt('2020-12-31'),200,undefined,bearer)).items.some((v:{installationId:string})=>v.installationId===placement)).toBe(false);
+
       const composition='/network/assets/facility:'+outlet+'/composition';
       await openPath(page,composition);
       await expect(page.getByText(/P10608 revised pump/)).toBeVisible();
@@ -3446,6 +3465,7 @@ test('Core equipment management with independent grants and retained composition
       expect((await attrs()).find((v:{valueId:string})=>v.valueId===optional)).toMatchObject({textValue:'Retained private value',effectiveTo:boundary});
       await section('installations');
       await save('remove',row+'/installations/'+placement+'/remove',{removalDate:'2024-01-01'},placement);
+      expect((await call(compositionAt('2024-01-01'),200,undefined,bearer)).items.some((v:{installationId:string})=>v.installationId===placement)).toBe(false);
       await openPath(page,'/network/assets/facility:'+outlet);
       await expect(page.getByRole('region',{name:'Composition',exact:true})).toHaveCount(0);
       const afterRemoval = responseFor(page,'/workspace/network/assets/facility:'+outlet+'/composition','GET');

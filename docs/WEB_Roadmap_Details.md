@@ -5362,3 +5362,29 @@ Reconciled P1-05 with independently admitted lazy management children pagination
 ### W15-B/WEB Build #415 corrective envelope - 2026-12-26
 
 Failed WEB SHA `82e15d564157cd53721853f70c99f24af1b5d318`, run `51919876184`: live-identity-02 @p105 could not find the operational child. Other verification and live lanes passed. Preserve independently authorized operational child projection for actors with a successful permission read lacking facility.read; do not use fallback on protected detail/list denial. Keep managed composition lazy and exclusive for admitted management readers. Scope: FacilityComposition.tsx, ApiWorkspaces.tsx, tests/identity.live.spec.ts and this append-only register. Commit `fix(workspace): preserve operational facility composition for read-only actors`. Existing P1-05 assertion retained and strengthened. No local execution or publication; new CI and owner acceptance pending. W15-C remains gated.
+
+### W15-C/WEB candidate preparation — 2026-12-26
+
+Owner selected W15-C/WEB following API Build #445. Status: IN PROGRESS; candidate preparation, not acceptance. WEB baseline `5f868800f8794eafa64f4147e1e94cd4fd5b982c` (Build #416 passed, run 51922685189); API dependency `702ff39790071743e600108b522a903cc3574cec` (Build #445 passed, run 51950692713). Commit: `feat(workspace): link and create equipment from facility composition`.
+
+Contract: Composition → Equipment uses `GET /v1/facilities/{facilityId}/equipment` with company scope, explicit effective date and installation-ID cursor. Preserve lossless identifiers and versions. Require independent Facility and Equipment read admission; creation requires `equipment.manage`, installation mutations require the approved `equipment-installation.manage` (manifest v24). Reuse the existing Equipment creation form and installation command; return exact created Equipment identity only after acknowledgement and authoritative readback. Association requires explicit Save, installation date and reason; cancellation never automatically associates or deletes Equipment. Preserve independent operational projection fallback only after successful permission retrieval establishes absence of management read admission, not after a protected read denial. Preserve subordinate Facilities, existing Equipment routes and installation history. No new TopologyX dependency or schema change.
+
+Candidate envelope (eleven updates; final reconciliation pending):
+
+- `.github/workflows/build.yml` — update
+- `docs/WEB_Roadmap_Details.md` — update
+- `src/modules/assets/equipment/EquipmentManagement.tsx` — update
+- `src/modules/assets/equipment/equipmentManagementApi.ts` — update
+- `src/modules/assets/facility/FacilityComposition.tsx` — update
+- `src/modules/assets/facility/facilityManagement.css` — update
+- `src/modules/assets/facility/facilityManagementApi.ts` — update
+- `src/processes/workspace/ApiWorkspaces.tsx` — update
+- `src/shared/i18n/i18n.ts` — update
+- `tests/identity.live.spec.ts` — update
+- `tests/workspace.spec.ts` — update
+
+Acceptance outstanding: complete installation removal controls, navigation-state consumption and invalidation on company change or denied read, cross-panel draft coordination, duplicate-submit prevention, exact-ID/version readback and stale/overlap handling. Complete controlled browser scenarios for independent permissions, create/return, cancellation at both steps, explicit association, removal and fallback. Existing live scenario provides partial permission-separation coverage; verify exact-role delegation and cleanup without weakening security. Reconcile signatures, localization, CSS, test registration and immutable API pin before packaging. No local compilation or tests, publication or new CI. Candidate files exist but are not yet publication-ready. Owner visual/functional acceptance remains separate. W15-D and W15-E remain unselected.
+
+### W15-C/WEB candidate reconciliation - 2026-12-26
+
+Prepared removal command client, responsive editor, navigation and shared draft guards, controlled association/removal and creation-return/cancel scenarios. Candidate only: browser and live tests not executed; exact-role live fixture, navigation lifecycle, denied reads and all runtime acceptance remain subject to CI. No local builds/tests or publication. Eleven registered paths retained; W15-D/E unselected.

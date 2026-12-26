@@ -5229,7 +5229,8 @@ test('P1-05 opens authorized asset tabs, restores map layers, and clears data on
     categoryId: null, categoryCode: null, categoryLabel: null, station: null, markerKind: null, graphicalSymbolRef: null };
   const summary = (id: string) => ({ facilityId: id, code: 'CHILD-' + id, name: 'Child ' + id, version: '8',
     facilityType: ref, assetStatus: ref, locationId: null, decommissioningDate: null, retirementDate: null });
-  let childReads = 0;
+  let childReads = 0, equipmentReads = 0;
+  await page.route('**' + api + '/facilities/31/equipment?*', route => { equipmentReads++; return route.fulfill({ status: 403 }); });
   await page.route('**' + api + '/facilities/31?*', route => route.fulfill({ json: {
     ...summary('31'), nominalCapacity: null, capacityUnitCode: null, installationDate: null, commissioningDate: null,
     ownerOrganizationUnitId: '1', ownerLabel: 'Owner', managerOrganizationUnitId: null, managerLabel: null,
@@ -5307,6 +5308,7 @@ test('P1-05 opens authorized asset tabs, restores map layers, and clears data on
   await expect(page.getByRole('heading', { level: 1, name: 'P1-05 station', exact: true })).toBeVisible();
   await expect(tabs.getByRole('link', { name: 'Composition', exact: true })).toHaveAttribute('aria-current', 'page');
   await expect(page.getByText(/TEST-PUMP/)).toBeVisible();
+  expect(equipmentReads).toBe(0);
   await expect(page.getByRole('button', { name: 'Telemetry' })).toBeDisabled();
   const composition = page.locator('.fac-composition-associations');
   const toggle = composition.getByRole('button', { name: /Facilities/ });
@@ -5318,6 +5320,7 @@ test('P1-05 opens authorized asset tabs, restores map layers, and clears data on
   await composition.getByRole('button', { name: 'Next page' }).click();
   await expect(composition.getByText('Child 151', { exact: true })).toBeVisible();
   await expect(page.getByText(/TEST-PUMP/)).toBeVisible();
+  expect(equipmentReads).toBe(0);
   await expect(composition.getByText('Child 101', { exact: true })).toHaveCount(0);
   await tabs.getByRole('link', { name: 'Alarms', exact: true }).click();
   await expect(page.getByText('Status unknown').first()).toBeVisible();
@@ -6654,4 +6657,212 @@ test('W15-B composition contracts preserve child identity and explicit parent in
   expect(() => client.compositionReadback({ ...raw, version: '9' }, child, receipt, parent)).toThrow();
   expect(() => client.acknowledgeComposition({ facilityId: childId, version: '8', associationId: null }, child)).toThrow();
   expect(() => client.acknowledgeComposition({ facilityId: parent, version: '9', associationId: null }, child)).toThrow();
+});
+
+// W15-C: exact identifiers, effective-date membership and independent command permissions.
+test('W15-C equipment composition contracts reject stale or malformed records', async () => {
+  const fac = await import('../src/modules/assets/facility/facilityManagementApi');
+  const eq = await import('../src/modules/assets/equipment/equipmentManagementApi');
+  const facilityId = '9007199254740993', equipmentId = '9007199254740995', installationId = '9007199254740997';
+  const date = '2026-12-26';
+  const type = { id: '1', code: 'PUMP', label: 'Pump', active: true, countryId: null,
+    categoryId: null, categoryCode: null, categoryLabel: null, station: null, markerKind: null, graphicalSymbolRef: null };
+  const row = { installationId, equipmentId, equipmentVersion: '8', code: 'PUMP-1', name: 'Synthetic pump',
+    equipmentType: type, installationDate: date, commissioningDate: null, removalDate: null };
+  const url = new URL(fac.equipmentCompositionPath(facilityId, '1', date, '0', 1), 'https://example.invalid');
+  expect(url.pathname).toBe(`/facilities/${facilityId}/equipment`);
+  expect(url.searchParams.get('companyId')).toBe('1');
+  expect(url.searchParams.get('asOfDate')).toBe(date);
+  expect(url.searchParams.get('limit')).toBe('1');
+  expect(fac.equipmentCompositionPage({ items: [row], nextAfterId: installationId }, date, '0', 1).items[0]).toEqual(row);
+  expect(() => fac.equipmentCompositionPage({ items: [row, row], nextAfterId: null }, date, '0')).toThrow();
+  expect(() => fac.equipmentCompositionPage({ items: [row], nextAfterId: null }, date, installationId)).toThrow();
+  expect(() => fac.equipmentCompositionPage({ items: [{ ...row, installationDate: '2026-12-27' }], nextAfterId: null }, date, '0')).toThrow();
+  expect(() => fac.equipmentCompositionPage({ items: [{ ...row, removalDate: date }], nextAfterId: null }, date, '0')).toThrow();
+  expect(() => fac.equipmentCompositionPath(facilityId, '1', date, '0', 101)).toThrow();
+  for (const action of ['install', 'commission', 'remove'] as const) expect(eq.writePermission(action)).toBe('equipment-installation.manage');
+  for (const action of ['create', 'profile', 'ownership', 'status', 'lifecycle', 'attribute', 'supersede', 'end'] as const) expect(eq.writePermission(action)).toBe('equipment.manage');
+  const equipment = eq.detail({ equipmentId, version: '8', code: row.code, name: row.name, serialNumber: null,
+    batchNumber: null, manufacturingDate: null, decommissioningDate: null, retirementDate: null,
+    ownerOrganizationUnitId: '1', equipmentModelId: '1', equipmentTypeId: '1', manufacturerPartyId: '1',
+    modelNumber: 'MODEL', assetStatusId: '1', ownerOrganizationUnit: null, equipmentModel: null,
+    equipmentType: null, manufacturer: null, assetStatus: null }, equipmentId);
+  const command = eq.facilityInstallationCommand('1', facilityId, equipment, date, ' Explicit association ');
+  expect(command.method).toBe('POST');
+  expect(command.expectedStatus).toBe(201);
+  expect(new URL(command.path, 'https://example.invalid').pathname).toBe(`/equipment/${equipmentId}/installations`);
+  expect(command.body).toEqual({ expectedVersion: '8', reason: 'Explicit association', facilityId, installationDate: date,
+    commissioningDate: null, removalDate: null, systemId: null, pipelineId: null, pipelineSegmentId: null, installerPartyId: null });
+  expect(() => eq.facilityInstallationCommand('1', facilityId, equipment, date, ' ')).toThrow();
+  const removal = eq.facilityRemovalCommand('1', equipment, row, date, ' Explicit removal ');
+  expect(removal.method).toBe('PUT');
+  expect(removal.expectedStatus).toBe(200);
+  expect(new URL(removal.path, 'https://example.invalid').pathname).toBe(`/equipment/${equipmentId}/installations/${installationId}/remove`);
+  expect(removal.body).toEqual({ expectedVersion: '8', reason: 'Explicit removal', removalDate: date });
+  expect(() => eq.facilityRemovalCommand('1', equipment, { ...row, equipmentVersion: '7' }, date, 'Removal')).toThrow();
+  expect(() => eq.facilityRemovalCommand('1', equipment, { ...row, removalDate: date }, date, 'Removal')).toThrow();
+  expect(() => eq.facilityRemovalCommand('1', equipment, row, '2026-12-25', 'Removal')).toThrow();
+  expect(() => eq.facilityRemovalCommand('1', equipment, row, date, ' ')).toThrow();
+  expect(eq.acknowledge({ equipmentId, version: '9', resourceId: installationId }, { action: 'install' }, equipment).resourceId).toBe(installationId);
+  expect(() => eq.acknowledge({ equipmentId, version: '8', resourceId: installationId }, { action: 'install' }, equipment)).toThrow();
+});
+
+// W15-C controlled browser: lazy composition, explicit mutation and draft exclusion.
+test('W15-C facility equipment association and removal require explicit save', async ({ page }) => {
+  await r09Admission(page, () => ['facility.read', 'facility.manage', 'equipment.read', 'equipment-installation.manage']);
+  const ref = { id: '1', code: 'PUMP', label: 'Pump', active: true, countryId: null,
+    categoryId: null, categoryCode: null, categoryLabel: null, station: null, markerKind: null, graphicalSymbolRef: null };
+  const equipmentId = '9007199254740995', installationId = '9007199254740997';
+  let version = '8', linked = false, reads = 0, writes = 0;
+  let effective = '';
+  const equipment = () => ({ equipmentId, version, code: 'PUMP-1', name: 'Synthetic pump', serialNumber: null,
+    batchNumber: null, manufacturingDate: null, decommissioningDate: null, retirementDate: null,
+    ownerOrganizationUnitId: '1', equipmentModelId: '1', equipmentTypeId: '1', manufacturerPartyId: '1',
+    modelNumber: 'MODEL', assetStatusId: '1', ownerOrganizationUnit: null, equipmentModel: null,
+    equipmentType: null, manufacturer: null, assetStatus: null });
+  await page.route('**' + workspaceNetwork + '/assets/*', route => route.fulfill({ json: resourceAsset(facility) }));
+  await page.route('**' + api + '/facilities/31?*', route => route.fulfill({ json: {
+    facilityId: '31', code: 'STATION_31', name: 'Alpha station', version: '8', facilityType: ref, assetStatus: ref,
+    locationId: null, decommissioningDate: null, retirementDate: null, nominalCapacity: null, capacityUnitCode: null,
+    installationDate: null, commissioningDate: null, ownerOrganizationUnitId: '1', ownerLabel: 'Owner',
+    managerOrganizationUnitId: null, managerLabel: null, supplierPartyId: null, supplierLabel: null,
+    parentFacilityId: null, parentLabel: null, location: null } }));
+  await page.route('**' + api + '/facilities/31/children?*', route => route.fulfill({ json: responsePage([]) }));
+  await page.route('**' + api + '/facilities/31/equipment?*', route => {
+    reads++;
+    const url = new URL(route.request().url());
+    expect(url.searchParams.get('companyId')).toBe('1');
+    const date = url.searchParams.get('asOfDate')!;
+    return route.fulfill({ json: responsePage(linked && date >= effective ? [{ installationId, equipmentId,
+      equipmentVersion: version, code: 'PUMP-1', name: 'Synthetic pump', equipmentType: ref,
+      installationDate: effective, commissioningDate: null, removalDate: null }] : []) });
+  });
+  await page.route('**' + api + '/equipment?*', route => route.fulfill({ json: responsePage([equipment()]) }));
+  await page.route('**' + api + '/equipment/' + equipmentId + '**', route => {
+    const req = route.request();
+    if (req.method() === 'GET') return route.fulfill({ json: equipment() });
+    writes++;
+    const body = req.postDataJSON();
+    expect(body.expectedVersion).toBe(version);
+    if (req.method() === 'POST') {
+      expect(body.facilityId).toBe('31'); expect(body.reason).toBe('Explicit association');
+      effective = body.installationDate; linked = true; version = '9';
+      return route.fulfill({ status: 201, json: { equipmentId, version, resourceId: installationId } });
+    }
+    expect(req.method()).toBe('PUT'); expect(body.reason).toBe('Explicit removal');
+    expect(new URL(req.url()).pathname).toBe(api + '/equipment/' + equipmentId + '/installations/' + installationId + '/remove');
+    linked = false; version = '10';
+    return route.fulfill({ json: { equipmentId, version, resourceId: installationId } });
+  });
+  await signIn(page, '/network/assets/facility%3A31/composition');
+  const section = page.locator('.fac-composition-associations').filter({ has: page.getByRole('button', { name: /^[▾▸] Equipment$/ }) });
+  const toggle = section.getByRole('button', { name: /^[▾▸] Equipment$/ });
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false'); expect(reads).toBe(0);
+  await toggle.click();
+  const link = section.getByRole('button', { name: 'Link Equipment', exact: true });
+  await expect(link).toBeEnabled();
+  await expect(section.getByRole('button', { name: 'Create Equipment', exact: true })).toHaveCount(0);
+  await link.click();
+  await section.getByRole('button', { name: 'Cancel', exact: true }).click(); expect(writes).toBe(0);
+  await link.click();
+  await section.getByRole('combobox', { name: 'Equipment', exact: true }).fill('Synthetic pump');
+  await page.getByRole('option', { name: 'Synthetic pump', exact: true }).click();
+  await section.getByRole('textbox', { name: 'Reason', exact: true }).fill('Explicit association');
+  await section.getByRole('button', { name: 'Submit', exact: true }).click();
+  await expect(section.getByRole('button', { name: 'Synthetic pump', exact: true })).toBeVisible(); expect(writes).toBe(1);
+  await section.getByRole('button', { name: 'Record removal', exact: true }).click();
+  await section.getByRole('button', { name: 'Cancel', exact: true }).click(); expect(writes).toBe(1);
+  await section.getByRole('button', { name: 'Record removal', exact: true }).click();
+  await section.getByRole('textbox', { name: 'Reason', exact: true }).fill('Explicit removal');
+  await section.getByRole('button', { name: 'Submit', exact: true }).click();
+  await expect(section.getByRole('button', { name: 'Synthetic pump', exact: true })).toHaveCount(0); expect(writes).toBe(2);
+});
+
+test('W15-C creation returns exact equipment without implicit association', async ({ page }) => {
+  await r09Admission(page, () => ['facility.read', 'facility.manage', 'equipment.read', 'equipment-installation.manage', 'equipment.manage']);
+  const ref = { id: '1', code: 'PUMP', label: 'Pump', active: true, countryId: null,
+    categoryId: null, categoryCode: null, categoryLabel: null, station: null, markerKind: null, graphicalSymbolRef: null };
+  const equipmentId = '9007199254740995', installationId = '9007199254740997';
+  let version = '0', linked = false, reads = 0, writes = 0;
+  let effective = '';
+  const equipment = () => ({ equipmentId, version, code: 'PUMP-1', name: 'Synthetic pump', serialNumber: null,
+    batchNumber: null, manufacturingDate: null, decommissioningDate: null, retirementDate: null,
+    ownerOrganizationUnitId: '1', equipmentModelId: '1', equipmentTypeId: '1', manufacturerPartyId: '1',
+    modelNumber: 'MODEL', assetStatusId: '1', ownerOrganizationUnit: null, equipmentModel: null,
+    equipmentType: null, manufacturer: null, assetStatus: null });
+  await page.route('**' + workspaceNetwork + '/assets/*', route => route.fulfill({ json: resourceAsset(facility) }));
+  await page.route('**' + api + '/facilities/31?*', route => route.fulfill({ json: {
+    facilityId: '31', code: 'STATION_31', name: 'Alpha station', version: '8', facilityType: ref, assetStatus: ref,
+    locationId: null, decommissioningDate: null, retirementDate: null, nominalCapacity: null, capacityUnitCode: null,
+    installationDate: null, commissioningDate: null, ownerOrganizationUnitId: '1', ownerLabel: 'Owner',
+    managerOrganizationUnitId: null, managerLabel: null, supplierPartyId: null, supplierLabel: null,
+    parentFacilityId: null, parentLabel: null, location: null } }));
+  await page.route('**' + api + '/facilities/31/children?*', route => route.fulfill({ json: responsePage([]) }));
+  await page.route('**' + api + '/facilities/31/equipment?*', route => {
+    reads++;
+    const url = new URL(route.request().url());
+    expect(url.searchParams.get('companyId')).toBe('1');
+    const date = url.searchParams.get('asOfDate')!;
+    return route.fulfill({ json: responsePage(linked && date >= effective ? [{ installationId, equipmentId,
+      equipmentVersion: version, code: 'PUMP-1', name: 'Synthetic pump', equipmentType: ref,
+      installationDate: effective, commissioningDate: null, removalDate: null }] : []) });
+  });
+  await page.route('**' + api + '/equipment?*', route => route.fulfill({ json: responsePage([equipment()]) }));
+  await page.route('**' + api + '/equipment/' + equipmentId + '**', route => {
+    const req = route.request();
+    if (req.method() === 'GET') return route.fulfill({ json: equipment() });
+    writes++;
+    const body = req.postDataJSON();
+    expect(body.expectedVersion).toBe(version);
+    if (req.method() === 'POST') {
+      expect(body.facilityId).toBe('31'); expect(body.reason).toBe('Explicit association');
+      effective = body.installationDate; linked = true; version = '9';
+      return route.fulfill({ status: 201, json: { equipmentId, version, resourceId: installationId } });
+    }
+    expect(req.method()).toBe('PUT'); expect(body.reason).toBe('Explicit removal');
+    expect(new URL(req.url()).pathname).toBe(api + '/equipment/' + equipmentId + '/installations/' + installationId + '/remove');
+    linked = false; version = '10';
+    return route.fulfill({ json: { equipmentId, version, resourceId: installationId } });
+  });
+  let creates = 0;
+  const lookup = { id: '1', code: 'REF', label: 'Reference', active: true, equipmentTypeId: null,
+    manufacturerPartyId: null, modelNumber: null, valueType: null, required: null, measurementDomainId: null,
+    measurementUnitSymbol: null, systemId: null, pipelineId: null, departureFacilityId: null, arrivalFacilityId: null, revisionBlocked: null };
+  await page.route('**' + api + '/equipment/lookups/*?*', route => route.fulfill({ json: responsePage([
+    new URL(route.request().url()).pathname.endsWith('/models') ? { ...lookup, equipmentTypeId: '1', manufacturerPartyId: '1', modelNumber: 'MODEL' } : lookup
+  ]) }));
+  await page.route('**' + api + '/equipment?*', route => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: responsePage(creates ? [equipment()] : []) });
+    creates++;
+    expect(route.request().postDataJSON()).toMatchObject({ code: 'PUMP-1', name: 'Synthetic pump', equipmentModelId: '1', ownerOrganizationUnitId: '1', assetStatusId: '1' });
+    return route.fulfill({ status: 201, json: { equipmentId, version, resourceId: equipmentId } });
+  });
+  await signIn(page, '/network/assets/facility%3A31/composition');
+  const section = page.locator('.fac-composition-associations').filter({ has: page.getByRole('button', { name: /^[▾▸] Equipment$/ }) });
+  const children = page.locator('.fac-composition-associations').filter({ has: page.getByRole('button', { name: /^[▾▸] Facilities$/ }) });
+  await section.getByRole('button', { name: /^[▾▸] Equipment$/ }).click();
+  await children.getByRole('button', { name: /^[▾▸] Facilities$/ }).click();
+  await children.getByRole('button', { name: 'Link Facility', exact: true }).click();
+  await expect(section.getByRole('button', { name: 'Create Equipment', exact: true })).toBeDisabled();
+  await children.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await section.getByRole('button', { name: 'Create Equipment', exact: true }).click();
+  await expect(page).toHaveURL(/management\/equipment$/);
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(page).toHaveURL(/composition$/); expect(creates).toBe(0); expect(writes).toBe(0);
+  await section.getByRole('button', { name: /^[▾▸] Equipment$/ }).click();
+  await section.getByRole('button', { name: 'Create Equipment', exact: true }).click();
+  await page.locator('input[name="code"]').fill('PUMP-1');
+  await page.locator('select[name="equipmentTypeId"]').selectOption('1');
+  await page.locator('select[name="equipmentModelId"]').selectOption('1');
+  await page.locator('input[name="name"]').fill('Synthetic pump');
+  await page.locator('select[name="ownerOrganizationUnitId"]').selectOption('1');
+  await page.locator('select[name="assetStatusId"]').selectOption('1');
+  await page.locator('input[name="reason"]').fill('Create synthetic equipment');
+  await page.getByRole('checkbox', { name: 'Confirm this change' }).check();
+  await page.getByRole('button', { name: 'Submit', exact: true }).click();
+  await expect(page).toHaveURL(/composition$/);
+  await expect(section.getByRole('combobox', { name: 'Equipment', exact: true })).toHaveValue('Synthetic pump');
+  expect(creates).toBe(1); expect(writes).toBe(0);
+  await section.getByRole('button', { name: 'Cancel', exact: true }).click();
+  expect(writes).toBe(0);
 });
