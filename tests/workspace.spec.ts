@@ -6798,6 +6798,7 @@ test('W15-C creation returns exact equipment without implicit association', asyn
     managerOrganizationUnitId: null, managerLabel: null, supplierPartyId: null, supplierLabel: null,
     parentFacilityId: null, parentLabel: null, location: null } }));
   await page.route('**' + api + '/facilities/31/children?*', route => route.fulfill({ json: responsePage([]) }));
+  await page.route('**' + api + '/facilities?*', route => route.fulfill({ json: responsePage([]) }));
   await page.route('**' + api + '/facilities/31/equipment?*', route => {
     reads++;
     const url = new URL(route.request().url());
