@@ -5358,3 +5358,7 @@ Acceptance remains pending: reconcile the existing P1-05 controlled browser scen
 ### W15-B/WEB candidate packaging follow-up — 2026-12-26
 
 Reconciled P1-05 with independently admitted lazy management children pagination and read-only controls; retained Equipment and alarm assertions. Facility navigation uses double-click or keyboard activation. Full browser mutation, reassignment, cancellation, denial and navigation acceptance remains incomplete. Candidate packaging only; no local tests, publication or new CI.
+
+### W15-B/WEB Build #415 corrective envelope - 2026-12-26
+
+Failed WEB SHA `82e15d564157cd53721853f70c99f24af1b5d318`, run `51919876184`: live-identity-02 @p105 could not find the operational child. Other verification and live lanes passed. Preserve independently authorized operational child projection for actors with a successful permission read lacking facility.read; do not use fallback on protected detail/list denial. Keep managed composition lazy and exclusive for admitted management readers. Scope: FacilityComposition.tsx, ApiWorkspaces.tsx, tests/identity.live.spec.ts and this append-only register. Commit `fix(workspace): preserve operational facility composition for read-only actors`. Existing P1-05 assertion retained and strengthened. No local execution or publication; new CI and owner acceptance pending. W15-C remains gated.

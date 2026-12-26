@@ -9,7 +9,7 @@ import { FacilityReferenceAutocomplete, type FacilityReference } from './Facilit
 import * as api from './facilityManagementApi';
 import './facilityManagement.css';
 
-type Props = { facilityId: string; draftGuard: { current: () => boolean }; onOpenFacility: (id: string) => void; onChanged?: () => void };
+type Props = { facilityId: string; draftGuard: { current: () => boolean }; onOpenFacility: (id: string) => void; onChanged?: () => void; onOperationalFallback?: (allowed: boolean) => void };
 type Read = NonNullable<WorkspaceContext['readWorkspace']>;
 type Context = WorkspaceContext;
 export function FacilityComposition(props: Props) {
@@ -25,8 +25,13 @@ function Admission({ company, context, read, ...props }: Props & { company: numb
   const decode = useCallback((raw: unknown) => companyPermissions(raw, company), [company]);
   const permissions = useScopedRead(read, String(company), withQuery('/me/permissions', { companyId: company }), decode);
   const admitted = !permissions.failure && !permissions.loading && permissions.value?.includes(api.readPermission);
+  // Only an independently admitted operational projection may provide fallback.
+  // Missing management permission is distinct from a failed protected detail read.
+  const operationalOnly = !permissions.failure && !permissions.loading && Boolean(permissions.value && !permissions.value.includes(api.readPermission));
+  useLayoutEffect(() => { props.onOperationalFallback?.(operationalOnly); }, [props.onOperationalFallback, operationalOnly]);
   const parentDecode = useCallback((raw: unknown) => api.detail(raw, props.facilityId), [props.facilityId]);
   const parent = useScopedRead(read, String(company), admitted ? api.scoped(api.path(props.facilityId), String(company)) : undefined, parentDecode);
+  if (operationalOnly && props.onOperationalFallback) return null;
   if (permissions.failure || permissions.value && !permissions.value.includes(api.readPermission) || parent.failure) return <p role="alert">{context.t(permissions.failure ?? parent.failure ?? 'workspaceReadDenied')}</p>;
   if (!admitted || !parent.value || parent.loading) return <p role="status">{context.t('workspaceReadLoading')}</p>;
   return <Panel {...props} context={context} read={read} company={String(company)} writable={Boolean(context.commandWorkspace && permissions.value?.includes(api.managePermission))}/>;

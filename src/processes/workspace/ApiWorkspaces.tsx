@@ -986,6 +986,11 @@ export function ApiAssetDetail({ tab = 'information' }: { tab?: FacilityTab }) {
   const location = useLocation();
   const navigate = useNavigate();
   const [compositionRevision, setCompositionRevision] = useState(0);
+  const compositionScope = `${id}:${location.key}:${language}`;
+  const [compositionFallback, setCompositionFallback] = useState<string>();
+  const onOperationalFallback = useCallback((allowed: boolean) => {
+    setCompositionFallback(allowed ? compositionScope : undefined);
+  }, [compositionScope]);
   const history = networkHistory(location.state);
   const path = validResourcePath(id, id => workspaceAssetPath(id, language));
   const decode = useCallback((value: unknown, id: string) => decodeWorkspaceAsset(value, id), [location.key]);
@@ -1051,11 +1056,11 @@ export function ApiAssetDetail({ tab = 'information' }: { tab?: FacilityTab }) {
       {active === 'alarms' && <AssetAlarmTab key={id + language} id={id} facility onDenied={onDenied} />}
       {active === 'composition' && <>
         {ownerId && <FacilityComposition key={ownerId + ':' + language}
-          facilityId={ownerId} draftGuard={draftGuard}
+          facilityId={ownerId} draftGuard={draftGuard} onOperationalFallback={onOperationalFallback}
           onOpenFacility={childId => { if (pipelineIdentifier.test(childId)) void navigate(assetLink('facility:' + childId)); }}
           onChanged={() => { setCompositionRevision(value => value + 1); result.revalidateAdmitted(); }} />}
         <AssetCompositionTab key={id + ':' + language + ':' + compositionRevision} id={id}
-          facilitiesManaged={Boolean(ownerId)} onDenied={onDenied} />
+          facilitiesManaged={Boolean(ownerId) && compositionFallback !== compositionScope} onDenied={onDenied} />
       </>}
     </>}/>;
 }

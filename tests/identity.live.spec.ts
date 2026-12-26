@@ -1494,6 +1494,9 @@ test('@p105 reads exact asset pages and clears recorded alarms after server revo
     await expect(reader.getByRole('region', { name: 'Summary' })).not.toContainText('R07_STATION');
     await openPath(reader, facility + '/composition');
     await expect(reader.getByText(/P1-05 test child/)).toBeVisible();
+    await expect(reader.getByRole('heading', { name: 'Direct child facilities', exact: true })).toBeVisible();
+    await expect(reader.getByRole('button', { name: 'Link Facility', exact: true })).toHaveCount(0);
+    await expect(reader.locator('.fac-composition-associations')).toHaveCount(0);
     await expect(reader.getByText(/P1-05 installed pump/)).toBeVisible();
     await expect(reader.getByText(/P1-05 removed pump/)).toHaveCount(0);
     await expect(reader.getByRole('button', { name: 'Telemetry', exact: true })).toBeDisabled();
