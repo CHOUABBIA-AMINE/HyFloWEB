@@ -1,4 +1,5 @@
 import { FacilityWorkspace, type FacilityTab } from './FacilityWorkspace';
+import { FacilityComposition } from '../../modules/assets/facility/FacilityComposition';
 import { FacilityManagement } from '../../modules/assets/facility/FacilityManagement';
 import { PipelineSystemWorkspace, type PipelineSystemTab } from './PipelineSystemWorkspace';
 import { PipelineWorkspace } from './PipelineWorkspace';
@@ -541,7 +542,7 @@ function AssetAlarmTab({ id, facility, onDenied }: { id: string; facility: boole
   </section>;
 }
 
-function AssetCompositionTab({ id, onDenied }: { id: string; onDenied: () => void }) {
+function AssetCompositionTab({ id, onDenied, facilitiesManaged = false }: { id: string; onDenied: () => void; facilitiesManaged?: boolean }) {
   const { readWorkspace, language, t } = useWorkspace();
   const [child, setChild] = useState<string | null>(null);
   const [equipment, setEquipment] = useState<string | null>(null);
@@ -551,7 +552,7 @@ function AssetCompositionTab({ id, onDenied }: { id: string; onDenied: () => voi
   return <section className="asset-tab-content" aria-label={t('assetComposition')}>
     <AssetTabStatus result={result} onDenied={onDenied} />
     {contents && <>
-      <section className="panel"><h2>{t('assetChildren')}</h2>
+      {!facilitiesManaged && <section className="panel"><h2>{t('assetChildren')}</h2>
         {contents.children.items.length === 0 && <p>{t('assetNoChildren')}</p>}
         <ul className="asset-records">{contents.children.items.map(item => <li key={item.assetId}>
           <Link to={assetLink(item.assetId)}><FacilitySymbol reference={item.graphicalSymbolRef}/><bdi>{item.label} · {item.code}</bdi></Link>
@@ -559,7 +560,7 @@ function AssetCompositionTab({ id, onDenied }: { id: string; onDenied: () => voi
         </li>)}</ul>
         {contents.children.nextAfterId && <button type="button" className="secondary" onClick={() => setChild(contents.children.nextAfterId)}>{t('assetNextChildren')}</button>}
         {child && <button type="button" className="secondary" onClick={() => setChild(null)}>{t('assetFirstPage')}</button>}
-      </section>
+      </section>}
       <section className="panel"><h2>{t('assetEquipment')}</h2>
         {contents.equipment.items.length === 0 && <p>{t('assetNoEquipment')}</p>}
         <ul className="asset-records">{contents.equipment.items.map(item => <li key={item.installationId}>
@@ -983,6 +984,8 @@ export function ApiAssetDetail({ tab = 'information' }: { tab?: FacilityTab }) {
   const { readWorkspace, language, t } = useWorkspace();
   const { id } = useParams();
   const location = useLocation();
+  const navigate = useNavigate();
+  const [compositionRevision, setCompositionRevision] = useState(0);
   const history = networkHistory(location.state);
   const path = validResourcePath(id, id => workspaceAssetPath(id, language));
   const decode = useCallback((value: unknown, id: string) => decodeWorkspaceAsset(value, id), [location.key]);
@@ -1046,6 +1049,13 @@ export function ApiAssetDetail({ tab = 'information' }: { tab?: FacilityTab }) {
             onAcknowledged: () => result.retry(), onAssociationChanged: () => result.revalidateAdmitted() }} />}
       </div>}
       {active === 'alarms' && <AssetAlarmTab key={id + language} id={id} facility onDenied={onDenied} />}
-      {active === 'composition' && <AssetCompositionTab key={id + language} id={id} onDenied={onDenied} />}
+      {active === 'composition' && <>
+        {ownerId && <FacilityComposition key={ownerId + ':' + language}
+          facilityId={ownerId} draftGuard={draftGuard}
+          onOpenFacility={childId => { if (pipelineIdentifier.test(childId)) void navigate(assetLink('facility:' + childId)); }}
+          onChanged={() => { setCompositionRevision(value => value + 1); result.revalidateAdmitted(); }} />}
+        <AssetCompositionTab key={id + ':' + language + ':' + compositionRevision} id={id}
+          facilitiesManaged={Boolean(ownerId)} onDenied={onDenied} />
+      </>}
     </>}/>;
 }

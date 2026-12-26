@@ -2296,6 +2296,9 @@ test('Core facility management with independent grants and recorded map readback
     expect(JSON.stringify(operation.responses[status].content)).toContain('#/components/schemas/' + response + '"');
   }
   expect(JSON.stringify(docs.paths['/v1/facilities/{facilityId}/connections'].get.responses['200'])).toContain('ConnectionPage');
+  expect(JSON.stringify(docs.paths['/v1/facilities/{facilityId}/children'].get.responses['200'])).toContain('ChildPage');
+  expect(docs.paths['/v1/facilities/{facilityId}/parent'].put.requestBody.content['application/json'].schema.$ref).toBe('#/components/schemas/FacilityParent');
+  expect(docs.components.schemas.FacilityParent.properties).toHaveProperty('expectedCurrentParentId');
   await call(scoped(root), 403);
   async function prepare(username: string) {
     const user = await call(scoped('/identity/users'), 201, { username, email: username + '@example.invalid', userTypeCode: 'HUMAN', reason });
@@ -2522,6 +2525,40 @@ test('Core facility management with independent grants and recorded map readback
       }
     }
     await verifyConnection(stationPath, station.facilityId, false);
+    // W15-B: recorded composition, explicit transitions and independent grants.
+    const outletPath = root + '/' + outlet.facilityId;
+    const childCursor = (BigInt(created.facilityId) - 1n).toString();
+    const childrenPath = (parentPath: string) => scoped(parentPath + '/children') + '&afterId=' + childCursor + '&limit=1';
+    const childBefore = await call(scoped(row), 200, undefined, bearer);
+    expect(childBefore.parentFacilityId).toBe(outlet.facilityId);
+    const initialChildren = await call(childrenPath(outletPath), 200, undefined, readerAuth);
+    expect(initialChildren.items).toEqual([expect.objectContaining({ facilityId: created.facilityId, version: childBefore.version })]);
+    await call(childrenPath(outletPath), 403, undefined, writerAuth);
+    const parentCommand = scoped(row + '/parent');
+    const transfer = { parentFacilityId: station.facilityId, expectedCurrentParentId: outlet.facilityId,
+      expectedVersion: childBefore.version, reason };
+    await call(parentCommand, 403, transfer, readerAuth, 'PUT');
+    await call(parentCommand, 409, { ...transfer, expectedCurrentParentId: '0' }, bearer, 'PUT');
+    await call(parentCommand, 409, { ...transfer, parentFacilityId: created.facilityId }, bearer, 'PUT');
+    const transferred = await call(parentCommand, 200, transfer, bearer, 'PUT');
+    expect(transferred.facilityId).toBe(created.facilityId);
+    expect(BigInt(transferred.version)).toBeGreaterThan(BigInt(childBefore.version));
+    expect(await call(scoped(row), 200, undefined, bearer)).toMatchObject({ parentFacilityId: station.facilityId, version: transferred.version });
+    expect((await call(childrenPath(stationPath), 200, undefined, readerAuth)).items).toEqual([
+      expect.objectContaining({ facilityId: created.facilityId, version: transferred.version })]);
+    expect((await call(childrenPath(outletPath), 200, undefined, bearer)).items).toEqual([]);
+    const detach = { parentFacilityId: null, expectedCurrentParentId: station.facilityId, expectedVersion: transferred.version, reason };
+    await call(parentCommand, 409, { ...detach, expectedVersion: childBefore.version }, bearer, 'PUT');
+    await call(parentCommand, 403, detach, readerAuth, 'PUT');
+    const detached = await call(parentCommand, 200, detach, bearer, 'PUT');
+    expect(await call(scoped(row), 200, undefined, bearer)).toMatchObject({ facilityId: created.facilityId, parentFacilityId: null, version: detached.version });
+    expect((await call(childrenPath(stationPath), 200, undefined, bearer)).items).toEqual([]);
+    // Restore the original fixture relationship for the remaining existing scenario.
+    const restored = await call(parentCommand, 200, { parentFacilityId: outlet.facilityId,
+      expectedCurrentParentId: '0', expectedVersion: detached.version, reason }, bearer, 'PUT');
+    expect(await call(scoped(row), 200, undefined, bearer)).toMatchObject({ parentFacilityId: outlet.facilityId, version: restored.version });
+    expect((await call(childrenPath(outletPath), 200, undefined, bearer)).items).toEqual([
+      expect.objectContaining({ facilityId: created.facilityId, version: restored.version })]);
     await click('All facilities');
     await select('R07_STATION', station.name);
     await click('Amend');

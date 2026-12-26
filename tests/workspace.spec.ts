@@ -5224,6 +5224,25 @@ test('P1-05 opens authorized asset tabs, restores map layers, and clears data on
         installationDate: '2026-12-09', commissioningDate: null }]),
     } });
   });
+  await r09Admission(page, () => ['facility.read']);
+  const ref = { id: '1', code: 'STATION', label: 'Station', active: true, countryId: null,
+    categoryId: null, categoryCode: null, categoryLabel: null, station: null, markerKind: null, graphicalSymbolRef: null };
+  const summary = (id: string) => ({ facilityId: id, code: 'CHILD-' + id, name: 'Child ' + id, version: '8',
+    facilityType: ref, assetStatus: ref, locationId: null, decommissioningDate: null, retirementDate: null });
+  let childReads = 0;
+  await page.route('**' + api + '/facilities/31?*', route => route.fulfill({ json: {
+    ...summary('31'), nominalCapacity: null, capacityUnitCode: null, installationDate: null, commissioningDate: null,
+    ownerOrganizationUnitId: '1', ownerLabel: 'Owner', managerOrganizationUnitId: null, managerLabel: null,
+    supplierPartyId: null, supplierLabel: null, parentFacilityId: null, parentLabel: null, location: null } }));
+  await page.route('**' + api + '/facilities/31/children?*', route => {
+    childReads++;
+    const url = new URL(route.request().url());
+    expect(url.searchParams.get('companyId')).toBe('1');
+    const after = url.searchParams.get('afterId');
+    expect(['0', '150']).toContain(after);
+    return route.fulfill({ json: { items: after === '150' ? [summary('151')] :
+      Array.from({ length: 50 }, (_, i) => summary(String(101 + i))), nextAfterId: after === '150' ? null : '150' } });
+  });
   await signIn(page, '/login');
   const map = sharedMapRegion(page);
   const route = map.locator('button.gis-route-label[data-pipeline-id="1"]');
@@ -5289,10 +5308,17 @@ test('P1-05 opens authorized asset tabs, restores map layers, and clears data on
   await expect(tabs.getByRole('link', { name: 'Composition', exact: true })).toHaveAttribute('aria-current', 'page');
   await expect(page.getByText(/TEST-PUMP/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Telemetry' })).toBeDisabled();
-  await page.getByRole('button', { name: 'Next child facilities' }).click();
-  await expect(page.getByText(/CHILD-151/)).toBeVisible();
+  const composition = page.locator('.fac-composition-associations');
+  const toggle = composition.getByRole('button', { name: /Facilities/ });
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  expect(childReads).toBe(0);
+  await toggle.click();
+  await expect(composition.getByText('Child 101', { exact: true })).toBeVisible();
+  await expect(composition.getByRole('button', { name: 'Link Facility' })).toHaveCount(0);
+  await composition.getByRole('button', { name: 'Next page' }).click();
+  await expect(composition.getByText('Child 151', { exact: true })).toBeVisible();
   await expect(page.getByText(/TEST-PUMP/)).toBeVisible();
-  await expect(page.getByText(/CHILD-101/)).toHaveCount(0);
+  await expect(composition.getByText('Child 101', { exact: true })).toHaveCount(0);
   await tabs.getByRole('link', { name: 'Alarms', exact: true }).click();
   await expect(page.getByText('Status unknown').first()).toBeVisible();
   await page.getByRole('button', { name: 'Next alarms' }).click();
@@ -6588,4 +6614,44 @@ test('W15-A connected facilities require independent admission and lazy reads', 
   await toggle.click();
   await expect(page.locator('.facility-management-embedded').getByRole('alert')).toBeVisible();
   await expect(section.getByText('Peer station', { exact: true })).toHaveCount(0);
+});
+
+// W15-B: hierarchy commands are child-scoped and never silently transfer a child.
+test('W15-B composition contracts preserve child identity and explicit parent intent', async () => {
+  const client = await import('../src/modules/assets/facility/facilityManagementApi');
+  const parent = '9007199254740993', childId = '9007199254740995', previous = '9007199254740997';
+  const ref = { id: '1', code: 'STATION', label: 'Station', active: true, countryId: null,
+    categoryId: null, categoryCode: null, categoryLabel: null, station: null, markerKind: null, graphicalSymbolRef: null };
+  const summary = { facilityId: childId, code: 'CHILD', name: 'Synthetic child', version: '8', facilityType: ref,
+    assetStatus: ref, locationId: null, decommissioningDate: null, retirementDate: null };
+  const raw = { ...summary, nominalCapacity: null, capacityUnitCode: null, installationDate: null,
+    commissioningDate: null, ownerOrganizationUnitId: '1', ownerLabel: 'Owner', managerOrganizationUnitId: null,
+    managerLabel: null, supplierPartyId: null, supplierLabel: null, parentFacilityId: null, parentLabel: null, location: null };
+  const child = client.detail(raw, childId);
+  const url = new URL(client.childrenPath(parent, '1', '0', 1), 'https://example.invalid');
+  expect(url.pathname).toBe(`/facilities/${parent}/children`);
+  expect(url.searchParams.get('companyId')).toBe('1');
+  expect(url.searchParams.get('limit')).toBe('1');
+  expect(client.childrenPage({ items: [summary], nextAfterId: childId }, parent, '0', 1).items[0].facilityId).toBe(childId);
+  expect(() => client.childrenPage({ items: [summary, summary], nextAfterId: null }, parent, '0')).toThrow();
+  expect(() => client.childrenPage({ items: [{ ...summary, facilityId: parent }], nextAfterId: null }, parent, '0')).toThrow();
+  expect(() => client.childrenPage({ items: [summary], nextAfterId: previous }, parent, '0')).toThrow();
+  expect(() => client.childrenPath(parent, '1', '0', 101)).toThrow();
+  const link = client.compositionCommand('link', '1', parent, child, ' Link ');
+  expect(link.method).toBe('PUT');
+  expect(new URL(link.path, 'https://example.invalid').pathname).toBe(`/facilities/${childId}/parent`);
+  expect(link.body).toEqual({ parentFacilityId: parent, expectedCurrentParentId: '0', expectedVersion: '8', reason: 'Link' });
+  const assigned = client.detail({ ...raw, parentFacilityId: previous }, childId);
+  expect(() => client.compositionCommand('link', '1', parent, assigned, 'Link')).toThrow();
+  expect(client.compositionCommand('reassign', '1', parent, assigned, 'Transfer').body).toEqual({ parentFacilityId: parent, expectedCurrentParentId: previous, expectedVersion: '8', reason: 'Transfer' });
+  expect(() => client.compositionCommand('unlink', '1', parent, assigned, 'Remove')).toThrow();
+  const linked = client.detail({ ...raw, parentFacilityId: parent }, childId);
+  expect(client.compositionCommand('unlink', '1', parent, linked, 'Remove').body).toEqual({ parentFacilityId: null, expectedCurrentParentId: parent, expectedVersion: '8', reason: 'Remove' });
+  expect(() => client.compositionCommand('link', '1', childId, child, 'Link')).toThrow();
+  expect(() => client.compositionCommand('link', '1', parent, child, ' ')).toThrow();
+  const receipt = client.acknowledgeComposition({ facilityId: childId, version: '9', associationId: null }, child);
+  expect(client.compositionReadback({ ...raw, version: '9', parentFacilityId: parent }, child, receipt, parent).facilityId).toBe(childId);
+  expect(() => client.compositionReadback({ ...raw, version: '9' }, child, receipt, parent)).toThrow();
+  expect(() => client.acknowledgeComposition({ facilityId: childId, version: '8', associationId: null }, child)).toThrow();
+  expect(() => client.acknowledgeComposition({ facilityId: parent, version: '9', associationId: null }, child)).toThrow();
 });

@@ -293,3 +293,43 @@ export function acknowledgeConnection(raw: unknown, action: ConnectionAction, or
   } else if (!selected || row.connectionId !== selected.connectionId || row.connectionVersion !== null) return invalid();
   return row;
 }
+
+// W15-B: recorded hierarchy, pinned to API 9e2a2e4bd326723c2eb92d355a86d74d0b916de3.
+export function childrenPath(parent: string, company: string, after = '0', limit = 100) {
+  if (!Number.isInteger(limit) || limit < 1 || limit > 100) return invalid();
+  return scoped(path(parent) + '/children', company, { afterId: cursor(after), limit: String(limit) });
+}
+export function childrenPage(raw: unknown, parent: string, after: string, limit = 100) {
+  const parentId = id(parent);
+  if (!Number.isInteger(limit) || limit < 1 || limit > 100) return invalid();
+  const decoded = page(raw, value => {
+    const row = summary(value);
+    return row.facilityId === parentId ? invalid() : row;
+  }, row => row.facilityId, after);
+  if (decoded.items.length > limit) return invalid();
+  return decoded;
+}
+export type CompositionAction = 'link' | 'reassign' | 'unlink';
+// Child must come from an independently admitted detail read, not a lookup row.
+export function compositionCommand(action: CompositionAction, company: string,
+  parent: string, child: Detail, reasonText: string): ApiCommand {
+  const parentId = id(parent), childId = id(child.facilityId);
+  const current = child.parentFacilityId === null ? null : id(child.parentFacilityId);
+  const reason = required(reasonText.trim());
+  if (reason.length > 255 || parentId === childId || current === childId) return invalid();
+  if (action === 'link' ? current !== null : action === 'reassign'
+      ? current === null || current === parentId : action === 'unlink' ? current !== parentId : true) return invalid();
+  return { path: scoped(path(childId) + '/parent', company), method: 'PUT', expectedStatus: 200,
+    body: { parentFacilityId: action === 'unlink' ? null : parentId,
+      expectedCurrentParentId: current ?? '0', expectedVersion: cursor(child.version), reason } };
+}
+export function acknowledgeComposition(raw: unknown, child: Detail) {
+  return acknowledge(raw, 'parent', child);
+}
+export function compositionReadback(raw: unknown, child: Detail, receipt: ReturnType<typeof acknowledgeComposition>,
+  expectedParent: string | null) {
+  const row = detail(raw, id(child.facilityId));
+  if (receipt.facilityId !== child.facilityId || BigInt(receipt.version) <= BigInt(cursor(child.version)) ||
+      row.version !== receipt.version || row.parentFacilityId !== (expectedParent === null ? null : id(expectedParent))) return invalid();
+  return row;
+}

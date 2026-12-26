@@ -747,3 +747,27 @@
 .facility-workspace .facility-management-embedded .fac-connection-associations .fac-system-association-create > :first-child {
   min-inline-size: 0; inline-size: 100%; margin: 0;
 }
+
+/* W15-B: reuse the accepted association grid for subordinate Facilities. */
+.facility-workspace .facility-management-embedded .fac-composition-associations .fac-association-section-heading > .org-actions {
+  display: flex; align-items: center; justify-content: end; flex-wrap: nowrap;
+  gap: .3rem; margin: 0;
+}
+.facility-workspace .facility-management-embedded .fac-composition-associations .fac-system-association-create > :first-child {
+  min-inline-size: 0; inline-size: 100%; margin: 0;
+}
+.facility-workspace .facility-management-embedded .fac-composition-navigation {
+  min-inline-size: 0; padding: 0; border: 0; background: transparent;
+  color: var(--ink); font: inherit; font-weight: 650; text-align: start;
+  overflow-wrap: anywhere; cursor: pointer;
+}
+.facility-workspace .facility-management-embedded .fac-composition-navigation:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 2px;
+}
+.facility-workspace .facility-management-embedded .fac-composition-associations .fac-system-association-create > label {
+  grid-column: 1 / -1; display: flex; align-items: center; gap: .5rem;
+  min-inline-size: 0; margin: 0;
+}
+.facility-workspace .facility-management-embedded .fac-composition-associations .fac-system-association-create > label > input[type="checkbox"] {
+  inline-size: auto; min-inline-size: auto; flex: none;
+}

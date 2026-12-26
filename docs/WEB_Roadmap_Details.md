@@ -5334,3 +5334,27 @@ WEB baseline `07bc20eeb9ef0ca872f880431c55a6837ba498fd` (Build #413 passed); API
 ### W15-A/WEB candidate packaging follow-up - 2026-12-25
 
 Added controlled browser assertions for lazy connection retrieval, canceled unlink, stale unlink, acknowledged unlink with authoritative readback and denied retrieval. Block connection commands during Facility detail revalidation. Existing API contract and live HTTP assertions retained. Browser link creation and independent permission scenarios still require additional acceptance evidence; no local compilation or test execution. Candidate ZIP contains the eight registered paths only. No publication or new CI.
+
+### W15-B/WEB candidate preparation — 2026-12-26
+
+Owner selected W15-B/WEB after API Build #442 passed. Status: IN PROGRESS; candidate preparation only. WEB baseline `a0c613a89b2a1438489297182cfd66b484d3c867` (Build #414 passed, run 51852086393); API dependency `9e2a2e4bd326723c2eb92d355a86d74d0b916de3` (Build #442 passed, run 51916061608). Commit: `feat(workspace): manage subordinate facilities in composition`.
+
+Scope: Composition → Facilities; reuse the existing parent relationship and canonical Facility navigation. Dedicated Composition component; preserve Information, Connected Facilities and the existing Equipment projection. Use independent admission, lazy paginated reads, explicit reassignment confirmation, child expected version and expected current parent, mandatory reason, cancellation without mutation, and authoritative readback. Unlink preserves the child. No TopologyX dependency, schema change or new permission. `FacilityManagement.tsx` is excluded because its registered modification was conditional.
+
+Candidate envelope (one new file, eight updates):
+
+- `.github/workflows/build.yml` — update
+- `docs/WEB_Roadmap_Details.md` — update
+- `src/modules/assets/facility/FacilityComposition.tsx` — create
+- `src/modules/assets/facility/facilityManagement.css` — update
+- `src/modules/assets/facility/facilityManagementApi.ts` — update
+- `src/processes/workspace/ApiWorkspaces.tsx` — update
+- `src/shared/i18n/i18n.ts` — update
+- `tests/identity.live.spec.ts` — update
+- `tests/workspace.spec.ts` — update
+
+Acceptance remains pending: reconcile the existing P1-05 controlled browser scenario with the new panel; cover link, explicit reassignment, cancel, unlink, pagination, navigation, draft guard, denied reads and stale responses. Verify exact-ID/version readback, independent parent/child scope, cycle rejection, live HTTP and runtime OpenAPI against the pinned API. Preserve previous assertions and CI lanes; no weakening of security checks. Review cross-file signatures, localization and CSS before packaging. Candidate tests have not been executed; no local builds/tests, publication or new CI. Owner visual/functional acceptance remains separate. W15-C is not selected.
+
+### W15-B/WEB candidate packaging follow-up — 2026-12-26
+
+Reconciled P1-05 with independently admitted lazy management children pagination and read-only controls; retained Equipment and alarm assertions. Facility navigation uses double-click or keyboard activation. Full browser mutation, reassignment, cancellation, denial and navigation acceptance remains incomplete. Candidate packaging only; no local tests, publication or new CI.
