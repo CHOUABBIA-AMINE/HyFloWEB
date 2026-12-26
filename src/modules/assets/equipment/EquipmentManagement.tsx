@@ -16,7 +16,7 @@ function creationOrigin(state: unknown): CreationOrigin | undefined {
   if (!origin || typeof origin !== 'object' || !('companyId' in origin) || !('facilityId' in origin)) return;
   try { return { companyId: api.id(origin.companyId), facilityId: api.id(origin.facilityId) }; } catch { return; }
 }
-type Scope = { installationWritable: boolean; returnFromCreate?: (equipmentId?: string) => void; read: Read; send?: WorkspaceContext['commandWorkspace']; company: string; t: Translate; language: WorkspaceContext['language']; stop: (message: Message) => void; writable: boolean; writePending: boolean; setWritePending: (value: boolean) => void };
+type Scope = { portDraft: boolean; setPortDraft: (value: boolean) => void; installationWritable: boolean; returnFromCreate?: (equipmentId?: string) => void; read: Read; send?: WorkspaceContext['commandWorkspace']; company: string; t: Translate; language: WorkspaceContext['language']; stop: (message: Message) => void; writable: boolean; writePending: boolean; setWritePending: (value: boolean) => void };
 const labels: Record<api.Action, Message> = { create: 'orgCreate', profile: 'netProfile', ownership: 'facOwnership', status: 'netStatus',
   lifecycle: 'facLifecycle', install: 'eqInstall', commission: 'eqCommission', remove: 'eqRemove', attribute: 'eqAddValue', supersede: 'eqSupersede', end: 'eqEnd' };
 const profileDecode = (raw: unknown) => managementProfile(raw);
@@ -43,6 +43,7 @@ export function EquipmentManagement() {
   const [revision, refresh] = useState(0);
   const [failure, setFailure] = useState<Message>();
   const [writePending, setWritePending] = useState(false);
+  const [portDraft, setPortDraft] = useState(false);
   const uncertain = useRef(false);
   const stop = useCallback((note: Message) => {
     if (note === 'orgCommandUnknown') uncertain.current = true;
@@ -51,17 +52,17 @@ export function EquipmentManagement() {
   const actor = useScopedRead(read, 'equipment-profile:' + revision, '/me/profile', profileDecode);
   useLayoutEffect(() => {
     setFailure(uncertain.current ? 'orgCommandUnknown' : undefined);
-    setWritePending(false);
+    setWritePending(false); setPortDraft(false);
   }, [read, profile]);
   const returnFromCreate = origin && !actor.loading && actor.value && String(actor.value.companyId) === origin.companyId
     ? (equipmentId?: string) => { void navigate('/network/assets/' + encodeURIComponent('facility:' + origin.facilityId) + '/composition', {
         replace: true, state: equipmentId ? { facilityEquipmentReturn: { ...origin, equipmentId } } : undefined,
       }); } : undefined;
   return <ManagementPage area={t('management')} title={t('eqTitle')} className="equipment-management management-enterprise" hint={t('eqHint')}
-    actions={<button disabled={writePending} onClick={() => { uncertain.current = false; setFailure(undefined); refresh(v => v + 1); }}>{t('orgRefresh')}</button>}>
+    actions={<button disabled={writePending || portDraft} onClick={() => { uncertain.current = false; setFailure(undefined); refresh(v => v + 1); }}>{t('orgRefresh')}</button>}>
     {origin && actor.value && !actor.loading && String(actor.value.companyId) !== origin.companyId ? <p role="alert">{t('workspaceReadDenied')}</p> : failure || actor.failure ? <p role="alert">{t((failure || actor.failure)!)}</p> : actor.value && !actor.loading && read ?
       actor.value.userTypeCode === 'HUMAN' ? <Admission key={actor.value.userId + ':' + actor.value.companyId + ':' + language + ':' + revision}
-        {...{ read, t, language, stop, writePending, setWritePending }} send={commandWorkspace} company={actor.value.companyId} returnFromCreate={returnFromCreate} /> : <p role="alert">{t('orgHumanOnly')}</p>
+        {...{ read, t, language, stop, writePending, setWritePending, portDraft, setPortDraft }} send={commandWorkspace} company={actor.value.companyId} returnFromCreate={returnFromCreate} /> : <p role="alert">{t('orgHumanOnly')}</p>
       : <p role="status">{t(actor.loading ? 'workspaceReadLoading' : 'workspaceReadDenied')}</p>}
   </ManagementPage>;
 }
@@ -82,7 +83,7 @@ const tabs = ['eqTab', 'facTypes'] as const;
 type Tab = typeof tabs[number];
 
 function EquipmentTabs(scope: Scope) {
-  const { t, language, writePending } = scope;
+  const { t, language, writePending, portDraft } = scope;
   const [tab, setTab] = useState<Tab>('eqTab');
   const [focused, setFocused] = useState<number>();
   const tabList = useRef<HTMLDivElement>(null);
@@ -101,8 +102,8 @@ function EquipmentTabs(scope: Scope) {
       onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setFocused(undefined); }}>
       {tabs.map((item, index) => <button type="button" key={item} role="tab" id={'eq-tab-' + item}
         aria-controls={'eq-panel-' + item} aria-selected={tab === item} tabIndex={(focused ?? activeIndex) === index ? 0 : -1}
-        disabled={writePending} onFocus={() => setFocused(index)} onKeyDown={event => moveTab(event, index)}
-        onClick={() => { if (!writePending) setTab(item); }}>{t(item)}</button>)}
+        disabled={writePending || portDraft} onFocus={() => setFocused(index)} onKeyDown={event => moveTab(event, index)}
+        onClick={() => { if (!writePending && !portDraft) setTab(item); }}>{t(item)}</button>)}
     </div>
     {tabs.map(item => <section key={item} id={'eq-panel-' + item} role="tabpanel" aria-labelledby={'eq-tab-' + item} hidden={tab !== item}>
       {tab === item && (item === 'eqTab' ? <Directory {...scope} /> : <Types {...scope} />)}
@@ -205,7 +206,9 @@ function Directory(scope: Scope) {
     if (scope.returnFromCreate) return undefined;
     try { return api.id(location.state?.facilityEquipmentDetail); } catch { return undefined; }
   });
-  const [section, open] = useState<api.Section>();
+  const [section, open] = useState<api.Section | 'ports'>();
+  const { portDraft: portEditing, setPortDraft: setPortEditing } = scope;
+  useLayoutEffect(() => () => setPortEditing(false), [setPortEditing]);
   const [revision, refresh] = useState(0);
   const [edit, setEdit] = useState<api.Edit | undefined>(() => scope.returnFromCreate ? { action: 'create' } : undefined);
   const [saved, setSaved] = useState<api.Ack>();
@@ -225,18 +228,18 @@ function Directory(scope: Scope) {
     if (focusPane.current) (focusPane.current === 'register' ? master : inspector).current?.focus();
     focusPane.current = undefined;
   }, [selected, edit]);
-  function navigate(id?: string, tab?: api.Section) {
-    if (writePending) return;
+  function navigate(id?: string, tab?: api.Section | 'ports') {
+    if (writePending || portEditing) return;
     setEdit(undefined); setSaved(undefined); setConflict(false);
     if (id !== selected) focusPane.current = id ? 'detail' : 'register';
     select(id); open(tab); moveChild('0');
   }
   function start(value: api.Edit) {
-    if (writePending || !(api.writePermission(value.action) === api.installationManagePermission ? scope.installationWritable : writable)) return;
+    if (writePending || portEditing || !(api.writePermission(value.action) === api.installationManagePermission ? scope.installationWritable : writable)) return;
     setSaved(undefined); setConflict(false); setEdit(value); if (!selected) focusPane.current = 'detail';
   }
   function turnPage(value: string) {
-    if (writePending) return;
+    if (writePending || portEditing) return;
     navigate(); move(value);
   }
   function turnChild(value: string) {
@@ -258,24 +261,24 @@ function Directory(scope: Scope) {
     <Editor key={edit.action + ':' + row?.version + ':' + (edit.child && api.childKey(edit.child))} {...{ scope, edit, row, done, stale, close }} />;
   const register = <>
     <ManagementToolbar title={t('eqTab')} actions={writable && !selected && list.value &&
-      <button type="button" className="management-create" data-action="create" disabled={writePending} onClick={() => start({ action: 'create' })}>{t('orgCreate')}</button>}>
+      <button type="button" className="management-create" data-action="create" disabled={writePending || portEditing} onClick={() => start({ action: 'create' })}>{t('orgCreate')}</button>}>
       <form className="org-actions" onSubmit={event => {
-        event.preventDefault(); if (writePending) return; navigate(); move('0'); setSearch(String(new FormData(event.currentTarget).get('search')).trim());
+        event.preventDefault(); if (writePending || portEditing) return; navigate(); move('0'); setSearch(String(new FormData(event.currentTarget).get('search')).trim());
       }}>
-        <label>{t('orgSearch')}<input name="search" defaultValue={search} maxLength={160} disabled={writePending} /></label><button disabled={writePending}>{t('orgSearch')}</button>
+        <label>{t('orgSearch')}<input name="search" defaultValue={search} maxLength={160} disabled={writePending || portEditing} /></label><button disabled={writePending || portEditing}>{t('orgSearch')}</button>
       </form>
     </ManagementToolbar>
     {list.value ? <>
       <ManagementRegister className="eq-register">{list.value.items.map(item => <li key={item.equipmentId} data-equipment-record={item.equipmentId}>
-        <button type="button" aria-pressed={selected === item.equipmentId} disabled={writePending} onClick={() => navigate(item.equipmentId)}>{item.code} · {item.name}</button>
+        <button type="button" aria-pressed={selected === item.equipmentId} disabled={writePending || portEditing} onClick={() => navigate(item.equipmentId)}>{item.code} · {item.name}</button>
         <span>{display(item.equipmentType, item.equipmentTypeId, t)} · {display(item.assetStatus, item.assetStatusId, t)}</span>
       </li>)}</ManagementRegister>
       {!list.value.items.length && <p>{t('orgEmpty')}</p>}
-      <Pager {...{ after, t }} move={turnPage} next={list.value.nextAfterId} disabled={writePending} />
+      <Pager {...{ after, t }} move={turnPage} next={list.value.nextAfterId} disabled={writePending || portEditing} />
     </> : <p role="status">{t('workspaceReadLoading')}</p>}
   </>;
   const content = !selected ? (form || (conflict ? <p role="alert">{t('facConflict')}</p> : <p>{t('orgSelectRecord')}</p>)) : <>
-    <button type="button" className="eq-back" disabled={writePending} onClick={() => navigate()}>{t('eqBack')}</button>
+    <button type="button" className="eq-back" disabled={writePending || portEditing} onClick={() => navigate()}>{t('eqBack')}</button>
     {conflict && <p role="alert">{t('facConflict')}</p>}
     {row ? <>
       {saved && row.version === saved.version && <p role="status" data-saved={saved.resourceId}>{t('orgSaved')}</p>}
@@ -290,18 +293,89 @@ function Directory(scope: Scope) {
           ['orgStatus', display(row.assetStatus, row.assetStatusId, t)],
         ]} /></ManagementSection>
         {writable && <div className="org-actions">{(['profile','ownership','status','lifecycle'] as const).map(action =>
-          <button key={action} data-action={action} disabled={writePending} onClick={() => { open(undefined); moveChild('0'); start({ action }); }}>{t(labels[action])}</button>)}</div>}
+          <button key={action} data-action={action} disabled={writePending || portEditing} onClick={() => { open(undefined); moveChild('0'); start({ action }); }}>{t(labels[action])}</button>)}</div>}
       </ManagementDetail>
       {!section && form}
-      <div className="org-actions eq-context">{(['installations','attributes'] as const).map(tab =>
-        <button key={tab} data-section={tab} aria-pressed={tab === section} disabled={writePending} onClick={() => navigate(selected, tab)}>{t(tab === 'installations' ? 'eqInstallations' : 'eqAttributes')}</button>)}</div>
-      {section && <History key={section + ':' + revision + ':' + row.version} {...{ scope, section, row, start, form }} after={childAfter} move={turnChild} />}
+      <div className="org-actions eq-context">{(['installations','attributes','ports'] as const).map(tab =>
+        <button key={tab} data-section={tab} aria-pressed={tab === section} disabled={writePending || portEditing} onClick={() => navigate(selected, tab)}>{t(tab === 'installations' ? 'eqInstallations' : tab === 'ports' ? 'eqPorts' : 'eqAttributes')}</button>)}</div>
+      {section === 'ports' && <Ports key={row.equipmentId + ':' + row.version} {...{ scope, row, done, stale }} after={childAfter} move={turnChild} editing={portEditing} setEditing={setPortEditing} />}
+      {section && section !== 'ports' && <History key={section + ':' + revision + ':' + row.version} {...{ scope, section, row, start, form }} after={childAfter} move={turnChild} />}
     </> : <p role="status">{t('workspaceReadLoading')}</p>}
   </>;
-  if (scope.returnFromCreate) return <>{form || <button type="button" disabled={writePending} onClick={close}>{t('orgCancel')}</button>}</>;
+  if (scope.returnFromCreate) return <>{form || <button type="button" disabled={writePending || portEditing} onClick={close}>{t('orgCancel')}</button>}</>;
   return <div className="eq-workspace" data-eq-selected={Boolean(selected || edit)}>
     <ManagementWorkspace registerLabel={t('eqRegister')} detailLabel={t('eqDetails')} registerRef={master} detailRef={inspector} register={register} detail={content} />
   </div>;
+}
+function Ports({ scope, row, after, move, editing, setEditing, done, stale }: {
+  scope: Scope; row: api.Detail; after: string; move: (value: string) => void;
+  editing: boolean; setEditing: (value: boolean) => void; done: (ack: api.Ack) => void; stale: () => void;
+}) {
+  const { t, read, company, send, language, stop, writePending, setWritePending } = scope;
+  const decode = useCallback((raw: unknown) => api.portPage(raw, row.equipmentId, after, row.version), [row.equipmentId, row.version, after]);
+  const state = useScopedRead(read, company + ':' + row.version, api.portsPath(row.equipmentId, company, after), decode);
+  useFailure(scope, state.failure);
+  const [error, setError] = useState<Message>();
+  const pending = useRef<AbortController | null>(null);
+  useLayoutEffect(() => () => {
+    if (pending.current) { pending.current.abort(); setWritePending(false); stop('orgCommandUnknown'); }
+  }, [setWritePending, stop]);
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!scope.writable || !send || !editing || pending.current || state.loading || !state.value) return;
+    const form = new FormData(event.currentTarget);
+    const data: api.PortCreate = { code: String(form.get('code') ?? '').trim().toUpperCase(),
+      direction: String(form.get('direction')) as api.PortDirection,
+      compatibilityKey: String(form.get('compatibilityKey') ?? '').trim().toUpperCase(),
+      required: form.get('required') === 'on', expectedVersion: row.version, reason: String(form.get('reason') ?? '').trim() };
+    let command;
+    try { command = api.portCreateCommand(company, row, data); } catch { setError('orgInvalid'); return; }
+    const request = new AbortController(); pending.current = request; setWritePending(true); setError(undefined);
+    let acknowledged = false;
+    try {
+      const ack = api.acknowledgePortCreate(await send(command, request.signal, language), row);
+      acknowledged = true;
+      const current = api.detail(await read(api.scoped(api.path(row.equipmentId), company), request.signal, language), row.equipmentId);
+      if (current.version !== ack.version) throw new Error('Port version changed');
+      let cursor = '0';
+      for (;;) {
+        request.signal.throwIfAborted();
+        const page = api.portPage(await read(api.portsPath(row.equipmentId, company, cursor), request.signal, language), row.equipmentId, cursor, ack.version);
+        const port = page.items.find(item => item.portId === ack.resourceId);
+        if (port) {
+          if (!api.confirmPortReadback(ack, current, port, data)) throw new Error('Port readback mismatch');
+          break;
+        }
+        if (!page.nextAfterId) throw new Error('Port readback missing');
+        cursor = page.nextAfterId;
+      }
+      if (!request.signal.aborted) { pending.current = null; setEditing(false); done(ack); }
+    } catch (err) {
+      if (request.signal.aborted) return;
+      const status = err instanceof IdentityApiError ? err.status : 0;
+      if (!acknowledged && status === 400) setError('orgInvalid');
+      else if (!acknowledged && status === 409) { setEditing(false); stale(); }
+      else { setEditing(false); stop(status === 401 ? 'orgCommandSession' : status === 403 ? 'workspaceReadDenied' : 'orgCommandUnknown'); }
+    } finally { pending.current = null; if (!request.signal.aborted) setWritePending(false); }
+  }
+  return <section aria-label={t('eqPorts')}>
+    <ManagementToolbar title={t('eqPorts')} actions={scope.writable && !editing && state.value && !state.loading &&
+      <button type="button" data-action="port-create" disabled={writePending} onClick={() => { setError(undefined); setEditing(true); }}>{t('orgCreate')}</button>} />
+    {editing && <ManagementCommand onSubmit={submit} aria-label={t('eqPortCreate')}>
+      <div className="org-actions"><button type="submit" disabled={writePending || state.loading}>{t('orgSave')}</button><button type="button" disabled={writePending} onClick={() => { setError(undefined); setEditing(false); }}>{t('orgCancel')}</button></div>
+      <fieldset className="org-fields" disabled={writePending}>
+        <label>{t('orgCode')}<input name="code" required maxLength={64} pattern="[A-Za-z][A-Za-z0-9_.-]{0,63}" /></label>
+        <label>{t('eqPortDirection')}<select name="direction" required><option value="INLET">{t('eqPortInlet')}</option><option value="OUTLET">{t('eqPortOutlet')}</option></select></label>
+        <label>{t('eqPortCompatibility')}<input name="compatibilityKey" required maxLength={64} pattern="[A-Za-z][A-Za-z0-9_.-]{0,63}" /></label>
+        <label><input type="checkbox" name="required" />{t('eqRequired')}</label>
+        <label>{t('orgReason')}<textarea name="reason" required maxLength={255}/></label>
+      </fieldset>{error && <p role="alert">{t(error)}</p>}
+    </ManagementCommand>}
+    {state.loading && <p role="status">{t('workspaceReadLoading')}</p>}
+    {state.value && !state.failure && <><ManagementRegister className="eq-history">{state.value.items.map(port => <li key={port.portId} data-port-record={port.portId}>
+      <strong>{port.code}</strong><Values t={t} values={[[ 'eqPortDirection', t(port.direction === 'INLET' ? 'eqPortInlet' : 'eqPortOutlet') ], ['eqPortCompatibility', port.compatibilityKey], ['eqRequired', port.required]]}/>
+    </li>)}</ManagementRegister>{!state.value.items.length && <p>{t('orgEmpty')}</p>}<Pager {...{ after, move, t }} next={state.value.nextAfterId} disabled={editing || writePending || state.loading}/></>}
+  </section>;
 }
 function History({ scope, section, row, after, move, start, form }: {
   scope: Scope; section: api.Section; row: api.Detail; after: string; move: (value: string) => void; start: (edit: api.Edit) => void; form: React.ReactNode;

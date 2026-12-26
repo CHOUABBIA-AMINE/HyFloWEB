@@ -3164,7 +3164,7 @@ test('Core network management with independent grants and recorded map readback 
 });
 
 test('Core equipment management with independent grants and retained composition @p10608', async ({ page, browser, baseURL }) => {
-  test.setTimeout(150000);
+  test.setTimeout(210000);
   const password = process.env.HYFLO_EQUIPMENT_PASSWORD;
   if (!password) throw new Error('Use the isolated Equipment runner');
   const root = '/equipment', reason = 'Synthetic equipment verification';
@@ -3463,6 +3463,58 @@ test('Core equipment management with independent grants and retained composition
       await save('end',row+'/attributes/'+successor+'/end',{effectiveTo:'2023-06-01T00:00:00Z'},successor,true);
       await save('end',row+'/attributes/'+optional+'/end',{effectiveTo:boundary},optional);
       expect((await attrs()).find((v:{valueId:string})=>v.valueId===optional)).toMatchObject({textValue:'Retained private value',effectiveTo:boundary});
+      await section('installations');
+      // W15-D: actual API-backed port provisioning and immutable configuration history.
+      // Extend only the disposable manager role, and restore it in the existing finally block.
+      const configuration = scoped('/facilities/'+outlet+'/configuration');
+      const revisions = scoped('/facilities/'+outlet+'/configuration/revisions');
+      const revisionPath = (id:string) => scoped('/facilities/'+outlet+'/configuration/revisions/'+id);
+      const ports = scoped(row+'/ports');
+      const initialConfiguration = await call(configuration,200,undefined,bearer);
+      expect(initialConfiguration).toMatchObject({version:'0',revisionId:null,revisionNumber:'0',completeness:'EMPTY',graph:{members:[],hydraulic:[],mechanical:[]}});
+      await call(configuration,403,undefined,writerAuth);
+      await call(revisions,403,undefined,writerAuth);
+      await call(ports,403,undefined,writerAuth);
+      const portInput = {code:'W15D_OUT',direction:'OUTLET',compatibilityKey:'GAS',required:true,expectedVersion:version,reason};
+      await call(ports,403,portInput,readerAuth);
+      const deniedReplacement = {expectedVersion:initialConfiguration.version,reason,installationIds:[placement],hydraulic:[],mechanical:[]};
+      await call(configuration,403,deniedReplacement,readerAuth,'PUT');
+      const facilityManage = catalog.find((p:{code:string})=>p.code==='facility.manage');
+      expect(facilityManage).toMatchObject({supported:true,platformPermission:false});
+      const facilityManagePath = '/platform/roles/'+manageRole+'/permissions/'+facilityManage.id;
+      await call(facilityManagePath+'/associate',204,{reason},curator);
+      restored.push(facilityManagePath);
+      await button(target,'Refresh access and records').click();
+      await section('ports');
+      await area.locator('[data-action="port-create"]').click();
+      const portForm = area.getByRole('form',{name:'Add port',exact:true});
+      await portForm.locator('[name=code]').fill(portInput.code);
+      await portForm.locator('[name=direction]').selectOption('OUTLET');
+      await portForm.locator('[name=compatibilityKey]').fill('GAS');
+      await portForm.locator('[name=required]').check();
+      await portForm.locator('[name=reason]').fill(reason);
+      const portResponse = responseFor(target,row+'/ports','POST');
+      await portForm.getByRole('button',{name:'Save',exact:true}).click();
+      const portReceipt = await portResponse;
+      expect(portReceipt.status()).toBe(201);
+      expect(portReceipt.request().postDataJSON()).toEqual(portInput);
+      const portAck = await portReceipt.json();
+      version = portAck.version;
+      await expect(area.locator('[data-port-record="'+portAck.resourceId+'"]')).toContainText('W15D_OUT');
+      expect(await call(ports,200,undefined,readerAuth)).toMatchObject({equipmentId,version,items:[{portId:portAck.resourceId,equipmentId,code:'W15D_OUT',direction:'OUTLET',compatibilityKey:'GAS',required:true}]});
+      await call(ports,409,{...portInput,code:'W15D_STALE'},bearer);
+      const firstConfiguration = await call(configuration,200,deniedReplacement,bearer,'PUT');
+      expect(firstConfiguration).toMatchObject({facilityId:outlet,revisionNumber:'1',completeness:'INCOMPLETE',graph:{members:[{installationId:placement,equipmentId,ports:[{portId:portAck.resourceId,code:'W15D_OUT',direction:'OUTLET',compatibilityKey:'GAS',required:true}]}],hydraulic:[],mechanical:[]}});
+      expect(await call(configuration,200,undefined,readerAuth)).toEqual(firstConfiguration);
+      await call(configuration,409,{...deniedReplacement,installationIds:[]},bearer,'PUT');
+      await call(configuration,400,{...deniedReplacement,expectedVersion:firstConfiguration.version,hydraulic:[{source:{installationId:placement,portId:portAck.resourceId},target:{installationId:placement,portId:portAck.resourceId}}]},bearer,'PUT');
+      expect(await call(configuration,200,undefined,bearer)).toEqual(firstConfiguration);
+      const cleared = await call(configuration,200,{...deniedReplacement,expectedVersion:firstConfiguration.version,installationIds:[]},bearer,'PUT');
+      expect(cleared).toMatchObject({revisionNumber:'2',completeness:'EMPTY',graph:{members:[],hydraulic:[],mechanical:[]}});
+      expect(await call(configuration,200,undefined,bearer)).toEqual(cleared);
+      expect(await call(revisionPath(firstConfiguration.revisionId),200,undefined,readerAuth)).toEqual(firstConfiguration);
+      expect((await call(revisions,200,undefined,readerAuth)).items).toEqual([firstConfiguration,cleared]);
+      await call(revisionPath(firstConfiguration.revisionId),403,undefined,writerAuth);
       await section('installations');
       await save('remove',row+'/installations/'+placement+'/remove',{removalDate:'2024-01-01'},placement);
       expect((await call(compositionAt('2024-01-01'),200,undefined,bearer)).items.some((v:{installationId:string})=>v.installationId===placement)).toBe(false);

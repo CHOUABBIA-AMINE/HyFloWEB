@@ -249,3 +249,57 @@ export function facilityRemovalCommand(company: string, equipment: Detail,
   return { path: scoped(path(equipment.equipmentId) + '/installations/' + id(installation.installationId) + '/remove', company),
     method: 'PUT', expectedStatus: 200, body: { expectedVersion: cursor(equipment.version), reason, removalDate: effective } };
 }
+
+// W15-D: immutable equipment ports, independently authorized by Equipment.
+export type PortDirection = 'INLET' | 'OUTLET';
+export type PortDetail = { portId: string; equipmentId: string; code: string;
+  direction: PortDirection; compatibilityKey: string; required: boolean };
+export type EquipmentPortPage = { equipmentId: string; version: string;
+  items: PortDetail[]; nextAfterId: string | null };
+export type PortCreate = { code: string; direction: PortDirection; compatibilityKey: string;
+  required: boolean; expectedVersion: string; reason: string };
+function portCode(raw: unknown): string {
+  const value = text(raw);
+  return /^[A-Z][A-Z0-9_.-]{0,63}$/.test(value) ? value : invalid();
+}
+function portDirection(raw: unknown): PortDirection {
+  return raw === 'INLET' || raw === 'OUTLET' ? raw : invalid();
+}
+const decodePort: Decoder<PortDetail> = fields({ portId: id, equipmentId: id,
+  code: portCode, direction: portDirection, compatibilityKey: portCode, required: flag });
+export function portDetail(raw: unknown, equipmentId: string): PortDetail {
+  const row = decodePort(raw);
+  return row.equipmentId === id(equipmentId) ? row : invalid();
+}
+export function portsPath(equipmentId: string, company: string, after = '0'): string {
+  return scoped(path(equipmentId) + '/ports', company, { afterId: cursor(after) });
+}
+export function portPage(raw: unknown, equipmentId: string, after = '0', expectedVersion?: string): EquipmentPortPage {
+  const row = object(raw);
+  if (Object.keys(row).length !== 4 || id(row.equipmentId) !== id(equipmentId)) invalid();
+  const version = cursor(row.version);
+  if (expectedVersion !== undefined && version !== cursor(expectedVersion)) invalid();
+  const decoded = boundedPage(row, item => portDetail(item, equipmentId), item => item.portId, after);
+  if (new Set(decoded.items.map(item => item.code)).size !== decoded.items.length) invalid();
+  return { equipmentId, version, ...decoded };
+}
+export function portCreateCommand(company: string, equipment: Detail, data: PortCreate): ApiCommand {
+  const reason = required(data.reason.trim());
+  if (reason.length > 255 || cursor(data.expectedVersion) !== equipment.version) invalid();
+  return { path: scoped(path(equipment.equipmentId) + '/ports', company), method: 'POST', expectedStatus: 201,
+    body: { code: portCode(data.code), direction: portDirection(data.direction),
+      compatibilityKey: portCode(data.compatibilityKey), required: flag(data.required),
+      expectedVersion: cursor(equipment.version), reason } };
+}
+export function acknowledgePortCreate(raw: unknown, equipment: Detail): Ack {
+  const value = result(raw);
+  if (value.equipmentId !== equipment.equipmentId || BigInt(value.version) <= BigInt(equipment.version)) invalid();
+  return value;
+}
+// Call after authoritative detail and port reads, not merely command acknowledgment.
+export function confirmPortReadback(ack: Ack, equipment: Detail, port: PortDetail, command: PortCreate): boolean {
+  return equipment.equipmentId === ack.equipmentId && equipment.version === ack.version &&
+    port.equipmentId === ack.equipmentId && port.portId === ack.resourceId &&
+    port.code === command.code && port.direction === command.direction &&
+    port.compatibilityKey === command.compatibilityKey && port.required === command.required;
+}

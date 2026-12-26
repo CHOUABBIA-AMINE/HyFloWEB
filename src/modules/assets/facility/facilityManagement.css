@@ -809,3 +809,111 @@
     grid-column: 1; grid-row: auto;
   }
 }
+
+/* W15-D: physical configuration; scoped to the embedded configuration panel. */
+.facility-management-embedded .fac-physical-configuration {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.facility-management-embedded .fac-physical-configuration > .fac-section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .5rem;
+}
+.facility-management-embedded .fac-physical-configuration > .fac-section-heading > h2 {
+  margin: 0;
+  min-inline-size: 0;
+  font-size: 1rem;
+}
+.facility-management-embedded .fac-physical-configuration > .fac-section-heading > h2 > button {
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  text-align: start;
+  padding: .25rem 0;
+}
+.facility-management-embedded .fac-physical-configuration > h3 {
+  font-size: .9rem;
+  font-weight: 650;
+  margin-block: 1rem .35rem;
+  padding-block-end: .35rem;
+  border-block-end: 1px solid var(--border);
+}
+.facility-management-embedded .fac-physical-configuration .fac-config-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: center;
+  gap: .5rem;
+  padding-block: .4rem;
+  border-block-end: 1px solid var(--border);
+  min-inline-size: 0;
+}
+.facility-management-embedded .fac-physical-configuration .fac-config-row:has(> :nth-child(3)) {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+}
+.facility-management-embedded .fac-physical-configuration .fac-config-row:has(> :last-child:nth-child(2):is(button)) {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.facility-management-embedded .fac-physical-configuration .fac-config-row > :only-child {
+  grid-column: 1 / -1;
+}
+.facility-management-embedded .fac-physical-configuration .fac-config-row > * {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+.facility-management-embedded .fac-physical-configuration :is(select, textarea) {
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 2.25rem;
+  padding: .4rem .5rem;
+  border: 1px solid var(--border);
+  border-radius: .25rem;
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+}
+.facility-management-embedded .fac-physical-configuration > textarea {
+  display: block;
+  margin-block: .75rem;
+  min-block-size: 4.5rem;
+  resize: vertical;
+}
+.facility-management-embedded .fac-physical-configuration .org-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: end;
+  gap: .35rem;
+  margin: 0;
+}
+.facility-management-embedded .fac-physical-configuration button {
+  min-block-size: 2.25rem;
+  max-inline-size: 100%;
+  white-space: normal;
+}
+.facility-management-embedded .fac-physical-configuration .fac-config-row > button {
+  justify-self: end;
+  min-inline-size: 2.25rem;
+}
+.facility-management-embedded .fac-physical-configuration > button {
+  margin-block: .35rem;
+  margin-inline-end: .4rem;
+}
+.facility-management-embedded .fac-physical-configuration :is(button, select, textarea):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.facility-management-embedded .fac-physical-configuration :is(button, select, textarea):disabled {
+  cursor: not-allowed;
+  opacity: .65;
+}
+@media (max-width: 600px) {
+  .facility-management-embedded .fac-physical-configuration .fac-config-row,
+  .facility-management-embedded .fac-physical-configuration .fac-config-row:has(> :nth-child(3)),
+  .facility-management-embedded .fac-physical-configuration .fac-config-row:has(> :last-child:nth-child(2):is(button)) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

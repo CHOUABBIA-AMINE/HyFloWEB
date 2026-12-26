@@ -6867,3 +6867,66 @@ test('W15-C creation returns exact equipment without implicit association', asyn
   await section.getByRole('button', { name: 'Cancel', exact: true }).click();
   expect(writes).toBe(0);
 });
+
+// W15-D: controlled physical configuration acceptance; no live backend claim.
+for (const mode of ['series', 'parallel', 'mixed', 'cancel', 'stale', 'readonly', 'incompatible', 'denied-history'] as const) {
+  test(`W15-D physical configuration ${mode}`, async ({ page }) => {
+    await r09Admission(page, () => ['facility.read', 'equipment.read', ...(mode === 'readonly' ? [] : ['facility.manage'])]);
+    const ref = { id: '1', code: 'PUMP', label: 'Pump', active: true, countryId: null,
+      categoryId: null, categoryCode: null, categoryLabel: null, station: null, markerKind: null, graphicalSymbolRef: null };
+    const members = ['101','102','103'].map((installationId, i) => ({ installationId, equipmentId: String(201+i), ports: [
+      {portId: String(301+i*2), code:'IN', direction:'INLET', compatibilityKey:mode==='incompatible' && i===1?'LIQUID':'GAS', required:false},
+      {portId: String(302+i*2), code:'OUT', direction:'OUTLET', compatibilityKey:'GAS', required:false} ] }));
+    const endpoint = (i: number, p: number) => ({installationId:members[i].installationId,portId:members[i].ports[p].portId});
+    const edge = (a: number,b: number) => ({source:endpoint(a,1),target:endpoint(b,0)});
+    const empty = {facilityId:'31',version:'0',revisionId:null,revisionNumber:'0',completeness:'EMPTY',reason:null,createdAt:null,effectiveDate:null,actorId:null,graph:{members:[],hydraulic:[],mechanical:[]}};
+    let current: object = empty, writes = 0, reads = 0;
+    await page.route('**'+workspaceNetwork+'/assets/*', route=>route.fulfill({json:resourceAsset(facility)}));
+    await page.route('**'+api+'/facilities/31?*', route=>route.fulfill({json:{facilityId:'31',code:'STATION_31',name:'Alpha station',version:'8',facilityType:ref,assetStatus:ref,locationId:null,decommissioningDate:null,retirementDate:null,nominalCapacity:null,capacityUnitCode:null,installationDate:null,commissioningDate:null,ownerOrganizationUnitId:'1',ownerLabel:'Owner',managerOrganizationUnitId:null,managerLabel:null,supplierPartyId:null,supplierLabel:null,parentFacilityId:null,parentLabel:null,location:null}}));
+    await page.route('**'+api+'/facilities/31/children?*', route=>route.fulfill({json:responsePage([])}));
+    await page.route('**'+api+'/facilities/31/equipment?*', route=>route.fulfill({json:responsePage(members.map((m,i)=>({installationId:m.installationId,equipmentId:m.equipmentId,equipmentVersion:'0',code:`P${i}`,name:`Pump ${i}`,equipmentType:ref,installationDate:'2020-01-01',commissioningDate:null,removalDate:null})))}));
+    await page.route('**'+api+'/equipment/*/ports?*', route=>{
+      const m=members.find(x=>new URL(route.request().url()).pathname.endsWith(`/${x.equipmentId}/ports`))!;
+      return route.fulfill({json:{equipmentId:m.equipmentId,version:'0',items:m.ports.map(p=>({...p,equipmentId:m.equipmentId})),nextAfterId:null}});
+    });
+    await page.route('**'+api+'/facilities/31/configuration?*', route=>{
+      expect(new URL(route.request().url()).searchParams.get('companyId')).toBe('1');
+      if(route.request().method()==='GET'){reads++;return route.fulfill({json:current});}
+      writes++; const body=route.request().postDataJSON();
+      expect(body.expectedVersion).toBe('0'); expect(body.reason).toBe('Synthetic configuration');
+      if(mode==='stale') return route.fulfill({status:409,json:{message:'Conflict'}});
+      const hydraulic=mode==='series'?[edge(0,1),edge(1,2)]:mode==='parallel'?[edge(0,1),edge(0,2)]:[edge(0,1),edge(0,2),edge(1,2)];
+      expect(body.installationIds).toEqual(members.map(m=>m.installationId));
+      expect(body.hydraulic).toEqual(hydraulic); expect(body.mechanical).toEqual([{driverInstallationId:'101',drivenInstallationId:'102'}]);
+      current={...empty,version:'1',revisionId:'401',revisionNumber:'1',completeness:'COMPLETE',reason:body.reason,createdAt:'2026-12-26T10:00:00Z',effectiveDate:'2026-12-26',actorId:'1',graph:{members,hydraulic,mechanical:body.mechanical}};
+      return route.fulfill({json:current});
+    });
+    await page.route('**'+api+'/facilities/31/configuration/revisions?*', route=>mode==='denied-history'?route.fulfill({status:403,json:{message:'Denied'}}):route.fulfill({json:{items:[current],nextAfterId:null}}));
+    await page.route('**'+api+'/facilities/31/configuration/revisions/401?*', route=>route.fulfill({json:current}));
+    await signIn(page,'/network/assets/facility%3A31/composition');
+    const panel=page.locator('.fac-physical-configuration');
+    await panel.getByRole('button',{name:/Physical configuration/}).click();
+    await expect(panel.getByText(/Revision: 0/)).toBeVisible();
+    const edit=panel.getByRole('button',{name:'Edit physical configuration'});
+    if(mode==='readonly'){await expect(edit).toHaveCount(0);expect(writes).toBe(0);return;}
+    await edit.click();
+    const member=panel.getByRole('combobox',{name:'Equipment members'});
+    for(const m of members){await member.selectOption(m.installationId);await member.locator('..').getByRole('button',{name:'+',exact:true}).click();await expect(member.locator(`option[value="${m.installationId}"]`)).toHaveCount(0);}
+    const source=panel.getByRole('combobox',{name:'Source',exact:true}),target=panel.getByRole('combobox',{name:'Target',exact:true});
+    const addEdge=async(a:number,b:number)=>{const s=endpoint(a,1),t=endpoint(b,0);await source.selectOption(`${s.installationId}:${s.portId}`);await target.selectOption(`${t.installationId}:${t.portId}`);await source.locator('..').getByRole('button',{name:'+',exact:true}).click();};
+    await addEdge(0,0);await expect(panel.getByRole('alert')).toContainText('Invalid configuration');
+    await addEdge(0,1);
+    if(mode==='incompatible'){await expect(panel.getByRole('alert')).toContainText('Invalid configuration');expect(writes).toBe(0);return;}
+    await panel.getByRole('button',{name:'Unlink Pump 0',exact:true}).click();await expect(panel.getByRole('alert')).toContainText('before removing this member');
+    await addEdge(0,1);await expect(panel.getByRole('alert')).toContainText('Invalid configuration');
+    if(mode!=='series') await addEdge(0,2);
+    if(mode==='series'||mode==='mixed') await addEdge(1,2);
+    const driver=panel.getByRole('combobox',{name:'Driver equipment'});await driver.selectOption('101');await panel.getByRole('combobox',{name:'Driven equipment'}).selectOption('102');await driver.locator('..').getByRole('button',{name:'+',exact:true}).click();
+    await panel.getByRole('textbox',{name:'Reason',exact:true}).fill('Synthetic configuration');
+    if(mode==='cancel'){await panel.getByRole('button',{name:'Cancel',exact:true}).click();await expect(edit).toBeVisible();expect(writes).toBe(0);return;}
+    await panel.getByRole('button',{name:'Submit',exact:true}).click();
+    if(mode==='stale'){await expect(panel.getByRole('button',{name:'Refresh',exact:true})).toBeVisible();expect(writes).toBe(1);return;}
+    await expect(panel.getByText(/Revision: 1/)).toBeVisible();expect(writes).toBe(1);expect(reads).toBeGreaterThanOrEqual(2);
+    await panel.getByRole('button',{name:'Revision history'}).click();if(mode==='denied-history'){await expect(panel.getByRole('alert')).toBeVisible();await expect(panel.getByText(/Revision: 1/)).toHaveCount(0);return;}await panel.getByRole('button',{name:/1 · 2026-12-26/}).click();await expect(panel.getByText(/Synthetic configuration/)).toBeVisible();await expect(edit).toHaveCount(0);
+  });
+}

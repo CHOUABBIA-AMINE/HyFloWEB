@@ -3855,3 +3855,80 @@ test('W14 rejects direct system membership navigation without workspace admissio
   await expect(page.locator('.pipeline-system-workspace')).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Former system', exact: true })).toHaveCount(0);
 });
+
+// W15-D: controlled port catalogue and command acceptance, independent of installation authority.
+for (const mode of ['write', 'read-only', 'denied', 'stale', 'readback-mismatch'] as const) {
+  test(`Equipment ports: ${mode} @p10608`, async ({ page }) => {
+    await mockManagementIdentity(page);
+    const target = '/equipment/' + eqId;
+    const first = '9007199254741201', second = '9007199254741202', created = '9007199254741203';
+    let version = '0';
+    const ports: EqRecord[] = [
+      { portId: first, equipmentId: eqId, code: 'IN_A', direction: 'INLET', compatibilityKey: 'GAS', required: true },
+      { portId: second, equipmentId: eqId, code: 'OUT_A', direction: 'OUTLET', compatibilityKey: 'GAS', required: false },
+    ];
+    const writes: EqRecord[] = [], reads: string[] = [];
+    await page.route(api + '/me/permissions**', route => route.fulfill({ json: { companyId: 1,
+      permissionCodes: mode === 'denied' ? ['equipment.manage'] : mode === 'read-only' ? ['equipment.read'] : ['equipment.read','equipment.manage'] } }));
+    await page.route(api + '/equipment**', async route => {
+      const req = route.request(), url = new URL(req.url()), path = url.pathname.split('/v1')[1];
+      expect(url.searchParams.get('companyId')).toBe('1');
+      if (req.method() === 'GET') {
+        if (path === '/equipment') return route.fulfill({ json: { items: [eqMaster({ version })], nextAfterId: null } });
+        if (path === target) return route.fulfill({ json: eqMaster({ version }) });
+        expect(path).toBe(target + '/ports');
+        const after = url.searchParams.get('afterId') ?? '0'; reads.push(after);
+        const remaining = ports.filter(p => BigInt(String(p.portId)) > BigInt(after));
+        return route.fulfill({ json: { equipmentId: eqId, version, items: remaining.slice(0,1),
+          nextAfterId: remaining.length > 1 ? remaining[0].portId : null } });
+      }
+      expect(path).toBe(target + '/ports'); expect(req.method()).toBe('POST');
+      const body = req.postDataJSON() as EqRecord; writes.push(body);
+      expect(body).toEqual({ code: 'OUT_B', direction: 'OUTLET', compatibilityKey: 'GAS', required: true,
+        expectedVersion: '0', reason: 'Synthetic port provisioning' });
+      version = '1';
+      if (mode === 'stale') return route.fulfill({ status: 409, json: { message: 'Conflict' } });
+      ports.push({ portId: created, equipmentId: eqId, code: 'OUT_B', direction: 'OUTLET',
+        compatibilityKey: mode === 'readback-mismatch' ? 'OTHER' : 'GAS', required: true });
+      return route.fulfill({ status: 201, json: { equipmentId: eqId, resourceId: created, version } });
+    });
+    await page.goto('/management'); await signIn(page);
+    await page.getByRole('link', { name: 'Equipment', exact: true }).click();
+    const area = page.locator('.equipment-management');
+    if (mode === 'denied') {
+      await expect(area.getByRole('alert')).toBeVisible();
+      await expect(area.locator('[data-section=ports]')).toHaveCount(0);
+      expect(reads).toEqual([]); expect(writes).toEqual([]); return;
+    }
+    await area.getByRole('button', { name: 'EQ_TEST · Synthetic equipment', exact: true }).click();
+    await area.locator('[data-section=ports]').click();
+    await expect(area.locator(`[data-port-record="${first}"]`)).toContainText('IN_A');
+    await area.getByRole('button', { name: 'Next page', exact: true }).click();
+    await expect(area.locator(`[data-port-record="${second}"]`)).toContainText('OUT_A');
+    expect(reads).toContain(first);
+    const create = area.locator('[data-action=port-create]');
+    if (mode === 'read-only') { await expect(create).toHaveCount(0); expect(writes).toEqual([]); return; }
+    await create.click();
+    const form = area.locator('.org-command');
+    await form.locator('[name=code]').fill('CANCELLED');
+    await form.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(form).toHaveCount(0); expect(writes).toEqual([]);
+    await create.click();
+    await form.locator('[name=code]').fill('OUT_B');
+    await form.locator('[name=direction]').selectOption('OUTLET');
+    await form.locator('[name=compatibilityKey]').fill('GAS');
+    await form.locator('[name=required]').check();
+    await form.locator('[name=reason]').fill('Synthetic port provisioning');
+    await form.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect.poll(() => writes.length).toBe(1);
+    if (mode === 'write') {
+      await expect(area.getByText('Server confirmed the action.', { exact: true })).toBeVisible();
+      expect(reads).toContain(second);
+      await expect(form).toHaveCount(0);
+    } else {
+      await expect(area.getByRole('alert')).toBeVisible();
+      await expect(area.getByText('Server confirmed the action.', { exact: true })).toHaveCount(0);
+    }
+    expect(writes).toHaveLength(1);
+  });
+}

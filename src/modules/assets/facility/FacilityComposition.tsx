@@ -9,6 +9,7 @@ import { FacilityReferenceAutocomplete, type FacilityReference } from './Facilit
 import * as api from './facilityManagementApi';
 import * as eq from '../equipment/equipmentManagementApi';
 import { Autocomplete, TextField } from '@mui/material';
+import { FacilityPhysicalConfiguration } from './FacilityPhysicalConfiguration';
 import './facilityManagement.css';
 
 type Props = { facilityId: string; draftGuard: { current: () => boolean }; onOpenFacility: (id: string) => void; onOpenEquipment?: (id: string) => void; onChanged?: () => void; onOperationalFallback?: (allowed: boolean) => void; onEquipmentFallback?: (allowed: boolean) => void };
@@ -105,10 +106,27 @@ function Panel({ facilityId, draftGuard, otherGuard, otherActive, onActive, onOp
 
 type PanelProps = Props & { context: Context; read: Read; company: string; writable: boolean };
 function CompositionPanels(props: PanelProps & { permissions: readonly string[] }) {
-  const facilityGuard = useRef<() => boolean>(() => true), equipmentGuard = useRef<() => boolean>(() => true);
-  useLayoutEffect(() => { props.draftGuard.current = () => facilityGuard.current() && equipmentGuard.current(); return () => { props.draftGuard.current = () => true; }; }, [props.draftGuard]);
-  const [facilityActive, setFacilityActive] = useState(false), [equipmentActive, setEquipmentActive] = useState(false);
-  return <><Panel {...props} draftGuard={facilityGuard} otherGuard={equipmentGuard} otherActive={equipmentActive} onActive={setFacilityActive}/>{props.permissions.includes(eq.readPermission) && <EquipmentPanel {...props} draftGuard={equipmentGuard} otherGuard={facilityGuard} otherActive={facilityActive} onActive={setEquipmentActive} canInstall={Boolean(props.context.commandWorkspace && props.permissions.includes(eq.installationManagePermission))} canCreate={props.permissions.includes(eq.managePermission)}/>}</>;
+  const facilityGuard = useRef<() => boolean>(() => true), equipmentGuard = useRef<() => boolean>(() => true), configurationGuard = useRef<() => boolean>(() => true);
+  const facilityOther = useRef(() => equipmentGuard.current() && configurationGuard.current());
+  const equipmentOther = useRef(() => facilityGuard.current() && configurationGuard.current());
+  useLayoutEffect(() => {
+    props.draftGuard.current = () => facilityGuard.current() && equipmentGuard.current() && configurationGuard.current();
+    return () => { props.draftGuard.current = () => true; };
+  }, [props.draftGuard]);
+  const [facilityActive, setFacilityActive] = useState(false), [equipmentActive, setEquipmentActive] = useState(false), [configurationActive, setConfigurationActive] = useState(false);
+  const [configurationRefresh, refreshConfiguration] = useState(0);
+  const equipmentChanged = useCallback(() => {
+    refreshConfiguration(value => value + 1);
+    props.onChanged?.();
+  }, [props.onChanged]);
+  const equipmentAdmitted = props.permissions.includes(eq.readPermission);
+  return <>
+    <Panel {...props} draftGuard={facilityGuard} otherGuard={facilityOther} otherActive={equipmentActive || configurationActive} onActive={setFacilityActive}/>
+    {equipmentAdmitted && <>
+      <EquipmentPanel {...props} draftGuard={equipmentGuard} otherGuard={equipmentOther} otherActive={facilityActive || configurationActive} onActive={setEquipmentActive} onChanged={equipmentChanged} canInstall={Boolean(props.context.commandWorkspace && props.permissions.includes(eq.installationManagePermission))} canCreate={props.permissions.includes(eq.managePermission)}/>
+      <FacilityPhysicalConfiguration facilityId={props.facilityId} company={props.company} context={props.context} read={props.read} writable={props.writable} draftGuard={configurationGuard} otherActive={facilityActive || equipmentActive} onActive={setConfigurationActive} onChanged={props.onChanged} refreshKey={configurationRefresh}/>
+    </>}
+  </>;
 }
 function EquipmentPanel({ facilityId, company, context, read, draftGuard, otherGuard, otherActive, onActive, canInstall, canCreate, onChanged, onOpenEquipment }: PanelProps & { otherGuard: { current: () => boolean }; otherActive: boolean; onActive: (active: boolean) => void; canInstall: boolean; canCreate: boolean }) {
   const { t, language, commandWorkspace: send } = context;
