@@ -6839,12 +6839,12 @@ test('W15-C creation returns exact equipment without implicit association', asyn
   });
   await signIn(page, '/network/assets/facility%3A31/composition');
   const section = page.locator('.fac-composition-associations').filter({ has: page.getByRole('button', { name: /^[▾▸] Equipment$/ }) });
-  const children = page.locator('.fac-composition-associations').filter({ has: page.getByRole('button', { name: /^[▾▸] Facilities$/ }) });
+  const children = page.locator('.fac-composition-associations').filter({ has: page.locator('h2 button').filter({ hasText: 'Facilities' }) });
   await section.getByRole('button', { name: /^[▾▸] Equipment$/ }).click();
   await children.getByRole('button', { name: /^[▾▸] Facilities$/ }).click();
   await children.getByRole('button', { name: 'Link Facility', exact: true }).click();
   await expect(section.getByRole('button', { name: 'Create Equipment', exact: true })).toBeDisabled();
-  await children.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await children.locator('.fac-association-section-heading .fac-command-actions button[aria-label="Cancel"]').click();
   await section.getByRole('button', { name: 'Create Equipment', exact: true }).click();
   await expect(page).toHaveURL(/management\/equipment$/);
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();

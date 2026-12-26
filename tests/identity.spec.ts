@@ -3261,7 +3261,7 @@ test('Equipment commands retain precision, typed values and placement history @p
   const next = (rows: EqRecord[], key: string) => (BigInt('9007199254741100') + BigInt(rows.length + 1)).toString();
   const reason = 'Synthetic correction';
   const root = '/equipment', target = root + '/' + eqId;
-  await page.route(api + '/me/permissions**', route => route.fulfill({ json: { companyId: 1, permissionCodes: ['equipment.read','equipment.manage'] } }));
+  await page.route(api + '/me/permissions**', route => route.fulfill({ json: { companyId: 1, permissionCodes: ['equipment.read','equipment.manage','equipment-installation.manage'] } }));
   await page.route(api + '/equipment**', async route => {
     const req = route.request(), url = new URL(req.url()), path = url.pathname.split('/v1')[1], method = req.method();
     expect(url.searchParams.get('companyId')).toBe('1');
