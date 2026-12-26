@@ -5388,3 +5388,8 @@ Acceptance outstanding: complete installation removal controls, navigation-state
 ### W15-C/WEB candidate reconciliation - 2026-12-26
 
 Prepared removal command client, responsive editor, navigation and shared draft guards, controlled association/removal and creation-return/cancel scenarios. Candidate only: browser and live tests not executed; exact-role live fixture, navigation lifecycle, denied reads and all runtime acceptance remain subject to CI. No local builds/tests or publication. Eleven registered paths retained; W15-D/E unselected.
+
+
+### W15-C/WEB Build #417 TypeScript correction — 2026-12-26
+
+Failed WEB commit `e2f26f3bfa92fd69f1621586e8b1d759ca1740f0` (Build #417, run `51960249763`) passed route and all four live identity lanes, but failed `verify` during `npm run build` (`tsc --noEmit`). Eight TS2345 diagnostics in `src/modules/assets/equipment/EquipmentManagement.tsx` lines 204–255 arise because `Directory` initialized `selected` as `useState<string>` and `edit` as `useState<api.Edit>` while both initializer expressions and established navigation/cancellation handlers legitimately use `undefined`. Scope the correction to explicit union state types `string | undefined` and `api.Edit | undefined`; preserve all creation-return behavior, authorization, commands, guards, routes, tests and configuration. No weakening of TypeScript strictness, runtime fallbacks, test assertions or CI workflows. Corrective owner-applied ZIP updates only the Equipment management component and this append-only register. Commit: `fix(workspace): type optional equipment navigation state`. No compilation or browser execution claimed; publish then verify exact-SHA CI and owner functional acceptance. W15-D/E remain unselected.

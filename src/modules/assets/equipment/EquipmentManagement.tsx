@@ -201,13 +201,13 @@ function Directory(scope: Scope) {
   const [search, setSearch] = useState('');
   const [after, move] = useState('0');
   const [childAfter, moveChild] = useState('0');
-  const [selected, select] = useState<string>(() => {
+  const [selected, select] = useState<string | undefined>(() => {
     if (scope.returnFromCreate) return undefined;
     try { return api.id(location.state?.facilityEquipmentDetail); } catch { return undefined; }
   });
   const [section, open] = useState<api.Section>();
   const [revision, refresh] = useState(0);
-  const [edit, setEdit] = useState<api.Edit>(() => scope.returnFromCreate ? { action: 'create' } : undefined);
+  const [edit, setEdit] = useState<api.Edit | undefined>(() => scope.returnFromCreate ? { action: 'create' } : undefined);
   const [saved, setSaved] = useState<api.Ack>();
   const [conflict, setConflict] = useState(false);
   const master = useRef<HTMLElement>(null), inspector = useRef<HTMLElement>(null);
