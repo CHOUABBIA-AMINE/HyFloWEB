@@ -6920,12 +6920,12 @@ for (const mode of ['series', 'parallel', 'mixed', 'cancel', 'stale', 'readonly'
     await panel.getByRole('button',{name:'Unlink Pump 0',exact:true}).click();await expect(panel.getByRole('alert')).toContainText('before removing this member');
     await addEdge(0,1);await expect(panel.getByRole('alert')).toContainText('Invalid configuration');
     if(mode!=='series') await addEdge(0,2);
-    if(mode==='series'||mode==='mixed') await addEdge(1,2);
+    if(mode==='series'||mode==='mixed'||mode==='denied-history') await addEdge(1,2);
     const driver=panel.getByRole('combobox',{name:'Driver equipment'});await driver.selectOption('101');await panel.getByRole('combobox',{name:'Driven equipment'}).selectOption('102');await driver.locator('..').getByRole('button',{name:'+',exact:true}).click();
     await panel.getByRole('textbox',{name:'Reason',exact:true}).fill('Synthetic configuration');
     if(mode==='cancel'){await panel.getByRole('button',{name:'Cancel',exact:true}).click();await expect(edit).toBeVisible();expect(writes).toBe(0);return;}
     await panel.getByRole('button',{name:'Submit',exact:true}).click();
-    if(mode==='stale'){await expect(panel.getByRole('button',{name:'Refresh',exact:true})).toBeVisible();expect(writes).toBe(1);return;}
+    if(mode==='stale'){const refresh=panel.getByRole('button',{name:'Refresh access and records',exact:true});await expect(refresh).toBeVisible();expect(writes).toBe(1);await refresh.click();await expect(panel.getByText(/Revision: 0/)).toBeVisible();await expect(edit).toBeEnabled();expect(writes).toBe(1);expect(reads).toBeGreaterThanOrEqual(2);return;}
     await expect(panel.getByText(/Revision: 1/)).toBeVisible();expect(writes).toBe(1);expect(reads).toBeGreaterThanOrEqual(2);
     await panel.getByRole('button',{name:'Revision history'}).click();if(mode==='denied-history'){await expect(panel.getByRole('alert')).toBeVisible();await expect(panel.getByText(/Revision: 1/)).toHaveCount(0);return;}await panel.getByRole('button',{name:/1 · 2026-12-26/}).click();await expect(panel.getByText(/Synthetic configuration/)).toBeVisible();await expect(edit).toHaveCount(0);
   });

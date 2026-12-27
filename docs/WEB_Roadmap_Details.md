@@ -5433,3 +5433,8 @@ Acceptance: controlled identity tests for port consultation, creation, paginatio
 ### W15-D/WEB implementation candidate reconciliation
 
 Prepared all twelve registered paths. Corrected primary Equipment tab draft guard, port form locator, configuration history invalidation and refresh recovery; added controlled incompatible-port and denied-history scenarios. No local compilation or test execution. Foreign-endpoint and cross-panel dedicated tests and full browser-driven live configuration editing remain outstanding acceptance evidence. Candidate is unpublished; W15-D remains IN PROGRESS and W15-E gated.
+
+
+### W15-D/WEB — Build #424 repair candidate
+
+Failed SHA `e624f4075b0c69936cbc5de74e22afde92eb4f05`, run [424](https://github.com/CHOUABBIA-AMINE/HyFloWEB/actions/runs/52007166998): compilation passed; controlled 167 passed, two failed; live lanes 01–03 passed, lane 04 failed. Repair scope: this append-only register, `tests/workspace.spec.ts`, `tests/identity.live.spec.ts`. Align stale recovery locator and assert readback without resubmission; construct the expected mixed graph before denied-history assertion; replace curator self-role expansion with a separate temporary manager-only facility grant, revoked in cleanup. Preserve strict status assertions, API pin and all lanes. Commit: `fix(test): reconcile W15-D configuration acceptance`. No local execution; exact-SHA CI pending owner publication. W15-D remains in progress; existing acceptance gaps remain open.

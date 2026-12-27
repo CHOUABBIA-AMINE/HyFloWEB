@@ -3308,6 +3308,7 @@ test('Core equipment management with independent grants and retained composition
     const catalogGrant = await call(writer+'/platform-role-grants',201,{roleId:catalogRole.id,reason});
     const curator = await login('equipment-writer');
     const restored:string[] = [];
+    let configurationGrant: string | undefined;
     try {
       const existing = await call('/platform/roles/'+identity.roleId+'/permissions',200);
       for (const key of ['network.read','topology.read','topology.manage']) {
@@ -3479,11 +3480,11 @@ test('Core equipment management with independent grants and retained composition
       await call(ports,403,portInput,readerAuth);
       const deniedReplacement = {expectedVersion:initialConfiguration.version,reason,installationIds:[placement],hydraulic:[],mechanical:[]};
       await call(configuration,403,deniedReplacement,readerAuth,'PUT');
-      const facilityManage = catalog.find((p:{code:string})=>p.code==='facility.manage');
-      expect(facilityManage).toMatchObject({supported:true,platformPermission:false});
-      const facilityManagePath = '/platform/roles/'+manageRole+'/permissions/'+facilityManage.id;
-      await call(facilityManagePath+'/associate',204,{reason},curator);
-      restored.push(facilityManagePath);
+      // A curator cannot expand a company role that the curator personally holds.
+      // Grant a separate prepared facility role only to the manager, never the writer.
+      const facilityRole = await role('P10608_FACILITY_CONFIG','facility.manage');
+      configurationGrant = (await call(scoped(manager+'/role-grants'),201,{roleId:facilityRole,validTo:end,reason})).id;
+      await call(configuration,403,undefined,writerAuth);
       await button(target,'Refresh access and records').click();
       await section('ports');
       await area.locator('[data-action="port-create"]').click();
@@ -3556,6 +3557,7 @@ test('Core equipment management with independent grants and retained composition
       await expect(area.getByRole('alert')).toHaveText('This data is unavailable to your account.');
       await expect(area.locator('.org-detail')).toHaveCount(0);
     } finally {
+      if (configurationGrant) await call(scoped(manager+'/role-grants/'+configurationGrant+'/revoke'),204,{reason});
       for (const path of restored.reverse()) await call(path+'/remove',204,{reason},curator);
       await call(writer+'/platform-role-grants/'+catalogGrant.id+'/revoke',204,{reason});
     }
