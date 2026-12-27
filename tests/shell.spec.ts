@@ -167,3 +167,29 @@ test('renders uploaded branding and the three multi-corridor Overview rows', asy
   await rows.nth(2).getByRole('link', { name: 'Tasks 3' }).click();
   await expect(page.getByRole('main').getByRole('listitem')).toHaveCount(3);
 });
+
+
+test('keeps demo disclosure and active links consistent across browser history', async ({ page }) => {
+  await enter(page);
+  const nav = page.getByRole('navigation');
+  const network = nav.getByRole('button', { name: 'Network', exact: true });
+  const work = nav.getByRole('button', { name: 'My Work', exact: true });
+  await expect(nav.locator('.nav-group[aria-expanded="true"]')).toHaveCount(0);
+  await network.focus();
+  await page.keyboard.press('Enter');
+  await expect(network).toHaveAttribute('aria-expanded', 'true');
+  const assets = nav.getByRole('link', { name: 'Asset list', exact: true });
+  await assets.click();
+  await expect(assets).toHaveAttribute('aria-current', 'page');
+  await work.click();
+  await expect(nav.locator('.nav-group[aria-expanded="true"]')).toHaveCount(1);
+  await expect(network).toHaveAttribute('aria-expanded', 'false');
+  await nav.getByRole('link', { name: 'Tasks', exact: true }).click();
+  await page.goBack();
+  await expect(network).toHaveAttribute('aria-expanded', 'true');
+  await expect(assets).toHaveAttribute('aria-current', 'page');
+  await page.goForward();
+  await expect(work).toHaveAttribute('aria-expanded', 'true');
+  await expect(nav.getByRole('link', { name: 'Tasks', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(nav.locator('.nav-group[aria-expanded="true"]')).toHaveCount(1);
+});

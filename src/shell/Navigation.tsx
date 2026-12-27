@@ -20,7 +20,7 @@ import { companyMapPath } from '../processes/company-map/ApiCompanyMap';
 import type { Message, Translate } from '../shared/i18n/i18n';
 
 type Icon = ComponentType<{ className?: string; 'aria-hidden'?: boolean }>;
-type Destination = { path: string; label: Message; icon: Icon; end?: boolean };
+type Destination = { path: string; label: Message; icon: Icon; end?: boolean; anyPermission?: readonly string[] };
 type Group = { id: string; label: Message; icon: Icon; children: readonly Destination[] };
 
 const entries: readonly (Destination | Group)[] = [
@@ -38,42 +38,65 @@ const entries: readonly (Destination | Group)[] = [
   { path: '/administration', label: 'admin', icon: People },
 ];
 
+// Company permissions are supplied by the session owner; independent route
+// admission remains authoritative and must not be inferred from company grants.
 const apiEntries: readonly (Destination | Group)[] = [
   { path: companyMapPath, label: 'sharedMapTitle', icon: MapIcon, end: true },
   { path: '/overview', label: 'overview', icon: Speed },
-  { id: 'network', label: 'network', icon: AccountTree, children: [
+  { id: 'infrastructure', label: 'navInfrastructure', icon: AccountTree, children: [
     { path: '/network', label: 'topology', icon: AccountTree, end: true },
     { path: '/network/assets', label: 'table', icon: FactCheck },
+    { path: '/management/network', label: 'managementNetwork', icon: AccountTree, end: true, anyPermission: ['topology.read'] },
+    { path: '/management/facilities', label: 'managementFacilities', icon: Factory, end: true, anyPermission: ['facility.read'] },
+    { path: '/management/equipment', label: 'managementEquipment', icon: Build, end: true, anyPermission: ['equipment.read'] },
   ] },
-  { path: '/operations', label: 'operations', icon: Insights },
-  { path: '/engineering', label: 'engineering', icon: Engineering },
-  { id: 'management', label: 'management', icon: People, children: [
-    { path: '/management', label: 'managementOrg', icon: Apartment, end: true },
-    { path: '/management/identity', label: 'managementAccess', icon: Badge, end: true },
-    { path: '/management/parties', label: 'managementParties', icon: Business, end: true },
-    { path: '/management/facilities', label: 'managementFacilities', icon: Factory, end: true },
+  { id: 'operations', label: 'navOperations', icon: Insights, children: [
+    { path: '/operations', label: 'operations', icon: Insights, anyPermission: ['telemetry.read', 'telemetry.capture'] },
+  ] },
+  { id: 'engineering', label: 'navEngineering', icon: Engineering, children: [
+    { path: '/engineering', label: 'engineering', icon: Engineering },
+  ] },
+  { id: 'reference-data', label: 'navReferenceData', icon: FactCheck, children: [
     { path: '/management/facility-symbols', label: 'symbolManagement', icon: Factory, end: true },
-    { path: '/management/network', label: 'managementNetwork', icon: AccountTree, end: true },
-    { path: '/management/equipment', label: 'managementEquipment', icon: Build, end: true },
   ] },
-  { path: '/administration', label: 'scopeRegister', icon: People },
+  { id: 'organization', label: 'navOrganization', icon: Apartment, children: [
+    { path: '/management', label: 'managementOrg', icon: Apartment, end: true },
+    { path: '/management/parties', label: 'managementParties', icon: Business, end: true },
+  ] },
+  { id: 'administration-security', label: 'navAdministrationSecurity', icon: Badge, children: [
+    { path: '/management/identity', label: 'managementAccess', icon: Badge, end: true },
+    { path: '/administration', label: 'scopeRegister', icon: People },
+  ] },
 ];
 
+function admittedEntries(demoMode: boolean, permissions?: readonly string[]): readonly (Destination | Group)[] {
+  if (demoMode) return entries;
+  const admitted = (entry: Destination) => !entry.anyPermission ||
+    entry.anyPermission.some(permission => permissions?.includes(permission) === true);
+  return apiEntries.flatMap<Destination | Group>(entry => {
+    if ('path' in entry) return admitted(entry) ? [entry] : [];
+    const children = entry.children.filter(admitted);
+    return children.length ? [{ ...entry, children }] : [];
+  });
+}
+
 export function activeGroup(pathname: string, demoMode: boolean) {
+  if (!demoMode && matchPath({ path: '/network/pipelines/:pipelineId', end: false }, pathname)) return 'infrastructure';
   return (demoMode ? entries : apiEntries).find((entry): entry is Group => 'children' in entry && entry.children.some(
     ({ path, end }) => matchPath({ path, end: end ?? false }, pathname),
   ))?.id;
 }
 
-export function Navigation({ demoMode, t, expanded, onToggle, onNavigate }: {
+export function Navigation({ demoMode, t, expanded, onToggle, onNavigate, permissions }: {
   demoMode: boolean;
   t: Translate;
   expanded?: string;
+  permissions?: readonly string[];
   onToggle: (id: string) => void;
   onNavigate?: () => void;
 }) {
   const menuId = useId();
-  const visibleEntries = demoMode ? entries : apiEntries;
+  const visibleEntries = admittedEntries(demoMode, permissions);
   function destination({ path, label, icon: ItemIcon, end }: Destination) {
     return (
       <NavLink key={path} className="nav-item" to={path} end={end} onClick={onNavigate} aria-label={t(label)} title={t(label)}>

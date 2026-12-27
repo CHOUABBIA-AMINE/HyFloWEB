@@ -2,6 +2,13 @@ export const languages = ['en', 'fr', 'ar'] as const;
 export type Language = (typeof languages)[number];
 
 const messages = {
+  // W17-A: Navigation categories.
+  navInfrastructure: ["Infrastructure", "Infrastructures", "البنية التحتية"],
+  navOperations: ["Operations", "Exploitation", "التشغيل"],
+  navEngineering: ["Engineering", "Ingénierie", "الهندسة"],
+  navReferenceData: ["Reference data", "Données de référence", "البيانات المرجعية"],
+  navOrganization: ["Organization", "Organisation", "التنظيم"],
+  navAdministrationSecurity: ["Administration & Security", "Administration et sécurité", "الإدارة والأمن"],
   // W15-D: equipment ports and facility physical configuration.
   eqPortCompatibility: ["Compatibility key", "Clé de compatibilité", "مفتاح التوافق"],
   eqPortCreate: ["Add port", "Ajouter un orifice", "إضافة منفذ"],

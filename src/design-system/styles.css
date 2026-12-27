@@ -1650,3 +1650,20 @@ tbody th { font-weight: 600; }
 .network-map-page .pipeline-system-navigation :is(.network-views, .asset-tabs) { margin: 0; gap: .25rem; }
 .network-map-page .pipeline-system-navigation .asset-tabs :is(a, button) { padding: .25rem .45rem; min-block-size: 2rem; font-size: .85rem; }
 .network-map-page .pipeline-system-navigation .network-views a { font-size: .85rem; padding: .25rem .45rem; }
+
+/* W17-A: category accents on the existing navigation rail (desktop and mobile). */
+.navigation [data-group="infrastructure"] { --nav-category-accent: #8fc7ff; }
+.navigation [data-group="operations"] { --nav-category-accent: #86dfae; }
+.navigation [data-group="engineering"] { --nav-category-accent: #f4c47d; }
+.navigation [data-group="reference-data"] { --nav-category-accent: #c9b5f5; }
+.navigation [data-group="organization"] { --nav-category-accent: #86d9df; }
+.navigation [data-group="administration-security"] { --nav-category-accent: #c3cedb; }
+.navigation [data-group] > .nav-group > .nav-icon { color: var(--nav-category-accent, currentColor); }
+.navigation [data-group] > .nav-children { border-inline-start-color: var(--nav-category-accent, #52716a); }
+.navigation .nav-item { min-inline-size: 0; line-height: 1.35; }
+.navigation .nav-item > span { min-inline-size: 0; overflow-wrap: anywhere; }
+.navigation .nav-icon, .navigation .nav-chevron { flex-shrink: 0; }
+.navigation .nav-children .nav-item { gap: .5rem; padding-inline: .5rem; min-block-size: 44px; }
+.navigation .nav-item[aria-current="page"] { font-weight: 700; }
+.navigation .nav-item:focus-visible { outline: 2px solid #f4c47d; outline-offset: -2px; }
+.navigation .nav-children[hidden] { display: none; }

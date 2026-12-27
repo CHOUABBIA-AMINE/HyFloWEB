@@ -9,6 +9,7 @@ import type { AccountProfile, ApiCommand } from '../api/client/identityApi';
 import { Dialog } from '../components/feedback/Dialog';
 import { FacilitySymbolProvider } from '../features/facility-symbols/FacilitySymbol';
 import { languages, type Language, type Translate } from '../shared/i18n/i18n';
+import { useScopedRead } from '../shared/hooks/useScopedRead';
 
 import { activeGroup, Navigation } from './Navigation';
 import { ProfileMenu } from './ProfileMenu';
@@ -53,6 +54,20 @@ export function LanguagePicker({ language, onChange, t }: {
   );
 }
 
+// Navigation consumes only the admission fields, not organization records.
+function admissionRecord(raw: unknown): Record<string, unknown> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Invalid navigation admission');
+  return raw as Record<string, unknown>;
+}
+
+function navigationActor(raw: unknown) {
+  const row = admissionRecord(raw);
+  if (typeof row.companyId !== 'number' || !Number.isSafeInteger(row.companyId) || row.companyId <= 0 ||
+      typeof row.userId !== 'number' || !Number.isSafeInteger(row.userId) || row.userId <= 0 ||
+      typeof row.username !== 'string' || typeof row.userTypeCode !== 'string') throw new Error('Invalid navigation actor');
+  return { companyId: row.companyId, username: row.username, userTypeCode: row.userTypeCode };
+}
+
 export function Shell({ language, onLanguage, onSignOut, demoMode, readScopes, readCompanyScopes, readWorkspace, commandWorkspace, profile, t }: WorkspaceContext & {
   onLanguage: (value: Language) => void;
   onSignOut: () => void;
@@ -70,6 +85,23 @@ export function Shell({ language, onLanguage, onSignOut, demoMode, readScopes, r
   }, [profile, clearMapPresentation]);
   const sessionRead = useMemo(() => profile && readWorkspace
     ? (path: string, signal: AbortSignal, locale?: Language) => readWorkspace(path, signal, locale) : undefined, [profile, readWorkspace]);
+  // Re-admit on navigation and session changes. Never persist permission snapshots.
+  const admissionKey = !demoMode && profile ? JSON.stringify([profile.username, location.key]) : undefined;
+  const actor = useScopedRead(demoMode ? undefined : sessionRead, admissionKey,
+    admissionKey ? '/me/profile' : undefined, navigationActor);
+  const company = !actor.loading && !actor.failure && actor.value?.username === profile?.username &&
+    actor.value?.userTypeCode === 'HUMAN' ? actor.value.companyId : undefined;
+  const decodePermissions = useCallback((raw: unknown) => {
+    const row = admissionRecord(raw);
+    if (row.companyId !== company || !Array.isArray(row.permissionCodes) ||
+        !row.permissionCodes.every((code: unknown) => typeof code === 'string' && code.trim().length > 0)) {
+      throw new Error('Invalid navigation permissions');
+    }
+    return row.permissionCodes as string[];
+  }, [company]);
+  const access = useScopedRead(sessionRead, company === undefined ? undefined : admissionKey,
+    company === undefined ? undefined : '/me/permissions?companyId=' + company, decodePermissions);
+  const permissions = !access.loading && !access.failure ? access.value : undefined;
   const [mobile, setMobile] = useState(() => matchMedia('(max-width: 760px)').matches);
   const [collapsed, setCollapsed] = useState(false);
   const [navigationOpen, setNavigationOpen] = useState(false);
@@ -128,7 +160,7 @@ export function Shell({ language, onLanguage, onSignOut, demoMode, readScopes, r
           <ProfileMenu username={profile?.username} t={t} rtl={language === 'ar'} onSignOut={onSignOut} />
         </div>
       </header>
-      <aside className="sidebar" id="desktop-nav"><Navigation demoMode={demoMode} t={t} expanded={collapsed ? undefined : expanded} onToggle={toggleGroup} /></aside>
+      <aside className="sidebar" id="desktop-nav"><Navigation demoMode={demoMode} permissions={permissions} t={t} expanded={collapsed ? undefined : expanded} onToggle={toggleGroup} /></aside>
       <main id="workspace" tabIndex={-1} className="workspace">
         <FacilitySymbolProvider read={demoMode ? undefined : sessionRead} scope={location.pathname + location.search + ':' + location.key + ':' + language}>
           <Outlet context={{ demoMode, profile, readScopes, readCompanyScopes, readWorkspace: sessionRead, commandWorkspace, readMapPresentation, saveMapPresentation, clearMapPresentation, t, language } satisfies WorkspaceContext} />
@@ -136,7 +168,7 @@ export function Shell({ language, onLanguage, onSignOut, demoMode, readScopes, r
       </main>
       {navigationOpen && mobile && (
         <Dialog title={t('workspace')} onClose={() => setNavigationOpen(false)} placement="start" t={t}>
-          <div className="mobile-nav"><Navigation demoMode={demoMode} t={t} expanded={expanded} onToggle={toggleGroup} onNavigate={() => setNavigationOpen(false)} /></div>
+          <div className="mobile-nav"><Navigation demoMode={demoMode} permissions={permissions} t={t} expanded={expanded} onToggle={toggleGroup} onNavigate={() => setNavigationOpen(false)} /></div>
         </Dialog>
       )}
 

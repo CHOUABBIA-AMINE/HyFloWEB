@@ -62,7 +62,7 @@ test('uses the API profile, rotates the session and revokes the current session 
   await expect(page.getByText('qa@example.test')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Account' })).toHaveText('QA');
   await expect(page.getByRole('combobox', { name: 'Operating scope' })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Network', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Infrastructure', exact: true })).toBeVisible();
   expect(await page.evaluate(() => ({
     session: JSON.stringify(sessionStorage), local: JSON.stringify(localStorage),
   }))).toEqual({ session: '{"hyflow-locale":"en"}', local: '{}' });
@@ -131,6 +131,7 @@ test('loads the authorized register only on entry and pages opaque server IDs', 
   await signIn(page);
   await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible();
   expect(discoveryReads).toBe(0);
+  await page.locator('#desktop-nav [data-group=administration-security] > button').click();
   await page.getByRole('link', { name: 'Operating scopes' }).click();
   await expect(page.getByRole('status')).toHaveText('Loading operating scopes…');
   await expect(picker(page)).toHaveCount(0);
@@ -505,7 +506,7 @@ test('organization management uses admitted company records and named commands @
   await signIn(page);
   await expect(page).toHaveURL(/\/map$/);
   await expect(page.getByRole('combobox', { name: 'Operating scope' })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Management', exact: true }).click();
+  await page.getByRole('button', { name: 'Organization', exact: true }).click();
   await page.getByRole('link', { name: 'Organization', exact: true }).click();
   await expect(page.locator('.management-header').getByRole('heading', { name: 'Synthetic company' })).toBeVisible();
   await expect.poll(async () => {
@@ -1177,6 +1178,7 @@ test('Identity company admission, credentials, employee links and scoped grants 
   });
   await page.goto('/management');
   await signIn(page);
+  await page.locator('#desktop-nav [data-group=administration-security] > button').click();
   await page.getByRole('link', { name: 'Identity and Access', exact: true }).click();
   await expect(root.getByText('Current company ID: 7', { exact: true })).toBeVisible();
   await expect(root.locator('input[name=company], input[name=companyId]')).toHaveCount(0);
@@ -2547,7 +2549,7 @@ test('Facility appointment and independent permissions fail closed without repla
   await submitManagement(page, 'First manager appointments');
   await expect(page.getByText(/FAC_READ · #21 \/ FAC_MANAGE · #22/)).toBeVisible();
   expect(appointmentCount).toBe(1);
-  await page.getByRole('link', { name: 'Facilities', exact: true }).click();
+  await page.evaluate(() => { history.pushState(null, '', '/management/facilities'); dispatchEvent(new PopStateEvent('popstate')); });
   await expect(page.getByRole('alert')).toContainText('This data is unavailable to your account.');
   expect(facilityReads).toBe(0);
   permissions = ['facility.read'];
@@ -3162,7 +3164,7 @@ test('Network appointment and independent permissions fail closed without replay
   await submitManagement(page, 'First manager appointments');
   await expect(page.getByText(/FAC_READ · #21 \/ FAC_MANAGE · #22/)).toBeVisible();
   expect(appointmentCount).toBe(1);
-  await page.getByRole('link', { name: 'Network management', exact: true }).click();
+  await page.evaluate(() => { history.pushState(null, '', '/management/network'); dispatchEvent(new PopStateEvent('popstate')); });
   await expect(page.getByRole('alert')).toContainText('This data is unavailable to your account.');
   expect(networkReads).toBe(0);
   permissions = ['topology.read'];
@@ -3347,6 +3349,7 @@ test('Equipment commands retain precision, typed values and placement history @p
     return route.fulfill({ status: method === 'POST' ? 201 : 200, json: { equipmentId: eqId, resourceId, version: version() } });
   });
   await page.goto('/management'); await signIn(page);
+  await page.locator('#desktop-nav [data-group=infrastructure] > button').click();
   await page.getByRole('link', { name: 'Equipment', exact: true }).click();
   const area = page.locator('.equipment-management'), form = area.locator('.org-command');
   const tabs = area.getByRole('tab');
@@ -3565,7 +3568,7 @@ test('Equipment appointment, independent admission and stale responses fail clos
   await submitManagement(page,'First manager appointments');
   await expect(page.getByText(/EQ_READ · #21 \/ EQ_MANAGE · #22/)).toBeVisible();
   expect(appointments).toBe(1);
-  await page.getByRole('link', { name: 'Equipment', exact: true }).click();
+  await page.evaluate(() => { history.pushState(null, '', '/management/equipment'); dispatchEvent(new PopStateEvent('popstate')); });
   const area = page.locator('.equipment-management'), form = area.locator('.org-command');
   await expect(area.getByRole('alert')).toContainText('This data is unavailable to your account.');
   expect(reads).toBe(0);
@@ -3646,39 +3649,37 @@ test('W5 navigation loads only the selected domain and restores exact links on h
   });
   await page.goto('/overview');
   await signIn(page);
-  const group = page.getByRole('button', { name: 'Management', exact: true });
-  const links = page.locator('#desktop-nav [data-group=management]');
+  const nav = page.locator('#desktop-nav');
+  const group = (id: string) => nav.locator(`[data-group=${id}] > button`);
+  const active = nav.locator('[aria-current=page]');
+  const groups = ['organization', 'administration-security', 'organization', 'infrastructure', 'infrastructure', 'infrastructure'];
   await page.getByRole('button', { name: 'Toggle navigation' }).click();
-  await group.press('Enter');
-  const expectedMenu = domains.map(([name]) => name);
-  expectedMenu.splice(4, 0, 'Facility symbols');
-  await expect(links.getByRole('link')).toHaveText(expectedMenu);
-  await expect(links.getByRole('link', { name: 'Facility symbols', exact: true })).toHaveAttribute('href', '/management/facility-symbols');
-  await group.click();
-  await expect(group).toHaveAttribute('aria-expanded', 'false');
-  await page.getByRole('button', { name: 'Network', exact: true }).click();
-  await group.click();
-  await expect(page.getByRole('button', { name: 'Network', exact: true })).toHaveAttribute('aria-expanded', 'false');
-  expect(reads).toEqual([]);
-  const active = links.locator('[aria-current=page]');
-  for (const [name, suffix, path] of domains) {
+  await group('infrastructure').press('Enter');
+  await expect(nav.getByRole('link', { name: 'Equipment', exact: true })).toBeVisible();
+  await group('reference-data').click();
+  await expect(nav.getByRole('link', { name: 'Facility symbols', exact: true })).toHaveAttribute('href', '/management/facility-symbols');
+  await expect(group('infrastructure')).toHaveAttribute('aria-expanded', 'false');
+  expect(reads.filter(path => path !== '/me/permissions')).toEqual([]);
+  for (const [index, [name, suffix, path]] of domains.entries()) {
     reads.length = 0;
-    await links.getByRole('link', { name, exact: true }).click();
+    const category = group(groups[index]);
+    if (await category.getAttribute('aria-expanded') !== 'true') await category.click();
+    await nav.getByRole('link', { name, exact: true }).click();
     await expect(page).toHaveURL(url => url.pathname === '/management' + suffix);
     await expect(active).toHaveText(name);
     await expect(page.getByText('No records on this page.', { exact: true })).toBeVisible();
-    expect(reads).toEqual(suffix === '/parties' ? [path] : suffix ? ['/me/permissions', path]
-      : ['/me/permissions', '/organization/units/1', path]);
+    expect(reads.filter(value => value !== '/me/permissions')).toEqual(suffix ? [path] : ['/organization/units/1', path]);
+    if (suffix !== '/parties') expect(reads).toContain('/me/permissions');
   }
   reads.length = 0;
-  await group.click();
+  await group('infrastructure').click();
   await page.goBack();
   await expect(active).toHaveText('Network management');
   await expect(page.getByText('No records on this page.')).toBeVisible();
   await page.goForward();
   await expect(active).toHaveText('Equipment');
   await expect(page.getByText('No records on this page.')).toBeVisible();
-  expect(reads).toEqual(['/me/permissions', '/topology/systems', '/me/permissions', '/equipment']);
+  expect(reads.filter(path => path !== '/me/permissions')).toEqual(['/topology/systems', '/equipment']);
   await page.reload();
   await signIn(page);
   await expect(active).toHaveText('Equipment');
@@ -3725,7 +3726,7 @@ test('W5 discards late party data, denied history and command drafts across cont
   const detail = page.waitForRequest(r => new URL(r.url()).pathname.endsWith('/parties/7'));
   await row.click();
   await detail;
-  await page.getByRole('link', { name: 'Facilities', exact: true }).click();
+  await page.evaluate(() => { history.pushState(null, '', '/management/facilities'); dispatchEvent(new PopStateEvent('popstate')); });
   release();
   await expect(page.getByRole('heading', { name: 'Core facilities' })).toBeVisible();
   await expect(page.getByText(/Example works/)).toHaveCount(0);
@@ -3893,7 +3894,12 @@ for (const mode of ['write', 'read-only', 'denied', 'stale', 'readback-mismatch'
       return route.fulfill({ status: 201, json: { equipmentId: eqId, resourceId: created, version } });
     });
     await page.goto('/management'); await signIn(page);
-    await page.getByRole('link', { name: 'Equipment', exact: true }).click();
+    if (mode === 'denied') {
+    await page.evaluate(() => { history.pushState(null, '', '/management/equipment'); dispatchEvent(new PopStateEvent('popstate')); });
+    } else {
+      await page.locator('#desktop-nav [data-group=infrastructure] > button').click();
+      await page.getByRole('link', { name: 'Equipment', exact: true }).click();
+    }
     const area = page.locator('.equipment-management');
     if (mode === 'denied') {
       await expect(area.getByRole('alert')).toBeVisible();
@@ -3932,3 +3938,32 @@ for (const mode of ['write', 'read-only', 'denied', 'stale', 'readback-mismatch'
     expect(writes).toHaveLength(1);
   });
 }
+
+// W17-A: discovery is not a substitute for protected route admission.
+test('W17-A filters company navigation and fails closed on a failed refresh', async ({ page }) => {
+  await mockManagementIdentity(page);
+  let denied = false;
+  await page.route(api + '/me/permissions*', route => route.fulfill(denied ? { status: 403 } : {
+    json: { companyId: 1, permissionCodes: ['equipment.read'] },
+  }));
+  const protectedReads: string[] = [];
+  await page.route(/\/v1\/(equipment|facilities|topology)\b/, route => {
+    protectedReads.push(route.request().url());
+    return route.fulfill({ status: 403 });
+  });
+  await page.goto('/overview');
+  await signIn(page);
+  const nav = page.locator('#desktop-nav');
+  await nav.locator('[data-group=infrastructure] > button').click();
+  await expect(nav.getByRole('link', { name: 'Equipment', exact: true })).toBeVisible();
+  await expect(nav.locator('a[href="/management/facilities"]')).toHaveCount(0);
+  await expect(nav.locator('a[href="/management/network"]')).toHaveCount(0);
+  await expect(nav.locator('[data-group=operations]')).toHaveCount(0);
+  expect(protectedReads).toEqual([]);
+  denied = true;
+  const refreshed = page.waitForResponse(response => response.url().includes('/me/permissions') && response.status() === 403);
+  await nav.getByRole('link', { name: 'Overview', exact: true }).click();
+  await refreshed;
+  await expect(nav.locator('a[href="/management/equipment"]')).toHaveCount(0);
+  expect(protectedReads).toEqual([]);
+});
