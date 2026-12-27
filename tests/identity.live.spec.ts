@@ -3526,9 +3526,13 @@ test('Core equipment management with independent grants and retained composition
       restored.push(facilityManagePath);
       checkpoint('facility manage permission associated');
       await call(configuration,403,undefined,writerAuth);
-      await button(target,'Refresh access and records').click();
-      await section('ports');
-      await area.locator('[data-action="port-create"]').click();
+      // Refresh remounts EquipmentTabs and clears the selected record and section.
+      // Equipment rights have not changed: preserve the selected workspace while
+      // authoritative API commands below establish the newly granted facility right.
+      await expect(area.locator('.eq-workspace')).toHaveAttribute('data-eq-selected','true',{timeout:5000});
+      await area.locator('[data-section="ports"]').click({timeout:5000});
+      checkpoint('port panel opened with retained equipment selection');
+      await area.locator('[data-action="port-create"]').click({timeout:5000});
       const portForm = area.getByRole('form',{name:'Add port',exact:true});
       await portForm.locator('[name=code]').fill(portInput.code);
       await portForm.locator('[name=direction]').selectOption('OUTLET');
