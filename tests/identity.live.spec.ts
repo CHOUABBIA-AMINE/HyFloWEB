@@ -3203,6 +3203,8 @@ test('Core equipment management with independent grants and retained composition
   }
   await call(scoped(root),403);
   async function prepare(username: string) {
+    // Keep synthetic accounts inside the API's User.normalizeUsername contract.
+    expect(username, 'P10608 fixture username').toMatch(/^[a-zA-Z0-9._-]{3,20}$/);
     const user = await call(scoped('/identity/users'),201,{ username,email:username+'@example.invalid',userTypeCode:'HUMAN',reason });
     const path = '/identity/users/'+user.id;
     await call(scoped(path+'/credential/initialize'),204,{password,reason});
@@ -3211,7 +3213,7 @@ test('Core equipment management with independent grants and retained composition
   }
   const manager = await prepare('equipment-manager'), reader = await prepare('equipment-reader'), writer = await prepare('equipment-writer');
   // A separate catalog actor can amend a granted company role without acquiring its business permissions.
-  const catalogCurator = await prepare('equipment-catalog-curator');
+  const catalogCurator = await prepare('equipment-curator');
   const catalog = await call('/platform/permissions',200);
   async function role(code: string, permissionCode: string) {
     const created = await call('/platform/roles',201,{code,displayName:code,platformRole:false,reason});
@@ -3308,7 +3310,7 @@ test('Core equipment management with independent grants and retained composition
       await call('/platform/roles/'+catalogRole.id+'/permissions/'+permission.id+'/associate',204,{reason});
     }
     const catalogGrant = await call(catalogCurator+'/platform-role-grants',201,{roleId:catalogRole.id,reason});
-    const curator = await login('equipment-catalog-curator');
+    const curator = await login('equipment-curator');
     const restored:string[] = [];
     try {
       const existing = await call('/platform/roles/'+identity.roleId+'/permissions',200);
