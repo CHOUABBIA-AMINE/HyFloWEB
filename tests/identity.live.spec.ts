@@ -3164,7 +3164,11 @@ test('Core network management with independent grants and recorded map readback 
 });
 
 test('Core equipment management with independent grants and retained composition @p10608', async ({ page, browser, baseURL }) => {
-  test.setTimeout(210000);
+  // The W15-D extension adds a separate protected-configuration workflow to W15-C.
+  // Keep a finite allowance, with bounded per-request failures and stage evidence.
+  test.setTimeout(260000);
+  const p10608Start = Date.now();
+  const checkpoint = (stage: string) => console.info(`[P10608] ${stage} elapsed=${Date.now() - p10608Start}ms`);
   const password = process.env.HYFLO_EQUIPMENT_PASSWORD;
   if (!password) throw new Error('Use the isolated Equipment runner');
   const root = '/equipment', reason = 'Synthetic equipment verification';
@@ -3175,8 +3179,20 @@ test('Core equipment management with independent grants and retained composition
   const admin = (await actor.request().allHeaders()).authorization;
   const scoped = (path: string) => path + (path.includes('?') ? '&' : '?') + 'companyId=' + companyId;
   async function call(path: string, status: number, data?: object, auth = admin, method = data ? 'POST' : 'GET') {
-    const response = await page.request.fetch(identityPath + path,{ headers: { Authorization: auth }, method, data });
-    expect(response.status(), path).toBe(status);
+    const at = Date.now();
+    // Fail with the exact operation rather than let the outer scenario timeout mask it.
+    let response;
+    try {
+      response = await page.request.fetch(identityPath + path, {
+        headers: { Authorization: auth }, method, data, timeout: 20000,
+      });
+    } catch (error) {
+      checkpoint(`request failure ${method} ${path}`);
+      throw error;
+    }
+    const elapsed = Date.now() - at;
+    if (elapsed > 2000) console.info(`[P10608] slow ${method} ${path} ${elapsed}ms status=${response.status()}`);
+    expect(response.status(), `${method} ${path}`).toBe(status);
     if (status < 300 && status !== 204) return response.json();
   }
   const docs = await (await page.request.get('/hyflo/api/api-docs',{ headers: { Authorization: admin } })).json();
@@ -3214,6 +3230,7 @@ test('Core equipment management with independent grants and retained composition
   const manager = await prepare('equipment-manager'), reader = await prepare('equipment-reader'), writer = await prepare('equipment-writer');
   // A separate catalog actor can amend a granted company role without acquiring its business permissions.
   const catalogCurator = await prepare('equipment-curator');
+  checkpoint('disposable identities provisioned');
   const catalog = await call('/platform/permissions',200);
   async function role(code: string, permissionCode: string) {
     const created = await call('/platform/roles',201,{code,displayName:code,platformRole:false,reason});
@@ -3247,6 +3264,7 @@ test('Core equipment management with independent grants and retained composition
   await expect(page.getByText('Server confirmed the action.',{exact:false})).toBeVisible();
 
   const temporary = await call(scoped(manager+'/role-grants'),201,{roleId:identity.roleId,validTo:expiry,reason});
+  checkpoint('equipment manager appointed');
   const context = await browser.newContext({baseURL});
   try {
     const target = await context.newPage();
@@ -3260,7 +3278,7 @@ test('Core equipment management with independent grants and retained composition
     expect(list.status()).toBe(200);
     const bearer = (await list.request().allHeaders()).authorization;
     async function login(username:string) {
-      const result = await page.request.post(identityPath+'/auth/login',{data:{username,password}});
+      const result = await page.request.post(identityPath+'/auth/login',{data:{username,password},timeout:20000});
       expect(result.status()).toBe(200);
       return 'Bearer '+(await result.json()).accessToken;
     }
@@ -3273,14 +3291,20 @@ test('Core equipment management with independent grants and retained composition
     await call(scoped(root),403,undefined,writerAuth);
     async function lookup(kind:string,code:string,args:Record<string,string>={},authority=bearer,prefix=root+'/lookups/') {
       let cursor='0';
-      do {
+      for (let pageIndex = 0; pageIndex < 100; pageIndex++) {
         const query = new URLSearchParams({...args,afterId:cursor});
         const batch = await call(scoped(prefix+kind+'?'+query.toString()),200,undefined,authority);
+        expect(Array.isArray(batch.items), `${kind} lookup page items`).toBe(true);
         const row = batch.items.find((item:{code:string})=>item.code===code);
         if (row) return row;
-        cursor = batch.nextAfterId ?? '';
-      } while (cursor);
-      throw new Error('Missing eligible synthetic selector '+kind+':'+code);
+        const next: string | null = batch.nextAfterId ?? null;
+        if (!next) throw new Error('Missing eligible synthetic selector '+kind+':'+code);
+        if (!/^[1-9][0-9]*$/.test(next) || BigInt(next) <= BigInt(cursor)) {
+          throw new Error('Nonadvancing synthetic lookup cursor '+kind);
+        }
+        cursor = next;
+      }
+      throw new Error('Synthetic lookup exceeded 100 pages '+kind+':'+code);
     }
     const owner = String(companyId), unit = (await lookup('owners','P106_LIVE_UNIT')).id;
     const type = (await lookup('equipment-types','P10608_PUMP')).id;
@@ -3312,6 +3336,7 @@ test('Core equipment management with independent grants and retained composition
     const catalogGrant = await call(catalogCurator+'/platform-role-grants',201,{roleId:catalogRole.id,reason});
     const curator = await login('equipment-curator');
     const restored:string[] = [];
+    checkpoint('catalog curator granted');
     try {
       const existing = await call('/platform/roles/'+identity.roleId+'/permissions',200);
       for (const key of ['network.read','topology.read','topology.manage']) {
@@ -3335,6 +3360,7 @@ test('Core equipment management with independent grants and retained composition
       await button(target,'Refresh access and records').click();
       await call(compositionAt('2021-01-01'),200,undefined,readerAuth);
       await call(compositionAt('2021-01-01'),403,undefined,writerAuth);
+      checkpoint('facility composition authorizations established');
       const top = '/topology/systems', topLookup = '/topology/lookups/';
       const systemType = (await lookup('system-types','R07_TRANSPORT',{},admin,topLookup)).id;
       const pipelineType = (await lookup('pipeline-types','R07_GAS',{},admin,topLookup)).id;
@@ -3352,6 +3378,7 @@ test('Core equipment management with independent grants and retained composition
       const dualPipe = await lookup('pipelines','P10608_PIPE',{systemId:dualSystem.id});
       const dualSegment = await lookup('segments','P10608_SEG',{systemId:dualSystem.id,pipelineId:dualPipe.id});
       expect(dualSegment).toMatchObject({id:segment.resourceId,departureFacilityId:outlet,arrivalFacilityId:other});
+      checkpoint('synthetic topology host created');
       const frozenPath = top+'/'+frozen.id;
       const frozenBefore = await call(scoped(frozenPath),200);
       const geometryPath = '/workspace/network/pipelines/'+branch.id+'/geometry?language=en';
@@ -3389,6 +3416,7 @@ test('Core equipment management with independent grants and retained composition
       await expect(types.getByRole('region', { name: 'Compatible units', exact: true }).locator('[data-catalog-record="' + measure + '"]')).toContainText('bar');
       await expect(types.locator('[data-action]')).toHaveCount(0);
       await equipmentTabs.nth(0).click();
+      checkpoint('catalog view checked');
       await expect(equipmentTabs.nth(0)).toHaveAttribute('aria-selected', 'true');
 
       const section = (name:string)=>area.locator('[data-section="'+name+'"]').click();
@@ -3468,6 +3496,7 @@ test('Core equipment management with independent grants and retained composition
       await save('end',row+'/attributes/'+optional+'/end',{effectiveTo:boundary},optional);
       expect((await attrs()).find((v:{valueId:string})=>v.valueId===optional)).toMatchObject({textValue:'Retained private value',effectiveTo:boundary});
       await section('installations');
+      checkpoint('equipment commands and installations verified');
       // W15-D: actual API-backed port provisioning and immutable configuration history.
       // Admit the positive facility permission through catalog governance, not unsupported delegation.
       const configuration = scoped('/facilities/'+outlet+'/configuration');
@@ -3485,6 +3514,7 @@ test('Core equipment management with independent grants and retained composition
       await call(configuration,403,deniedReplacement,readerAuth,'PUT');
       // First prove the writer remains denied while it still holds equipment.manage.
       await call(configuration,403,deniedReplacement,writerAuth,'PUT');
+      checkpoint('configuration negative access verified');
       // The business-role editor must not amplify the writer. Revoke its disposable
       // equipment.manage grant before adding facility.manage to the manager's role.
       // The independent catalog curator holds neither business role.
@@ -3494,6 +3524,7 @@ test('Core equipment management with independent grants and retained composition
       const facilityManagePath = '/platform/roles/'+manageRole+'/permissions/'+facilityManage.id;
       await call(facilityManagePath+'/associate',204,{reason},curator);
       restored.push(facilityManagePath);
+      checkpoint('facility manage permission associated');
       await call(configuration,403,undefined,writerAuth);
       await button(target,'Refresh access and records').click();
       await section('ports');
@@ -3510,6 +3541,7 @@ test('Core equipment management with independent grants and retained composition
       expect(portReceipt.status()).toBe(201);
       expect(portReceipt.request().postDataJSON()).toEqual(portInput);
       const portAck = await portReceipt.json();
+      checkpoint('browser port creation acknowledged');
       version = portAck.version;
       await expect(area.locator('[data-port-record="'+portAck.resourceId+'"]')).toContainText('W15D_OUT');
       expect(await call(ports,200,undefined,readerAuth)).toMatchObject({equipmentId,version,items:[{portId:portAck.resourceId,equipmentId,code:'W15D_OUT',direction:'OUTLET',compatibilityKey:'GAS',required:true}]});
@@ -3525,6 +3557,7 @@ test('Core equipment management with independent grants and retained composition
       expect(await call(configuration,200,undefined,bearer)).toEqual(cleared);
       expect(await call(revisionPath(firstConfiguration.revisionId),200,undefined,readerAuth)).toEqual(firstConfiguration);
       expect((await call(revisions,200,undefined,readerAuth)).items).toEqual([firstConfiguration,cleared]);
+      checkpoint('configuration history verified');
       await call(revisionPath(firstConfiguration.revisionId),403,undefined,writerAuth);
       await section('installations');
       await save('remove',row+'/installations/'+placement+'/remove',{removalDate:'2024-01-01'},placement);
@@ -3566,11 +3599,16 @@ test('Core equipment management with independent grants and retained composition
       await button(target,'Refresh access and records').click();
       await expect(area.getByRole('alert')).toHaveText('This data is unavailable to your account.');
       await expect(area.locator('.org-detail')).toHaveCount(0);
+      checkpoint('equipment revocation and protected UI verified');
     } finally {
+      checkpoint('permission cleanup started');
       for (const path of restored.reverse()) await call(path+'/remove',204,{reason},curator);
       await call(catalogCurator+'/platform-role-grants/'+catalogGrant.id+'/revoke',204,{reason});
     }
-  } finally { await context.close(); }
+  } finally {
+    checkpoint('browser context closing');
+    await context.close();
+  }
 });
 
 
