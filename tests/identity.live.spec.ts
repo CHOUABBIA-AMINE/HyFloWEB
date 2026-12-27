@@ -3210,6 +3210,8 @@ test('Core equipment management with independent grants and retained composition
     return path;
   }
   const manager = await prepare('equipment-manager'), reader = await prepare('equipment-reader'), writer = await prepare('equipment-writer');
+  // A separate catalog actor can amend a granted company role without acquiring its business permissions.
+  const catalogCurator = await prepare('equipment-catalog-curator');
   const catalog = await call('/platform/permissions',200);
   async function role(code: string, permissionCode: string) {
     const created = await call('/platform/roles',201,{code,displayName:code,platformRole:false,reason});
@@ -3263,7 +3265,7 @@ test('Core equipment management with independent grants and retained composition
     const readerAuth = await login('equipment-reader'), writerAuth = await login('equipment-writer');
     await call(scoped(root),403,undefined,readerAuth);
     const readerGrant = await call(scoped(reader+'/role-grants'),201,{roleId:readRole,validTo:end,reason},bearer);
-    await call(scoped(writer+'/role-grants'),201,{roleId:manageRole,validTo:end,reason},bearer);
+    const writerManageGrant = await call(scoped(writer+'/role-grants'),201,{roleId:manageRole,validTo:end,reason},bearer);
     await call(scoped(manager+'/role-grants/'+temporary.id+'/revoke'),204,{reason});
     await call(scoped(root),200,undefined,readerAuth);
     await call(scoped(root),403,undefined,writerAuth);
@@ -3305,10 +3307,9 @@ test('Core equipment management with independent grants and retained composition
       expect(permission).toMatchObject({supported:true,platformPermission:true});
       await call('/platform/roles/'+catalogRole.id+'/permissions/'+permission.id+'/associate',204,{reason});
     }
-    const catalogGrant = await call(writer+'/platform-role-grants',201,{roleId:catalogRole.id,reason});
-    const curator = await login('equipment-writer');
+    const catalogGrant = await call(catalogCurator+'/platform-role-grants',201,{roleId:catalogRole.id,reason});
+    const curator = await login('equipment-catalog-curator');
     const restored:string[] = [];
-    let configurationGrant: string | undefined;
     try {
       const existing = await call('/platform/roles/'+identity.roleId+'/permissions',200);
       for (const key of ['network.read','topology.read','topology.manage']) {
@@ -3466,7 +3467,7 @@ test('Core equipment management with independent grants and retained composition
       expect((await attrs()).find((v:{valueId:string})=>v.valueId===optional)).toMatchObject({textValue:'Retained private value',effectiveTo:boundary});
       await section('installations');
       // W15-D: actual API-backed port provisioning and immutable configuration history.
-      // Extend only the disposable manager role, and restore it in the existing finally block.
+      // Admit the positive facility permission through catalog governance, not unsupported delegation.
       const configuration = scoped('/facilities/'+outlet+'/configuration');
       const revisions = scoped('/facilities/'+outlet+'/configuration/revisions');
       const revisionPath = (id:string) => scoped('/facilities/'+outlet+'/configuration/revisions/'+id);
@@ -3480,10 +3481,17 @@ test('Core equipment management with independent grants and retained composition
       await call(ports,403,portInput,readerAuth);
       const deniedReplacement = {expectedVersion:initialConfiguration.version,reason,installationIds:[placement],hydraulic:[],mechanical:[]};
       await call(configuration,403,deniedReplacement,readerAuth,'PUT');
-      // A curator cannot expand a company role that the curator personally holds.
-      // Grant a separate prepared facility role only to the manager, never the writer.
-      const facilityRole = await role('P10608_FACILITY_CONFIG','facility.manage');
-      configurationGrant = (await call(scoped(manager+'/role-grants'),201,{roleId:facilityRole,validTo:end,reason})).id;
+      // First prove the writer remains denied while it still holds equipment.manage.
+      await call(configuration,403,deniedReplacement,writerAuth,'PUT');
+      // The business-role editor must not amplify the writer. Revoke its disposable
+      // equipment.manage grant before adding facility.manage to the manager's role.
+      // The independent catalog curator holds neither business role.
+      await call(scoped(writer+'/role-grants/'+writerManageGrant.id+'/revoke'),204,{reason});
+      const facilityManage = catalog.find((p:{code:string})=>p.code==='facility.manage');
+      expect(facilityManage).toMatchObject({supported:true,platformPermission:false});
+      const facilityManagePath = '/platform/roles/'+manageRole+'/permissions/'+facilityManage.id;
+      await call(facilityManagePath+'/associate',204,{reason},curator);
+      restored.push(facilityManagePath);
       await call(configuration,403,undefined,writerAuth);
       await button(target,'Refresh access and records').click();
       await section('ports');
@@ -3557,9 +3565,8 @@ test('Core equipment management with independent grants and retained composition
       await expect(area.getByRole('alert')).toHaveText('This data is unavailable to your account.');
       await expect(area.locator('.org-detail')).toHaveCount(0);
     } finally {
-      if (configurationGrant) await call(scoped(manager+'/role-grants/'+configurationGrant+'/revoke'),204,{reason});
       for (const path of restored.reverse()) await call(path+'/remove',204,{reason},curator);
-      await call(writer+'/platform-role-grants/'+catalogGrant.id+'/revoke',204,{reason});
+      await call(catalogCurator+'/platform-role-grants/'+catalogGrant.id+'/revoke',204,{reason});
     }
   } finally { await context.close(); }
 });
