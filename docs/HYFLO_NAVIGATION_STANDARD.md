@@ -40,3 +40,7 @@ Verify token dimensions, 20px icons, logical 3px indicator, one open category, t
 
 ## Delivery boundary
 W17-A.1 aligns the existing shell and visual standard; W17-B owns independent asset register/create entry points. Keep existing topology and asset list access until canonical replacements are accepted. Map context restoration remains W17-C; integrated acceptance W17-D. W15 blocked, W16 planned. Numerical simulation remains deferred.
+
+
+## Owner clarification - 2026-12-28
+The supplied need.webp is a reference exclusively for menu items, taxonomy, grouping and organization, not colors, branding, design or layout. Preserve the existing HyFlo visual identity, theme, design system and layout; existing registered tokens remain binding. Display all six permanent category headings independently of destination admission. Unimplemented capabilities may be identified as unavailable, with no fabricated routes or protected information. Hide protected destinations when authoritative discovery denies, fails or is stale. Preserve one expanded category, map-first navigation, existing route guards and unique legacy journeys until canonical parity is accepted. W17-B retains independent Pipeline Systems and Pipelines register implementation; do not relabel a combined legacy route as two independent registers. My Account remains a separate utility. This clarification does not approve the outstanding independent platform admission amendment or waive theme acceptance.
