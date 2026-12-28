@@ -1019,8 +1019,9 @@ test('organization admission and appointments clear protected state and never re
     [503, /The outcome is unknown/],
   ] as const) {
     platformStatus = status;
-    await page.getByRole('button', { name: 'Engineer' }).click();
-    await page.getByRole('button', { name: 'Deactivate position' }).click();
+    const positions = page.getByRole('tabpanel', { name: 'Shared positions', exact: true });
+    await positions.getByRole('button', { name: 'Engineer', exact: true }).click();
+    await positions.getByRole('button', { name: 'Deactivate position', exact: true }).click();
     await page.getByRole('form', { name: 'Deactivate position' }).getByRole('checkbox').check();
     await submitManagement(page, 'Deactivate position');
     await expect(page.getByRole('alert').filter({ hasText: message })).toBeVisible();

@@ -113,7 +113,11 @@ export function Shell({ language, onLanguage, onSignOut, demoMode, readScopes, r
   const expanded = menu?.routeKey === location.key && menu.pathname === location.pathname
     ? menu.id : activeGroup(location.pathname, demoMode);
   // Returning via browser history must not restore a previously closed disclosure.
-  useLayoutEffect(() => { setMenu(undefined); }, [location.key]);
+  useLayoutEffect(() => { setMenu(undefined); }, [location.key, location.pathname]);
+  const navigateFromMenu = () => {
+    setMenu(undefined);
+    setNavigationOpen(false);
+  };
 
   const toggleGroup = (id: string) => {
     if (!mobile && collapsed) {
@@ -165,7 +169,7 @@ export function Shell({ language, onLanguage, onSignOut, demoMode, readScopes, r
           <ProfileMenu username={profile?.username} t={t} rtl={language === 'ar'} onSignOut={onSignOut} />
         </div>
       </header>
-      <aside className="sidebar" id="desktop-nav"><Navigation demoMode={demoMode} permissions={permissions} t={t} expanded={collapsed ? undefined : expanded} onToggle={toggleGroup} /></aside>
+      <aside className="sidebar" id="desktop-nav"><Navigation demoMode={demoMode} permissions={permissions} t={t} expanded={collapsed ? undefined : expanded} onToggle={toggleGroup} onNavigate={navigateFromMenu} /></aside>
       <main id="workspace" tabIndex={-1} className="workspace">
         <FacilitySymbolProvider read={demoMode ? undefined : sessionRead} scope={location.pathname + location.search + ':' + location.key + ':' + language}>
           <Outlet context={{ demoMode, profile, readScopes, readCompanyScopes, readWorkspace: sessionRead, commandWorkspace, readMapPresentation, saveMapPresentation, clearMapPresentation, t, language } satisfies WorkspaceContext} />
@@ -173,7 +177,7 @@ export function Shell({ language, onLanguage, onSignOut, demoMode, readScopes, r
       </main>
       {navigationOpen && mobile && (
         <Dialog title={t('workspace')} onClose={() => setNavigationOpen(false)} placement="start" t={t}>
-          <div className="mobile-nav"><Navigation demoMode={demoMode} permissions={permissions} t={t} expanded={expanded} onToggle={toggleGroup} onNavigate={() => setNavigationOpen(false)} /></div>
+          <div className="mobile-nav"><Navigation demoMode={demoMode} permissions={permissions} t={t} expanded={expanded} onToggle={toggleGroup} onNavigate={navigateFromMenu} /></div>
         </Dialog>
       )}
 

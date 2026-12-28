@@ -184,12 +184,16 @@ test('keeps demo disclosure and active links consistent across browser history',
   await work.click();
   await expect(nav.locator('.nav-group[aria-expanded="true"]')).toHaveCount(1);
   await expect(network).toHaveAttribute('aria-expanded', 'false');
-  await nav.getByRole('link', { name: 'Tasks', exact: true }).click();
+  const tasks = nav.getByRole('link', { name: 'Tasks', exact: true });
+  await tasks.click();
+  await expect(page).toHaveURL(/\/work$/);
+  await expect(tasks).toHaveAttribute('aria-current', 'page');
   await page.goBack();
   await expect(page).toHaveURL(/\/network\/assets$/);
   await expect(network).toHaveAttribute('aria-expanded', 'true');
   await expect(assets).toHaveAttribute('aria-current', 'page');
   await page.goForward();
+  await expect(page).toHaveURL(/\/work$/);
   await expect(work).toHaveAttribute('aria-expanded', 'true');
   await expect(nav.getByRole('link', { name: 'Tasks', exact: true })).toHaveAttribute('aria-current', 'page');
   await expect(nav.locator('.nav-group[aria-expanded="true"]')).toHaveCount(1);
