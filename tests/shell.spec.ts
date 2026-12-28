@@ -69,9 +69,9 @@ test('switches languages and navigates from a mobile RTL drawer', async ({ page 
   await toggle.click();
   const drawer = page.getByRole('dialog');
   await expect(drawer.getByRole('button', { name: 'الشبكة', exact: true })).toHaveAttribute('aria-expanded', 'true');
-  await drawer.getByRole('link', { name: 'طوبولوجيا الشبكة', exact: true }).click();
+  await drawer.getByRole('link', { name: 'الخريطة', exact: true }).click();
   await expect(drawer).toHaveCount(0);
-  await expect(page.getByRole('heading', { name: 'الشبكة', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'الخريطة', exact: true })).toBeVisible();
   await expect(page.getByRole('banner').getByRole('combobox')).toHaveCount(1);
   const dimensions = await page.evaluate(() => ({
     viewport: document.documentElement.clientWidth,
@@ -102,7 +102,8 @@ test('collapses desktop navigation and opens tasks and notifications', async ({ 
   await network.click();
   await expect(work).toHaveAttribute('aria-expanded', 'false');
   await expect(network).toHaveAttribute('aria-expanded', 'true');
-  await nav.getByRole('link', { name: 'Asset list' }).click();
+  await nav.getByRole('link', { name: 'Map', exact: true }).click();
+  await page.getByRole('main').getByRole('link', { name: 'Asset list', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Asset list', level: 1 })).toBeVisible();
   await work.click();
   await expect(network).toHaveAttribute('aria-expanded', 'false');
@@ -181,7 +182,7 @@ test('keeps demo disclosure and active links consistent across browser history',
   await expect(network).toHaveAttribute('aria-expanded', 'false');
   await page.keyboard.press('Enter');
   await expect(network).toHaveAttribute('aria-expanded', 'true');
-  const assets = nav.getByRole('link', { name: 'Asset list', exact: true });
+  const assets = nav.getByRole('link', { name: 'Facilities', exact: true });
   await assets.click();
   await expect(assets).toHaveAttribute('aria-current', 'page');
   await work.click();
@@ -192,7 +193,7 @@ test('keeps demo disclosure and active links consistent across browser history',
   await expect(page).toHaveURL(/\/work$/);
   await expect(tasks).toHaveAttribute('aria-current', 'page');
   await page.goBack();
-  await expect(page).toHaveURL(/\/network\/assets$/);
+  await expect(page).toHaveURL(/\/management\/facilities$/);
   await expect(network).toHaveAttribute('aria-expanded', 'true');
   await expect(assets).toHaveAttribute('aria-current', 'page');
   await page.goForward();
@@ -205,7 +206,7 @@ test('keeps demo disclosure and active links consistent across browser history',
 
 test('W17-A.1 restores sidebar presentation and expands a collapsed category', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await enter(page, '/network/assets');
+  await enter(page, '/management/facilities');
   const sidebar = page.locator('#desktop-nav');
   const toggle = page.getByRole('button', { name: 'Toggle navigation' });
   const network = sidebar.getByRole('button', { name: 'Network', exact: true });
@@ -213,7 +214,7 @@ test('W17-A.1 restores sidebar presentation and expands a collapsed category', a
   await expect(network).toHaveAttribute('aria-expanded', 'true');
   await expect(network).toHaveCSS('font-size', '13px');
   await expect(network.locator('.nav-icon')).toHaveCSS('font-size', '20px');
-  const assets = sidebar.getByRole('link', { name: 'Asset list', exact: true });
+  const assets = sidebar.getByRole('link', { name: 'Facilities', exact: true });
   await expect(assets).toHaveCSS('min-height', '40px');
   await expect(assets).toHaveCSS('border-inline-start-width', '3px');
   await expect(assets).toHaveCSS('border-inline-start-color', 'rgb(56, 189, 248)');
@@ -238,7 +239,7 @@ test('W17-A.1 restores sidebar presentation and expands a collapsed category', a
 test('W17-A.1 preserves mobile touch targets and reduced motion in RTL', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 760 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await enter(page, '/network/assets');
+  await enter(page, '/management/facilities');
   await page.getByRole('combobox', { name: 'Language' }).selectOption('ar');
   await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
   await page.getByRole('button', { name: 'تبديل قائمة التنقل' }).click();
@@ -257,6 +258,18 @@ test('W17-A.1 correction preserves permanent demo categories and account access'
   await enter(page);
   const nav = page.getByRole('navigation');
   await expect(nav.locator('.nav-group')).toHaveCount(6);
+  await expect(nav.locator('.nav-label')).toHaveCount(0);
+  await expect(nav.locator(':scope > a').first()).toHaveText('Overview');
+  await expect(nav.locator('[data-group=network] .nav-children a')).toHaveText(['Map', 'Pipeline Systems', 'Pipelines', 'Facilities', 'Equipment']);
+  await nav.getByRole('link', { name: 'Pipeline Systems', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Pipeline Systems', exact: true })).toBeVisible();
+  await page.getByRole('main').getByRole('link', { name: 'Pipelines', exact: true }).first().click();
+  await expect(page.getByRole('heading', { name: 'Pipelines', exact: true })).toBeVisible();
+  await expect(page.getByRole('table')).toContainText('N-P01');
+  await expect(page.getByRole('table')).not.toContainText('S-P01');
+  await nav.getByRole('link', { name: 'Equipment', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('No equipment records in the synthetic dataset.');
+
   for (const name of ['Network', 'Monitoring', 'Operations', 'Digital Twin', 'Simulation', 'Administration']) {
     await expect(nav.getByRole('button', { name, exact: true })).toBeVisible();
   }

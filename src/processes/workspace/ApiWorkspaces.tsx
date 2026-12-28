@@ -151,6 +151,11 @@ export function ApiOverview() {
   const result = useWorkspacePage('/workspace/overview/inventory', decodeInventoryPage, appendWorkspacePage);
   return (
     <WorkspacePage title={t('overview')}>
+      <div className="scope-actions">
+        <Link to="/network">{t('topology')}</Link>
+        <Link to="/network/assets">{t('table')}</Link>
+        <Link to="/engineering">{t('engineering')}</Link>
+      </div>
       <ReadStatus result={result} t={t} />
       {result.value && !result.value.items.length && <p role="status">{t('workspaceNoResources')}</p>}
       <div className="workspace-inventory-blocks">
@@ -936,6 +941,7 @@ function ScopedAssetRegister({ scopeId, title, register }: {
   const page = useScopedRead(readWorkspace, scopeId, path(), decodeAssetPage, appendAssetPage);
   return (
     <WorkspacePage title={title}>
+      <div className="scope-actions"><Link to={register === '/engineering' ? '/network/assets' : '/engineering'}>{t(register === '/engineering' ? 'table' : 'engineering')}</Link></div>
       <form className="scope-actions network-search" onSubmit={(event) => {
         event.preventDefault();
         setQuery(draft.trim());

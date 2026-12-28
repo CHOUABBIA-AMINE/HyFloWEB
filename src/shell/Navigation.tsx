@@ -7,7 +7,7 @@ import AccountTree from '@mui/icons-material/AccountTree';
 import Assignment from '@mui/icons-material/Assignment';
 import Engineering from '@mui/icons-material/Engineering';
 import ExpandMore from '@mui/icons-material/ExpandMore';
-import FactCheck from '@mui/icons-material/FactCheck';
+import LinearScale from '@mui/icons-material/LinearScale';
 import MapIcon from '@mui/icons-material/Map';
 import Insights from '@mui/icons-material/Insights';
 import Notifications from '@mui/icons-material/Notifications';
@@ -25,11 +25,13 @@ type Reserved = { label: Message; icon: Icon };
 type Group = { id: string; label: Message; icon: Icon; children: readonly Destination[]; reserved?: readonly Reserved[] };
 
 const entries: readonly (Destination | Group)[] = [
+  { path: '/overview', label: 'overview', icon: Speed, end: true },
   { id: 'network', label: 'navNetwork', icon: AccountTree, children: [
-    { path: '/overview', label: 'overview', icon: Speed },
-    { path: '/network', label: 'topology', icon: AccountTree, end: true },
-    { path: '/network/assets', label: 'table', icon: FactCheck },
-    { path: '/engineering', label: 'engineering', icon: Engineering },
+    { path: companyMapPath, label: 'navMap', icon: MapIcon, end: true },
+    { path: '/network/pipeline-systems', label: 'navPipelineSystems', icon: AccountTree, end: true },
+    { path: '/network/pipelines', label: 'navPipelines', icon: LinearScale },
+    { path: '/management/facilities', label: 'navFacilities', icon: Factory, end: true },
+    { path: '/management/equipment', label: 'navEquipment', icon: Build, end: true },
   ] },
   { id: 'monitoring', label: 'navMonitoring', icon: Insights, children: [
     { path: '/work', label: 'navMyTasks', icon: Assignment },
@@ -45,13 +47,11 @@ const entries: readonly (Destination | Group)[] = [
 // Company permissions are supplied by the session owner; independent route
 // admission remains authoritative and must not be inferred from company grants.
 const apiEntries: readonly (Destination | Group)[] = [
+  { path: '/overview', label: 'overview', icon: Speed, end: true },
   { id: 'network', label: 'navNetwork', icon: AccountTree, children: [
     { path: companyMapPath, label: 'navMap', icon: MapIcon, end: true },
-    { path: '/overview', label: 'overview', icon: Speed, end: true },
-    { path: '/network', label: 'topology', icon: AccountTree, end: true },
-    { path: '/network/assets', label: 'table', icon: FactCheck },
-    { path: '/engineering', label: 'engineering', icon: Engineering },
-    { path: '/management/network', label: 'managementNetwork', icon: AccountTree, end: true, anyPermission: ['topology.read'] },
+    { path: '/network/pipeline-systems', label: 'navPipelineSystems', icon: AccountTree, end: true, anyPermission: ['topology.read'] },
+    { path: '/network/pipelines', label: 'navPipelines', icon: LinearScale, anyPermission: ['topology.read'] },
     { path: '/management/facilities', label: 'navFacilities', icon: Factory, end: true, anyPermission: ['facility.read'] },
     { path: '/management/equipment', label: 'navEquipment', icon: Build, end: true, anyPermission: ['equipment.read'] },
   ] },
@@ -88,7 +88,9 @@ function admittedEntries(demoMode: boolean, permissions?: readonly string[]): re
 }
 
 export function activeGroup(pathname: string, demoMode: boolean) {
-  if (!demoMode && matchPath({ path: '/network/pipelines/:pipelineId', end: false }, pathname)) return 'network';
+  // Legacy operational destinations remain reachable outside the sidebar.
+  if (pathname === '/overview' || pathname === '/engineering' || pathname === '/management/network'
+      || pathname === '/network' || matchPath({ path: '/network/assets', end: false }, pathname)) return 'network';
   return (demoMode ? entries : apiEntries).find((entry): entry is Group => 'children' in entry && entry.children.some(
     ({ path, end }) => matchPath({ path, end: end ?? false }, pathname),
   ))?.id;
@@ -113,8 +115,7 @@ export function Navigation({ demoMode, t, expanded, onToggle, onNavigate, permis
   }
 
   return (
-    <nav className="navigation" aria-label={t('workspace')}>
-      <p className="nav-label">{t('workspace')}</p>
+    <nav className="navigation" aria-label={t('navMain')}>
       {visibleEntries.map((entry) => {
         if ('path' in entry) return destination(entry);
         const { id, icon: GroupIcon, label, children, reserved = [] } = entry;

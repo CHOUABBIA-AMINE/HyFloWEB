@@ -17,7 +17,7 @@ import { OrganizationManagement } from '../modules/organization/OrganizationMana
 import { Shell } from '../shell/Shell';
 import { useApiSession } from './auth/useApiSession';
 import { IdentityApiError } from '../api/client/identityApi';
-import { ApiScopeRegister, AssetRecord, Engineering, Missing, Network, Operations, Overview, Profile, ScopeRegister, Updates, Work } from '../processes/workspace/Workspaces';
+import { ApiScopeRegister, AssetRecord, DemoNetworkRegister, Engineering, Missing, Network, Operations, Overview, Profile, ScopeRegister, Updates, Work } from '../processes/workspace/Workspaces';
 
 const demoMode = import.meta.env.VITE_HYFLO_AUTH !== 'api';
 
@@ -121,11 +121,17 @@ export function App() {
           <Shell language={language} onLanguage={setLanguage} onSignOut={signOut} demoMode={demoMode} readScopes={api.readOperatingScopes} readCompanyScopes={api.readCompanyOperatingScopes} profile={api.profile} readWorkspace={demoMode ? undefined : api.readWorkspace} commandWorkspace={demoMode ? undefined : api.commandWorkspace} t={t} />
         ) : <Navigate to="/login" replace state={{ returnTo: location.pathname + location.search + location.hash }} />}>
           <Route index element={<Navigate to={landingPath} replace />} />
-          {!demoMode && api.profile && <Route path={companyMapPath} element={<ApiCompanyMap profile={api.profile} />} />}
+          <Route path={companyMapPath} element={demoMode ? <Network mapDemo /> : api.profile ? <ApiCompanyMap profile={api.profile} /> : <Missing />} />
           <Route path="overview" element={demoMode ? <Overview /> : <ApiOverview />} />
           <Route path="administration" element={demoMode ? <ScopeRegister /> : <ApiScopeRegister />} />
           <Route path="profile" element={<Profile account={api.profile} />} />
           <Route path="network" element={demoMode ? <Network /> : <ApiNetwork />} />
+          <Route path="network/pipeline-systems" element={demoMode ? <DemoNetworkRegister kind="systems" /> : <TopologyManagement key="systems" registerMode="systems" />} />
+          <Route path="network/pipelines" element={demoMode ? <DemoNetworkRegister kind="pipelines" /> : <TopologyManagement key="pipelines" registerMode="pipelines" />} />
+          {demoMode && <>
+            <Route path="management/facilities" element={<DemoNetworkRegister kind="facilities" />} />
+            <Route path="management/equipment" element={<DemoNetworkRegister kind="equipment" />} />
+          </>}
           {!demoMode && <>
             <Route path="management" element={<OrganizationManagement />} />
             <Route path="management/parties" element={<PartyManagement />} />

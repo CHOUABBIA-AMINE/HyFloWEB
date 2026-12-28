@@ -8,7 +8,7 @@ import { usePipelineOwner, label } from '../../modules/topology/management/Pipel
 import type { Action } from '../../modules/topology/management/topologyManagementApi';
 import type { WorkspaceContext } from '../../shell/Shell';
 
-type Origin = { systemId: string; pipelineId: string; after?: string; search?: string };
+type Origin = { systemId: string; pipelineId: string; after?: string; search?: string; register?: 'pipelines' };
 const valid = (id: unknown): id is string => typeof id === 'string' &&
   /^[1-9][0-9]{0,18}$/.test(id) && BigInt(id) <= 9223372036854775807n;
 function registerOrigin(state: unknown, pipelineId?: string): Origin | undefined {
@@ -18,7 +18,8 @@ function registerOrigin(state: unknown, pipelineId?: string): Origin | undefined
       !valid(value.systemId) || value.pipelineId !== pipelineId || !valid(value.pipelineId)) return;
   return { systemId: value.systemId, pipelineId: value.pipelineId,
     after: 'after' in value && (value.after === '0' || valid(value.after)) ? value.after : undefined,
-    search: 'search' in value && typeof value.search === 'string' ? value.search.slice(0, 160) : undefined };
+    search: 'search' in value && typeof value.search === 'string' ? value.search.slice(0, 160) : undefined,
+    register: 'register' in value && value.register === 'pipelines' ? 'pipelines' : undefined };
 }
 type Editors = Readonly<Record<string, ReactNode>>;
 export type PipelineControls = (actions: Action[], content: (editors: Editors) => ReactNode, sectionId?: string) => ReactNode;
@@ -92,7 +93,7 @@ export function PipelineWorkspace({ context, pipelineId, system, state, mapState
   return <WorkspaceLayout title={title ?? t('pipelineInformation')}>
     <div className={engineeringTab === 'segments' ? 'pipeline-workspace pipeline-segment-workspace' : 'pipeline-workspace'}>
       <nav className="network-views" aria-label={t('networkViews')}>
-        <Link className="secondary" to={returnState ? '/management/network' : mapLink} state={returnState ?? mapState}
+        <Link className="secondary" to={returnState ? origin?.register === 'pipelines' ? '/network/pipelines' : '/management/network' : mapLink} state={returnState ?? mapState}
           onClick={e => { if (!guard()) e.preventDefault(); }}>{t(returnState ? 'orgBackToRecords' : 'pipelineBackMap')}</Link>
         {elevationLink && <Link className="secondary" to={elevationLink} state={{ scopeId: system, pipelineId }}
           onClick={e => { if (!guard()) e.preventDefault(); }}>{t('networkElevation')}</Link>}

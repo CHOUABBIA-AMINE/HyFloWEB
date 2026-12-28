@@ -1,7 +1,7 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { ManagementPage, ManagementRegister, ManagementToolbar, ManagementWorkspace } from '../../../shell/ManagementLayout';
 import { InformationFields } from '../../../components/workspace/InformationFields';
-import { useLocation, useNavigate, useOutletContext } from 'react-router';
+import { Link, useLocation, useNavigate, useOutletContext } from 'react-router';
 import { engineeringDisplay } from '../../../shared/presentation/engineeringDisplay';
 import type { Language, Message, Translate } from '../../../shared/i18n/i18n';
 import { IdentityApiError } from '../../../api/client/identityApi';
@@ -14,7 +14,8 @@ type Read = NonNullable<WorkspaceContext['readWorkspace']>;
 
 const profileDecode = (value: unknown) => managementProfile(value);
 
-export function TopologyManagement() {
+type RegisterMode = 'systems' | 'pipelines';
+export function TopologyManagement({ registerMode }: { registerMode?: RegisterMode } = {}) {
   const { readWorkspace, commandWorkspace, language, t, profile, demoMode } = useOutletContext<WorkspaceContext>();
   const read = useMemo<Read | undefined>(() => !demoMode && readWorkspace ?
     ((path, signal) => readWorkspace(path, signal, language)) : undefined, [readWorkspace, language, demoMode]);
@@ -31,18 +32,18 @@ export function TopologyManagement() {
     setWritePending(false);
   }, [read, profile]);
   const actor = useScopedRead(read, 'network-profile:' + revision, '/me/profile', profileDecode);
-  return <ManagementPage area={t('management')} title={t('netTitle')} className="net-management management-enterprise" hint={t('netHint')}
+  return <ManagementPage area={t('management')} title={t(registerMode === 'systems' ? 'navPipelineSystems' : registerMode === 'pipelines' ? 'navPipelines' : 'netTitle')} className="net-management management-enterprise" hint={t('netHint')}
     actions={<button disabled={writePending} onClick={() => { uncertain.current = false; setFailure(undefined); refresh(v => v + 1); }}>{t('orgRefresh')}</button>}>
     {failure || actor.failure ? <p role="alert">{t((failure || actor.failure)!)}</p>
       : actor.value && read ? actor.value.userTypeCode === 'HUMAN'
         ? <Admission key={actor.value.userId + ':' + actor.value.companyId + ':' + language + ':' + revision}
-          {...{ read, t, language, stop, writePending, setWritePending }} send={commandWorkspace} company={actor.value.companyId} />
+          {...{ read, t, language, stop, writePending, setWritePending }} send={commandWorkspace} company={actor.value.companyId} registerMode={registerMode} />
         : <p role="alert">{t('orgHumanOnly')}</p>
       : actor.loading ? <p role="status">{t('workspaceReadLoading')}</p> : <p>{t('workspaceReadDenied')}</p>}
   </ManagementPage>;
 }
 
-function Admission({ company, ...props }: Omit<Scope, 'company' | 'writable'> & { company: number }) {
+function Admission({ company, ...props }: Omit<Scope, 'company' | 'writable'> & { company: number; registerMode?: RegisterMode }) {
   const decode = useCallback((raw: unknown) => companyPermissions(raw, company), [company]);
   const state = useScopedRead(props.read, String(company), withQuery('/me/permissions', { companyId: company }), decode);
   if (state.failure || state.value && !state.value.includes(api.readPermission))
@@ -173,8 +174,8 @@ async function load(scope: Scope, view: View, signal: AbortSignal, receipt?: Rec
   }
 }
 
-export function Directory(scope: Scope & { embedded?: { view: View; nestedCoordinates?: boolean; nestedSuppliers?: boolean; systemInformation?: boolean; onCollapse?: () => void; onAcknowledged: () => void; onDirty: (dirty: boolean) => void; guard: () => boolean } }) {
-  const { t, language, stop, writable, read, company, writePending } = scope;
+export function Directory(scope: Scope & { registerMode?: RegisterMode; embedded?: { view: View; nestedCoordinates?: boolean; nestedSuppliers?: boolean; systemInformation?: boolean; onCollapse?: () => void; onAcknowledged: () => void; onDirty: (dirty: boolean) => void; guard: () => boolean } }) {
+  const { t, language, stop, writable, read, company, writePending, registerMode } = scope;
   const location = useLocation();
   const navigateRoute = useNavigate();
   const [route, setRoute] = useState<{ view: View; receipt?: Receipt; conflict?: boolean }>(() => {
@@ -182,10 +183,12 @@ export function Directory(scope: Scope & { embedded?: { view: View; nestedCoordi
     const state = location.state;
     const origin = state?.topologyRegister;
     const valid = (value: unknown): value is string => typeof value === 'string' && /^[1-9][0-9]{0,18}$/.test(value) && BigInt(value) <= 9223372036854775807n;
-    if (!valid(origin?.systemId)) return { view: start };
-    if (state?.topologyLegacy === true && valid(origin.pipelineId)) return { view: { kind: 'pipelines', systemId: origin.systemId, pipelineId: origin.pipelineId, detail: true } };
-    return { view: { kind: 'pipelines', systemId: origin.systemId, after: origin.after === '0' || valid(origin.after) ? origin.after : undefined,
-      search: typeof origin.search === 'string' ? origin.search.slice(0, 160) : undefined } };
+    const paging = { after: origin?.after === '0' || valid(origin?.after) ? origin.after : undefined,
+      search: typeof origin?.search === 'string' ? origin.search.slice(0, 160) : undefined };
+    if (registerMode === 'systems' || !valid(origin?.systemId))
+      return { view: registerMode && origin?.register === registerMode ? { ...start, ...paging } : start };
+    if (!registerMode && state?.topologyLegacy === true && valid(origin.pipelineId)) return { view: { kind: 'pipelines', systemId: origin.systemId, pipelineId: origin.pipelineId, detail: true } };
+    return { view: { kind: 'pipelines', systemId: origin.systemId, ...paging } };
   });
   const [screen, setScreen] = useState<Screen>();
   const [edit, setEdit] = useState<api.Edit>();
@@ -208,6 +211,8 @@ export function Directory(scope: Scope & { embedded?: { view: View; nestedCoordi
   const ready = hasParents(view);
   const locked = writePending || Boolean(receipt && !screen);
   const { system, selected, page } = screen ?? {};
+  const systemName = (row: api.Row) => row.values['name' + language[0].toUpperCase() + language.slice(1)]
+    || row.values.nameEn || row.values.nameFr || row.values.nameAr || row.values.code;
   function navigate(next: View, ack?: Receipt, conflict = false) {
     if (!ack && !conflict && scope.embedded && !scope.embedded.guard()) return;
     activeRead.current?.abort();
@@ -219,6 +224,13 @@ export function Directory(scope: Scope & { embedded?: { view: View; nestedCoordi
     else if ((next.pipelineId && next.pipelineId !== previous.pipelineId) || (next.kind === 'segments' && !next.detail))
       context.current = { systemId: previous.systemId, pipelineId: next.pipelineId, stamp: previous.stamp };
     scope.embedded?.onDirty(false);
+    // Store presentation origin on this history entry only; restoring it still
+    // repeats the actor, company, parent and record checks.
+    if (registerMode && !scope.embedded && !ack && !next.detail) {
+      navigateRoute({ pathname: location.pathname, search: location.search }, { replace: true,
+        state: { topologyRegister: { register: registerMode, systemId: next.kind === 'pipelines' ? next.systemId : undefined,
+          after: next.after, search: next.search } } });
+    }
     setCoordinatesOpen(false); setSuppliersOpen(false); setCoordinateDirty(false); setScreen(undefined); setEdit(undefined); setRoute({ view: next, receipt: ack, conflict });
   }
   useLayoutEffect(() => {
@@ -293,12 +305,21 @@ export function Directory(scope: Scope & { embedded?: { view: View; nestedCoordi
   }
   const editable = writable && Boolean(screen) && !system?.revisionBlocked;
   function choose(row: api.Row) {
-    if (locked) return;
+    if (locked || registerMode && edit) return;
     pendingFocus.current = 'detail';
     const current = { ...view, after: screen?.after ?? view.after, seen: receipt ? undefined : view.seen };
+    if (registerMode === 'systems' && kind === 'systems') {
+      navigateRoute('/network?' + new URLSearchParams({ context: 'pipeline-system:' + row.id }));
+      return;
+    }
+    if (registerMode === 'pipelines' && kind === 'systems') {
+      pendingFocus.current = 'register';
+      navigate({ kind: 'pipelines', systemId: row.id, stamp: row });
+      return;
+    }
     if (kind === 'pipelines' && systemId) {
       navigateRoute('/network/pipelines/' + encodeURIComponent(row.id), { state: { topologyRegister: {
-        systemId, pipelineId: row.id, after: current.after, search: current.search } } });
+        systemId, pipelineId: row.id, after: current.after, search: current.search, ...(registerMode === 'pipelines' ? { register: 'pipelines' } : {}) } } });
       return;
     }
     const next = api.hasDetail(kind) ? open(current, kind, row.id) : { ...current, selectedId: row.id };
@@ -339,7 +360,7 @@ export function Directory(scope: Scope & { embedded?: { view: View; nestedCoordi
     {api.actions(kind).map(action => <button key={action} data-action={action} disabled={locked}
       onClick={() => setEdit({ kind, action, row: selected })}>{actionLabel(t, kind, action)}</button>)}
   </div>;
-  const canCreate = editable && kind !== 'nodes' && !(kind === 'systems' && selected);
+  const canCreate = editable && kind !== 'nodes' && !(kind === 'systems' && (selected || registerMode === 'pipelines'));
   const register = page && <>
     <ManagementToolbar title={label(t, kind) + (kind === 'coordinates' ? ' · WGS84' : '')}
       actions={canCreate && <button data-action="create" disabled={locked || Boolean(edit) || coordinateDirty}
@@ -357,7 +378,7 @@ export function Directory(scope: Scope & { embedded?: { view: View; nestedCoordi
     </ManagementToolbar>
     {!page.items.length && <p>{t('netEmpty')}</p>}
     <ManagementRegister className="net-register">{page.items.map(row => <li key={row.id} data-record={row.id}>
-      <button disabled={locked} aria-pressed={selected?.id === row.id} onClick={() => choose(row)}>{kind === 'pipelines' ? row.values.name || row.values.code : title(row, language)}</button>
+      <button disabled={locked || Boolean(registerMode && edit)} aria-pressed={selected?.id === row.id} onClick={() => choose(row)}>{kind === 'pipelines' ? row.values.name || row.values.code : registerMode && kind === 'systems' ? systemName(row) : title(row, language)}</button>
       {!api.hasDetail(kind) && kind === 'coordinates' && <span>{t('netSequence')}: <bdi>{row.values.sequence}</bdi></span>}
     </li>)}</ManagementRegister>
     <fieldset className="net-paging" disabled={locked}>
@@ -395,7 +416,10 @@ export function Directory(scope: Scope & { embedded?: { view: View; nestedCoordi
           <button type="button" aria-label={t('netNextSegment' as Message)} disabled={locked || Boolean(edit) || coordinateDirty || segmentPosition + 1 === screen!.segmentOrder!.length} onClick={() => moveSegment(1)}>›</button>
         </nav>}{embeddedSegment && createIcon}</div>
         {!page?.items.some(row => row.id === selected.id) && <p>{t('netOutsidePage')}</p>}
-        {!embeddedSegment && !systemInformation && children[kind] && <div className="org-actions net-tabs">{children[kind]?.map(child =>
+        {registerMode === 'systems' && kind === 'systems' && <Link to={'/network?' + new URLSearchParams({ context: 'pipeline-system:' + selected.id })}>{t('assetInformation')}</Link>}
+        {registerMode === 'pipelines' && kind === 'pipelines' && systemId && <Link to={'/network/pipelines/' + encodeURIComponent(selected.id)}
+          state={{ topologyRegister: { systemId, pipelineId: selected.id, after: screen?.after, search: view.search, register: 'pipelines' } }}>{t('assetInformation')}</Link>}
+        {!registerMode && !embeddedSegment && !systemInformation && children[kind] && <div className="org-actions net-tabs">{children[kind]?.map(child =>
           <button key={child} data-section={child} disabled={locked} onClick={() => openChild(child)}>{label(t, child)}</button>)}</div>}
         {systemInformation ? <>
           {([
@@ -554,6 +578,27 @@ export function Directory(scope: Scope & { embedded?: { view: View; nestedCoordi
     {kind === 'coordinates' && segmentId && !scope.embedded.nestedCoordinates && <button disabled={locked} onClick={() => navigate({kind: 'segments', systemId, pipelineId})}>{t('netSegments')}</button>}
     {screen ? segmentWorkspace || systemInformation ? <section ref={detailRef} tabIndex={-1} aria-label={t('netDetails')}>{inspector}</section> : <ManagementWorkspace registerLabel={label(t, kind)} detailLabel={t('netDetails')} register={register} detail={inspector} {...{registerRef, detailRef}} /> : <p role="status">{t('workspaceReadLoading')}</p>}
   </section>;
+  if (registerMode) return <>
+    <div className="org-actions">
+      {([['/management/network', 'managementNetwork'], ['/network', 'topology'], ['/network/assets', 'table'], ['/engineering', 'engineering']] as const)
+        .map(([to, message]) => <Link key={to} to={to} aria-disabled={locked || Boolean(edit)}
+          onClick={event => { if (locked || edit) event.preventDefault(); }}>{t(message)}</Link>)}
+      {registerMode === 'pipelines' && kind === 'pipelines' && <button type="button" disabled={locked || Boolean(edit)}
+        onClick={() => { pendingFocus.current = 'register'; navigate(start); }}>{t('navChangeSystem')}</button>}
+    </div>
+    {registerMode === 'pipelines' && kind === 'systems' && <p>{t('netChooseSystem')}</p>}
+    {system && kind === 'pipelines' && <p>{t('systemScope')}: <bdi>{systemName(system)}</bdi></p>}
+    {!screen ? <p role="status">{t('workspaceReadLoading')}</p> : <>
+      {system?.revisionBlocked ? <p role="note">{t('netFrozen')}</p> : !writable && <p>{t('netReadOnly')}</p>}
+      {route.conflict && !edit && <p role="alert">{t('facConflict')}</p>}
+      {receipt && !edit && <p role="status" data-saved={receipt.resourceId}>{t('orgSaved')} #{receipt.resourceId}</p>}
+      <div className="net-workspace" data-net-selected={Boolean(selected || edit)}>
+        <ManagementWorkspace registerLabel={label(t, kind)} detailLabel={t('netDetails')} register={register}
+          detail={kind === 'systems' && registerMode === 'pipelines' ? <p>{t('netChooseSystem')}</p> : inspector}
+          {...{registerRef, detailRef}} />
+      </div>
+    </>}
+  </>;
   return <>
     <div className="net-primary-tabs" role="tablist" aria-label={t('netTitle')} ref={tabList}
       onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setFocusedTab(undefined); }}>

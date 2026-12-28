@@ -164,7 +164,7 @@ test('shows authorized inventory blocks and follows an independently read schema
   await expect(page.getByRole('region', { name: 'Beta' }).locator('strong, dd')).toHaveText(['1', '0', '0', '0', '0', '0', '0']);
   const networkNavigation = page.locator('#desktop-nav');
   await expect(networkNavigation.getByRole('button', { name: 'Network', exact: true })).toHaveAttribute('aria-expanded', 'true');
-  await networkNavigation.getByRole('link', { name: 'Network topology', exact: true }).click();
+  await page.getByRole('main').getByRole('link', { name: 'Network topology', exact: true }).click();
   await page.getByRole('link', { name: 'Alpha', exact: true }).click();
   await page.locator('.pipeline-system-workspace .asset-tabs').getByRole('link', { name: 'Physical Diagram', exact: true }).click();
   await expect(page.getByRole('list', { name: 'Network connections' })).toContainText('FORWARD');
@@ -326,7 +326,7 @@ test('searches and pages the facility register and rejects a denied inspector re
   await finished;
   await expect(page.getByText(stale.label)).toHaveCount(0);
 
-  await page.locator('#desktop-nav').getByRole('link', { name: 'Engineering', exact: true }).click();
+  await page.getByRole('main').getByRole('link', { name: 'Engineering', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Engineering' })).toBeVisible();
   await page.getByRole('link', { name: 'Alpha', exact: true }).click();
   await page.getByRole('link', { name: 'Alpha station' }).click();
@@ -4575,6 +4575,14 @@ test('P1-04A retains unknown and null status, rejects malformed status', async (
 test('P1-04A draws every recorded status pattern in the actual route renderer', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   const codes = ['IN_SERVICE', 'REDUCED', 'MAINTENANCE', 'TESTING', 'STOPPED', 'SHUTDOWN', 'OUT_OF_SERVICE', 'EMERGENCY', 'NEW_STATUS', 'IN_SERVICE'];
+  // Isolate the route renderer from incidental geographical edges in this
+  // pixel-only test. All strokes remain real MapLibre GL output; the separate
+  // basemap/boundaries tests continue to exercise the actual geography.
+  await page.route('**/countries.geojson', route => route.fulfill({ json: {
+    type: 'FeatureCollection', features: [{ type: 'Feature', properties: { ADM0_A3: 'TST' },
+      geometry: { type: 'Polygon', coordinates: [[[-10, 20], [15, 20], [15, 44], [-10, 44], [-10, 20]]] } }],
+  } }));
+
   await page.route('**' + sharedMapApi + '/pipelines', route => route.fulfill({ json: {
     items: codes.map((code, index) => ({ ...sharedPipeline(String(index + 1)), productCode: 'GN',
       pipelineTypeCode: 'LIQUID_TRANSMISSION', operationalStatusCode: code })), nextAfterId: null,

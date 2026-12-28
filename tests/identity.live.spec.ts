@@ -264,7 +264,7 @@ test('@r07 verifies and measures the live GIS handover', async ({ page, browser 
   await expect(page.getByRole('region', { name: 'R07 Alpha' }).locator('strong, dd')).toHaveText(['1', '2', '1', '1', '0', '0', '1']);
   await expect(page.getByRole('combobox', { name: 'Operating scope' })).toHaveCount(0);
   await expect(page.locator('#desktop-nav').getByRole('button', { name: 'Network', exact: true })).toHaveAttribute('aria-expanded', 'true');
-  await page.getByRole('link', { name: 'Network topology' }).click();
+  await page.getByRole('main').getByRole('link', { name: 'Network topology', exact: true }).click();
   await page.getByRole('link', { name: 'R07 Alpha', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'R07 Alpha', exact: true })).toBeVisible();
   const systemTabs = page.getByRole('navigation', { name: 'Views', exact: true });

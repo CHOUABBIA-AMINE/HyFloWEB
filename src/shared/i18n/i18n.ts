@@ -3,6 +3,10 @@ export type Language = (typeof languages)[number];
 
 const messages = {
   // W17-A.1: Permanent navigation taxonomy and presentation labels.
+  navMain: ["Main navigation", "Navigation principale", "التنقل الرئيسي"],
+  navChangeSystem: ["Change pipeline system", "Changer de système de transport", "تغيير نظام النقل"],
+  navDemoMapHint: ["Synthetic schematic — geographic coordinates are not available in demo data.", "Schéma synthétique — les coordonnées géographiques ne sont pas disponibles en démonstration.", "مخطط اصطناعي — الإحداثيات الجغرافية غير متوفرة في بيانات العرض."],
+  navDemoEquipmentEmpty: ["No equipment records in the synthetic dataset.", "Aucun équipement dans les données synthétiques.", "لا توجد سجلات معدات في بيانات العرض الاصطناعية."],
   navNetwork: ["Network", "Réseau", "الشبكة"],
   navMonitoring: ["Monitoring", "Surveillance", "المراقبة"],
   navDigitalTwin: ["Digital Twin", "Jumeau numérique", "التوأم الرقمي"],

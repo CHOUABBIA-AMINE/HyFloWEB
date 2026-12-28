@@ -8,7 +8,7 @@ import Insights from '@mui/icons-material/Insights';
 import Search from '@mui/icons-material/Search';
 import Waves from '@mui/icons-material/Waves';
 import { useId, useState, type ReactNode } from 'react';
-import { Link, useOutletContext, useParams } from 'react-router';
+import { Link, useOutletContext, useParams, useSearchParams } from 'react-router';
 
 import { assignedToDemoOperator, demoOperator, demoReportingDate, scopes, type Asset, type DemoScope } from '../../demo/demo';
 import { Dialog } from '../../components/feedback/Dialog';
@@ -162,6 +162,7 @@ export function Overview() {
   const pipelineIds = new Set(demoSystems.flatMap(({ pipelineIds }) => pipelineIds));
   return (
     <Page title={t('overview')} description={t('overviewIntro')}>
+      <div className="scope-actions"><Link to="/network">{t('topology')}</Link><Link to="/network/assets">{t('table')}</Link><Link to="/engineering">{t('engineering')}</Link></div>
       <div className="overview-rows">
         <InventoryRow t={t} language={language} counts={{
           pipelineSystems: demoSystems.length,
@@ -228,17 +229,50 @@ function AssetTable({ assets, t, onSelect }: { assets: readonly Asset[]; t: Tran
   );
 }
 
-export function Network({ assetsOnly = false }: { assetsOnly?: boolean }) {
+export function Network({ assetsOnly = false, mapDemo = false }: { assetsOnly?: boolean; mapDemo?: boolean }) {
   const { t } = useWorkspace();
   const [selected, setSelected] = useState<Asset>();
   return (
-    <Page title={t(assetsOnly ? 'table' : 'network')}
-      description={t(assetsOnly ? 'assetListIntro' : 'networkIntro')} wide={!assetsOnly}>
+    <Page title={t(mapDemo ? 'navMap' : assetsOnly ? 'table' : 'network')}
+      description={t(mapDemo ? 'navDemoMapHint' : assetsOnly ? 'assetListIntro' : 'networkIntro')} wide={!assetsOnly}>
+      <div className="scope-actions">
+        {mapDemo && <Link to="/network">{t('topology')}</Link>}
+        {!assetsOnly && <Link to="/network/assets">{t('table')}</Link>}
+        <Link to="/engineering">{t('engineering')}</Link>
+      </div>
       {!assetsOnly && scopes.map(scope => <Topology key={scope.id} scope={scope} onSelect={setSelected} t={t} />)}
       <AssetSearch t={t} onSelect={setSelected} showHeading={!assetsOnly} />
       {selected && <Inspector asset={selected} onClose={() => setSelected(undefined)} t={t} />}
     </Page>
   );
+}
+
+// Demo register projections use only existing fixtures; they are not API records.
+export function DemoNetworkRegister({ kind }: { kind: 'systems' | 'pipelines' | 'facilities' | 'equipment' }) {
+  const { t } = useWorkspace();
+  const [query] = useSearchParams();
+  const system = query.get('system');
+  const systems = demoSystems.filter(row => !system || row.id === system);
+  const heading = kind === 'systems' ? 'navPipelineSystems' : kind === 'pipelines' ? 'navPipelines' :
+    kind === 'facilities' ? 'navFacilities' : 'navEquipment';
+  return <Page title={t(heading)} description={t('demo')}>
+    <div className="scope-actions"><Link to="/network">{t('topology')}</Link>
+      <Link to="/network/assets">{t('table')}</Link><Link to="/engineering">{t('engineering')}</Link></div>
+    {kind === 'systems' && <ul className="panel workspace-resource-list">
+      {demoSystems.map(row => <li key={row.id}><bdi>{row.id}</bdi>
+        <Link to={'/network/pipelines?' + new URLSearchParams({ system: row.id })}>{t('navPipelines')}</Link></li>)}
+    </ul>}
+    {kind === 'pipelines' && <>
+      {system && <Link to="/network/pipelines">{t('navChangeSystem')}</Link>}
+      <div className="panel table-scroll"><table>
+        <thead><tr><th scope="col">{t('navPipelines')}</th><th scope="col">{t('systemScope')}</th></tr></thead>
+        <tbody>{systems.flatMap(row => row.pipelineIds.map(id => <tr key={row.id + ':' + id}><th scope="row"><bdi>{id}</bdi></th><td><bdi>{row.id}</bdi></td></tr>))}</tbody>
+      </table></div>
+      {!systems.length && <p role="status">{t('nothing')}</p>}
+    </>}
+    {kind === 'facilities' && <AssetTable assets={demoAssets.filter(asset => asset.kind !== 'junction')} t={t} />}
+    {kind === 'equipment' && <p role="status">{t('navDemoEquipmentEmpty')}</p>}
+  </Page>;
 }
 
 function AssetSearch({ t, onSelect, showHeading }: {
