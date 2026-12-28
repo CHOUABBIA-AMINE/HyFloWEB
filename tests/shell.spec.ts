@@ -198,3 +198,53 @@ test('keeps demo disclosure and active links consistent across browser history',
   await expect(nav.getByRole('link', { name: 'Tasks', exact: true })).toHaveAttribute('aria-current', 'page');
   await expect(nav.locator('.nav-group[aria-expanded="true"]')).toHaveCount(1);
 });
+
+
+test('W17-A.1 restores sidebar presentation and expands a collapsed category', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await enter(page, '/network/assets');
+  const sidebar = page.locator('#desktop-nav');
+  const toggle = page.getByRole('button', { name: 'Toggle navigation' });
+  const network = sidebar.getByRole('button', { name: 'Network', exact: true });
+  await expect(sidebar).toHaveCSS('width', '260px');
+  await expect(network).toHaveAttribute('aria-expanded', 'true');
+  await expect(network).toHaveCSS('font-size', '13px');
+  await expect(network.locator('.nav-icon')).toHaveCSS('font-size', '20px');
+  const assets = sidebar.getByRole('link', { name: 'Asset list', exact: true });
+  await expect(assets).toHaveCSS('min-height', '40px');
+  await expect(assets).toHaveCSS('border-inline-start-width', '3px');
+  await expect(assets).toHaveCSS('border-inline-start-color', 'rgb(56, 189, 248)');
+  await expect(assets).toHaveAttribute('aria-current', 'page');
+  await toggle.click();
+  await expect(sidebar).toHaveCSS('width', '64px');
+  await expect(toggle).toHaveAttribute('title', 'Expand sidebar');
+  await expect(network).toHaveAttribute('title', 'Network');
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem('hyflow-sidebar-collapsed'))).toBe('true');
+  await page.reload();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(sidebar).toHaveCSS('width', '64px');
+  await network.click();
+  await expect(sidebar).toHaveCSS('width', '260px');
+  await expect(toggle).toHaveAttribute('title', 'Collapse sidebar');
+  await expect(network).toHaveAttribute('aria-expanded', 'true');
+  await expect(assets).toHaveAttribute('aria-current', 'page');
+  await expect(sidebar.locator('.nav-group[aria-expanded="true"]')).toHaveCount(1);
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem('hyflow-sidebar-collapsed'))).toBe('false');
+});
+
+test('W17-A.1 preserves mobile touch targets and reduced motion in RTL', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 760 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await enter(page, '/network/assets');
+  await page.getByRole('combobox', { name: 'Language' }).selectOption('ar');
+  await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
+  await page.getByRole('button', { name: 'تبديل قائمة التنقل' }).click();
+  const drawer = page.getByRole('dialog');
+  const network = drawer.getByRole('button', { name: 'الشبكة', exact: true });
+  await expect(network).toHaveAttribute('aria-expanded', 'true');
+  await expect(network).toHaveCSS('min-height', '44px');
+  await expect(network).toHaveCSS('transition-duration', '0s');
+  await expect(drawer.locator('.nav-item[aria-current="page"]')).toHaveCSS('border-right-width', '3px');
+  await page.keyboard.press('Escape');
+  await expect(drawer).toHaveCount(0);
+});

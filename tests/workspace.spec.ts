@@ -162,8 +162,9 @@ test('shows authorized inventory blocks and follows an independently read schema
   await expect(overview.locator('time')).toBeVisible();
   await expect(page.getByRole('region', { name: 'Alpha' }).locator('strong, dd')).toHaveText(['1', '1', '5', '2', '3', '0', '1']);
   await expect(page.getByRole('region', { name: 'Beta' }).locator('strong, dd')).toHaveText(['1', '0', '0', '0', '0', '0', '0']);
-  await page.getByRole('button', { name: 'Infrastructure', exact: true }).click();
-  await page.getByRole('link', { name: 'Network topology' }).click();
+  const networkNavigation = page.locator('#desktop-nav');
+  await expect(networkNavigation.getByRole('button', { name: 'Network', exact: true })).toHaveAttribute('aria-expanded', 'true');
+  await networkNavigation.getByRole('link', { name: 'Network topology', exact: true }).click();
   await page.getByRole('link', { name: 'Alpha', exact: true }).click();
   await page.locator('.pipeline-system-workspace .asset-tabs').getByRole('link', { name: 'Physical Diagram', exact: true }).click();
   await expect(page.getByRole('list', { name: 'Network connections' })).toContainText('FORWARD');
@@ -325,8 +326,7 @@ test('searches and pages the facility register and rejects a denied inspector re
   await finished;
   await expect(page.getByText(stale.label)).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'Engineering', exact: true }).click();
-  await page.getByRole('link', { name: 'Engineering', exact: true }).click();
+  await page.locator('#desktop-nav').getByRole('link', { name: 'Engineering', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Engineering' })).toBeVisible();
   await page.getByRole('link', { name: 'Alpha', exact: true }).click();
   await page.getByRole('link', { name: 'Alpha station' }).click();
@@ -505,7 +505,7 @@ test('loads the geographic map on demand and draws separate fitted route segment
   await expect.poll(() => cursors).toEqual([null]);
   cursors.length = 0;
 
-  await page.getByRole('link', { name: 'Map', exact: true }).click();
+  await page.locator('#workspace').getByRole('link', { name: 'Map', exact: true }).click();
   await expect(page).toHaveURL(/\/network\?context=pipeline-system%3A10&view=map$/);
   await expect(choosePipeline(page)).toHaveValue('');
   await expect(page.getByRole('alert')).toHaveText('Workspace data could not be loaded.');
@@ -718,7 +718,7 @@ test('shares one pipeline with Map and bridges only bounded sample gaps in the e
   await elevationPlot(page).press('ArrowRight');
   await expect(profile.locator('output')).toContainText('Recorded · 1 km · -10 m');
 
-  await page.getByRole('link', { name: 'Map', exact: true }).click();
+  await page.locator('#workspace').getByRole('link', { name: 'Map', exact: true }).click();
   await expect(page.getByText('Approximate routes are shown.', { exact: false })).toHaveCount(0);
   await expect(page.locator('.gis-endpoint')).not.toHaveCount(0);
   await expect(routeMap(page)).toHaveCount(0);
@@ -1130,7 +1130,7 @@ test('fits the system and selects a route from the geographic layer or keyboard'
   await choosePipeline(page).press('Home');
   await expect(choosePipeline(page)).toHaveValue(westPipeline.pipelineId);
 
-  await page.getByRole('link', { name: 'Map', exact: true }).click();
+  await page.locator('#workspace').getByRole('link', { name: 'Map', exact: true }).click();
   await expect(map.locator('.gis-endpoint')).toHaveCount(4);
   expect(requested.sort()).toEqual([westPipeline.pipelineId, eastPipeline.pipelineId].sort());
   await choosePipeline(page).selectOption(eastPipeline.pipelineId);
@@ -1146,7 +1146,7 @@ test('fits the system and selects a route from the geographic layer or keyboard'
   await information.click();
   await page.getByRole('link', { name: 'Elevation', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Longitudinal elevation profile' })).toContainText('East reach');
-  await page.getByRole('link', { name: 'Map', exact: true }).click();
+  await page.locator('#workspace').getByRole('link', { name: 'Map', exact: true }).click();
   await expect(choosePipeline(page)).toHaveValue(eastPipeline.pipelineId);
   await information.click();
   await page.getByRole('link', { name: 'Back to system map' }).click();
@@ -1703,7 +1703,7 @@ test('defaults to a wide map with accessible collapsed settings and route detail
   await expect(page.getByRole('region', { name: 'Network schematic' })).toBeVisible();
   await page.getByRole('link', { name: 'Elevation profile', exact: true }).click();
   await expect(choosePipeline(page)).toHaveValue(westPipeline.pipelineId);
-  await page.getByRole('link', { name: 'Map', exact: true }).click();
+  await page.locator('#workspace').getByRole('link', { name: 'Map', exact: true }).click();
   await expect(map.locator('.gis-endpoint')).toHaveCount(2);
 
   await page.setViewportSize({ width: 390, height: 844 });
@@ -2894,7 +2894,9 @@ test('opens the company map at the workspace root and loads both lists without a
   expect(pipelineCursors).toHaveLength(2);
   expect(facilityCursors).toHaveLength(2);
   await page.getByRole('button', { name: 'Toggle navigation' }).click();
-  await page.getByRole('link', { name: 'Overview', exact: true }).filter({ visible: true }).click();
+  const mobileNavigation = page.locator('.mobile-nav');
+  await expect(mobileNavigation.getByRole('button', { name: 'Network', exact: true })).toHaveAttribute('aria-expanded', 'true');
+  await mobileNavigation.getByRole('link', { name: 'Overview', exact: true }).click();
   await expect(page).toHaveURL(/\/overview$/);
 });
 

@@ -62,10 +62,10 @@ test('uses the API profile, rotates the session and revokes the current session 
   await expect(page.getByText('qa@example.test')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Account' })).toHaveText('QA');
   await expect(page.getByRole('combobox', { name: 'Operating scope' })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Infrastructure', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Network', exact: true })).toBeVisible();
   expect(await page.evaluate(() => ({
-    session: JSON.stringify(sessionStorage), local: JSON.stringify(localStorage),
-  }))).toEqual({ session: '{"hyflow-locale":"en"}', local: '{}' });
+    session: Object.fromEntries(Object.entries(sessionStorage)), local: Object.fromEntries(Object.entries(localStorage)),
+  }))).toEqual({ session: { 'hyflow-locale': 'en', 'hyflow-sidebar-collapsed': 'false' }, local: {} });
   await refresh;
   await page.getByRole('button', { name: 'Account' }).click();
   const logout = page.waitForResponse('**/auth/logout');
@@ -131,7 +131,7 @@ test('loads the authorized register only on entry and pages opaque server IDs', 
   await signIn(page);
   await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible();
   expect(discoveryReads).toBe(0);
-  await page.locator('#desktop-nav [data-group=administration-security] > button').click();
+  await page.locator('#desktop-nav [data-group=administration] > button').click();
   await page.getByRole('link', { name: 'Operating scopes' }).click();
   await expect(page.getByRole('status')).toHaveText('Loading operating scopes…');
   await expect(picker(page)).toHaveCount(0);
@@ -141,6 +141,7 @@ test('loads the authorized register only on entry and pages opaque server IDs', 
   await expect(page.getByRole('rowheader', { name: additional.label })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Load more scopes' })).toHaveCount(0);
   await expect(picker(page)).toHaveCount(0);
+  await page.locator('#desktop-nav [data-group=network] > button').click();
   await page.getByRole('link', { name: 'Overview' }).click();
   await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible();
   expect(discoveryReads).toBe(2);
@@ -195,6 +196,7 @@ test('clears scope context on reload and ignores a superseded continuation', asy
   await attemptedPage;
   await expect(page.getByRole('rowheader', { name: 'Stale continuation' })).toHaveCount(0);
   await expect(picker(page)).toHaveCount(0);
+  await page.locator('#desktop-nav [data-group=network] > button').click();
   await page.getByRole('link', { name: 'Overview' }).click();
   await expect(page.locator('main .page-context')).toHaveCount(0);
 });
@@ -506,7 +508,7 @@ test('organization management uses admitted company records and named commands @
   await signIn(page);
   await expect(page).toHaveURL(/\/map$/);
   await expect(page.getByRole('combobox', { name: 'Operating scope' })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Organization', exact: true }).click();
+  await page.getByRole('button', { name: 'Administration', exact: true }).click();
   await page.getByRole('link', { name: 'Organization', exact: true }).click();
   await expect(page.locator('.management-header').getByRole('heading', { name: 'Synthetic company' })).toBeVisible();
   await expect.poll(async () => {
@@ -1179,7 +1181,7 @@ test('Identity company admission, credentials, employee links and scoped grants 
   });
   await page.goto('/management');
   await signIn(page);
-  await page.locator('#desktop-nav [data-group=administration-security] > button').click();
+  await page.locator('#desktop-nav [data-group=administration] > button').click();
   await page.getByRole('link', { name: 'Identity and Access', exact: true }).click();
   await expect(root.getByText('Current company ID: 7', { exact: true })).toBeVisible();
   await expect(root.locator('input[name=company], input[name=companyId]')).toHaveCount(0);
@@ -3350,7 +3352,7 @@ test('Equipment commands retain precision, typed values and placement history @p
     return route.fulfill({ status: method === 'POST' ? 201 : 200, json: { equipmentId: eqId, resourceId, version: version() } });
   });
   await page.goto('/management'); await signIn(page);
-  await page.locator('#desktop-nav [data-group=infrastructure] > button').click();
+  await page.locator('#desktop-nav [data-group=network] > button').click();
   await page.getByRole('link', { name: 'Equipment', exact: true }).click();
   const area = page.locator('.equipment-management'), form = area.locator('.org-command');
   const tabs = area.getByRole('tab');
@@ -3653,13 +3655,17 @@ test('W5 navigation loads only the selected domain and restores exact links on h
   const nav = page.locator('#desktop-nav');
   const group = (id: string) => nav.locator(`[data-group=${id}] > button`);
   const active = nav.locator('[aria-current=page]');
-  const groups = ['organization', 'administration-security', 'organization', 'infrastructure', 'infrastructure', 'infrastructure'];
+  const groups = ['administration', 'administration', 'administration', 'network', 'network', 'network'];
   await page.getByRole('button', { name: 'Toggle navigation' }).click();
-  await group('infrastructure').press('Enter');
+  await group('network').press('Enter');
   await expect(nav.getByRole('link', { name: 'Equipment', exact: true })).toBeVisible();
-  await group('reference-data').click();
+  await group('administration').click();
   await expect(nav.getByRole('link', { name: 'Facility symbols', exact: true })).toHaveAttribute('href', '/management/facility-symbols');
-  await expect(group('infrastructure')).toHaveAttribute('aria-expanded', 'false');
+  await expect(group('network')).toHaveAttribute('aria-expanded', 'false');
+  await expect(group('administration')).toHaveAttribute('aria-expanded', 'true');
+  await expect(nav.locator('button[aria-expanded=true]')).toHaveCount(1);
+  await expect(nav.locator('[data-group=network] a[href="/map"]')).toHaveCount(1);
+  await expect(nav.locator('[data-group=network] a[href="/overview"]')).toHaveCount(1);
   expect(reads.filter(path => path !== '/me/permissions')).toEqual([]);
   for (const [index, [name, suffix, path]] of domains.entries()) {
     reads.length = 0;
@@ -3673,11 +3679,14 @@ test('W5 navigation loads only the selected domain and restores exact links on h
     if (suffix !== '/parties') expect(reads).toContain('/me/permissions');
   }
   reads.length = 0;
-  await group('infrastructure').click();
+  await group('network').click();
   await page.goBack();
+  await expect(page).toHaveURL(/\/management\/network$/);
+  await expect(group('network')).toHaveAttribute('aria-expanded', 'true');
   await expect(active).toHaveText('Network management');
   await expect(page.getByText('No records on this page.')).toBeVisible();
   await page.goForward();
+  await expect(page).toHaveURL(/\/management\/equipment$/);
   await expect(active).toHaveText('Equipment');
   await expect(page.getByText('No records on this page.')).toBeVisible();
   expect(reads.filter(path => path !== '/me/permissions')).toEqual(['/topology/systems', '/equipment']);
@@ -3898,7 +3907,7 @@ for (const mode of ['write', 'read-only', 'denied', 'stale', 'readback-mismatch'
     if (mode === 'denied') {
     await page.evaluate(() => { history.pushState(null, '', '/management/equipment'); dispatchEvent(new PopStateEvent('popstate')); });
     } else {
-      await page.locator('#desktop-nav [data-group=infrastructure] > button').click();
+      await page.locator('#desktop-nav [data-group=network] > button').click();
       await page.getByRole('link', { name: 'Equipment', exact: true }).click();
     }
     const area = page.locator('.equipment-management');
@@ -3955,11 +3964,11 @@ test('W17-A filters company navigation and fails closed on a failed refresh', as
   await page.goto('/overview');
   await signIn(page);
   const nav = page.locator('#desktop-nav');
-  await nav.locator('[data-group=infrastructure] > button').click();
+  await expect(nav.locator('[data-group=network] > button')).toHaveAttribute('aria-expanded', 'true');
   await expect(nav.getByRole('link', { name: 'Equipment', exact: true })).toBeVisible();
   await expect(nav.locator('a[href="/management/facilities"]')).toHaveCount(0);
   await expect(nav.locator('a[href="/management/network"]')).toHaveCount(0);
-  await expect(nav.locator('[data-group=operations]')).toHaveCount(0);
+  await expect(nav.locator('[data-group=monitoring]')).toHaveCount(0);
   expect(protectedReads).toEqual([]);
   denied = true;
   const refreshed = page.waitForResponse(response => response.url().includes('/me/permissions') && response.status() === 403);

@@ -88,7 +88,7 @@ test('loads the live profile, rotates tokens, and revokes the session at logout'
   expect((await profile).status()).toBe(200);
   await expect(page.getByRole('heading', { name: 'Profile' })).toBeVisible();
   await expect(page.getByText(email, { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Administration & Security', exact: true }).click();
+  await page.getByRole('button', { name: 'Administration', exact: true }).click();
   await page.getByRole('link', { name: 'Operating scopes' }).click();
   const scopeResponse = await scopes;
   expect(scopeResponse.status()).toBe(200);
@@ -263,7 +263,7 @@ test('@r07 verifies and measures the live GIS handover', async ({ page, browser 
   expect(beta).toMatchObject({ pipelineSystems: 1, pipelines: 0, stations: 0, pumpingStations: 0, compressionStations: 0, inletTerminals: 0, outletTerminals: 0 });
   await expect(page.getByRole('region', { name: 'R07 Alpha' }).locator('strong, dd')).toHaveText(['1', '2', '1', '1', '0', '0', '1']);
   await expect(page.getByRole('combobox', { name: 'Operating scope' })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Infrastructure', exact: true }).click();
+  await expect(page.locator('#desktop-nav').getByRole('button', { name: 'Network', exact: true })).toHaveAttribute('aria-expanded', 'true');
   await page.getByRole('link', { name: 'Network topology' }).click();
   await page.getByRole('link', { name: 'R07 Alpha', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'R07 Alpha', exact: true })).toBeVisible();
@@ -407,7 +407,7 @@ test('@r07 verifies and measures the live GIS handover', async ({ page, browser 
 
 
   const betaInventory = responseFor(page, '/workspace/overview/inventory', 'GET');
-  await page.getByRole('link', { name: 'Overview' }).click();
+  await page.locator('#desktop-nav').getByRole('link', { name: 'Overview', exact: true }).click();
   expect((await betaInventory).status()).toBe(200);
   await expect(page.getByRole('region', { name: 'R07 Beta' }).locator('strong, dd')).toHaveText(['1', '0', '0', '0', '0', '0', '0']);
 
@@ -687,7 +687,7 @@ test('@company verifies real company capability and Overview', async ({ page }) 
     await writeFile(signal + '.request', 'revoke', { flag: 'wx' });
     await expect.poll(async () => { try { await access(signal + '.done'); return true; } catch { return false; } }, { timeout: 5000 }).toBe(true);
     const refreshed = responseFor(page, '/workspace/overview/inventory', 'GET');
-    await page.getByRole('link', { name: 'Overview' }).click();
+    await page.locator('#desktop-nav').getByRole('link', { name: 'Overview', exact: true }).click();
     expect((await refreshed).status()).toBe(200);
     expect((await (await refreshed).json()).items.map((row: { label: string }) => row.label)).toEqual(['R07 Alpha', 'R07 Beta']);
     await expect(page.getByRole('region', { name: company.label })).toHaveCount(0);
@@ -1133,7 +1133,7 @@ test('@p101-records draws the company network from recorded pipeline connections
   await expect(city).toContainText('Synthetic city');
   await expect(map.locator('.gis-facility')).toHaveCount(3);
   await expect(page.getByRole('status')).toContainText('Some assets have no displayable location or route.');
-  await expect(page.getByRole('link', { name: 'Overview', exact: true })).toBeVisible();
+  await expect(page.locator('#desktop-nav').getByRole('link', { name: 'Overview', exact: true })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Company map', exact: true }).getByRole('combobox')).toHaveCount(0);
   await expect(page.getByRole('combobox', { name: 'Operating scope' })).toHaveCount(0);
 
@@ -1199,7 +1199,7 @@ test('@p101-records draws the company network from recorded pipeline connections
   await assertWorkspaceDenial(await direct);
   await expect(page).toHaveURL(new RegExp('/network/pipelines/' + mainId + '$'));
   await expect(page.getByText('R07_PIPE', { exact: true })).toHaveCount(0);
-  await expect(page.getByRole('link', { name: 'Company map', exact: true })).toBeVisible();
+  await expect(page.locator('#desktop-nav').getByRole('link', { name: 'Map', exact: true })).toBeVisible();
 });
 
 test('@p104-selection verifies protected company-map admission', async ({ page }) => {
@@ -1266,12 +1266,12 @@ test('@p104-selection verifies protected company-map admission', async ({ page }
   await expect(picker).toHaveCount(0);
   expect(protectedReads.filter(read => read.path === identityPath + '/workspace/network/pipelines/' + mainId + '/geometry'))
     .toEqual(Array.from({ length: 2 }, () => ({ path: identityPath + '/workspace/network/pipelines/' + mainId + '/geometry', scope: null, status: 200 })));
-  await page.getByRole('link', { name: 'Company map', exact: true }).click();
+  await page.locator('#desktop-nav').getByRole('link', { name: 'Map', exact: true }).click();
   await expect(map.locator('.gis-facility')).toHaveCount(3);
   await search('R07_STATION');
   await page.getByRole('button', { name: 'Open asset', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'R07 station', exact: true })).toBeVisible();
-  await page.getByRole('link', { name: 'Company map', exact: true }).click();
+  await page.locator('#desktop-nav').getByRole('link', { name: 'Map', exact: true }).click();
   await expect(map.locator('.gis-facility')).toHaveCount(3);
   await search('R07_NO_LOCATION');
   await expect(page.getByText('No map location', { exact: true })).toBeVisible();
@@ -1567,7 +1567,7 @@ test('pinned API supports the authorized Organization and position management jo
     };
     target.on('request', observe);
     const admission = responseFor(target, '/me/permissions', 'GET');
-    await target.getByRole('button', { name: 'Organization', exact: true }).click();
+    await target.getByRole('button', { name: 'Administration', exact: true }).click();
     await target.getByRole('link', { name: 'Organization', exact: true }).click();
     await expect(target).toHaveURL(/\/management$/);
     await expect(target.getByRole('heading', { name: 'Organization', exact: true })).toBeVisible();

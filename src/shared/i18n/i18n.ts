@@ -2,6 +2,24 @@ export const languages = ['en', 'fr', 'ar'] as const;
 export type Language = (typeof languages)[number];
 
 const messages = {
+  // W17-A.1: Permanent navigation taxonomy and presentation labels.
+  navNetwork: ["Network", "Réseau", "الشبكة"],
+  navMonitoring: ["Monitoring", "Surveillance", "المراقبة"],
+  navDigitalTwin: ["Digital Twin", "Jumeau numérique", "التوأم الرقمي"],
+  navSimulation: ["Simulation", "Simulation", "المحاكاة"],
+  navAdministration: ["Administration", "Administration", "الإدارة"],
+  navMap: ["Map", "Carte", "الخريطة"],
+  navPipelineSystems: ["Pipeline Systems", "Systèmes de pipelines", "أنظمة خطوط الأنابيب"],
+  navPipelines: ["Pipelines", "Pipelines", "خطوط الأنابيب"],
+  navFacilities: ["Facilities", "Installations", "المنشآت"],
+  navEquipment: ["Equipment", "Équipements", "المعدات"],
+  navObservations: ["Observations", "Observations", "الأرصاد"],
+  navMyTasks: ["My Tasks", "Mes tâches", "مهامي"],
+  navMyAccount: ["My Account", "Mon compte", "حسابي"],
+  navProfilePreferences: ["Profile & preferences", "Profil et préférences", "الملف الشخصي والتفضيلات"],
+  navExpandSidebar: ["Expand sidebar", "Développer le menu latéral", "توسيع القائمة الجانبية"],
+  navCollapseSidebar: ["Collapse sidebar", "Réduire le menu latéral", "طي القائمة الجانبية"],
+  navPlatformSubtitle: ["Pipeline Transportation Platform", "Plateforme de transport par canalisation", "منصة النقل عبر خطوط الأنابيب"],
   // W17-A: Navigation categories.
   navInfrastructure: ["Infrastructure", "Infrastructures", "البنية التحتية"],
   navOperations: ["Operations", "Exploitation", "التشغيل"],

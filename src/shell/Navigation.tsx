@@ -41,32 +41,31 @@ const entries: readonly (Destination | Group)[] = [
 // Company permissions are supplied by the session owner; independent route
 // admission remains authoritative and must not be inferred from company grants.
 const apiEntries: readonly (Destination | Group)[] = [
-  { path: companyMapPath, label: 'sharedMapTitle', icon: MapIcon, end: true },
-  { path: '/overview', label: 'overview', icon: Speed },
-  { id: 'infrastructure', label: 'navInfrastructure', icon: AccountTree, children: [
+  { id: 'network', label: 'navNetwork', icon: AccountTree, children: [
+    { path: companyMapPath, label: 'navMap', icon: MapIcon, end: true },
+    { path: '/overview', label: 'overview', icon: Speed, end: true },
     { path: '/network', label: 'topology', icon: AccountTree, end: true },
     { path: '/network/assets', label: 'table', icon: FactCheck },
     { path: '/management/network', label: 'managementNetwork', icon: AccountTree, end: true, anyPermission: ['topology.read'] },
-    { path: '/management/facilities', label: 'managementFacilities', icon: Factory, end: true, anyPermission: ['facility.read'] },
-    { path: '/management/equipment', label: 'managementEquipment', icon: Build, end: true, anyPermission: ['equipment.read'] },
+    { path: '/management/facilities', label: 'navFacilities', icon: Factory, end: true, anyPermission: ['facility.read'] },
+    { path: '/management/equipment', label: 'navEquipment', icon: Build, end: true, anyPermission: ['equipment.read'] },
   ] },
-  { id: 'operations', label: 'navOperations', icon: Insights, children: [
-    { path: '/operations', label: 'operations', icon: Insights, anyPermission: ['telemetry.read', 'telemetry.capture'] },
+  { id: 'monitoring', label: 'navMonitoring', icon: Insights, children: [
+    { path: '/operations', label: 'navObservations', icon: Insights, anyPermission: ['telemetry.read', 'telemetry.capture'] },
   ] },
-  { id: 'engineering', label: 'navEngineering', icon: Engineering, children: [
-    { path: '/engineering', label: 'engineering', icon: Engineering },
-  ] },
-  { id: 'reference-data', label: 'navReferenceData', icon: FactCheck, children: [
-    { path: '/management/facility-symbols', label: 'symbolManagement', icon: Factory, end: true },
-  ] },
-  { id: 'organization', label: 'navOrganization', icon: Apartment, children: [
+  // Reserved categories remain absent until an implemented destination is available.
+  { id: 'operations', label: 'navOperations', icon: Assignment, children: [] },
+  { id: 'digital-twin', label: 'navDigitalTwin', icon: Insights, children: [] },
+  { id: 'simulation', label: 'navSimulation', icon: Engineering, children: [] },
+  { id: 'administration', label: 'navAdministration', icon: Badge, children: [
     { path: '/management', label: 'managementOrg', icon: Apartment, end: true },
     { path: '/management/parties', label: 'managementParties', icon: Business, end: true },
-  ] },
-  { id: 'administration-security', label: 'navAdministrationSecurity', icon: Badge, children: [
+    { path: '/management/facility-symbols', label: 'symbolManagement', icon: Factory, end: true },
     { path: '/management/identity', label: 'managementAccess', icon: Badge, end: true },
     { path: '/administration', label: 'scopeRegister', icon: People },
   ] },
+  // Preserve the existing engineering workspace without implying a simulation capability.
+  { path: '/engineering', label: 'engineering', icon: Engineering },
 ];
 
 function admittedEntries(demoMode: boolean, permissions?: readonly string[]): readonly (Destination | Group)[] {
@@ -81,7 +80,7 @@ function admittedEntries(demoMode: boolean, permissions?: readonly string[]): re
 }
 
 export function activeGroup(pathname: string, demoMode: boolean) {
-  if (!demoMode && matchPath({ path: '/network/pipelines/:pipelineId', end: false }, pathname)) return 'infrastructure';
+  if (!demoMode && matchPath({ path: '/network/pipelines/:pipelineId', end: false }, pathname)) return 'network';
   return (demoMode ? entries : apiEntries).find((entry): entry is Group => 'children' in entry && entry.children.some(
     ({ path, end }) => matchPath({ path, end: end ?? false }, pathname),
   ))?.id;

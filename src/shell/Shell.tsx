@@ -68,6 +68,26 @@ function navigationActor(raw: unknown) {
   return { companyId: row.companyId, username: row.username, userTypeCode: row.userTypeCode };
 }
 
+// Match the application's sessionStorage presentation preference convention.
+// Store only the sidebar width mode, never actor, scope or permission data.
+const sidebarPreferenceKey = 'hyflow-sidebar-collapsed';
+
+function readSidebarPreference(): boolean {
+  try {
+    return sessionStorage.getItem(sidebarPreferenceKey) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+function storeSidebarPreference(collapsed: boolean): void {
+  try {
+    sessionStorage.setItem(sidebarPreferenceKey, String(collapsed));
+  } catch {
+    // Navigation remains usable when browser storage is unavailable.
+  }
+}
+
 export function Shell({ language, onLanguage, onSignOut, demoMode, readScopes, readCompanyScopes, readWorkspace, commandWorkspace, profile, t }: WorkspaceContext & {
   onLanguage: (value: Language) => void;
   onSignOut: () => void;
@@ -106,7 +126,8 @@ export function Shell({ language, onLanguage, onSignOut, demoMode, readScopes, r
     company === undefined ? undefined : '/me/permissions?companyId=' + company, decodePermissions);
   const permissions = !access.loading && !access.failure ? access.value : undefined;
   const [mobile, setMobile] = useState(() => matchMedia('(max-width: 760px)').matches);
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(readSidebarPreference);
+  useEffect(() => { storeSidebarPreference(collapsed); }, [collapsed]);
   const [navigationOpen, setNavigationOpen] = useState(false);
   const [menu, setMenu] = useState<{ routeKey: string; pathname: string; id?: string }>();
   // A disclosure override belongs to one exact history entry and pathname.
@@ -157,6 +178,7 @@ export function Shell({ language, onLanguage, onSignOut, demoMode, readScopes, r
       <header className="topbar">
         <div className="topbar-start">
           <button type="button" className="icon-button" onClick={toggleNavigation} aria-label={t('menu')}
+            title={mobile ? t('menu') : t(collapsed ? 'navExpandSidebar' : 'navCollapseSidebar')}
             aria-expanded={mobile ? navigationOpen : !collapsed} aria-controls={mobile ? undefined : 'desktop-nav'}>
             <img className="sidebar-toggle-mark" src={import.meta.env.BASE_URL + 'images/favicon_64x64.png'} width="30" height="30" alt="" />
           </button>
