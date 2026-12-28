@@ -5618,3 +5618,72 @@ Columns/filters subject to accepted API availability and semantics; no fabricate
 Candidate new components: `src/modules/topology/PipelineSystemsRegisterPage.tsx`, `src/modules/topology/PipelinesRegisterPage.tsx`, `src/modules/assets/facility/FacilitiesRegisterPage.tsx`, `src/modules/assets/equipment/EquipmentRegisterPage.tsx`, shared presentation primitives under `src/shared/components/register/`. Names/placement are proposals, not final paths. Reconcile existing API clients, App, Navigation, workspace/detail components, legacy management, translations, styles and affected tests with accepted API pin and source ownership; register exact manifest before edits. One consolidated WEB ZIP; commit `fix(navigation): unify asset registers and canonical workspace routing`.
 
 Acceptance: each sidebar entry opens its dedicated register; search/filter/sort/page/page size use API contracts; stale requests cannot overwrite newer scope/query; unauthorized data/counts not disclosed or prefetched; select record to canonical workspace; map converges on same workspace; restore register query and map viewport/layers, direct URLs and Back/Forward, dirty guards and pending commands; authorized creation and existing operations preserved. Repair P1-04A shortBeforeDot/dashDot on evidence, preserve all actual-rendering assertions and numeric thresholds; no skips or tolerance relaxation. All applicable controlled, route and four live CI lanes must pass against accepted API SHA, followed by owner functional/visual acceptance. No local builds/tests/dependency downloads.
+
+### W17-A.1 WEB — Executable envelope registration — 2026-12-28
+
+Owner requests governance preparation following API Build #457. API executable pin `38f0e3515e2642451d1e5576489db118894455e6`, parent `c3df18415aff7782a7cc059681ebe63674b2d1ff`, tree `f320e0dd6f0346447c16a345970e04343154a441`, [Build #457](https://github.com/CHOUABBIA-AMINE/HyFloAPI/actions/runs/52383515710) SUCCESS. WEB baseline `d0c0d0b4f933306f38f7fc8c739cfbdaec7e1486`, parent `57d6b2ee8f9368a262f77710be8b1be2ab05cbf2`, tree `243fd39913bbfc728879e82d11160d6aab4fe8e5`, [Build #443](https://github.com/CHOUABBIA-AMINE/HyFloWEB/actions/runs/52354048996) SUCCESS (governance only). Preserve executable failure #441 and all independent acceptance gates. API CI success is verified; runtime OpenAPI and individual acceptance coverage reconciliation remain required before executable WEB changes.
+
+Governance delivery: 0 create / 1 update / 0 delete: `docs/WEB_Roadmap_Details.md` append-only. Commit `docs(navigation): register W17-A.1 WEB executable envelope`. Owner publishes manually on existing main with expected-head check. Shared roadmap and API repository unchanged. This delivery does not select executable implementation or claim full API acceptance.
+
+#### Proposed bounded executable manifest
+
+The following is the maximum candidate boundary, subject to owner approval and exact source/contract audit before edits. Conditional paths must be excluded when unchanged; any additional path requires explicit amendment. Existing paths were identified in the live WEB tree. New paths are proposed. No deletion.
+
+| Action | Path | Responsibility |
+|---|---|---|
+| CREATE | `src/modules/topology/management/PipelineSystemsRegisterPage.tsx` | Dedicated system register |
+| CREATE | `src/modules/topology/management/PipelinesRegisterPage.tsx` | Independent pipeline register |
+| CREATE | `src/modules/assets/facility/FacilitiesRegisterPage.tsx` | Facility register |
+| CREATE | `src/modules/assets/equipment/EquipmentRegisterPage.tsx` | Equipment register |
+| CREATE | `src/components/register/RegisterLayout.tsx` | Title and actions |
+| CREATE | `src/components/register/RegisterToolbar.tsx` | Search and filter controls |
+| CREATE | `src/components/register/RegisterTable.tsx` | Accessible sortable table |
+| CREATE | `src/components/register/RegisterPagination.tsx` | Page controls |
+| CREATE | `src/components/register/RegisterFeedback.tsx` | Loading, empty, error and retry |
+| CREATE | `src/components/register/register.css` | Shared presentation |
+| CREATE | `src/shared/hooks/useRegisterQuery.ts` | Query lifecycle and stale-response protection |
+| CREATE | `src/shared/presentation/registerPage.ts` | Common page response contract |
+| CREATE | `src/processes/workspace/EquipmentWorkspace.tsx` | Canonical equipment workspace |
+| CREATE | `src/processes/workspace/assetWorkspaceRoutes.ts` | Canonical routes and origin state |
+| UPDATE | `src/modules/topology/management/topologyManagementApi.ts` | Typed system and pipeline pages |
+| UPDATE | `src/modules/assets/facility/facilityManagementApi.ts` | Typed facility page |
+| UPDATE | `src/modules/assets/equipment/equipmentManagementApi.ts` | Typed equipment page |
+| UPDATE | `src/modules/topology/management/TopologyManagement.tsx` | Reuse creation |
+| UPDATE | `src/modules/assets/facility/FacilityManagement.tsx` | Preserve management |
+| UPDATE | `src/modules/assets/equipment/EquipmentManagement.tsx` | Reuse independent creation and editing |
+| UPDATE | `src/app/App.tsx` | Route composition |
+| UPDATE | `src/shell/Navigation.tsx` | Canonical destinations |
+| UPDATE | `src/processes/workspace/ApiWorkspaces.tsx` | Admission and routing |
+| UPDATE | `src/processes/workspace/Workspaces.tsx` | Demo parity |
+| UPDATE | `src/processes/workspace/PipelineSystemWorkspace.tsx` | Direct system workspace |
+| UPDATE | `src/processes/workspace/PipelineWorkspace.tsx` | Origin restoration |
+| UPDATE | `src/processes/workspace/FacilityWorkspace.tsx` | Canonical facility integration |
+| UPDATE | `src/processes/workspace/workspaceApi.ts` | Workspace reads |
+| UPDATE | `src/processes/company-map/ApiCompanyMap.tsx` | Map convergence |
+| UPDATE | `src/processes/company-map/useCompanyMapSelection.ts` | Asset selection |
+| UPDATE | `src/processes/company-map/useCompanyMapFocus.ts` | Focus restoration |
+| UPDATE | `src/modules/topology/map/NetworkGisMap.tsx` | Conditional P1-04A repair |
+| UPDATE | `src/modules/topology/map/companyMapLayerRules.ts` | Conditional renderer repair |
+| UPDATE | `src/shared/i18n/i18n.ts` | EN/FR/AR |
+| UPDATE | `src/design-system/styles.css` | Register integration |
+| UPDATE | `src/demo/demo.ts` | Synthetic fixtures |
+| UPDATE | `tests/shell.spec.ts` | Navigation and responsive checks |
+| UPDATE | `tests/identity.spec.ts` | Controlled authorization |
+| UPDATE | `tests/identity.live.spec.ts` | Live API checks |
+| UPDATE | `tests/workspace.spec.ts` | Journeys and P1-04A |
+| UPDATE | `.github/workflows/build.yml` | Conditional API pin only; no lane changes |
+| UPDATE | `docs/WEB_Roadmap_Details.md` | Append evidence |
+
+Maximum candidate: 14 create / 28 update / 0 delete (42 paths). Executable commit `fix(navigation): unify asset registers and canonical workspace routing`. Single consolidated owner-applied ZIP.
+
+#### Contract and interaction requirements
+
+Four resource-owned pages consume GET `/v1/topology/systems`, `/v1/topology/pipelines`, `/v1/facilities`, `/v1/equipment` with server-side page mode, default page 0, size 25, maximum 100, default `sort=code,asc`. Proposed page sizes 10/25/50/100. Confirm exact DTOs, query names, sort allowlists, authorized reference sources and runtime OpenAPI at the API pin before freezing executable scope. No client aggregation, full inventory download, per-row enrichment requests or invented measurements. Preserve cursor callers. System selection optional for pipeline browsing, mandatory for creation. Equipment creation independent of Facility. Missing installation summary is not proof of uninstalled state.
+
+Proposed register routes `/network/pipeline-systems`, `/network/pipelines`, `/network/facilities`, `/network/equipment`; proposed canonical detail routes `/network/pipeline-systems/:id`, `/network/pipelines/:pipelineId`, `/network/assets/:id`, `/network/equipment/:id`. Verify direct admission and editor reuse before freeze. Preserve legacy routes and unique operations, dirty guards, pending commands, map viewport/layers and register query restoration. Map-first landing, independent Overview, five Network entries, six permanent categories, one expanded category, My Account, no WORKSPACE heading. Preserve design system, EN/FR/AR, RTL, mobile, explicit synthetic demo.
+
+#### Acceptance
+
+All four independent registers; supported search/filter/sort/page and authorized counts; stale-response and company-change isolation; independent grants and direct admission; no protected prefetch; canonical selection and map convergence; return state, deep links and browser history; existing dirty guards and creation/editing/versioned operations; independent Equipment creation; localization, RTL, mobile and demo parity. P1-04A shortBeforeDot/dashDot repair must preserve actual rendering and all original thresholds/assertions; root cause not yet established. Full controlled browser, route and four live Identity lanes against pinned API, followed by owner functional/visual acceptance. No local builds/tests/dependency downloads. No schema, grant, dependency, TopologyX, API implementation, deployment or simulation changes.
+
+Status: W17-A.1 IN PROGRESS; API CI-PASSED, WEB envelope candidate prepared, executable manifest not yet frozen pending contract/source audit and owner selection. W17-B/C/D gated; W15 BLOCKED; W16 PLANNED. Independent platform admission and theme acceptance remain outstanding.
