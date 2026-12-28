@@ -66,3 +66,8 @@ Demo mode uses the same six headings, with existing Overview, topology, asset li
 Engineering under Network is transitional, not a simulation capability. Network topology, Asset list and Network management remain until W17-B canonical Pipeline Systems and Pipelines registers and parity are accepted. No legacy route retirement is authorized. The final target taxonomy above remains unchanged.
 
 Acceptance remains pending executable CI, owner organizational review, independent platform admission reconciliation and theme acceptance. No API, permission, schema or dependency changes are authorized. W17-B/C/D remain gated; W15 blocked; W16 planned.
+
+
+## Owner-approved correction following Build #439 — 2026-12-28
+
+This amendment supersedes conflicting taxonomy and delivery-boundary statements above. Overview is an independent top-level destination. Network contains exactly Map, Pipeline Systems, Pipelines, Facilities, Equipment, in that order, subject to authoritative admission. Remove the visible WORKSPACE heading; retain an accessible navigation name. Remove Network topology, Asset list, Engineering and Network management from the sidebar, not their routes or unique operations. Preserve alternative contextual access and verify parity. Keep the six permanent categories, My Account utility, existing green HyFlo design, map-first API landing, one expanded category, translations and RTL. Independent Pipeline Systems and Pipelines register entry points move from W17-B into W17-A.1; they must be distinct functional destinations, not aliases for a combined page. Reuse admitted existing contracts and canonical workspaces; no fabricated routes, new grants or TopologyX expansion. Preserve independent platform admission and theme acceptance as outstanding gates.
