@@ -170,7 +170,7 @@ async function measureUsableMap(page: Page) {
   page.on('request', countRequest);
   try {
     const started = await page.evaluate(() => performance.now());
-    await page.getByRole('link', { name: 'Map', exact: true }).click();
+    await page.getByRole('navigation', { name: 'Views', exact: true }).getByRole('link', { name: 'Map', exact: true }).click();
     const map = page.getByRole('region', { name: 'Geographic pipeline map' });
     await Promise.all([
       expect(map.locator('.gis-endpoint')).toHaveCount(4),
@@ -578,7 +578,7 @@ test('@r07 verifies and measures the live GIS handover', async ({ page, browser 
     'R07 east segment2/2 usable samples',
   ]);
   await expect(page.getByRole('combobox', { name: 'Pipeline', exact: true })).toHaveValue(pipeline.pipelineId);
-  await page.getByRole('link', { name: 'Map', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Views', exact: true }).getByRole('link', { name: 'Map', exact: true }).click();
   await expect(gis.locator('.gis-endpoint')).toHaveCount(4);
   await selectRouteOnMap(gis, branch.pipelineId);
   await page.getByRole('link', { name: 'Elevation profile', exact: true }).click();
@@ -586,7 +586,7 @@ test('@r07 verifies and measures the live GIS handover', async ({ page, browser 
   await expect(profile.locator('.profile-details')).toContainText('R07 branch segment');
   if (!await profile.locator('.profile-details').evaluate(el => el.hasAttribute('open'))) await profile.locator('summary').click();
   await expect(profile.getByRole('listitem')).toContainText('R07 branch segment');
-  await page.getByRole('link', { name: 'Map', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Views', exact: true }).getByRole('link', { name: 'Map', exact: true }).click();
   await expect(gis.locator('.gis-endpoint')).toHaveCount(4);
   const informationLink = page.getByRole('link', { name: 'Pipeline information' });
   const branchPath = '/network/pipelines/' + branch.pipelineId + '/geometry';

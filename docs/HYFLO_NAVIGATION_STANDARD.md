@@ -44,3 +44,25 @@ W17-A.1 aligns the existing shell and visual standard; W17-B owns independent as
 
 ## Owner clarification - 2026-12-28
 The supplied need.webp is a reference exclusively for menu items, taxonomy, grouping and organization, not colors, branding, design or layout. Preserve the existing HyFlo visual identity, theme, design system and layout; existing registered tokens remain binding. Display all six permanent category headings independently of destination admission. Unimplemented capabilities may be identified as unavailable, with no fabricated routes or protected information. Hide protected destinations when authoritative discovery denies, fails or is stale. Preserve one expanded category, map-first navigation, existing route guards and unique legacy journeys until canonical parity is accepted. W17-B retains independent Pipeline Systems and Pipelines register implementation; do not relabel a combined legacy route as two independent registers. My Account remains a separate utility. This clarification does not approve the outstanding independent platform admission amendment or waive theme acceptance.
+
+
+## W17-A.1 corrective candidate organization — 2026-12-28
+
+This records the prepared Navigation.tsx candidate, not runtime or owner acceptance. The owner clarification above controls: need.webp supplies taxonomy and organization only. Existing visual tokens, CSS, branding and layout are unchanged by this correction.
+
+| Category | API-mode candidate entries | Availability |
+|---|---|---|
+| Network | Map, Overview, Network topology, Asset list, Engineering, Network management, Facilities, Equipment | Existing routes; company permission filters retained where already defined |
+| Monitoring | Observations, Alarms, My Tasks, Notifications | Observations requires telemetry.read or telemetry.capture; remaining entries disabled |
+| Operations | None | Disabled heading |
+| Digital Twin | None | Disabled heading |
+| Simulation | None | Disabled heading |
+| Administration | Organization, External Counterparties, Facility symbols, Identity and Access, Operating scopes | Existing routes and workspace admission retained |
+
+My Account is a separate /profile utility. All six headings remain visible. Disabled headings and reserved entries are buttons without destination links. Denied company-protected destinations are omitted, not replaced by disabled links. Existing independent platform entry visibility is preserved provisionally; the outstanding admission amendment is not resolved by this candidate.
+
+Demo mode uses the same six headings, with existing Overview, topology, asset list and Engineering under Network; Tasks and Notifications under Monitoring; existing Operations and Administration destinations in their respective categories; Digital Twin and Simulation disabled. My Account remains separate. Demo fixtures do not establish API capability.
+
+Engineering under Network is transitional, not a simulation capability. Network topology, Asset list and Network management remain until W17-B canonical Pipeline Systems and Pipelines registers and parity are accepted. No legacy route retirement is authorized. The final target taxonomy above remains unchanged.
+
+Acceptance remains pending executable CI, owner organizational review, independent platform admission reconciliation and theme acceptance. No API, permission, schema or dependency changes are authorized. W17-B/C/D remain gated; W15 blocked; W16 planned.

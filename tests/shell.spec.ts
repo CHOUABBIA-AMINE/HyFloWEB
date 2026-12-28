@@ -68,7 +68,7 @@ test('switches languages and navigates from a mobile RTL drawer', async ({ page 
   const toggle = page.getByRole('button', { name: 'تبديل قائمة التنقل' });
   await toggle.click();
   const drawer = page.getByRole('dialog');
-  await drawer.getByRole('button', { name: 'الشبكة', exact: true }).click();
+  await expect(drawer.getByRole('button', { name: 'الشبكة', exact: true })).toHaveAttribute('aria-expanded', 'true');
   await drawer.getByRole('link', { name: 'طوبولوجيا الشبكة', exact: true }).click();
   await expect(drawer).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'الشبكة', exact: true })).toBeVisible();
@@ -94,7 +94,7 @@ test('collapses desktop navigation and opens tasks and notifications', async ({ 
   await menu.click();
   await expect(menu).toHaveAttribute('aria-expanded', 'false');
   const nav = page.getByRole('navigation');
-  const work = nav.getByRole('button', { name: 'My Work' });
+  const work = nav.getByRole('button', { name: 'Monitoring', exact: true });
   await work.click();
   await expect(menu).toHaveAttribute('aria-expanded', 'true');
   await expect(work).toHaveAttribute('aria-expanded', 'true');
@@ -106,7 +106,7 @@ test('collapses desktop navigation and opens tasks and notifications', async ({ 
   await expect(page.getByRole('heading', { name: 'Asset list', level: 1 })).toBeVisible();
   await work.click();
   await expect(network).toHaveAttribute('aria-expanded', 'false');
-  await nav.getByRole('link', { name: 'Tasks' }).click();
+  await nav.getByRole('link', { name: 'My Tasks' }).click();
   await expect(page.getByRole('heading', { name: 'My Work', exact: true })).toBeVisible();
   await page.getByRole('banner').getByRole('link', { name: 'Notifications' }).click();
   await expect(page.getByRole('heading', { name: 'Notifications' })).toBeVisible();
@@ -173,9 +173,12 @@ test('keeps demo disclosure and active links consistent across browser history',
   await enter(page);
   const nav = page.getByRole('navigation');
   const network = nav.getByRole('button', { name: 'Network', exact: true });
-  const work = nav.getByRole('button', { name: 'My Work', exact: true });
-  await expect(nav.locator('.nav-group[aria-expanded="true"]')).toHaveCount(0);
+  const work = nav.getByRole('button', { name: 'Monitoring', exact: true });
+  await expect(network).toHaveAttribute('aria-expanded', 'true');
+  await expect(nav.locator('.nav-group[aria-expanded="true"]')).toHaveCount(1);
   await network.focus();
+  await page.keyboard.press('Enter');
+  await expect(network).toHaveAttribute('aria-expanded', 'false');
   await page.keyboard.press('Enter');
   await expect(network).toHaveAttribute('aria-expanded', 'true');
   const assets = nav.getByRole('link', { name: 'Asset list', exact: true });
@@ -184,7 +187,7 @@ test('keeps demo disclosure and active links consistent across browser history',
   await work.click();
   await expect(nav.locator('.nav-group[aria-expanded="true"]')).toHaveCount(1);
   await expect(network).toHaveAttribute('aria-expanded', 'false');
-  const tasks = nav.getByRole('link', { name: 'Tasks', exact: true });
+  const tasks = nav.getByRole('link', { name: 'My Tasks', exact: true });
   await tasks.click();
   await expect(page).toHaveURL(/\/work$/);
   await expect(tasks).toHaveAttribute('aria-current', 'page');
@@ -195,7 +198,7 @@ test('keeps demo disclosure and active links consistent across browser history',
   await page.goForward();
   await expect(page).toHaveURL(/\/work$/);
   await expect(work).toHaveAttribute('aria-expanded', 'true');
-  await expect(nav.getByRole('link', { name: 'Tasks', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(nav.getByRole('link', { name: 'My Tasks', exact: true })).toHaveAttribute('aria-current', 'page');
   await expect(nav.locator('.nav-group[aria-expanded="true"]')).toHaveCount(1);
 });
 
@@ -247,4 +250,29 @@ test('W17-A.1 preserves mobile touch targets and reduced motion in RTL', async (
   await expect(drawer.locator('.nav-item[aria-current="page"]')).toHaveCSS('border-right-width', '3px');
   await page.keyboard.press('Escape');
   await expect(drawer).toHaveCount(0);
+});
+
+
+test('W17-A.1 correction preserves permanent demo categories and account access', async ({ page }) => {
+  await enter(page);
+  const nav = page.getByRole('navigation');
+  await expect(nav.locator('.nav-group')).toHaveCount(6);
+  for (const name of ['Network', 'Monitoring', 'Operations', 'Digital Twin', 'Simulation', 'Administration']) {
+    await expect(nav.getByRole('button', { name, exact: true })).toBeVisible();
+  }
+  for (const name of ['Digital Twin', 'Simulation']) {
+    const category = nav.getByRole('button', { name, exact: true });
+    await expect(category).toBeDisabled();
+    await expect(category).toHaveAttribute('aria-expanded', 'false');
+    await expect(nav.getByRole('link', { name, exact: true })).toHaveCount(0);
+  }
+  await expect(nav.getByRole('button', { name: 'Network', exact: true })).toHaveAttribute('aria-expanded', 'true');
+  await nav.getByRole('button', { name: 'Monitoring', exact: true }).click();
+  await expect(nav.locator('.nav-group[aria-expanded="true"]')).toHaveCount(1);
+  await expect(nav.getByRole('link', { name: 'My Tasks', exact: true })).toHaveAttribute('href', '/work');
+  await expect(nav.getByRole('link', { name: 'Notifications', exact: true })).toHaveAttribute('href', '/notifications');
+  const account = nav.getByRole('link', { name: 'My Account', exact: true });
+  await expect(account).toHaveAttribute('href', '/profile');
+  await account.click();
+  await expect(page.getByRole('heading', { name: 'Profile', exact: true })).toBeVisible();
 });

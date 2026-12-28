@@ -13,7 +13,7 @@ const messages = {
   navPipelines: ["Pipelines", "Pipelines", "خطوط الأنابيب"],
   navFacilities: ["Facilities", "Installations", "المنشآت"],
   navEquipment: ["Equipment", "Équipements", "المعدات"],
-  navObservations: ["Observations", "Observations", "الأرصاد"],
+  navObservations: ["Observations", "Observations", "المشاهدات"],
   navMyTasks: ["My Tasks", "Mes tâches", "مهامي"],
   navMyAccount: ["My Account", "Mon compte", "حسابي"],
   navProfilePreferences: ["Profile & preferences", "Profil et préférences", "الملف الشخصي والتفضيلات"],

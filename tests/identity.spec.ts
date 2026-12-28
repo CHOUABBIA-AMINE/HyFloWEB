@@ -1181,8 +1181,9 @@ test('Identity company admission, credentials, employee links and scoped grants 
   });
   await page.goto('/management');
   await signIn(page);
-  await page.locator('#desktop-nav [data-group=administration] > button').click();
-  await page.getByRole('link', { name: 'Identity and Access', exact: true }).click();
+  const administration = page.locator('#desktop-nav [data-group=administration] > button');
+  await expect(administration).toHaveAttribute('aria-expanded', 'true');
+  await page.locator('#desktop-nav').getByRole('link', { name: 'Identity and Access', exact: true }).click();
   await expect(root.getByText('Current company ID: 7', { exact: true })).toBeVisible();
   await expect(root.locator('input[name=company], input[name=companyId]')).toHaveCount(0);
   await expect(root.getByRole('button', { name: 'Open company', exact: true })).toHaveCount(0);
@@ -3664,7 +3665,7 @@ test('W5 navigation loads only the selected domain and restores exact links on h
   await expect(group('network')).toHaveAttribute('aria-expanded', 'false');
   await expect(group('administration')).toHaveAttribute('aria-expanded', 'true');
   await expect(nav.locator('button[aria-expanded=true]')).toHaveCount(1);
-  await expect(nav.locator('[data-group=network] a[href="/map"]')).toHaveCount(1);
+  await expect(nav.locator('[data-group=network] a[href="/network/map"]')).toHaveCount(1);
   await expect(nav.locator('[data-group=network] a[href="/overview"]')).toHaveCount(1);
   expect(reads.filter(path => path !== '/me/permissions')).toEqual([]);
   for (const [index, [name, suffix, path]] of domains.entries()) {
@@ -3968,12 +3969,30 @@ test('W17-A filters company navigation and fails closed on a failed refresh', as
   await expect(nav.getByRole('link', { name: 'Equipment', exact: true })).toBeVisible();
   await expect(nav.locator('a[href="/management/facilities"]')).toHaveCount(0);
   await expect(nav.locator('a[href="/management/network"]')).toHaveCount(0);
-  await expect(nav.locator('[data-group=monitoring]')).toHaveCount(0);
+  await expect(nav.locator('[data-group]')).toHaveCount(6);
+  for (const id of ['network', 'monitoring', 'operations', 'digital-twin', 'simulation', 'administration']) {
+    await expect(nav.locator(`[data-group=${id}] > button`)).toBeVisible();
+  }
+  for (const id of ['operations', 'digital-twin', 'simulation']) {
+    await expect(nav.locator(`[data-group=${id}] > button`)).toBeDisabled();
+    await expect(nav.locator(`[data-group=${id}] a`)).toHaveCount(0);
+  }
+  await expect(nav.locator('a[href="/operations"]')).toHaveCount(0);
+  await nav.locator('[data-group=monitoring] > button').click();
+  await expect(nav.locator('[data-group=monitoring] .nav-children button')).toHaveCount(3);
+  for (const reserved of await nav.locator('[data-group=monitoring] .nav-children button').all()) {
+    await expect(reserved).toBeDisabled();
+  }
+  await expect(nav.locator('button[aria-expanded=true]')).toHaveCount(1);
+  await nav.locator('[data-group=network] > button').click();
+  await expect(nav.getByRole('link', { name: 'My Account', exact: true })).toHaveAttribute('href', '/profile');
   expect(protectedReads).toEqual([]);
   denied = true;
   const refreshed = page.waitForResponse(response => response.url().includes('/me/permissions') && response.status() === 403);
   await nav.getByRole('link', { name: 'Overview', exact: true }).click();
   await refreshed;
   await expect(nav.locator('a[href="/management/equipment"]')).toHaveCount(0);
+  await expect(nav.locator('a[href="/operations"]')).toHaveCount(0);
+  await expect(nav.locator('[data-group]')).toHaveCount(6);
   expect(protectedReads).toEqual([]);
 });

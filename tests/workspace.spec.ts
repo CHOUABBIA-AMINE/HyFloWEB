@@ -4594,14 +4594,15 @@ test('P1-04A draws every recorded status pattern in the actual route renderer', 
   await expect(map.locator('.gis-route-label[data-pipeline-id="1"]')).toHaveAttribute('data-approximate', 'false');
   await expect(map.locator('.gis-route-label[data-pipeline-id="10"]')).toHaveAttribute('data-approximate', 'true');
   await page.getByRole('button', { name: 'Fit network' }).click();
-  const frame = (await canvas.boundingBox())!;
-  const bands: Array<{ left: number; right: number; y: number }> = [];
-  for (let i = 1; i <= codes.length; i++) {
-    const ends = map.locator('.gis-endpoint[data-pipeline-id="' + i + '"]');
-    const a = await captureMapBox(ends.first()), b = await captureMapBox(ends.last());
-    bands.push({ left: a.x + a.width / 2 - frame.x, right: b.x + b.width / 2 - frame.x, y: a.y + a.height / 2 - frame.y });
-  }
   const measure = async () => {
+    // Re-sample geometry on every poll rather than retaining pre-fit positions.
+    const frame = (await canvas.boundingBox())!;
+    const bands: Array<{ left: number; right: number; y: number }> = [];
+    for (let i = 1; i <= codes.length; i++) {
+      const ends = map.locator('.gis-endpoint[data-pipeline-id="' + i + '"]');
+      const a = await captureMapBox(ends.first()), b = await captureMapBox(ends.last());
+      bands.push({ left: a.x + a.width / 2 - frame.x, right: b.x + b.width / 2 - frame.x, y: a.y + a.height / 2 - frame.y });
+    }
     const png = await canvas.screenshot({ scale: 'css', style: '.company-map-frame .gis-controls, .company-map-feedback, .gis-place, .gis-route-label, .gis-endpoint, .company-map-hover-label, .maplibregl-control-container, .company-map-attribution { visibility: hidden !important; }' });
     return page.evaluate(async ({ data, bands }) => {
       const image = await createImageBitmap(await (await fetch('data:image/png;base64,' + data)).blob());

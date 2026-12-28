@@ -21,21 +21,25 @@ import type { Message, Translate } from '../shared/i18n/i18n';
 
 type Icon = ComponentType<{ className?: string; 'aria-hidden'?: boolean }>;
 type Destination = { path: string; label: Message; icon: Icon; end?: boolean; anyPermission?: readonly string[] };
-type Group = { id: string; label: Message; icon: Icon; children: readonly Destination[] };
+type Reserved = { label: Message; icon: Icon };
+type Group = { id: string; label: Message; icon: Icon; children: readonly Destination[]; reserved?: readonly Reserved[] };
 
 const entries: readonly (Destination | Group)[] = [
-  { path: '/overview', label: 'overview', icon: Speed },
-  { id: 'network', label: 'network', icon: AccountTree, children: [
+  { id: 'network', label: 'navNetwork', icon: AccountTree, children: [
+    { path: '/overview', label: 'overview', icon: Speed },
     { path: '/network', label: 'topology', icon: AccountTree, end: true },
     { path: '/network/assets', label: 'table', icon: FactCheck },
+    { path: '/engineering', label: 'engineering', icon: Engineering },
   ] },
-  { path: '/operations', label: 'operations', icon: Insights },
-  { path: '/engineering', label: 'engineering', icon: Engineering },
-  { id: 'work', label: 'work', icon: Assignment, children: [
-    { path: '/work', label: 'tasks', icon: Assignment },
+  { id: 'monitoring', label: 'navMonitoring', icon: Insights, children: [
+    { path: '/work', label: 'navMyTasks', icon: Assignment },
     { path: '/notifications', label: 'notification', icon: Notifications },
   ] },
-  { path: '/administration', label: 'admin', icon: People },
+  { id: 'operations', label: 'navOperations', icon: Assignment, children: [{ path: '/operations', label: 'operations', icon: Insights }] },
+  { id: 'digital-twin', label: 'navDigitalTwin', icon: Insights, children: [] },
+  { id: 'simulation', label: 'navSimulation', icon: Engineering, children: [] },
+  { id: 'administration', label: 'navAdministration', icon: Badge, children: [{ path: '/administration', label: 'admin', icon: People }] },
+  { path: '/profile', label: 'navMyAccount', icon: People },
 ];
 
 // Company permissions are supplied by the session owner; independent route
@@ -46,14 +50,19 @@ const apiEntries: readonly (Destination | Group)[] = [
     { path: '/overview', label: 'overview', icon: Speed, end: true },
     { path: '/network', label: 'topology', icon: AccountTree, end: true },
     { path: '/network/assets', label: 'table', icon: FactCheck },
+    { path: '/engineering', label: 'engineering', icon: Engineering },
     { path: '/management/network', label: 'managementNetwork', icon: AccountTree, end: true, anyPermission: ['topology.read'] },
     { path: '/management/facilities', label: 'navFacilities', icon: Factory, end: true, anyPermission: ['facility.read'] },
     { path: '/management/equipment', label: 'navEquipment', icon: Build, end: true, anyPermission: ['equipment.read'] },
   ] },
-  { id: 'monitoring', label: 'navMonitoring', icon: Insights, children: [
+  { id: 'monitoring', label: 'navMonitoring', icon: Insights, reserved: [
+    { label: 'alarms', icon: Notifications },
+    { label: 'navMyTasks', icon: Assignment },
+    { label: 'notification', icon: Notifications },
+  ], children: [
     { path: '/operations', label: 'navObservations', icon: Insights, anyPermission: ['telemetry.read', 'telemetry.capture'] },
   ] },
-  // Reserved categories remain absent until an implemented destination is available.
+  // Permanent headings disclose no protected records or grants.
   { id: 'operations', label: 'navOperations', icon: Assignment, children: [] },
   { id: 'digital-twin', label: 'navDigitalTwin', icon: Insights, children: [] },
   { id: 'simulation', label: 'navSimulation', icon: Engineering, children: [] },
@@ -64,8 +73,7 @@ const apiEntries: readonly (Destination | Group)[] = [
     { path: '/management/identity', label: 'managementAccess', icon: Badge, end: true },
     { path: '/administration', label: 'scopeRegister', icon: People },
   ] },
-  // Preserve the existing engineering workspace without implying a simulation capability.
-  { path: '/engineering', label: 'engineering', icon: Engineering },
+  { path: '/profile', label: 'navMyAccount', icon: People },
 ];
 
 function admittedEntries(demoMode: boolean, permissions?: readonly string[]): readonly (Destination | Group)[] {
@@ -75,7 +83,7 @@ function admittedEntries(demoMode: boolean, permissions?: readonly string[]): re
   return apiEntries.flatMap<Destination | Group>(entry => {
     if ('path' in entry) return admitted(entry) ? [entry] : [];
     const children = entry.children.filter(admitted);
-    return children.length ? [{ ...entry, children }] : [];
+    return [{ ...entry, children }];
   });
 }
 
@@ -109,16 +117,21 @@ export function Navigation({ demoMode, t, expanded, onToggle, onNavigate, permis
       <p className="nav-label">{t('workspace')}</p>
       {visibleEntries.map((entry) => {
         if ('path' in entry) return destination(entry);
-        const { id, icon: GroupIcon, label, children } = entry;
-        const open = expanded === id;
+        const { id, icon: GroupIcon, label, children, reserved = [] } = entry;
+        const available = children.length > 0 || reserved.length > 0;
+        const open = available && expanded === id;
         const controls = menuId + '-' + id;
         return (
           <div key={id} data-group={id}>
             <button type="button" className="nav-item nav-group" aria-expanded={open} aria-controls={controls}
-              aria-label={t(label)} title={t(label)} onClick={() => onToggle(id)}>
+              aria-label={t(label)} title={t(label)} disabled={!available} onClick={() => onToggle(id)}>
               <GroupIcon className="nav-icon" aria-hidden /><span>{t(label)}</span><ExpandMore className="nav-chevron" aria-hidden />
             </button>
-            <div className="nav-children" id={controls} hidden={!open}>{children.map(destination)}</div>
+            <div className="nav-children" id={controls} hidden={!open}>{children.map(destination)}{reserved.map(({ label: reservedLabel, icon: ReservedIcon }) => (
+              <button key={reservedLabel} type="button" className="nav-item" disabled aria-label={t(reservedLabel)} title={t(reservedLabel)}>
+                <ReservedIcon className="nav-icon" aria-hidden /><span>{t(reservedLabel)}</span>
+              </button>
+            ))}</div>
           </div>
         );
       })}
