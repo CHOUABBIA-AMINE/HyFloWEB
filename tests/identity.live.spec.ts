@@ -88,6 +88,7 @@ test('loads the live profile, rotates tokens, and revokes the session at logout'
   expect((await profile).status()).toBe(200);
   await expect(page.getByRole('heading', { name: 'Profile' })).toBeVisible();
   await expect(page.getByText(email, { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Administration & Security', exact: true }).click();
   await page.getByRole('link', { name: 'Operating scopes' }).click();
   const scopeResponse = await scopes;
   expect(scopeResponse.status()).toBe(200);
@@ -262,7 +263,7 @@ test('@r07 verifies and measures the live GIS handover', async ({ page, browser 
   expect(beta).toMatchObject({ pipelineSystems: 1, pipelines: 0, stations: 0, pumpingStations: 0, compressionStations: 0, inletTerminals: 0, outletTerminals: 0 });
   await expect(page.getByRole('region', { name: 'R07 Alpha' }).locator('strong, dd')).toHaveText(['1', '2', '1', '1', '0', '0', '1']);
   await expect(page.getByRole('combobox', { name: 'Operating scope' })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Network', exact: true }).click();
+  await page.getByRole('button', { name: 'Infrastructure', exact: true }).click();
   await page.getByRole('link', { name: 'Network topology' }).click();
   await page.getByRole('link', { name: 'R07 Alpha', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'R07 Alpha', exact: true })).toBeVisible();
@@ -1565,8 +1566,8 @@ test('pinned API supports the authorized Organization and position management jo
       if (/\/v1\/(identity|platform|facilities|equipment|topology)\b/.test(path)) hiddenReads.push(path);
     };
     target.on('request', observe);
-    await target.getByRole('button', { name: 'Management', exact: true }).click();
     const admission = responseFor(target, '/me/permissions', 'GET');
+    await target.getByRole('button', { name: 'Organization', exact: true }).click();
     await target.getByRole('link', { name: 'Organization', exact: true }).click();
     await expect(target).toHaveURL(/\/management$/);
     await expect(target.getByRole('heading', { name: 'Organization', exact: true })).toBeVisible();

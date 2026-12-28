@@ -186,6 +186,7 @@ test('keeps demo disclosure and active links consistent across browser history',
   await expect(network).toHaveAttribute('aria-expanded', 'false');
   await nav.getByRole('link', { name: 'Tasks', exact: true }).click();
   await page.goBack();
+  await expect(page).toHaveURL(/\/network\/assets$/);
   await expect(network).toHaveAttribute('aria-expanded', 'true');
   await expect(assets).toHaveAttribute('aria-current', 'page');
   await page.goForward();

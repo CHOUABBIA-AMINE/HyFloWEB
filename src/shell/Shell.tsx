@@ -86,8 +86,11 @@ export function Shell({ language, onLanguage, onSignOut, demoMode, readScopes, r
   const sessionRead = useMemo(() => profile && readWorkspace
     ? (path: string, signal: AbortSignal, locale?: Language) => readWorkspace(path, signal, locale) : undefined, [profile, readWorkspace]);
   // Re-admit on navigation and session changes. Never persist permission snapshots.
+  // Admission requests must carry the selected UI language, like other workspace reads.
+  const navigationRead = useMemo(() => sessionRead
+    ? (path: string, signal: AbortSignal) => sessionRead(path, signal, language) : undefined, [sessionRead, language]);
   const admissionKey = !demoMode && profile ? JSON.stringify([profile.username, location.key]) : undefined;
-  const actor = useScopedRead(demoMode ? undefined : sessionRead, admissionKey,
+  const actor = useScopedRead(demoMode ? undefined : navigationRead, admissionKey,
     admissionKey ? '/me/profile' : undefined, navigationActor);
   const company = !actor.loading && !actor.failure && actor.value?.username === profile?.username &&
     actor.value?.userTypeCode === 'HUMAN' ? actor.value.companyId : undefined;
@@ -99,23 +102,25 @@ export function Shell({ language, onLanguage, onSignOut, demoMode, readScopes, r
     }
     return row.permissionCodes as string[];
   }, [company]);
-  const access = useScopedRead(sessionRead, company === undefined ? undefined : admissionKey,
+  const access = useScopedRead(navigationRead, company === undefined ? undefined : admissionKey,
     company === undefined ? undefined : '/me/permissions?companyId=' + company, decodePermissions);
   const permissions = !access.loading && !access.failure ? access.value : undefined;
   const [mobile, setMobile] = useState(() => matchMedia('(max-width: 760px)').matches);
   const [collapsed, setCollapsed] = useState(false);
   const [navigationOpen, setNavigationOpen] = useState(false);
-  const [menu, setMenu] = useState<{ routeKey: string; id?: string }>();
-  const expanded = menu?.routeKey === location.key ? menu.id : activeGroup(location.pathname, demoMode);
+  const [menu, setMenu] = useState<{ routeKey: string; pathname: string; id?: string }>();
+  // A disclosure override belongs to one exact history entry and pathname.
+  const expanded = menu?.routeKey === location.key && menu.pathname === location.pathname
+    ? menu.id : activeGroup(location.pathname, demoMode);
   // Returning via browser history must not restore a previously closed disclosure.
   useLayoutEffect(() => { setMenu(undefined); }, [location.key]);
 
   const toggleGroup = (id: string) => {
     if (!mobile && collapsed) {
       setCollapsed(false);
-      setMenu({ routeKey: location.key, id });
+      setMenu({ routeKey: location.key, pathname: location.pathname, id });
     } else {
-      setMenu({ routeKey: location.key, id: expanded === id ? undefined : id });
+      setMenu({ routeKey: location.key, pathname: location.pathname, id: expanded === id ? undefined : id });
     }
   };
 

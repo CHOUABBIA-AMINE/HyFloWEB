@@ -162,7 +162,7 @@ test('shows authorized inventory blocks and follows an independently read schema
   await expect(overview.locator('time')).toBeVisible();
   await expect(page.getByRole('region', { name: 'Alpha' }).locator('strong, dd')).toHaveText(['1', '1', '5', '2', '3', '0', '1']);
   await expect(page.getByRole('region', { name: 'Beta' }).locator('strong, dd')).toHaveText(['1', '0', '0', '0', '0', '0', '0']);
-  await page.getByRole('button', { name: 'Network', exact: true }).click();
+  await page.getByRole('button', { name: 'Infrastructure', exact: true }).click();
   await page.getByRole('link', { name: 'Network topology' }).click();
   await page.getByRole('link', { name: 'Alpha', exact: true }).click();
   await page.locator('.pipeline-system-workspace .asset-tabs').getByRole('link', { name: 'Physical Diagram', exact: true }).click();
@@ -325,7 +325,8 @@ test('searches and pages the facility register and rejects a denied inspector re
   await finished;
   await expect(page.getByText(stale.label)).toHaveCount(0);
 
-  await page.getByRole('link', { name: 'Engineering' }).click();
+  await page.getByRole('button', { name: 'Engineering', exact: true }).click();
+  await page.getByRole('link', { name: 'Engineering', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Engineering' })).toBeVisible();
   await page.getByRole('link', { name: 'Alpha', exact: true }).click();
   await page.getByRole('link', { name: 'Alpha station' }).click();
