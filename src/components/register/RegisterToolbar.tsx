@@ -31,14 +31,14 @@ function FilterInput({ filter, value, values, change, company, read, scope, t }:
   const decode = useCallback((raw: unknown) => decodeChoices(raw, pageMode, cursor), [pageMode,cursor]);
   const choices = useScopedRead(read, scope, path, decode);
   return <div className="register-filter">
-    <label>{t(filter.label)}
-      {filter.kind === 'installation' ? <select value={value} onChange={e => change(e.target.value)}><option value="">—</option><option value="INSTALLED">{t('registerInstalled')}</option><option value="UNINSTALLED">{t('registerUninstalled')}</option></select> :
-        <input type={filter.kind === 'date' ? 'date' : 'text'} maxLength={filter.kind === 'id' ? 160 : undefined} value={typing ? term : selectedLabel || value} onChange={event => { const text=event.target.value; setSelectedLabel(''); if(filter.lookup && text && !/^\d+$/.test(text)){setTyping(true);setTerm(text);setCursor('0');setOpen(true);change('');}else{setTyping(false);setTerm('');change(text);} }} />}
+    <label>
+      {filter.kind === 'installation' ? <select aria-label={t(filter.label)} value={value} onChange={e => change(e.target.value)}><option value="">{t(filter.label)}</option><option value="INSTALLED">{t('registerInstalled')}</option><option value="UNINSTALLED">{t('registerUninstalled')}</option></select> :
+        <input aria-label={t(filter.label)} placeholder={t(filter.label)} title={t(filter.label)} type={filter.kind === 'date' ? 'date' : 'text'} maxLength={filter.kind === 'id' ? 160 : undefined} value={typing ? term : selectedLabel || value} onChange={event => { const text=event.target.value; setSelectedLabel(''); if(filter.lookup && text && !/^\d+$/.test(text)){setTyping(true);setTerm(text);setCursor('0');setOpen(true);change('');}else{setTyping(false);setTerm('');change(text);} }} />}
     </label>
-    {filter.lookup && <button type="button" aria-label={t('registerChoose') + ': ' + t(filter.label)} title={t('registerChoose')} aria-expanded={open} onClick={() => { setOpen(!open); setTyping(false); setCursor('0'); setTerm(''); setContextId(''); }}><SearchIcon fontSize="small" /></button>}
+    {filter.lookup && <button className="register-icon-action" type="button" aria-label={t('registerChoose') + ': ' + t(filter.label)} title={t('registerChoose')} aria-expanded={open} onClick={() => { setOpen(!open); setTyping(false); setCursor('0'); setTerm(''); setContextId(''); }}><SearchIcon fontSize="small" /></button>}
     {open && <div className="register-choices">
-      {filter.requires && <label>{t('registerLookupType')}<input value={contextId || values[filter.requires] || ''} inputMode="numeric" maxLength={19} onChange={e=>{setContextId(e.target.value);setCursor('0');}} /></label>}
-      {!typing && <label>{t('orgSearch')}<input maxLength={160} value={term} onChange={e => { setTerm(e.target.value); setCursor('0'); }} /></label>}
+      {filter.requires && <label><input aria-label={t('registerLookupType')} placeholder={t('registerLookupType')} value={contextId || values[filter.requires] || ''} inputMode="numeric" maxLength={19} onChange={e=>{setContextId(e.target.value);setCursor('0');}} /></label>}
+      {!typing && <label><input aria-label={t('orgSearch')} placeholder={t('orgSearch')} maxLength={160} value={term} onChange={e => { setTerm(e.target.value); setCursor('0'); }} /></label>}
       {choices.failure && <p role="alert">{t(choices.failure)} <button type="button" onClick={choices.retry}>{t('retry')}</button></p>}
       {choices.loading && <p role="status">{t('workspaceReadLoading')}</p>}
       {choices.value?.items.filter(item => filter.searchable || item.label.toLocaleLowerCase().includes(term.toLocaleLowerCase())).map(item => <button type="button" key={item.id} onClick={() => { change(item.id); setSelectedLabel(item.label); setTyping(false); setOpen(false); }}>{item.label}</button>)}
@@ -57,10 +57,10 @@ export function RegisterToolbar({ query, filters, company, scope, read, change, 
     filters.forEach(filter => { const value = values[filter.key]; if (value) selected[filter.key] = value; });
     change({ search: search.trim() || undefined, filters: selected }); setExpanded(false);
   }}>
-    <div className="register-quick"><label className="register-search"><span>{t('orgSearch')}</span><input type="search" maxLength={160} value={search} onChange={e => setSearch(e.target.value)} /></label>
-      <button type="button" title={t('registerAdvanced')} aria-label={t('registerAdvanced')} aria-expanded={expanded} onClick={()=>setExpanded(v=>!v)}><TuneIcon fontSize="small" />{Object.keys(query.filters).length || ''}</button>
-      <button type="submit" title={t('registerApply')} aria-label={t('registerApply')} disabled={invalid}><CheckIcon fontSize="small" /></button>
-      <button type="button" title={t('registerClear')} aria-label={t('registerClear')} onClick={() => { setSearch(''); setValues({}); setExpanded(false); change({ search: undefined, filters: {} }); }}><RestartAltIcon fontSize="small" /></button>
+    <div className="register-quick"><label className="register-search"><input aria-label={t('orgSearch')} placeholder={t('orgSearch')} type="search" maxLength={160} value={search} onChange={e => setSearch(e.target.value)} /></label>
+      <button className="register-icon-action" type="button" title={t('registerAdvanced')} aria-label={t('registerAdvanced')} aria-expanded={expanded} onClick={()=>setExpanded(v=>!v)}><TuneIcon fontSize="small" />{Object.keys(query.filters).length > 0 && <span className="register-filter-count">{Object.keys(query.filters).length}</span>}</button>
+      <button className="register-icon-action" type="submit" title={t('registerApply')} aria-label={t('registerApply')} disabled={invalid}><CheckIcon fontSize="small" /></button>
+      <button className="register-icon-action" type="button" title={t('registerClear')} aria-label={t('registerClear')} onClick={() => { setSearch(''); setValues({}); setExpanded(false); change({ search: undefined, filters: {} }); }}><RestartAltIcon fontSize="small" /></button>
     </div>
     {expanded && <div className="register-advanced">{filters.map(filter => <FilterInput key={filter.key} {...{ filter, values, company, scope, read, t }} value={values[filter.key] ?? ''} change={v => setValues(old => ({ ...old, [filter.key]: v }))} />)}</div>}
     {Object.keys(query.filters).length > 0 && <div className="register-active">{filters.filter(f=>query.filters[f.key]).map(f=><button type="button" key={f.key} title={t('registerRemove') + ': ' + t(f.label)} aria-label={t('registerRemove') + ': ' + t(f.label)} onClick={()=>{const next={...query.filters};delete next[f.key];change({filters:next});}}>{t(f.label)} <CloseIcon fontSize="inherit" /></button>)}</div>}

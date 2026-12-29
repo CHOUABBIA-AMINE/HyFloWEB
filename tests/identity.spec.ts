@@ -3776,9 +3776,12 @@ test('W17-A.1 independent system and pipeline pages, direct admission, search, s
   await expect(main.getByRole('link',{name:'P-TEST'})).toBeVisible();
   await expect(main.getByRole('table')).toContainText('123.456');
   await expect(main.getByRole('table')).toContainText('DN500');
+  await expect(main.getByRole('searchbox',{name:'Search',exact:true})).toHaveAttribute('placeholder','Search');
+  await expect(main.getByRole('columnheader',{name:'Code',exact:true})).toHaveAttribute('aria-sort','ascending');
   await main.getByRole('searchbox',{name:'Search',exact:true}).fill('Independent');
   await expect(main.getByLabel('Pipeline system',{exact:true})).toHaveCount(0);
   await main.getByRole('button',{name:'Advanced filters'}).click();
+  await expect(main.getByLabel('Pipeline system',{exact:true})).toHaveAttribute('placeholder','Pipeline system');
   await main.getByLabel('Pipeline system',{exact:true}).fill('1');
   const searched = page.waitForResponse(response => {
     const url = new URL(response.url());
