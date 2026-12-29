@@ -171,7 +171,7 @@ function Directory(scope: Scope) {
   const [tab, setTab] = useState<Tab>('facTab');
   const [revision, refresh] = useState(0);
   const location = useLocation();
-  const [edit, setEdit] = useState<Edit>(()=>!scope.embedded && writable && location.state?.registerCreate === 'facilities' ? {action:'create'} : undefined);
+  const [edit, setEdit] = useState<Edit | undefined>(()=>!scope.embedded && writable && location.state?.registerCreate === 'facilities' ? {action:'create'} : undefined);
   const [ack, setAck] = useState<Ack>();
   const [conflict, setConflict] = useState(false);
   const [notice, setNotice] = useState<Message>();
