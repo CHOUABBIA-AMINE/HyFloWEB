@@ -3777,6 +3777,8 @@ test('W17-A.1 independent system and pipeline pages, direct admission, search, s
   await expect(main.getByRole('table')).toContainText('123.456');
   await expect(main.getByRole('table')).toContainText('DN500');
   await main.getByRole('searchbox',{name:'Search',exact:true}).fill('Independent');
+  await expect(main.getByLabel('Pipeline system',{exact:true})).toHaveCount(0);
+  await main.getByRole('button',{name:'Advanced filters'}).click();
   await main.getByLabel('Pipeline system',{exact:true}).fill('1');
   const searched = page.waitForResponse(response => {
     const url = new URL(response.url());
@@ -3828,6 +3830,8 @@ test('W17-A.1 facility and equipment page mode never infers installation or read
   await page.locator('#desktop-nav').getByRole('link',{name:'Equipment',exact:true}).click();
   await expect(main.getByRole('link',{name:'EQ-1'})).toHaveAttribute('href','/network/equipment/2');
   await expect(main.getByRole('table')).not.toContainText('Uninstalled');
+  await expect(main.getByLabel('Equipment model',{exact:true})).toHaveCount(0);
+  await main.getByRole('button',{name:'Advanced filters'}).click();
   await main.getByLabel('Equipment model',{exact:true}).fill('9007199254740997');
   const filtered = page.waitForResponse(response => {
     const url = new URL(response.url());
@@ -3839,6 +3843,7 @@ test('W17-A.1 facility and equipment page mode never infers installation or read
   await expect(main.getByRole('link',{name:'EQ-1'})).toBeVisible();
   await expect(main.getByRole('table')).toContainText('Model-filtered equipment');
   expect(requests.some(path=>path.includes('modelId=9007199254740997')&&!path.includes('equipmentTypeId'))).toBe(true);
+  await main.getByRole('button',{name:'Advanced filters'}).click();
   await main.getByLabel('Installation state').selectOption('UNINSTALLED');
   const denied = page.waitForResponse(response => {
     const url = new URL(response.url());

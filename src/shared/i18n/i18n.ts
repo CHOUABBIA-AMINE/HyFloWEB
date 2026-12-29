@@ -10,6 +10,8 @@ const messages = {
   registerPageSize: ["Page size", "Taille de page", "حجم الصفحة"],
   registerInstalled: ["Installed", "Installé", "مركب"],
   registerUninstalled: ["Uninstalled", "Non installé", "غير مركب"],
+  registerAdvanced: ["Advanced filters", "Filtres avancés", "مرشحات متقدمة"],
+  registerRemove: ["Remove filter", "Retirer le filtre", "إزالة المرشح"],
   registerChoose: ["Choose", "Choisir", "اختيار"],
   registerApply: ["Apply filters", "Appliquer les filtres", "تطبيق المرشحات"],
   registerClear: ["Clear filters", "Effacer les filtres", "مسح المرشحات"],
