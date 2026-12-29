@@ -14,7 +14,7 @@ import Notifications from '@mui/icons-material/Notifications';
 import People from '@mui/icons-material/People';
 import Speed from '@mui/icons-material/Speed';
 import { useId, type ComponentType } from 'react';
-import { matchPath, NavLink } from 'react-router';
+import { matchPath, NavLink, useLocation } from 'react-router';
 
 import { companyMapPath } from '../processes/company-map/ApiCompanyMap';
 import type { Message, Translate } from '../shared/i18n/i18n';
@@ -28,10 +28,10 @@ const entries: readonly (Destination | Group)[] = [
   { path: '/overview', label: 'overview', icon: Speed, end: true },
   { id: 'network', label: 'navNetwork', icon: AccountTree, children: [
     { path: companyMapPath, label: 'navMap', icon: MapIcon, end: true },
-    { path: '/network/pipeline-systems', label: 'navPipelineSystems', icon: AccountTree, end: true },
+    { path: '/network/pipeline-systems', label: 'navPipelineSystems', icon: AccountTree },
     { path: '/network/pipelines', label: 'navPipelines', icon: LinearScale },
-    { path: '/management/facilities', label: 'navFacilities', icon: Factory, end: true },
-    { path: '/management/equipment', label: 'navEquipment', icon: Build, end: true },
+    { path: '/network/facilities', label: 'navFacilities', icon: Factory, end: true },
+    { path: '/network/equipment', label: 'navEquipment', icon: Build },
   ] },
   { id: 'monitoring', label: 'navMonitoring', icon: Insights, children: [
     { path: '/work', label: 'navMyTasks', icon: Assignment },
@@ -50,10 +50,10 @@ const apiEntries: readonly (Destination | Group)[] = [
   { path: '/overview', label: 'overview', icon: Speed, end: true },
   { id: 'network', label: 'navNetwork', icon: AccountTree, children: [
     { path: companyMapPath, label: 'navMap', icon: MapIcon, end: true },
-    { path: '/network/pipeline-systems', label: 'navPipelineSystems', icon: AccountTree, end: true, anyPermission: ['topology.read'] },
+    { path: '/network/pipeline-systems', label: 'navPipelineSystems', icon: AccountTree, anyPermission: ['topology.read'] },
     { path: '/network/pipelines', label: 'navPipelines', icon: LinearScale, anyPermission: ['topology.read'] },
-    { path: '/management/facilities', label: 'navFacilities', icon: Factory, end: true, anyPermission: ['facility.read'] },
-    { path: '/management/equipment', label: 'navEquipment', icon: Build, end: true, anyPermission: ['equipment.read'] },
+    { path: '/network/facilities', label: 'navFacilities', icon: Factory, end: true, anyPermission: ['facility.read'] },
+    { path: '/network/equipment', label: 'navEquipment', icon: Build, anyPermission: ['equipment.read'] },
   ] },
   { id: 'monitoring', label: 'navMonitoring', icon: Insights, reserved: [
     { label: 'alarms', icon: Notifications },
@@ -90,7 +90,7 @@ function admittedEntries(demoMode: boolean, permissions?: readonly string[]): re
 export function activeGroup(pathname: string, demoMode: boolean) {
   // Legacy operational destinations remain reachable outside the sidebar.
   if (pathname === '/overview' || pathname === '/engineering' || pathname === '/management/network'
-      || pathname === '/network' || matchPath({ path: '/network/assets', end: false }, pathname)) return 'network';
+      || pathname === '/network' || pathname === '/management/facilities' || pathname === '/management/equipment' || matchPath({ path: '/network/assets', end: false }, pathname)) return 'network';
   return (demoMode ? entries : apiEntries).find((entry): entry is Group => 'children' in entry && entry.children.some(
     ({ path, end }) => matchPath({ path, end: end ?? false }, pathname),
   ))?.id;
@@ -105,10 +105,11 @@ export function Navigation({ demoMode, t, expanded, onToggle, onNavigate, permis
   onNavigate?: () => void;
 }) {
   const menuId = useId();
+  const { pathname } = useLocation();
   const visibleEntries = admittedEntries(demoMode, permissions);
   function destination({ path, label, icon: ItemIcon, end }: Destination) {
     return (
-      <NavLink key={path} className="nav-item" to={path} end={end} onClick={onNavigate} aria-label={t(label)} title={t(label)}>
+      <NavLink key={path} className={({isActive})=>"nav-item"+(!isActive && ((path==="/network/facilities"&&pathname==="/management/facilities")||(path==="/network/equipment"&&pathname==="/management/equipment"))?" active":"")} to={path} end={end} onClick={onNavigate} aria-current={(path==="/network/facilities" && pathname==="/management/facilities")||(path==="/network/equipment" && pathname==="/management/equipment") ? "page" : undefined} aria-label={t(label)} title={t(label)}>
         <ItemIcon className="nav-icon" aria-hidden /><span>{t(label)}</span>
       </NavLink>
     );

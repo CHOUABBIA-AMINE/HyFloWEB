@@ -156,9 +156,10 @@ export function geographicSymbol(capital: boolean, kind?: GeographicPoint['kind'
 export const statusPatterns = [
   { key: 'solid', dash: undefined, codes: ['IN_SERVICE'] },
   { key: 'long', dash: [6, 2], codes: ['REDUCED'] },
-  { key: 'short', dash: [2, 2], codes: ['MAINTENANCE', 'TESTING'] },
-  { key: 'dot', dash: [0.25, 1.75], codes: ['STOPPED', 'SHUTDOWN', 'OUT_OF_SERVICE'] },
-  { key: 'dashdot', dash: [4, 2, 0.25, 2], codes: ['EMERGENCY'] },
+  // Leave a positive transparent gap after round caps and antialiasing.
+  { key: 'short', dash: [2, 3], codes: ['MAINTENANCE', 'TESTING'] },
+  { key: 'dot', dash: [0.25, 3.25], codes: ['STOPPED', 'SHUTDOWN', 'OUT_OF_SERVICE'] },
+  { key: 'dashdot', dash: [4, 3, 0.25, 3], codes: ['EMERGENCY'] },
   { key: 'fallback', dash: [1, 3], codes: [] },
 ] as const;
 const statusNames = new Map<string, Message>([

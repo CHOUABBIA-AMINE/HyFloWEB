@@ -27,14 +27,14 @@ type Admission =
   | { kind: 'admitted'; scopeId: string; name: string; status?: ReactNode };
 
 export function pipelineSystemLink(scopeId: string, tab: PipelineSystemTab = 'information') {
-  return '/network?' + new URLSearchParams({ context: scopeId, view: tab });
+  return '/network/pipeline-systems/' + encodeURIComponent(scopeId) + '?' + new URLSearchParams({ view: tab });
 }
 
 /** Presentation only. The caller must establish current system admission and
  * supply owner-module editors, guarded navigation and authoritative readback.
  * Navigation state is never an authorization or identity source. */
 export function PipelineSystemWorkspace({ t, admission, tab, availableTabs, state, navigation,
-  guard, sections, children }: {
+  guard, sections, children, legacy = false }: {
   t: Translate;
   admission: Admission;
   tab: PipelineSystemTab;
@@ -43,6 +43,7 @@ export function PipelineSystemWorkspace({ t, admission, tab, availableTabs, stat
   navigation: readonly Navigation[];
   guard: () => boolean;
   sections?: readonly SystemInformationSection[];
+  legacy?: boolean;
   children?: ReactNode;
 }) {
   if (admission.kind !== 'admitted' || !admission.scopeId.startsWith('pipeline-system:')) {
@@ -61,7 +62,7 @@ export function PipelineSystemWorkspace({ t, admission, tab, availableTabs, stat
         </Link>)}
       </nav>
       <WorkspaceTabs label={t('assetViews')} guard={guard} tabs={tabs.map(([key, label]) => ({
-        label: t(label), to: pipelineSystemLink(admission.scopeId, key), state,
+        label: t(label), to: legacy ? '/network?' + new URLSearchParams({ context: admission.scopeId, view: key }) : pipelineSystemLink(admission.scopeId, key), state,
         active: tab === key && enabled.has(key), disabled: !enabled.has(key),
       }))} />
       </div>

@@ -1,3 +1,8 @@
+import { assetWorkspaceRoute, registerReturn } from './assetWorkspaceRoutes';
+import { TopologyManagement } from '../../modules/topology/management/TopologyManagement';
+import { registerId } from '../../shared/presentation/registerPage';
+import * as topologyOwner from '../../modules/topology/management/topologyManagementApi';
+import { companyPermissions, managementProfile } from '../../modules/organization/organizationApi';
 import { FacilityWorkspace, type FacilityTab } from './FacilityWorkspace';
 import { FacilityComposition } from '../../modules/assets/facility/FacilityComposition';
 import { FacilityManagement } from '../../modules/assets/facility/FacilityManagement';
@@ -219,7 +224,7 @@ function AdmittedPipelineSystem({ scopeId, view, state }: {
       {!directory.loading && !directory.failure && !cursor && <p role="alert">{t('workspaceReadDenied')}</p>}
       <Link to="/network">{t('workspaceResources')}</Link>
     </> }} tab={tab} availableTabs={[]} navigation={[]} guard={() => true} />;
-  return <PipelineSystemWorkspace t={t} admission={{ kind: 'admitted', scopeId, name: admitted.label }}
+  return <PipelineSystemWorkspace legacy t={t} admission={{ kind: 'admitted', scopeId, name: admitted.label }}
     tab={tab} availableTabs={['information', 'pipelines', 'elevation', 'schematic', 'map']} state={state}
     navigation={[{ to: '/network/map', label: 'sharedMapTitle' }, { to: '/network', label: 'workspaceResources' },
       { to: resourceLink('/network/assets', scopeId), label: 'table' }]}
@@ -231,6 +236,40 @@ function AdmittedPipelineSystem({ scopeId, view, state }: {
     {tab === 'pipelines' && <SystemPipelineMembers scopeId={scopeId} />}
     {(tab === 'map' || tab === 'elevation') && <ApiNetworkRoute key={scopeId} scopeId={scopeId} view={tab} />}
     {tab === 'schematic' && <ApiNetworkSchematic key={scopeId} scopeId={scopeId} />}
+  </PipelineSystemWorkspace>;
+}
+
+
+export function ApiCanonicalPipelineSystem() {
+  const { id } = useParams(), location = useLocation();
+  const { t, readWorkspace, language, profile } = useWorkspace();
+  const raw = id?.startsWith('pipeline-system:') ? id.slice('pipeline-system:'.length) : undefined;
+  let systemId: string | undefined;
+  try { if (raw) systemId = registerId(raw); } catch { /* invalid locator */ }
+  const read = useMemo(() => readWorkspace ? (path:string, signal:AbortSignal)=>readWorkspace(path,signal,language) : undefined,[readWorkspace,language,profile]);
+  const actor = useScopedRead(read,profile?.username,'/me/profile',managementProfile);
+  const company = actor.value?.userTypeCode === 'HUMAN' && actor.value.username === profile?.username ? String(actor.value.companyId) : undefined;
+  const permissionDecode = useCallback((value:unknown)=>companyPermissions(value,Number(company)),[company]);
+  const permissions = useScopedRead(read,company,company ? '/me/permissions?companyId='+company:undefined,permissionDecode);
+  const allowed = permissions.value?.includes('topology.read') && !permissions.failure && !permissions.loading;
+  const decode = useCallback((value:unknown)=>topologyOwner.record(value,'systems',{},undefined,systemId),[systemId]);
+  const result = useScopedRead(read,company && systemId ? company+':'+systemId : undefined,allowed && company && systemId ? topologyOwner.scoped(topologyOwner.path('systems',{},systemId),company):undefined,decode);
+  const view = new URLSearchParams(location.search).get('view');
+  const tab: PipelineSystemTab = (['information','pipelines','elevation','schematic','map'] as const).find(item=>item===view) ?? 'information';
+  const guard = useRef<()=>boolean>(()=>true);
+  const origin = registerReturn(location.state,'systems') ?? '/network/pipeline-systems';
+  if (!result.value || result.failure || !id || !systemId) return <PipelineSystemWorkspace t={t} admission={{kind:'unavailable',status:<>
+    <Link to={origin}>{t('orgBackToRecords')}</Link><ReadStatus result={actor.failure || actor.loading ? actor : permissions.failure || permissions.loading ? permissions : result} t={t}/>
+    {!result.loading && !actor.loading && !permissions.loading && !permissions.failure && !actor.failure && !result.failure && <p role="alert">{t('workspaceReadDenied')}</p>}
+  </>}} tab={tab} availableTabs={[]} navigation={[]} guard={()=>true}/>;
+  const name = result.value.values['name'+language[0].toUpperCase()+language.slice(1)] || result.value.values.nameEn || result.value.values.nameFr || result.value.values.nameAr || result.value.values.code;
+  return <PipelineSystemWorkspace t={t} admission={{kind:'admitted',scopeId:id,name}} tab={tab}
+    availableTabs={['information','pipelines','elevation','schematic','map']} state={location.state}
+    navigation={[{to:origin,label:'orgBackToRecords'},{to:'/network/map',label:'sharedMapTitle'}]} guard={()=>guard.current()}>
+    {tab==='information' && <TopologyManagement key={systemId} directSystemId={systemId} draftGuard={guard} onAcknowledged={result.revalidateAdmitted} />}
+    {tab==='pipelines' && <SystemPipelineMembers scopeId={id}/>}
+    {(tab==='map'||tab==='elevation') && <ApiNetworkRoute key={id} scopeId={id} view={tab}/>}
+    {tab==='schematic' && <ApiNetworkSchematic key={id} scopeId={id}/>}
   </PipelineSystemWorkspace>;
 }
 
@@ -1019,11 +1058,12 @@ export function ApiAssetDetail({ tab = 'information' }: { tab?: FacilityTab }) {
   const detail = blocked || result.failure ? undefined : result.value;
   const asset = detail?.asset;
   const returnContext = history?.facility === id && history && asset?.systemScopeIds.includes(history.scopeId) ? history : undefined;
-  const returnPath = returnContext
+  const registerOrigin = registerReturn(location.state, 'facilities');
+  const returnPath = registerOrigin ?? (returnContext
     ? returnContext.assetRegister
       ? resourceLink(returnContext.assetRegister, returnContext.scopeId)
       : networkLink(returnContext.scopeId, returnContext.fromSchematic ? 'schematic' : 'map')
-    : '/network/map';
+    : '/network/map');
   const status = <>
     {!path && <p role="alert">{t('workspaceReadDenied')}</p>}
     <ReadStatus result={blocked ? { loading: false, failure: 'workspaceReadDenied', retry } : result} t={t} />
@@ -1036,8 +1076,8 @@ export function ApiAssetDetail({ tab = 'information' }: { tab?: FacilityTab }) {
   // The management component independently admits the actor and reads the owner record.
   const ownerId = facilityId.test(asset.assetId) ? asset.assetId.slice('facility:'.length) : undefined;
   return <FacilityWorkspace t={t} tab={tab} admission={{ kind: 'admitted', assetId: id, name: asset.label, status }}
-    availableTabs={['information', 'composition', 'alarms']} state={returnContext}
-    navigation={[{ to: returnPath, state: returnContext, label: 'backNetwork' }]}
+    availableTabs={['information', 'composition', 'alarms']} state={registerOrigin ? location.state : returnContext}
+    navigation={[{ to: returnPath, state: returnContext, label: registerOrigin ? 'orgBackToRecords' : 'backNetwork' }]}
     guard={() => draftGuard.current()} render={active => <>
       {active === 'information' && <div className="facility-information">
         {/* Keep independently authorized operational facts available if the owner
@@ -1068,7 +1108,7 @@ export function ApiAssetDetail({ tab = 'information' }: { tab?: FacilityTab }) {
         {ownerId && <FacilityComposition key={ownerId + ':' + language}
           facilityId={ownerId} draftGuard={draftGuard} onOperationalFallback={onOperationalFallback} onEquipmentFallback={onEquipmentFallback}
           onOpenFacility={childId => { if (pipelineIdentifier.test(childId)) void navigate(assetLink('facility:' + childId)); }}
-          onOpenEquipment={equipmentId => { if (pipelineIdentifier.test(equipmentId)) void navigate('/management/equipment', { state: { facilityEquipmentDetail: equipmentId } }); }}
+          onOpenEquipment={equipmentId => { if (pipelineIdentifier.test(equipmentId)) void navigate(assetWorkspaceRoute('equipment', equipmentId), {state:{facilityOrigin:ownerId}}); }}
           onChanged={() => { setCompositionRevision(value => value + 1); result.revalidateAdmitted(); }} />}
         <AssetCompositionTab key={id + ':' + language + ':' + compositionRevision} id={id}
           facilitiesManaged={Boolean(ownerId) && compositionFallback !== compositionScope}

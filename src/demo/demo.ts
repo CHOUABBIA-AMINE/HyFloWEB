@@ -97,3 +97,6 @@ export const scopes: readonly DemoScope[] = [
     tasks: [{ id: 'S-W01', assignee: 'operator', label: 'verifyRegister', status: 'planned', to: '/engineering' }],
   },
 ];
+
+/** Synthetic demonstration only; never used by API mode. */
+export const demoEquipment = [{id:'DEMO-EQ-01',code:'DEMO-EQ-01',name:'Demo pump',facilityId:'N-S02'}] as const;

@@ -8,9 +8,9 @@ import Insights from '@mui/icons-material/Insights';
 import Search from '@mui/icons-material/Search';
 import Waves from '@mui/icons-material/Waves';
 import { useId, useState, type ReactNode } from 'react';
-import { Link, useOutletContext, useParams, useSearchParams } from 'react-router';
+import { Link, useLocation, useOutletContext, useParams, useSearchParams } from 'react-router';
 
-import { assignedToDemoOperator, demoOperator, demoReportingDate, scopes, type Asset, type DemoScope } from '../../demo/demo';
+import { assignedToDemoOperator, demoOperator, demoReportingDate, demoEquipment, scopes, type Asset, type DemoScope } from '../../demo/demo';
 import { Dialog } from '../../components/feedback/Dialog';
 import type { AccountProfile } from '../../api/client/identityApi';
 import type { Translate } from '../../shared/i18n/i18n';
@@ -250,29 +250,53 @@ export function Network({ assetsOnly = false, mapDemo = false }: { assetsOnly?: 
 // Demo register projections use only existing fixtures; they are not API records.
 export function DemoNetworkRegister({ kind }: { kind: 'systems' | 'pipelines' | 'facilities' | 'equipment' }) {
   const { t } = useWorkspace();
-  const [query] = useSearchParams();
-  const system = query.get('system');
-  const systems = demoSystems.filter(row => !system || row.id === system);
-  const heading = kind === 'systems' ? 'navPipelineSystems' : kind === 'pipelines' ? 'navPipelines' :
-    kind === 'facilities' ? 'navFacilities' : 'navEquipment';
+  const [query,setQuery] = useSearchParams();
+  const location=useLocation(), origin=location.pathname+location.search;
+  const system=query.get('system')??'',term=query.get('search')??'',sort=query.get('sort')??'code,asc';
+  const requestedSize=Number(query.get('size')??25), size=[10,25,50,100].includes(requestedSize)?requestedSize:25;
+  const requestedPage=Number(query.get('page')??0), page=Number.isSafeInteger(requestedPage)&&requestedPage>=0?requestedPage:0;
+  const update=(key:string,value:string)=>{const next=new URLSearchParams(query); if(value)next.set(key,value);else next.delete(key);if(key!=='page')next.delete('page');setQuery(next);};
+  const heading=kind==='systems'?'navPipelineSystems':kind==='pipelines'?'navPipelines':kind==='facilities'?'navFacilities':'navEquipment';
+  const systems=demoSystems.filter(row=>!system||row.id===system);
+  const rows=kind==='systems'?demoSystems.map(row=>({id:row.id,name:row.id,context:''})):
+    kind==='pipelines'?systems.flatMap(row=>row.pipelineIds.map(id=>({id,name:id,context:row.id}))):
+    kind==='facilities'?demoAssets.filter(asset=>asset.kind!=='junction').map(row=>({id:row.id,name:row.name,context:t(row.kind)})):
+    demoEquipment.map(row=>({id:row.id,name:row.name,context:row.facilityId}));
+  const filtered=rows.filter(row=>[row.id,row.name,row.context].some(value=>value.toLocaleLowerCase().includes(term.toLocaleLowerCase())))
+    .sort((left,right)=>(sort.endsWith(',desc')?-1:1)*(sort.startsWith('name,')?left.name.localeCompare(right.name):left.id.localeCompare(right.id)));
+  const shown=filtered.slice(page*size,(page+1)*size);
+  const base=kind==='systems'?'/network/pipeline-systems':kind==='pipelines'?'/network/pipelines':kind==='facilities'?'/network/assets':'/network/equipment';
   return <Page title={t(heading)} description={t('demo')}>
-    <div className="scope-actions"><Link to="/network">{t('topology')}</Link>
-      <Link to="/network/assets">{t('table')}</Link><Link to="/engineering">{t('engineering')}</Link></div>
-    {kind === 'systems' && <ul className="panel workspace-resource-list">
-      {demoSystems.map(row => <li key={row.id}><bdi>{row.id}</bdi>
-        <Link to={'/network/pipelines?' + new URLSearchParams({ system: row.id })}>{t('navPipelines')}</Link></li>)}
-    </ul>}
-    {kind === 'pipelines' && <>
-      {system && <Link to="/network/pipelines">{t('navChangeSystem')}</Link>}
-      <div className="panel table-scroll"><table>
-        <thead><tr><th scope="col">{t('navPipelines')}</th><th scope="col">{t('systemScope')}</th></tr></thead>
-        <tbody>{systems.flatMap(row => row.pipelineIds.map(id => <tr key={row.id + ':' + id}><th scope="row"><bdi>{id}</bdi></th><td><bdi>{row.id}</bdi></td></tr>))}</tbody>
-      </table></div>
-      {!systems.length && <p role="status">{t('nothing')}</p>}
-    </>}
-    {kind === 'facilities' && <AssetTable assets={demoAssets.filter(asset => asset.kind !== 'junction')} t={t} />}
-    {kind === 'equipment' && <p role="status">{t('navDemoEquipmentEmpty')}</p>}
+    <div className="scope-actions"><Link to="/network">{t('topology')}</Link><Link to="/network/assets">{t('table')}</Link><Link to="/engineering">{t('engineering')}</Link></div>
+    <div className="panel register-toolbar"><label>{t('orgSearch')}<input type="search" maxLength={160} value={term} onChange={e=>update('search',e.target.value)}/></label>
+      {kind==='pipelines'&&<label>{t('systemScope')}<select value={system} onChange={e=>update('system',e.target.value)}><option value="">—</option>{demoSystems.map(row=><option key={row.id} value={row.id}>{row.id}</option>)}</select></label>}
+      <label>{t('registerPageSize')}<select value={size} onChange={e=>update('size',e.target.value)}>{[10,25,50,100].map(n=><option key={n} value={n}>{n}</option>)}</select></label>
+    </div>
+    {kind==='systems'?<ul className="panel workspace-resource-list">{shown.map(row=><li key={row.id}><Link to={base+'/'+encodeURIComponent(row.id)} state={{registerOrigin:origin}}>{row.id}</Link>
+      <Link to={'/network/pipelines?'+new URLSearchParams({system:row.id})}>{t('navPipelines')}</Link></li>)}</ul>:
+      <div className="panel table-scroll"><table><thead><tr><th scope="col"><button onClick={()=>update('sort',sort==='code,asc'?'code,desc':'code,asc')}>{t('netCode')}</button></th><th scope="col"><button onClick={()=>update('sort',sort==='name,asc'?'name,desc':'name,asc')}>{t('netName')}</button></th><th scope="col">{kind==='pipelines'?t('systemScope'):kind==='facilities'?t('kind'):t('asset')}</th></tr></thead>
+      <tbody>{shown.map(row=><tr key={row.id}><th scope="row"><Link to={base+'/'+encodeURIComponent(row.id)} state={{registerOrigin:origin}}>{row.id}</Link></th><td>{row.name}</td><td>{row.context}</td></tr>)}</tbody></table></div>}
+    {!shown.length&&<p role="status">{t('orgEmpty')}</p>}
+    <div className="register-pagination"><span>{filtered.length} {t('registerResults')}</span><button type="button" disabled={page===0} onClick={()=>update('page',String(page-1))}>{t('facPreviousPage')}</button><button type="button" disabled={(page+1)*size>=filtered.length} onClick={()=>update('page',String(page+1))}>{t('orgNext')}</button></div>
   </Page>;
+}
+
+export function DemoRegisterDetail({kind}:{kind:'systems'|'pipelines'|'equipment'}) {
+  const {id,pipelineId}=useParams(), {t}=useWorkspace(), location=useLocation();
+  const system=kind==='systems'?demoSystems.find(row=>row.id===id):kind==='pipelines'?demoSystems.find(row=>row.pipelineIds.some(value=>value===pipelineId)):undefined;
+  const equipment=kind==='equipment'?demoEquipment.find(row=>row.id===id):undefined;
+  if(!system&&!equipment)return <Missing/>;
+  const base=kind==='systems'?'/network/pipeline-systems':kind==='pipelines'?'/network/pipelines':'/network/equipment';
+  const requested=location.state?.registerOrigin;
+  const back=typeof requested==='string'&&(requested===base||requested.startsWith(base+'?'))?requested:base;
+  const title=equipment?.name??(kind==='systems'?system?.id:pipelineId)??'';
+  return <Page title={title} description={t('demo')}><section className="panel asset-detail">
+    <dl className="record-fields"><div><dt>{t('netCode')}</dt><dd>{equipment?.code??title}</dd></div>
+      {system&&kind==='pipelines'&&<div><dt>{t('systemScope')}</dt><dd>{system.id}</dd></div>}
+      {equipment&&<div><dt>{t('asset')}</dt><dd><Link to={'/network/assets/'+encodeURIComponent(equipment.facilityId)}>{equipment.facilityId}</Link></dd></div>}</dl>
+    {system&&kind==='systems'&&<ul>{system.pipelineIds.map(value=><li key={value}><Link to={'/network/pipelines/'+encodeURIComponent(value)}>{value}</Link></li>)}</ul>}
+    <Link to={back}>{t('orgBackToRecords')}</Link>
+  </section></Page>;
 }
 
 function AssetSearch({ t, onSelect, showHeading }: {
@@ -303,11 +327,14 @@ function AssetSearch({ t, onSelect, showHeading }: {
 export function AssetRecord() {
   const { t } = useWorkspace();
   const { id } = useParams();
+  const location=useLocation();
+  const origin=location.state?.registerOrigin;
+  const back=typeof origin==='string'&&(origin==='/network/facilities'||origin.startsWith('/network/facilities?'))?origin:'/network';
   const asset = demoAssets.find((item) => item.id === id);
   if (!asset) return <Missing />;
   return (
     <Page title={asset.name} description={t('detail')}>
-      <section className="panel asset-detail"><AssetFields asset={asset} t={t} /><Link className="text-link" to="/network">{t('backNetwork')}</Link></section>
+      <section className="panel asset-detail"><AssetFields asset={asset} t={t} /><Link className="text-link" to={back}>{t('backNetwork')}</Link></section>
     </Page>
   );
 }

@@ -1,0 +1,16 @@
+.asset-register .register-heading,.register-actions,.register-pagination{display:flex;align-items:center;gap:.75rem;flex-wrap:wrap;justify-content:space-between}
+.register-panel{padding:1rem;min-width:0}
+.register-toolbar{display:flex;align-items:flex-end;flex-wrap:wrap;gap:.8rem;margin-block-end:1rem}
+.register-toolbar label{display:grid;gap:.25rem;min-width:0}
+.register-toolbar input,.register-toolbar select{max-width:12rem;width:100%;min-width:6rem}
+.register-filter{position:relative;display:flex;align-items:flex-end;gap:.25rem}
+.register-choices{position:absolute;inset-block-start:100%;inset-inline-start:0;z-index:5;display:grid;gap:.25rem;min-width:12rem;max-height:18rem;overflow:auto;background:var(--surface,#fff);border:1px solid currentColor;padding:.5rem}
+.register-scroll{overflow:auto;max-width:100%}
+.register-table{width:100%;border-collapse:collapse;text-align:start}
+.register-table th,.register-table td{padding:.65rem;text-align:start;white-space:nowrap;border-block-end:1px solid var(--line,#d4dbe0)}
+.register-table th button{font:inherit}
+.register-pagination{justify-content:flex-end;margin-block-start:.75rem}
+.register-feedback{display:flex;align-items:center;gap:.5rem}
+@media(max-width:600px){.register-toolbar{align-items:stretch}.register-toolbar label,.register-filter{flex:1 1 10rem}.register-pagination{justify-content:start}.register-panel{padding:.5rem}}
+
+.register-table tbody tr{cursor:pointer}.register-table tbody tr:hover,.register-table tbody tr:focus-within{background:var(--surface-hover,rgba(127,127,127,.09))}

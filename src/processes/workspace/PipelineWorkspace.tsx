@@ -1,3 +1,4 @@
+import { registerReturn } from './assetWorkspaceRoutes';
 import { Directory } from '../../modules/topology/management/TopologyManagement';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
@@ -33,6 +34,7 @@ export function PipelineWorkspace({ context, pipelineId, system, state, mapState
 }) {
   const { t, language, demoMode, readWorkspace, commandWorkspace } = context;
   const origin = registerOrigin(state, pipelineId);
+  const pageOrigin = registerReturn(state, "pipelines");
   // Accepted workspaceGeometry contract identifies the owning system as pipeline-system:<id>.
   const locator = system?.startsWith('pipeline-system:') ? system.slice('pipeline-system:'.length) : undefined;
   const systemId = valid(locator) ? locator : !infoPresent && origin ? origin.systemId : undefined;
@@ -42,7 +44,7 @@ export function PipelineWorkspace({ context, pipelineId, system, state, mapState
     onAcknowledged: () => { setAcknowledged(true); retry(); } });
   const guard = () => owner.guard();
   const returnState = origin && (!locator || locator === origin.systemId) ? { topologyRegister: origin } : undefined;
-  const stateForTabs = returnState ?? mapState;
+  const stateForTabs = pageOrigin ? { registerOrigin:pageOrigin } : returnState ?? mapState;
   const selected = state && typeof state === 'object' && 'engineeringSelection' in state ? state.engineeringSelection : undefined;
   const selectedSegment = selected && typeof selected === 'object' && 'pipelineId' in selected && selected.pipelineId === pipelineId && 'segmentId' in selected && valid(selected.segmentId) ? selected.segmentId : undefined;
   // Legacy coordinate URLs resolve to the same admitted segment workspace.
@@ -93,8 +95,8 @@ export function PipelineWorkspace({ context, pipelineId, system, state, mapState
   return <WorkspaceLayout title={title ?? t('pipelineInformation')}>
     <div className={engineeringTab === 'segments' ? 'pipeline-workspace pipeline-segment-workspace' : 'pipeline-workspace'}>
       <nav className="network-views" aria-label={t('networkViews')}>
-        <Link className="secondary" to={returnState ? origin?.register === 'pipelines' ? '/network/pipelines' : '/management/network' : mapLink} state={returnState ?? mapState}
-          onClick={e => { if (!guard()) e.preventDefault(); }}>{t(returnState ? 'orgBackToRecords' : 'pipelineBackMap')}</Link>
+        <Link className="secondary" to={pageOrigin ?? (returnState ? origin?.register === 'pipelines' ? '/network/pipelines' : '/management/network' : mapLink)} state={returnState ?? mapState}
+          onClick={e => { if (!guard()) e.preventDefault(); }}>{t(pageOrigin || returnState ? 'orgBackToRecords' : 'pipelineBackMap')}</Link>
         {elevationLink && <Link className="secondary" to={elevationLink} state={{ scopeId: system, pipelineId }}
           onClick={e => { if (!guard()) e.preventDefault(); }}>{t('networkElevation')}</Link>}
         {row && systemId && <Link className="secondary" to="/management/network"

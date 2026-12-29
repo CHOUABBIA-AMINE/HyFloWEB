@@ -1,6 +1,6 @@
 import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { ManagementCommand, ManagementDetail, ManagementPage, ManagementRegister, ManagementWorkspace } from '../../../shell/ManagementLayout';
-import { Link, useOutletContext } from 'react-router';
+import { Link, useLocation, useOutletContext } from 'react-router';
 import { FacilitySymbol } from '../../../features/facility-symbols/FacilitySymbol';
 import type { Message, Translate } from '../../../shared/i18n/i18n';
 import { IdentityApiError } from '../../../api/client/identityApi';
@@ -25,6 +25,7 @@ export type FacilityManagementEmbedding = {
 type FacilityManagementProps = {
   embedded?: FacilityManagementEmbedding;
   onOpenFacility?: (facilityId: string) => void;
+  onRegisterCreated?: (facilityId:string)=>void;
 };
 type Scope = FacilityManagementProps & { markReferenceDirty?: () => void; read: Read; send?: Send; company: string; t: Translate; language: WorkspaceContext['language']; stop: (message: Message) => void; writable: boolean; systemReadable: boolean; systemWritable: boolean; setWritePending: (pending: boolean) => void; draftGuard: { current: () => boolean } };
 type Edit = { action: api.Action; association?: api.Association; section?: 'summary' | 'lifecycle' };
@@ -68,7 +69,7 @@ function Pager({ after, next, move, t, disabled = false, previous }: { after: st
   </div>;
 }
 
-export function FacilityManagement({ embedded, onOpenFacility }: FacilityManagementProps = {}) {
+export function FacilityManagement({ embedded, onOpenFacility, onRegisterCreated }: FacilityManagementProps = {}) {
   const { readWorkspace, commandWorkspace, language, t, profile, demoMode } = useOutletContext<WorkspaceContext>();
   const read = useMemo<Read | undefined>(() => !demoMode && readWorkspace ?
     ((path, signal) => readWorkspace(path, signal, language)) : undefined, [readWorkspace, language, demoMode]);
@@ -83,7 +84,7 @@ export function FacilityManagement({ embedded, onOpenFacility }: FacilityManagem
   const content = failure || actor.failure ? <p role="alert">{t((failure || actor.failure)!)}</p>
       : actor.value && read ? actor.value.userTypeCode === 'HUMAN'
         ? <Admission key={actor.value.userId + ':' + actor.value.companyId + ':' + language + ':' + revision + ':' + (embedded?.facilityId ?? 'register')}
-          {...{ read, t, language, stop, setWritePending, draftGuard, embedded, onOpenFacility }} send={commandWorkspace} company={actor.value.companyId} />
+          {...{ read, t, language, stop, setWritePending, draftGuard, embedded, onOpenFacility, onRegisterCreated }} send={commandWorkspace} company={actor.value.companyId} />
         : <p role="alert">{t('orgHumanOnly')}</p>
       : actor.loading ? <p role="status">{t('workspaceReadLoading')}</p> : <p>{t('workspaceReadDenied')}</p>;
   const refreshButton = <button disabled={writePending} onClick={() => { if (draftGuard.current()) { setFailure(undefined); refresh(v => v + 1); } }}>{t('orgRefresh')}</button>;
@@ -169,7 +170,8 @@ function Directory(scope: Scope) {
   const [section, open] = useState<api.Section>();
   const [tab, setTab] = useState<Tab>('facTab');
   const [revision, refresh] = useState(0);
-  const [edit, setEdit] = useState<Edit>();
+  const location = useLocation();
+  const [edit, setEdit] = useState<Edit>(()=>!scope.embedded && writable && location.state?.registerCreate === 'facilities' ? {action:'create'} : undefined);
   const [ack, setAck] = useState<Ack>();
   const [conflict, setConflict] = useState(false);
   const [notice, setNotice] = useState<Message>();
@@ -208,6 +210,7 @@ function Directory(scope: Scope) {
     if (saved && ack && notified.current !== ack) {
       notified.current = ack;
       scope.embedded?.onAcknowledged?.(ack.facilityId, ack.version);
+      if(ack.action==='create' && location.state?.registerCreate==='facilities')scope.onRegisterCreated?.(ack.facilityId);
     }
   }, [saved, ack, scope.embedded]);
   useLayoutEffect(() => { if (ack && row && (!matches || contradictoryChild)) stop('orgCommandUnknown'); }, [ack, row, matches, contradictoryChild, stop]);

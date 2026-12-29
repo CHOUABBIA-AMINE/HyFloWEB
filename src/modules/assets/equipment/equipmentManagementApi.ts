@@ -303,3 +303,19 @@ export function confirmPortReadback(ack: Ack, equipment: Detail, port: PortDetai
     port.code === command.code && port.direction === command.direction &&
     port.compatibilityKey === command.compatibilityKey && port.required === command.required;
 }
+
+import { registerBase, registerObject, registerReference, nullableText, registerDate, validFilter } from '../../../shared/presentation/registerPage';
+export function equipmentRegisterRow(raw: unknown) {
+  const row = registerObject(raw);
+  return { ...registerBase(row), serialNumber: nullableText(row.serialNumber), equipmentType: registerReference(row.equipmentType),
+    model: registerReference(row.model), modelNumber: nullableText(row.modelNumber), manufacturer: registerReference(row.manufacturer),
+    assetStatus: registerReference(row.assetStatus), ownerOrganizationUnit: registerReference(row.ownerOrganizationUnit),
+    installationFacility: registerReference(row.installationFacility), asOf: registerDate(row.asOf) };
+}
+export function registerLookup(catalog: Catalog) {
+  return (company: string, cursor: string, values: Record<string,string>, search: string) => {
+    const equipmentTypeId = catalog === 'models' ? validFilter(values.equipmentTypeId ?? '', 'id') : undefined;
+    if (catalog === 'models' && !equipmentTypeId) return undefined;
+    return lookupPath(catalog, company, cursor, { equipmentTypeId, search: searchable(catalog) && search.trim() ? search.trim() : undefined });
+  };
+}

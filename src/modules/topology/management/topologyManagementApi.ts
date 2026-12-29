@@ -212,3 +212,21 @@ export function acknowledge(raw: unknown, system: Row | undefined, edit: Edit) {
       (system ? system.id !== systemId || BigInt(version) <= BigInt(system.version) : version !== '0')) invalid();
   return { systemId, resourceId, version };
 }
+
+/** W17-A.1 page-mode summaries; separate from existing cursor/detail decoders. */
+import { registerBase, registerObject, registerReference, registerDecimal, nullableText } from '../../../shared/presentation/registerPage';
+export function systemRegisterRow(raw: unknown) {
+  const row = registerObject(raw);
+  return { ...registerBase(row), product: registerReference(row.product), systemType: registerReference(row.systemType),
+    operationalStatus: registerReference(row.operationalStatus), ownerOrganizationUnit: registerReference(row.ownerOrganizationUnit) };
+}
+export function pipelineRegisterRow(raw: unknown) {
+  const row = registerObject(raw);
+  return { ...registerBase(row), pipelineSystem: registerReference(row.pipelineSystem), product: registerReference(row.product),
+    pipelineType: registerReference(row.pipelineType), lengthKm: registerDecimal(row.lengthKm), nominalDiameter: nullableText(row.nominalDiameter),
+    operationalStatus: registerReference(row.operationalStatus), ownerOrganizationUnit: registerReference(row.ownerOrganizationUnit) };
+}
+export function registerLookup(catalog: string, searchable = false) {
+  return (company: string, cursor: string, _values: Record<string, string>, search: string) =>
+    scoped('/topology/lookups/' + catalog, company, { afterId: cursor, search: searchable && search.trim() ? search.trim() : undefined });
+}

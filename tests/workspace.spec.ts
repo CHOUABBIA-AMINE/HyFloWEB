@@ -4675,6 +4675,7 @@ test('P1-04A draws every recorded status pattern in the actual route renderer', 
     }, { timeout: 15_000 }).toEqual({ solid: true, patterned: true, unverifiedSolid: true, sameThinWidth: true, noApproximationCasing: true, longBeforeShort: true, shortBeforeDot: true,
       sharedShort: true, sharedDot: true, dashDot: true, fallback: true });
   } finally {
+    // Preserve raw run measurements for comparison against Build #441.
     console.log('P1-04C route pixel measurements ' + JSON.stringify(codes.map((code, index) =>
       ({ code, approximate: index === 9, ...measured[index] }))));
   }

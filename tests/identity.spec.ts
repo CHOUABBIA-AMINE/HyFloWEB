@@ -3649,6 +3649,8 @@ test('W5 navigation loads only the selected domain and restores exact links on h
     if (path === '/me/permissions') return route.fulfill({ json: { companyId: 1,
       permissionCodes: ['organization.read', 'user.read', 'facility.read', 'topology.read', 'equipment.read'] } });
     if (path === '/organization/units/1') return route.fulfill({ json: managementCompany });
+    const url = new URL(route.request().url());
+    if(url.searchParams.has('page')) return route.fulfill({json:{content:[],page:0,size:25,totalElements:0,totalPages:0,first:true,last:true}});
     return route.fulfill({ json: path === '/identity/users' ? [] : orgPage([]) });
   });
   await page.goto('/overview');
@@ -3676,7 +3678,7 @@ test('W5 navigation loads only the selected domain and restores exact links on h
     const category = group(groups[index]);
     if (await category.getAttribute('aria-expanded') !== 'true') await category.click();
     await nav.getByRole('link', { name, exact: true }).click();
-    await expect(page).toHaveURL(url => url.pathname === (suffix === '/network' ? '/network/pipeline-systems' : '/management' + suffix));
+    await expect(page).toHaveURL(url => url.pathname === (suffix === '/network' ? '/network/pipeline-systems' : ['/facilities','/equipment'].includes(suffix) ? '/network'+suffix : '/management' + suffix));
     await expect(active).toHaveText(name);
     await expect(page.getByText('No records on this page.', { exact: true })).toBeVisible();
     expect(reads.filter(value => value !== '/me/permissions')).toEqual(suffix ? [path] : ['/organization/units/1', path]);
@@ -3690,7 +3692,7 @@ test('W5 navigation loads only the selected domain and restores exact links on h
   await expect(active).toHaveText('Pipeline Systems');
   await expect(page.getByText('No records on this page.')).toBeVisible();
   await page.goForward();
-  await expect(page).toHaveURL(/\/management\/equipment$/);
+  await expect(page).toHaveURL(/\/network\/equipment$/);
   await expect(active).toHaveText('Equipment');
   await expect(page.getByText('No records on this page.')).toBeVisible();
   expect(reads.filter(path => path !== '/me/permissions')).toEqual(['/topology/systems', '/equipment']);
@@ -3717,57 +3719,116 @@ test('W5 navigation loads only the selected domain and restores exact links on h
   expect(await page.evaluate(() => document.dir === 'rtl' && document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
-test('W17-A.1 provides separate system and pipeline registers with admitted parent ownership', async ({ page }) => {
+test('W17-A.1 independent system and pipeline pages, direct admission, search, sorting and history', async ({ page }) => {
   await mockManagementIdentity(page);
   let allowed = true;
   const requests: string[] = [];
-  const system = { ...frozenSystem, revisionBlocked: false };
-  await page.route(api + '/me/permissions**', route => route.fulfill({ json: {
-    companyId: 1, permissionCodes: allowed ? ['topology.read', 'topology.manage'] : [],
-  } }));
-  await page.route(api + '/topology/**', route => {
-    const url = new URL(route.request().url());
-    const path = url.pathname.split('/v1')[1];
-    expect(route.request().method()).toBe('GET');
-    expect(url.searchParams.get('companyId')).toBe('1');
-    requests.push(path);
-    if (path === '/topology/systems') return route.fulfill({ json: facilityPage([system]) });
-    if (path === '/topology/systems/1') return route.fulfill({ json: system });
-    if (path === '/topology/systems/1/pipelines') return route.fulfill({ json: { systemId: system.systemId, version: system.version, revisionBlocked: system.revisionBlocked, ...facilityPage([]) } });
-    throw new Error('Unexpected topology request: ' + path);
+  const system = {...frozenSystem, revisionBlocked:false};
+  const row = {id:'1',code:system.code,name:'Recorded system',product:null,systemType:networkRef('1'),operationalStatus:networkRef('1'),ownerOrganizationUnit:networkRef('1')};
+  const pipeline = {id:'9007199254740997',code:'P-TEST',name:'Independent pipeline',pipelineSystem:networkRef('1'),product:null,pipelineType:networkRef('1'),lengthKm:'123.456',nominalDiameter:'DN500',operationalStatus:networkRef('1'),ownerOrganizationUnit:networkRef('1')};
+  await page.route(api+'/me/permissions**',route=>route.fulfill({json:{companyId:1,permissionCodes:allowed?['topology.read','topology.manage']:[]}}));
+  await page.route(api+'/topology/**',route=>{
+    const url=new URL(route.request().url()), path=url.pathname.split('/v1')[1];
+    expect(route.request().method()).toBe('GET'); expect(url.searchParams.get('companyId')).toBe('1');
+    requests.push(path+url.search);
+    if(path==='/topology/systems/1')return route.fulfill({json:system});
+    if(path==='/topology/systems'||path==='/topology/pipelines'){
+      if(!url.searchParams.has('page'))return route.fulfill({json:facilityPage([system])});
+      const content=path==='/topology/systems'?[row]:[pipeline];
+      const page=Number(url.searchParams.get('page')),size=Number(url.searchParams.get('size'));
+      return route.fulfill({json:{content:page===0?content:[],page,size,totalElements:1,totalPages:1,first:page===0,last:true}});
+    }
+    throw new Error('Unexpected topology request: '+path);
   });
-  await page.goto('/network/pipeline-systems');
-  await signIn(page);
-  const nav = page.locator('#desktop-nav');
-  const main = page.getByRole('main');
-  await expect(main.getByRole('heading', { name: 'Pipeline Systems', exact: true, level: 1 })).toBeVisible();
-  await expect(main.getByRole('button', { name: /Recorded system/ })).toBeVisible();
-  await expect(main.getByRole('button', { name: 'Create', exact: true })).toBeVisible();
-  await expect(main.getByRole('tablist')).toHaveCount(0);
-  expect(requests).toEqual(['/topology/systems']);
-  await nav.getByRole('link', { name: 'Pipelines', exact: true }).click();
-  await expect(main.getByRole('heading', { name: 'Pipelines', exact: true, level: 1 })).toBeVisible();
-  const parent = main.getByRole('button', { name: /Recorded system/ });
-  await expect(parent).toBeVisible();
-  await expect(main.getByRole('button', { name: 'Create', exact: true })).toHaveCount(0);
-  expect(requests).toEqual(['/topology/systems', '/topology/systems']);
-  await parent.click();
-  await expect(main.getByText('No records on this page.', { exact: true })).toBeVisible();
-  await expect(main.getByRole('button', { name: 'Create', exact: true })).toBeVisible();
-  expect(requests).toEqual(['/topology/systems', '/topology/systems', '/topology/systems/1', '/topology/systems/1/pipelines']);
-  await main.getByRole('button', { name: 'Change pipeline system', exact: true }).click();
-  await expect(parent).toBeVisible();
-  await expect(main.getByRole('button', { name: 'Create', exact: true })).toHaveCount(0);
-  await main.getByRole('link', { name: 'Network management', exact: true }).click();
-  await expect(page).toHaveURL(/\/management\/network$/);
-  await expect(main.getByRole('tablist', { name: 'Core network' })).toBeVisible();
-  await expect(main.getByRole('button', { name: /Recorded system/ })).toBeVisible();
-  allowed = false;
-  const before = requests.length;
-  await page.goto('/network/pipelines');
-  await signIn(page);
+  await page.goto('/network/pipeline-systems'); await signIn(page);
+  const main=page.getByRole('main'), nav=page.locator('#desktop-nav');
+  await expect(main.getByRole('heading',{name:'Pipeline Systems',exact:true,level:1})).toBeVisible();
+  await expect(main.getByRole('link',{name:'FROZEN',exact:true})).toBeVisible();
+  await expect(main.getByRole('link',{name:'Create',exact:true})).toBeVisible();
+  expect(requests).toEqual(['/topology/systems?companyId=1&page=0&size=25&sort=code%2Casc']);
+  await main.getByRole('link',{name:'FROZEN',exact:true}).click();
+  await expect(page).toHaveURL(/network\/pipeline-systems\/pipeline-system%3A1/);
+  await expect(main.getByRole('heading',{name:'Recorded system',exact:true,level:1})).toBeVisible();
+  expect(requests.some(path=>path.startsWith('/topology/systems/1?'))).toBe(true);
+  await page.goBack();
+  await expect(main.getByRole('link',{name:'FROZEN',exact:true})).toBeVisible();
+  await nav.getByRole('link',{name:'Pipelines',exact:true}).click();
+  await expect(main.getByRole('link',{name:'P-TEST'})).toBeVisible();
+  await expect(main.getByRole('table')).toContainText('123.456');
+  await expect(main.getByRole('table')).toContainText('DN500');
+  await main.getByRole('searchbox',{name:'Search',exact:true}).fill('Independent');
+  await main.getByLabel('Pipeline system',{exact:true}).fill('1');
+  await main.getByRole('button',{name:'Apply filters'}).click();
+  await expect(page).toHaveURL(/search=Independent/);
+  await expect(main.getByRole('link',{name:'P-TEST'})).toBeVisible();
+  await main.getByRole('button',{name:'Name',exact:true}).click();
+  await expect(page).toHaveURL(/sort=name%2Casc/);
+  await expect(main.getByRole('link',{name:'P-TEST'})).toBeVisible();
+  await main.getByLabel('Page size').selectOption('10');
+  await expect(page).toHaveURL(/size=10/);
+  await expect(main.getByRole('link',{name:'P-TEST'})).toBeVisible();
+  expect(requests.some(path=>path.startsWith('/topology/pipelines?')&&path.includes('systemId=1')&&path.includes('sort=name%2Casc')&&path.includes('size=10'))).toBe(true);
+  allowed=false; const before=requests.length;
+  await page.goto('/network/pipelines'); await signIn(page);
   await expect(main.getByRole('alert')).toContainText('This data is unavailable to your account.');
   expect(requests).toHaveLength(before);
+});
+
+test('W17-A.1 facility and equipment page mode never infers installation or reads a detail before selection',async({page})=>{
+  await mockManagementIdentity(page);
+  const requests:string[]=[];
+  await page.route(api+'/me/permissions**',route=>route.fulfill({json:{companyId:1,permissionCodes:['facility.read','equipment.read']}}));
+  await page.route(/\/v1\/(facilities|equipment)(?:\?|$)/,route=>{
+    const url=new URL(route.request().url()); requests.push(url.pathname+url.search);
+    const facility=url.pathname.endsWith('/facilities');
+    if(url.searchParams.get('installationState'))return route.fulfill({status:403});
+    const content=facility?[{id:'1',code:'FAC-1',name:'Facility one',facilityType:networkRef('1'),assetStatus:networkRef('1'),ownerOrganizationUnit:networkRef('1'),managerOrganizationUnit:null,locality:'Synthetic locality'}]:
+      [{id:'2',code:'EQ-1',name:'Equipment one',serialNumber:null,equipmentType:networkRef('1'),model:null,modelNumber:null,manufacturer:null,assetStatus:networkRef('1'),ownerOrganizationUnit:networkRef('1'),installationFacility:null,asOf:'2026-12-29'}];
+    return route.fulfill({json:{content,page:0,size:25,totalElements:1,totalPages:1,first:true,last:true}});
+  });
+  await page.goto('/network/facilities'); await signIn(page);
+  const main=page.getByRole('main');
+  await expect(main.getByRole('link',{name:'FAC-1'})).toHaveAttribute('href','/network/assets/facility%3A1');
+  await expect(main.getByRole('table')).toContainText('Synthetic locality');
+  await page.locator('#desktop-nav').getByRole('link',{name:'Equipment',exact:true}).click();
+  await expect(main.getByRole('link',{name:'EQ-1'})).toHaveAttribute('href','/network/equipment/2');
+  await expect(main.getByRole('table')).not.toContainText('Uninstalled');
+  await main.getByLabel('Equipment model',{exact:true}).fill('9007199254740997');
+  await main.getByRole('button',{name:'Apply filters'}).click();
+  await expect(main.getByRole('link',{name:'EQ-1'})).toBeVisible();
+  expect(requests.some(path=>path.includes('modelId=9007199254740997')&&!path.includes('equipmentTypeId'))).toBe(true);
+  await main.getByLabel('Installation state').selectOption('UNINSTALLED');
+  await main.getByRole('button',{name:'Apply filters'}).click();
+  await expect(main.getByRole('alert')).toContainText('This data is unavailable to your account.');
+  await expect(main.getByRole('table')).toHaveCount(0);
+  expect(requests.every(path=>path.includes('page=0')&&path.includes('size=25'))).toBe(true);
+});
+
+test('W17-A.1 superseded page responses cannot restore denied records or counts',async({page})=>{
+  await mockManagementIdentity(page);
+  let release!:()=>void;
+  const delayed=new Promise<void>(resolve=>release=resolve);
+  await page.route(api+'/me/permissions**',route=>route.fulfill({json:{companyId:1,permissionCodes:['topology.read']}}));
+  const initial={id:'1',code:'A-1',name:'Admitted',product:null,systemType:networkRef('1'),operationalStatus:networkRef('1'),ownerOrganizationUnit:networkRef('1')};
+  await page.route(api+'/topology/systems?**',async route=>{
+    const url=new URL(route.request().url()),term=url.searchParams.get('search');
+    if(term==='old')await delayed;
+    if(term==='denied')return route.fulfill({status:403});
+    const row=term==='old'?{...initial,code:'STALE'}:initial;
+    return route.fulfill({json:{content:[row],page:0,size:25,totalElements:1,totalPages:1,first:true,last:true}}).catch(()=>undefined);
+  });
+  await page.goto('/network/pipeline-systems');await signIn(page);
+  const main=page.getByRole('main'),search=main.getByRole('searchbox',{name:'Search',exact:true});
+  await expect(main.getByRole('link',{name:'A-1'})).toBeVisible();
+  await search.fill('old');
+  const pending=page.waitForRequest(req=>req.url().includes('search=old'));
+  await main.getByRole('button',{name:'Apply filters'}).click();await pending;
+  await search.fill('denied');await main.getByRole('button',{name:'Apply filters'}).click();
+  await expect(main.getByRole('alert')).toContainText('This data is unavailable to your account.');
+  release();
+  await expect(main.getByRole('table')).toHaveCount(0);
+  await expect(main.getByText('STALE',{exact:true})).toHaveCount(0);
+  await expect(main.locator('.register-pagination')).toHaveCount(0);
 });
 
 test('W5 discards late party data, denied history and command drafts across contexts', async ({ page }) => {
@@ -4023,7 +4084,7 @@ test('W17-A filters company navigation and fails closed on a failed refresh', as
   const nav = page.locator('#desktop-nav');
   await expect(nav.locator('[data-group=network] > button')).toHaveAttribute('aria-expanded', 'true');
   await expect(nav.getByRole('link', { name: 'Equipment', exact: true })).toBeVisible();
-  await expect(nav.locator('a[href="/management/facilities"]')).toHaveCount(0);
+  await expect(nav.locator('a[href="/network/facilities"]')).toHaveCount(0);
   await expect(nav.locator('a[href="/management/network"]')).toHaveCount(0);
   await expect(nav.locator('a[href="/network/pipeline-systems"], a[href="/network/pipelines"]')).toHaveCount(0);
   await expect(nav.locator('[data-group]')).toHaveCount(6);
@@ -4048,7 +4109,7 @@ test('W17-A filters company navigation and fails closed on a failed refresh', as
   const refreshed = page.waitForResponse(response => response.url().includes('/me/permissions') && response.status() === 403);
   await nav.getByRole('link', { name: 'Overview', exact: true }).click();
   await refreshed;
-  await expect(nav.locator('a[href="/management/equipment"]')).toHaveCount(0);
+  await expect(nav.locator('a[href="/network/equipment"]')).toHaveCount(0);
   await expect(nav.locator('a[href="/operations"]')).toHaveCount(0);
   await expect(nav.locator('[data-group]')).toHaveCount(6);
   expect(protectedReads).toEqual([]);

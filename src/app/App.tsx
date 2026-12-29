@@ -1,3 +1,9 @@
+import { PipelineSystemsRegisterPage } from '../modules/topology/management/PipelineSystemsRegisterPage';
+import { PipelinesRegisterPage } from '../modules/topology/management/PipelinesRegisterPage';
+import { FacilitiesRegisterPage } from '../modules/assets/facility/FacilitiesRegisterPage';
+import { EquipmentRegisterPage } from '../modules/assets/equipment/EquipmentRegisterPage';
+import { EquipmentWorkspace } from '../processes/workspace/EquipmentWorkspace';
+import { assetWorkspaceRoute, legacyCreation, registerReturn, type AssetRegisterKind } from '../processes/workspace/assetWorkspaceRoutes';
 import { ApiOperations } from '../processes/operations/ApiOperations';
 import { TopologyManagement } from '../modules/topology/management/TopologyManagement';
 import { EquipmentManagement } from '../modules/assets/equipment/EquipmentManagement';
@@ -12,12 +18,12 @@ import { ApiCompanyMap, companyMapPath } from '../processes/company-map/ApiCompa
 import { demoOperator } from '../demo/demo';
 import { languages, translator, type Language, type Translate } from '../shared/i18n/i18n';
 import { LoginPage } from './auth/LoginPage';
-import { ApiAssetDetail, ApiAssetRegister, ApiNetwork, ApiOverview, ApiPipelineInformation } from '../processes/workspace/ApiWorkspaces';
+import { ApiAssetDetail, ApiAssetRegister, ApiNetwork, ApiOverview, ApiPipelineInformation, ApiCanonicalPipelineSystem } from '../processes/workspace/ApiWorkspaces';
 import { OrganizationManagement } from '../modules/organization/OrganizationManagement';
 import { Shell } from '../shell/Shell';
 import { useApiSession } from './auth/useApiSession';
 import { IdentityApiError } from '../api/client/identityApi';
-import { ApiScopeRegister, AssetRecord, DemoNetworkRegister, Engineering, Missing, Network, Operations, Overview, Profile, ScopeRegister, Updates, Work } from '../processes/workspace/Workspaces';
+import { ApiScopeRegister, AssetRecord, DemoNetworkRegister, DemoRegisterDetail, Engineering, Missing, Network, Operations, Overview, Profile, ScopeRegister, Updates, Work } from '../processes/workspace/Workspaces';
 
 const demoMode = import.meta.env.VITE_HYFLO_AUTH !== 'api';
 
@@ -70,6 +76,10 @@ export function App() {
   const location = useLocation();
   const navigate = useNavigate();
   const t = translator(language);
+  const created = (kind:AssetRegisterKind,id:string) => {
+    const origin = registerReturn(location.state,kind);
+    void navigate(assetWorkspaceRoute(kind,id),{replace:true,state:origin ? {registerOrigin:origin} : undefined});
+  };
 
   useEffect(() => {
     document.documentElement.lang = language;
@@ -126,19 +136,24 @@ export function App() {
           <Route path="administration" element={demoMode ? <ScopeRegister /> : <ApiScopeRegister />} />
           <Route path="profile" element={<Profile account={api.profile} />} />
           <Route path="network" element={demoMode ? <Network /> : <ApiNetwork />} />
-          <Route path="network/pipeline-systems" element={demoMode ? <DemoNetworkRegister kind="systems" /> : <TopologyManagement key="systems" registerMode="systems" />} />
-          <Route path="network/pipelines" element={demoMode ? <DemoNetworkRegister kind="pipelines" /> : <TopologyManagement key="pipelines" registerMode="pipelines" />} />
+          <Route path="network/pipeline-systems" element={demoMode ? <DemoNetworkRegister kind="systems" /> : <PipelineSystemsRegisterPage details={id=>assetWorkspaceRoute("systems",id)} create={()=>legacyCreation("systems")} />} />
+          <Route path="network/pipelines" element={demoMode ? <DemoNetworkRegister kind="pipelines" /> : <PipelinesRegisterPage details={id=>assetWorkspaceRoute("pipelines",id)} create={()=>legacyCreation("pipelines")} />} />
+          <Route path="network/facilities" element={demoMode ? <DemoNetworkRegister kind="facilities" /> : <FacilitiesRegisterPage details={id=>assetWorkspaceRoute("facilities",id)} create={()=>legacyCreation("facilities")} />} />
+          <Route path="network/equipment" element={demoMode ? <DemoNetworkRegister kind="equipment" /> : <EquipmentRegisterPage details={id=>assetWorkspaceRoute("equipment",id)} create={()=>legacyCreation("equipment")} />} />
+          <Route path="network/pipeline-systems/:id" element={demoMode ? <DemoRegisterDetail kind="systems" /> : <ApiCanonicalPipelineSystem />} />
+          <Route path="network/equipment/:id" element={demoMode ? <DemoRegisterDetail kind="equipment" /> : <EquipmentWorkspace />} />
           {demoMode && <>
+            <Route path="network/pipelines/:pipelineId" element={<DemoRegisterDetail kind="pipelines" />} />
             <Route path="management/facilities" element={<DemoNetworkRegister kind="facilities" />} />
             <Route path="management/equipment" element={<DemoNetworkRegister kind="equipment" />} />
           </>}
           {!demoMode && <>
             <Route path="management" element={<OrganizationManagement />} />
             <Route path="management/parties" element={<PartyManagement />} />
-            <Route path="management/network" element={<TopologyManagement />} />
-            <Route path="management/facilities" element={<FacilityManagement />} />
+            <Route path="management/network" element={<TopologyManagement onRegisterCreated={created} />} />
+            <Route path="management/facilities" element={<FacilityManagement onRegisterCreated={id=>created("facilities",id)} />} />
             <Route path="management/facility-symbols" element={<GraphicalSymbolManagement />} />
-            <Route path="management/equipment" element={<EquipmentManagement />} />
+            <Route path="management/equipment" element={<EquipmentManagement onRegisterCreated={id=>created("equipment",id)} onBack={()=>{void navigate(registerReturn(location.state,"equipment")??"/network/equipment");}} />} />
             <Route path="management/identity" element={<IdentityManagement />} />
             <Route path="network/pipelines/:pipelineId" element={<ApiPipelineInformation />} />
             <Route path="network/pipelines/:pipelineId/segments" element={<ApiPipelineInformation tab="segments" />} />

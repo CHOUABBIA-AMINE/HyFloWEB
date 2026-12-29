@@ -362,3 +362,14 @@ export function equipmentCompositionPage(raw: unknown, asOfDate: string, after: 
   if (decoded.items.length > limit) return invalid();
   return decoded;
 }
+
+import { registerBase, registerObject, registerReference, nullableText } from '../../../shared/presentation/registerPage';
+export function facilityRegisterRow(raw: unknown) {
+  const row = registerObject(raw);
+  return { ...registerBase(row), facilityType: registerReference(row.facilityType), assetStatus: registerReference(row.assetStatus),
+    ownerOrganizationUnit: registerReference(row.ownerOrganizationUnit), managerOrganizationUnit: registerReference(row.managerOrganizationUnit), locality: nullableText(row.locality) };
+}
+export function registerLookup(catalog: Catalog, searchable = false) {
+  return (company: string, cursor: string, _values: Record<string,string>, search: string) =>
+    scoped(root + '/lookups/' + catalog, company, { afterId: cursor, search: searchable && search.trim() ? search.trim() : undefined });
+}

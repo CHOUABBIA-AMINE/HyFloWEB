@@ -19,6 +19,29 @@ function responseFor(page: Page, path: string, method = 'POST', timeout = 20_000
   );
 }
 
+// Exercise the accepted page-mode endpoints through the real authenticated browser.
+async function verifyLiveRegister(target:Page, label:string, endpoint:string, companyId:number) {
+  const pending=target.waitForResponse(response=>{
+    const url=new URL(response.url());
+    return url.pathname===identityPath+endpoint && url.searchParams.has('page') && response.request().method()==='GET';
+  });
+  const nav=target.locator('#desktop-nav');
+  await nav.getByRole('link',{name:label,exact:true}).click();
+  const response=await pending;
+  expect(response.status()).toBe(200);
+  const params=new URL(response.url()).searchParams;
+  expect(params.get('companyId')).toBe(String(companyId));
+  expect(params.get('page')).toBe('0');
+  expect(params.get('size')).toBe('25');
+  expect(params.get('sort')).toBe('code,asc');
+  const result=await response.json();
+  expect(result).toMatchObject({page:0,size:25,first:true});
+  expect(Array.isArray(result.content)).toBe(true);
+  expect(result.totalPages).toBe(Math.ceil(result.totalElements/25));
+  await expect(target.locator('.register-table tbody tr')).toHaveCount(result.content.length);
+  await target.goBack();
+}
+
 async function signIn(page: Page, password: string) {
   await page.getByLabel('Username').fill(account);
   try {
@@ -2361,6 +2384,8 @@ test('Core facility management with independent grants and recorded map readback
     const list = await admitted;
     expect(list.status()).toBe(200);
     const bearer = (await list.request().allHeaders()).authorization;
+    await verifyLiveRegister(target,'Facilities','/facilities',companyId);
+
     async function login(username: string) {
       const result = await page.request.post(identityPath + '/auth/login', { data: { username, password } });
       expect(result.status()).toBe(200);
@@ -2750,6 +2775,9 @@ test('Core network management with independent grants and recorded map readback 
     const list = await admitted;
     expect(list.status()).toBe(200);
     const bearer = (await list.request().allHeaders()).authorization;
+    await verifyLiveRegister(target,'Pipeline Systems','/topology/systems',companyId);
+    await verifyLiveRegister(target,'Pipelines','/topology/pipelines',companyId);
+
     async function login(username: string) {
       const result = await page.request.post(identityPath + '/auth/login', { data: { username, password } });
       expect(result.status()).toBe(200);
@@ -3278,6 +3306,8 @@ test('Core equipment management with independent grants and retained composition
     const list = await admitted;
     expect(list.status()).toBe(200);
     const bearer = (await list.request().allHeaders()).authorization;
+    await verifyLiveRegister(target,'Equipment','/equipment',companyId);
+
     async function login(username:string) {
       const result = await page.request.post(identityPath+'/auth/login',{data:{username,password},timeout:20000});
       expect(result.status()).toBe(200);

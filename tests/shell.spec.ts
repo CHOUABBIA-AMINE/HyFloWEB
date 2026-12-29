@@ -193,7 +193,7 @@ test('keeps demo disclosure and active links consistent across browser history',
   await expect(page).toHaveURL(/\/work$/);
   await expect(tasks).toHaveAttribute('aria-current', 'page');
   await page.goBack();
-  await expect(page).toHaveURL(/\/management\/facilities$/);
+  await expect(page).toHaveURL(/\/network\/facilities$/);
   await expect(network).toHaveAttribute('aria-expanded', 'true');
   await expect(assets).toHaveAttribute('aria-current', 'page');
   await page.goForward();
@@ -206,7 +206,7 @@ test('keeps demo disclosure and active links consistent across browser history',
 
 test('W17-A.1 restores sidebar presentation and expands a collapsed category', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await enter(page, '/management/facilities');
+  await enter(page, '/network/facilities');
   const sidebar = page.locator('#desktop-nav');
   const toggle = page.getByRole('button', { name: 'Toggle navigation' });
   const network = sidebar.getByRole('button', { name: 'Network', exact: true });
@@ -239,7 +239,7 @@ test('W17-A.1 restores sidebar presentation and expands a collapsed category', a
 test('W17-A.1 preserves mobile touch targets and reduced motion in RTL', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 760 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await enter(page, '/management/facilities');
+  await enter(page, '/network/facilities');
   await page.getByRole('combobox', { name: 'Language' }).selectOption('ar');
   await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
   await page.getByRole('button', { name: 'تبديل قائمة التنقل' }).click();
@@ -268,7 +268,10 @@ test('W17-A.1 correction preserves permanent demo categories and account access'
   await expect(page.getByRole('table')).toContainText('N-P01');
   await expect(page.getByRole('table')).not.toContainText('S-P01');
   await nav.getByRole('link', { name: 'Equipment', exact: true }).click();
-  await expect(page.getByRole('status')).toContainText('No equipment records in the synthetic dataset.');
+  await page.getByRole('link', {name:'DEMO-EQ-01'}).click();
+  await expect(page.getByRole('heading',{name:'Demo pump'})).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole('table')).toContainText('DEMO-EQ-01');
 
   for (const name of ['Network', 'Monitoring', 'Operations', 'Digital Twin', 'Simulation', 'Administration']) {
     await expect(nav.getByRole('button', { name, exact: true })).toBeVisible();

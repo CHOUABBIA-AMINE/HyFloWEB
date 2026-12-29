@@ -16,7 +16,7 @@ function creationOrigin(state: unknown): CreationOrigin | undefined {
   if (!origin || typeof origin !== 'object' || !('companyId' in origin) || !('facilityId' in origin)) return;
   try { return { companyId: api.id(origin.companyId), facilityId: api.id(origin.facilityId) }; } catch { return; }
 }
-type Scope = { portDraft: boolean; setPortDraft: (value: boolean) => void; installationWritable: boolean; returnFromCreate?: (equipmentId?: string) => void; read: Read; send?: WorkspaceContext['commandWorkspace']; company: string; t: Translate; language: WorkspaceContext['language']; stop: (message: Message) => void; writable: boolean; writePending: boolean; setWritePending: (value: boolean) => void };
+type Scope = { directId?: string; onBack?:()=>void; standaloneCreate?:boolean; onRegisterCreated?:(id:string)=>void; portDraft: boolean; setPortDraft: (value: boolean) => void; installationWritable: boolean; returnFromCreate?: (equipmentId?: string) => void; read: Read; send?: WorkspaceContext['commandWorkspace']; company: string; t: Translate; language: WorkspaceContext['language']; stop: (message: Message) => void; writable: boolean; writePending: boolean; setWritePending: (value: boolean) => void };
 const labels: Record<api.Action, Message> = { create: 'orgCreate', profile: 'netProfile', ownership: 'facOwnership', status: 'netStatus',
   lifecycle: 'facLifecycle', install: 'eqInstall', commission: 'eqCommission', remove: 'eqRemove', attribute: 'eqAddValue', supersede: 'eqSupersede', end: 'eqEnd' };
 const profileDecode = (raw: unknown) => managementProfile(raw);
@@ -34,7 +34,7 @@ function useFailure(scope: Scope, failure?: 'workspaceReadDenied' | 'workspaceRe
   const { stop } = scope;
   useLayoutEffect(() => { if (failure) stop(failure); }, [failure, stop]);
 }
-export function EquipmentManagement() {
+export function EquipmentManagement({directId,onBack,onRegisterCreated}: {directId?:string;onBack?:()=>void;onRegisterCreated?:(id:string)=>void} = {}) {
   const location = useLocation();
   const navigate = useNavigate();
   const origin = creationOrigin(location.state);
@@ -62,7 +62,7 @@ export function EquipmentManagement() {
     actions={<button disabled={writePending || portDraft} onClick={() => { uncertain.current = false; setFailure(undefined); refresh(v => v + 1); }}>{t('orgRefresh')}</button>}>
     {origin && actor.value && !actor.loading && String(actor.value.companyId) !== origin.companyId ? <p role="alert">{t('workspaceReadDenied')}</p> : failure || actor.failure ? <p role="alert">{t((failure || actor.failure)!)}</p> : actor.value && !actor.loading && read ?
       actor.value.userTypeCode === 'HUMAN' ? <Admission key={actor.value.userId + ':' + actor.value.companyId + ':' + language + ':' + revision}
-        {...{ read, t, language, stop, writePending, setWritePending, portDraft, setPortDraft }} send={commandWorkspace} company={actor.value.companyId} returnFromCreate={returnFromCreate} /> : <p role="alert">{t('orgHumanOnly')}</p>
+        {...{ read, t, language, stop, writePending, setWritePending, portDraft, setPortDraft }} send={commandWorkspace} company={actor.value.companyId} returnFromCreate={returnFromCreate} directId={directId} onBack={onBack} standaloneCreate={location.state?.registerCreate === "equipment"} onRegisterCreated={onRegisterCreated} /> : <p role="alert">{t('orgHumanOnly')}</p>
       : <p role="status">{t(actor.loading ? 'workspaceReadLoading' : 'workspaceReadDenied')}</p>}
   </ManagementPage>;
 }
@@ -77,6 +77,7 @@ function Admission({ company, ...props }: Omit<Scope, 'company' | 'writable' | '
   if (props.returnFromCreate) return writable
     ? <Directory {...scope} />
     : <><p role="alert">{props.t('workspaceReadDenied')}</p><button type="button" onClick={() => props.returnFromCreate?.()}>{props.t('orgCancel')}</button></>;
+  if(props.directId || props.standaloneCreate) return <Directory {...scope}/>;
   return <EquipmentTabs {...scope} />;
 }
 const tabs = ['eqTab', 'facTypes'] as const;
@@ -203,6 +204,7 @@ function Directory(scope: Scope) {
   const [after, move] = useState('0');
   const [childAfter, moveChild] = useState('0');
   const [selected, select] = useState<string | undefined>(() => {
+    if (scope.directId) return scope.directId;
     if (scope.returnFromCreate) return undefined;
     try { return api.id(location.state?.facilityEquipmentDetail); } catch { return undefined; }
   });
@@ -210,13 +212,13 @@ function Directory(scope: Scope) {
   const { portDraft: portEditing, setPortDraft: setPortEditing } = scope;
   useLayoutEffect(() => () => setPortEditing(false), [setPortEditing]);
   const [revision, refresh] = useState(0);
-  const [edit, setEdit] = useState<api.Edit | undefined>(() => scope.returnFromCreate ? { action: 'create' } : undefined);
+  const [edit, setEdit] = useState<api.Edit | undefined>(() => (scope.returnFromCreate || scope.standaloneCreate && writable) ? { action: 'create' } : undefined);
   const [saved, setSaved] = useState<api.Ack>();
   const [conflict, setConflict] = useState(false);
   const master = useRef<HTMLElement>(null), inspector = useRef<HTMLElement>(null);
   const focusPane = useRef<'register' | 'detail' | undefined>(undefined);
   const listDecode = useCallback((raw: unknown) => api.page(raw, api.detail, detailKey, after), [after]);
-  const list = useScopedRead(read, company + ':' + revision, api.scoped(api.root, company, { afterId: after, search: search || undefined }), listDecode);
+  const list = useScopedRead(read, company + ':' + revision, scope.directId || scope.standaloneCreate ? undefined : api.scoped(api.root, company, { afterId: after, search: search || undefined }), listDecode);
   const detailDecode = useCallback((raw: unknown) => api.detail(raw, selected), [selected]);
   const detail = useScopedRead(read, company + ':' + revision, selected && api.scoped(api.path(selected), company), detailDecode);
   useFailure(scope, list.failure); useFailure(scope, detail.failure);
@@ -229,7 +231,8 @@ function Directory(scope: Scope) {
     focusPane.current = undefined;
   }, [selected, edit]);
   function navigate(id?: string, tab?: api.Section | 'ports') {
-    if (writePending || portEditing) return;
+    if (writePending || portEditing || (scope.directId && edit && !window.confirm(t('pipelineDiscard')))) return;
+    if(scope.directId && !id) {scope.onBack?.();return;}
     setEdit(undefined); setSaved(undefined); setConflict(false);
     if (id !== selected) focusPane.current = id ? 'detail' : 'register';
     select(id); open(tab); moveChild('0');
@@ -248,12 +251,14 @@ function Directory(scope: Scope) {
   }
   function done(ack: api.Ack) {
     if (edit?.action === 'create' && scope.returnFromCreate) { scope.returnFromCreate(ack.equipmentId); return; }
+    if (edit?.action === 'create' && scope.standaloneCreate && scope.onRegisterCreated) {scope.onRegisterCreated(ack.equipmentId);return;}
     setEdit(undefined); setSaved(ack); setConflict(false); select(ack.equipmentId); moveChild('0'); refresh(v => v + 1);
   }
   function stale() { setEdit(undefined); setSaved(undefined); setConflict(true); moveChild('0'); refresh(v => v + 1); }
   const close = () => {
     if (writePending) return;
     if (scope.returnFromCreate) { scope.returnFromCreate(); return; }
+    if(scope.standaloneCreate&&scope.onBack){scope.onBack();return;}
     if (!selected) focusPane.current = 'register';
     setEdit(undefined);
   };
@@ -302,6 +307,7 @@ function Directory(scope: Scope) {
       {section && section !== 'ports' && <History key={section + ':' + revision + ':' + row.version} {...{ scope, section, row, start, form }} after={childAfter} move={turnChild} />}
     </> : <p role="status">{t('workspaceReadLoading')}</p>}
   </>;
+  if (scope.directId || scope.standaloneCreate) return <section className="equipment-workspace">{content}</section>;
   if (scope.returnFromCreate) return <>{form || <button type="button" disabled={writePending || portEditing} onClick={close}>{t('orgCancel')}</button>}</>;
   return <div className="eq-workspace" data-eq-selected={Boolean(selected || edit)}>
     <ManagementWorkspace registerLabel={t('eqRegister')} detailLabel={t('eqDetails')} registerRef={master} detailRef={inspector} register={register} detail={content} />
