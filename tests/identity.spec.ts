@@ -3776,19 +3776,20 @@ test('W17-A.1 independent system and pipeline pages, direct admission, search, s
   await expect(main.getByRole('link',{name:'P-TEST'})).toBeVisible();
   await expect(main.getByRole('table')).toContainText('123.456');
   await expect(main.getByRole('table')).toContainText('DN500');
-  await expect(main.getByRole('searchbox',{name:'Search',exact:true})).toHaveAttribute('placeholder','Search');
+  await expect(main.getByRole('combobox',{name:'Search',exact:true})).toHaveAttribute('placeholder','Search');
   await expect(main.getByRole('columnheader',{name:'Code',exact:true})).toHaveAttribute('aria-sort','ascending');
-  await main.getByRole('searchbox',{name:'Search',exact:true}).fill('Independent');
+  await main.getByRole('combobox',{name:'Search',exact:true}).fill('Independent');
   await expect(main.getByLabel('Pipeline system',{exact:true})).toHaveCount(0);
   await main.getByRole('button',{name:'Advanced filters'}).click();
   await expect(main.getByLabel('Pipeline system',{exact:true})).toHaveAttribute('placeholder','Pipeline system');
-  await main.getByLabel('Pipeline system',{exact:true}).fill('1');
   const searched = page.waitForResponse(response => {
     const url = new URL(response.url());
     return url.pathname.endsWith('/topology/pipelines') && url.searchParams.get('search') === 'Independent' && url.searchParams.get('systemId') === '1' && response.status() === 200;
   });
-  await main.getByRole('button',{name:'Apply filters'}).click();
+  await main.getByLabel('Pipeline system',{exact:true}).fill('1');
+  await main.getByLabel('Pipeline system',{exact:true}).press('Enter');
   await searched;
+  await expect(main.getByRole('button',{name:'Apply filters'})).toHaveCount(0);
   await expect(page).toHaveURL(/search=Independent/);
   await expect(main.getByRole('link',{name:'P-TEST'})).toBeVisible();
   const sorted = page.waitForResponse(response => {
@@ -3835,24 +3836,22 @@ test('W17-A.1 facility and equipment page mode never infers installation or read
   await expect(main.getByRole('table')).not.toContainText('Uninstalled');
   await expect(main.getByLabel('Equipment model',{exact:true})).toHaveCount(0);
   await main.getByRole('button',{name:'Advanced filters'}).click();
-  await main.getByLabel('Equipment model',{exact:true}).fill('9007199254740997');
   const filtered = page.waitForResponse(response => {
     const url = new URL(response.url());
     return url.pathname.endsWith('/equipment') && url.searchParams.get('modelId') === '9007199254740997' && !url.searchParams.has('equipmentTypeId') && response.status() === 200;
   });
-  await main.getByRole('button',{name:'Apply filters'}).click();
+  await main.getByLabel('Equipment model',{exact:true}).fill('9007199254740997');
+  await main.getByLabel('Equipment model',{exact:true}).press('Enter');
   await filtered;
   await expect(page).toHaveURL(/modelId=9007199254740997/);
   await expect(main.getByRole('link',{name:'EQ-1'})).toBeVisible();
   await expect(main.getByRole('table')).toContainText('Model-filtered equipment');
   expect(requests.some(path=>path.includes('modelId=9007199254740997')&&!path.includes('equipmentTypeId'))).toBe(true);
-  await main.getByRole('button',{name:'Advanced filters'}).click();
-  await main.getByLabel('Installation state').selectOption('UNINSTALLED');
   const denied = page.waitForResponse(response => {
     const url = new URL(response.url());
     return url.pathname.endsWith('/equipment') && url.searchParams.get('installationState') === 'UNINSTALLED' && url.searchParams.get('modelId') === '9007199254740997' && response.status() === 403;
   });
-  await main.getByRole('button',{name:'Apply filters'}).click();
+  await main.getByLabel('Installation state').selectOption('UNINSTALLED');
   await denied;
   await expect(main.getByRole('alert')).toContainText('This data is unavailable to your account.');
   await expect(main.getByRole('table')).toHaveCount(0);
@@ -3873,12 +3872,11 @@ test('W17-A.1 superseded page responses cannot restore denied records or counts'
     return route.fulfill({json:{content:[row],page:0,size:25,totalElements:1,totalPages:1,first:true,last:true}}).catch(()=>undefined);
   });
   await page.goto('/network/pipeline-systems');await signIn(page);
-  const main=page.getByRole('main'),search=main.getByRole('searchbox',{name:'Search',exact:true});
+  const main=page.getByRole('main'),search=main.getByRole('combobox',{name:'Search',exact:true});
   await expect(main.getByRole('link',{name:'A-1'})).toBeVisible();
-  await search.fill('old');
   const pending=page.waitForRequest(req=>req.url().includes('search=old'));
-  await main.getByRole('button',{name:'Apply filters'}).click();await pending;
-  await search.fill('denied');await main.getByRole('button',{name:'Apply filters'}).click();
+  await search.fill('old');await pending;
+  await search.fill('denied');
   await expect(main.getByRole('alert')).toContainText('This data is unavailable to your account.');
   release();
   await expect(main.getByRole('table')).toHaveCount(0);

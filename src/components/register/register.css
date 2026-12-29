@@ -45,3 +45,13 @@
 .register-table .register-numeric .register-sort {justify-content:flex-end}
 .register-table .register-sort:hover {color:var(--accent-dark)}
 .register-pagination select {inline-size:auto}
+
+/* Reactive register autocomplete uses the same MUI outline and popup as Pipeline Workspace. */
+.asset-register .register-autocomplete {inline-size:100%;min-inline-size:0}
+.asset-register .register-autocomplete .MuiOutlinedInput-root {background:var(--panel);display:flex;flex-wrap:nowrap;padding-inline-start:.5rem;min-block-size:2rem}
+.asset-register .register-autocomplete input.MuiAutocomplete-input {flex:1 1 0;inline-size:0;min-inline-size:30px;max-inline-size:none;border:0;border-radius:0;background:transparent;box-shadow:none;min-block-size:0;padding:0;outline:none}
+.asset-register .register-autocomplete .MuiOutlinedInput-notchedOutline {border-color:var(--border)}
+.asset-register .register-autocomplete .Mui-focused .MuiOutlinedInput-notchedOutline {border-color:var(--accent)}
+.asset-register .register-autocomplete .MuiAutocomplete-endAdornment {display:flex;align-items:center;gap:0;padding:0}
+.asset-register .register-autocomplete .MuiAutocomplete-endAdornment button {min-height:0;padding:4px}
+.register-filter {flex-direction:column;align-items:stretch;min-inline-size:0}

@@ -44,7 +44,7 @@ export function RegisterLayout<T extends { id: string }>({ config }: { config: C
     <div className="register-actions">{writable && config.create?.(origin,t("orgCreate"))}{allowed && config.legacy && <Link className="secondary" to={config.legacy}>{t("management")}</Link>}</div></header>
     {!allowed ? <RegisterFeedback {...{ t }} loading={actor.loading || permissions.loading} failure={actor.failure ?? permissions.failure ?? (!actor.loading && !permissions.loading ? 'workspaceReadDenied' : undefined)} retry={() => { actor.retry(); permissions.retry(); }} /> :
       company && scope && read && <section className="panel register-panel">
-        <RegisterToolbar key={scope + origin} {...{ t, query, filters, company, scope, read, change }} />
+        <RegisterToolbar key={scope + location.pathname} {...{ t, query, filters, company, scope, read, change }} loading={result.loading} suggestions={page?.content.flatMap(row=>{const code=(row as {code?:unknown}).code;return typeof code==='string'?[code]:[];})??[]} />
         <RegisterFeedback {...{ t }} loading={result.loading} failure={result.failure} empty={page?.content.length === 0} retry={result.retry} />
         {page && <><RegisterTable rows={page.content} columns={config.columns} sort={query.sort} changeSort={sort => change({ sort })} destination={row => config.destination(row, origin)} t={t} />
           <RegisterPagination page={page} t={t} move={page => change({ page })} resize={size => change({ size })} /></>}
