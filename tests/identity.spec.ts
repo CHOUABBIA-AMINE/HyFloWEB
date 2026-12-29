@@ -3236,6 +3236,17 @@ const eqMaster = (extra: EqRecord = {}): EqRecord => ({
   assetStatusId: '1', ownerOrganizationUnit: eqRef('1'), equipmentModel: eqRef(eqModel, null), equipmentType: eqRef(eqType),
   manufacturer: eqRef('3', null), assetStatus: eqRef('1'), ...extra,
 });
+// W17-A.1 sidebar opens the independent page register before the retained command workspace.
+function eqRegisterFixture(url: URL, master?: EqRecord) {
+  expect(Object.fromEntries(url.searchParams)).toEqual({ companyId: '1', page: '0', size: '25', sort: 'code,asc' });
+  const content = master ? [{
+    id: master.equipmentId, code: master.code, name: master.name, serialNumber: master.serialNumber,
+    equipmentType: master.equipmentType, model: master.equipmentModel, modelNumber: master.modelNumber,
+    manufacturer: master.manufacturer, assetStatus: master.assetStatus, ownerOrganizationUnit: master.ownerOrganizationUnit,
+    installationFacility: null, asOf: '2026-12-29',
+  }] : [];
+  return { content, page: 0, size: 25, totalElements: content.length, totalPages: content.length, first: true, last: true };
+}
 const eqOptions: Record<string, EqRecord[]> = {
   owners: [eqOption('1'), eqOption(eqOwner)], 'equipment-types': [eqOption(eqType)],
   models: [eqOption(eqModel, { active: null, equipmentTypeId: eqType, manufacturerPartyId: '3', modelNumber: 'MODEL' })],
@@ -3287,7 +3298,10 @@ test('Equipment commands retain precision, typed values and placement history @p
         const items = ['models','definitions'].includes(catalog) && url.searchParams.get('equipmentTypeId') === otherType ? [] : eqOptions[catalog];
         return route.fulfill({ json: { items, nextAfterId: null } });
       }
-      if (path === root) return route.fulfill({ json: { items: master ? [master] : [], nextAfterId: null } });
+      if (path === root) {
+        if (url.searchParams.has('page')) return route.fulfill({ json: eqRegisterFixture(url, master) });
+        return route.fulfill({ json: { items: master ? [master] : [], nextAfterId: null } });
+      }
       if (path === target) {
         if (holdReadback) { holdReadback = false; readbackStarted = true; await heldReadback; }
         return route.fulfill({ json: master });
@@ -3355,6 +3369,12 @@ test('Equipment commands retain precision, typed values and placement history @p
   await page.goto('/management'); await signIn(page);
   await page.locator('#desktop-nav [data-group=network] > button').click();
   await page.getByRole('link', { name: 'Equipment', exact: true }).click();
+  await expect(page).toHaveURL(/\/network\/equipment$/);
+  const entryRegister = page.getByRole('main');
+  await expect(entryRegister.getByRole('heading', { name: 'Equipment', exact: true, level: 1 })).toBeVisible();
+  await expect(entryRegister.getByText('No records on this page.', { exact: true })).toBeVisible();
+  await entryRegister.getByRole('link', { name: 'Management', exact: true }).click();
+  await expect(page).toHaveURL(/\/management\/equipment$/);
   const area = page.locator('.equipment-management'), form = area.locator('.org-command');
   const tabs = area.getByRole('tab');
   await expect(tabs).toHaveText(['Equipment', 'Types']);
@@ -4003,7 +4023,11 @@ for (const mode of ['write', 'read-only', 'denied', 'stale', 'readback-mismatch'
       const req = route.request(), url = new URL(req.url()), path = url.pathname.split('/v1')[1];
       expect(url.searchParams.get('companyId')).toBe('1');
       if (req.method() === 'GET') {
-        if (path === '/equipment') return route.fulfill({ json: { items: [eqMaster({ version })], nextAfterId: null } });
+        if (path === '/equipment') {
+          const master = eqMaster({ version });
+          if (url.searchParams.has('page')) return route.fulfill({ json: eqRegisterFixture(url, master) });
+          return route.fulfill({ json: { items: [master], nextAfterId: null } });
+        }
         if (path === target) return route.fulfill({ json: eqMaster({ version }) });
         expect(path).toBe(target + '/ports');
         const after = url.searchParams.get('afterId') ?? '0'; reads.push(after);
@@ -4027,6 +4051,13 @@ for (const mode of ['write', 'read-only', 'denied', 'stale', 'readback-mismatch'
     } else {
       await page.locator('#desktop-nav [data-group=network] > button').click();
       await page.getByRole('link', { name: 'Equipment', exact: true }).click();
+      await expect(page).toHaveURL(/\/network\/equipment$/);
+      const register = page.getByRole('main');
+      await expect(register.getByRole('link', { name: 'EQ_TEST', exact: true })).toHaveAttribute('href', '/network/equipment/' + eqId);
+      await expect(register.getByRole('table')).toContainText('Synthetic equipment');
+      // The retained management workspace owns the existing port command journey.
+      await register.getByRole('link', { name: 'Management', exact: true }).click();
+      await expect(page).toHaveURL(/\/management\/equipment$/);
     }
     const area = page.locator('.equipment-management');
     if (mode === 'denied') {

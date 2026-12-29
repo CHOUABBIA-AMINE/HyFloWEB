@@ -3353,7 +3353,10 @@ test('filters the authorized company map by recorded products and namespaced typ
   await expect(panel).toBeHidden();
   await expect(legend.getByRole('checkbox')).toHaveCount(0);
   await expect(legend.locator('.company-status-key')).toHaveCount(6);
-  await expect(legend.locator('.company-status-key[data-status-pattern="short"] line')).toHaveAttribute('stroke-dasharray', '4 4');
+  // P1-04A/04C: the accepted candidate widens the transparent gaps, not the stroke.
+  await expect(legend.locator('.company-status-key[data-status-pattern="short"] line')).toHaveAttribute('stroke-dasharray', '4 6');
+  await expect(legend.locator('.company-status-key[data-status-pattern="dot"] line')).toHaveAttribute('stroke-dasharray', '0.5 6.5');
+  await expect(legend.locator('.company-status-key[data-status-pattern="dashdot"] line')).toHaveAttribute('stroke-dasharray', '8 6 0.5 6');
   await expect(legend.getByText('Natural gas (GN)', { exact: true }).locator('..').locator('.company-layer-swatch')).toHaveCSS('background-color', 'rgb(255, 0, 0)');
   await expect(legend.locator('[data-symbol="compressor"]')).toContainText('C');
   await expect(legend.getByText('National capitals')).toBeVisible();
