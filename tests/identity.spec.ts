@@ -3778,13 +3778,28 @@ test('W17-A.1 independent system and pipeline pages, direct admission, search, s
   await expect(main.getByRole('table')).toContainText('DN500');
   await main.getByRole('searchbox',{name:'Search',exact:true}).fill('Independent');
   await main.getByLabel('Pipeline system',{exact:true}).fill('1');
+  const searched = page.waitForResponse(response => {
+    const url = new URL(response.url());
+    return url.pathname.endsWith('/topology/pipelines') && url.searchParams.get('search') === 'Independent' && url.searchParams.get('systemId') === '1' && response.status() === 200;
+  });
   await main.getByRole('button',{name:'Apply filters'}).click();
+  await searched;
   await expect(page).toHaveURL(/search=Independent/);
   await expect(main.getByRole('link',{name:'P-TEST'})).toBeVisible();
+  const sorted = page.waitForResponse(response => {
+    const url = new URL(response.url());
+    return url.pathname.endsWith('/topology/pipelines') && url.searchParams.get('sort') === 'name,asc' && url.searchParams.get('systemId') === '1' && response.status() === 200;
+  });
   await main.getByRole('button',{name:'Name',exact:true}).click();
+  await sorted;
   await expect(page).toHaveURL(/sort=name%2Casc/);
   await expect(main.getByRole('link',{name:'P-TEST'})).toBeVisible();
+  const resized = page.waitForResponse(response => {
+    const url = new URL(response.url());
+    return url.pathname.endsWith('/topology/pipelines') && url.searchParams.get('size') === '10' && url.searchParams.get('sort') === 'name,asc' && url.searchParams.get('systemId') === '1' && response.status() === 200;
+  });
   await main.getByLabel('Page size').selectOption('10');
+  await resized;
   await expect(page).toHaveURL(/size=10/);
   await expect(main.getByRole('link',{name:'P-TEST'})).toBeVisible();
   expect(requests.some(path=>path.startsWith('/topology/pipelines?')&&path.includes('systemId=1')&&path.includes('sort=name%2Casc')&&path.includes('size=10'))).toBe(true);
@@ -3803,7 +3818,7 @@ test('W17-A.1 facility and equipment page mode never infers installation or read
     const facility=url.pathname.endsWith('/facilities');
     if(url.searchParams.get('installationState'))return route.fulfill({status:403});
     const content=facility?[{id:'1',code:'FAC-1',name:'Facility one',facilityType:networkRef('1'),assetStatus:networkRef('1'),ownerOrganizationUnit:networkRef('1'),managerOrganizationUnit:null,locality:'Synthetic locality'}]:
-      [{id:'2',code:'EQ-1',name:'Equipment one',serialNumber:null,equipmentType:networkRef('1'),model:null,modelNumber:null,manufacturer:null,assetStatus:networkRef('1'),ownerOrganizationUnit:networkRef('1'),installationFacility:null,asOf:'2026-12-29'}];
+      [{id:'2',code:'EQ-1',name:url.searchParams.get('modelId') === '9007199254740997' ? 'Model-filtered equipment' : 'Equipment one',serialNumber:null,equipmentType:networkRef('1'),model:null,modelNumber:null,manufacturer:null,assetStatus:networkRef('1'),ownerOrganizationUnit:networkRef('1'),installationFacility:null,asOf:'2026-12-29'}];
     return route.fulfill({json:{content,page:0,size:25,totalElements:1,totalPages:1,first:true,last:true}});
   });
   await page.goto('/network/facilities'); await signIn(page);
@@ -3814,11 +3829,23 @@ test('W17-A.1 facility and equipment page mode never infers installation or read
   await expect(main.getByRole('link',{name:'EQ-1'})).toHaveAttribute('href','/network/equipment/2');
   await expect(main.getByRole('table')).not.toContainText('Uninstalled');
   await main.getByLabel('Equipment model',{exact:true}).fill('9007199254740997');
+  const filtered = page.waitForResponse(response => {
+    const url = new URL(response.url());
+    return url.pathname.endsWith('/equipment') && url.searchParams.get('modelId') === '9007199254740997' && !url.searchParams.has('equipmentTypeId') && response.status() === 200;
+  });
   await main.getByRole('button',{name:'Apply filters'}).click();
+  await filtered;
+  await expect(page).toHaveURL(/modelId=9007199254740997/);
   await expect(main.getByRole('link',{name:'EQ-1'})).toBeVisible();
+  await expect(main.getByRole('table')).toContainText('Model-filtered equipment');
   expect(requests.some(path=>path.includes('modelId=9007199254740997')&&!path.includes('equipmentTypeId'))).toBe(true);
   await main.getByLabel('Installation state').selectOption('UNINSTALLED');
+  const denied = page.waitForResponse(response => {
+    const url = new URL(response.url());
+    return url.pathname.endsWith('/equipment') && url.searchParams.get('installationState') === 'UNINSTALLED' && url.searchParams.get('modelId') === '9007199254740997' && response.status() === 403;
+  });
   await main.getByRole('button',{name:'Apply filters'}).click();
+  await denied;
   await expect(main.getByRole('alert')).toContainText('This data is unavailable to your account.');
   await expect(main.getByRole('table')).toHaveCount(0);
   expect(requests.every(path=>path.includes('page=0')&&path.includes('size=25'))).toBe(true);
