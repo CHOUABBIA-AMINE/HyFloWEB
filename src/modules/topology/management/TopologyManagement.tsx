@@ -1,5 +1,6 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { ManagementPage, ManagementRegister, ManagementToolbar, ManagementWorkspace } from '../../../shell/ManagementLayout';
+import { WorkspaceLayout } from '../../../components/workspace/WorkspaceLayout';
 import { InformationFields } from '../../../components/workspace/InformationFields';
 import { Link, useLocation, useNavigate, useOutletContext } from 'react-router';
 import { engineeringDisplay } from '../../../shared/presentation/engineeringDisplay';
@@ -15,8 +16,10 @@ type Read = NonNullable<WorkspaceContext['readWorkspace']>;
 const profileDecode = (value: unknown) => managementProfile(value);
 
 type RegisterMode = 'systems' | 'pipelines';
-type DirectSystem = { onRegisterCreated?:(kind:RegisterMode,id:string)=>void; directSystemId?: string; draftGuard?: {current:()=>boolean}; onAcknowledged?:()=>void };
-export function TopologyManagement({ registerMode, directSystemId, draftGuard, onAcknowledged, onRegisterCreated }: { registerMode?: RegisterMode } & DirectSystem = {}) {
+type Creation = { creationReadback?: {current:boolean}; createKind?: RegisterMode; onCancelCreate?: () => void };
+type SystemSection = 'facilities' | 'nodes' | 'connections';
+type DirectSystem = Creation & { directSystemSection?: SystemSection; onRegisterCreated?:(kind:RegisterMode,id:string)=>void; directSystemId?: string; draftGuard?: {current:()=>boolean}; onAcknowledged?:()=>void };
+export function TopologyManagement({ registerMode, directSystemId, directSystemSection, draftGuard, onAcknowledged, onRegisterCreated, createKind, onCancelCreate }: { registerMode?: RegisterMode } & DirectSystem = {}) {
   const { readWorkspace, commandWorkspace, language, t, profile, demoMode } = useOutletContext<WorkspaceContext>();
   const read = useMemo<Read | undefined>(() => !demoMode && readWorkspace ?
     ((path, signal) => readWorkspace(path, signal, language)) : undefined, [readWorkspace, language, demoMode]);
@@ -24,7 +27,8 @@ export function TopologyManagement({ registerMode, directSystemId, draftGuard, o
   const [failure, setFailure] = useState<Message>();
   const [writePending, setWritePending] = useState(false);
   const dirty = useRef(false);
-  const discard = useCallback(()=>!writePending && (!dirty.current || window.confirm(t('pipelineDiscard'))),[writePending,t]);
+  const creationReadback = useRef(false);
+  const discard = useCallback(()=>!writePending && !creationReadback.current && (!dirty.current || window.confirm(t('pipelineDiscard'))),[writePending,t]);
   useLayoutEffect(()=>{ if(draftGuard) { draftGuard.current=discard; return ()=>{draftGuard.current=()=>true;}; } },[draftGuard,discard]);
   const markDirty = useCallback((value:boolean)=>{dirty.current=value;},[]);
   const uncertain = useRef(false);
@@ -40,9 +44,15 @@ export function TopologyManagement({ registerMode, directSystemId, draftGuard, o
   const content = <>{failure || actor.failure ? <p role="alert">{t((failure || actor.failure)!)}</p>
       : actor.value && read ? actor.value.userTypeCode === 'HUMAN'
         ? <Admission key={actor.value.userId + ':' + actor.value.companyId + ':' + language + ':' + revision + ':' + (directSystemId ?? '')}
-          {...{ read, t, language, stop, writePending, setWritePending, directSystemId, onAcknowledged, markDirty, discard, onRegisterCreated }} send={commandWorkspace} company={actor.value.companyId} registerMode={registerMode} />
+          {...{ read, t, language, stop, writePending, setWritePending, directSystemId, directSystemSection, onAcknowledged, markDirty, discard, onRegisterCreated, createKind, onCancelCreate }} creationReadback={createKind || directSystemId ? creationReadback : undefined} send={commandWorkspace} company={actor.value.companyId} registerMode={registerMode} />
         : <p role="alert">{t('orgHumanOnly')}</p>
       : actor.loading ? <p role="status">{t('workspaceReadLoading')}</p> : <p>{t('workspaceReadDenied')}</p>}</>;
+  if (createKind) return <WorkspaceLayout title={t('orgCreate') + ' · ' + t(createKind === 'systems' ? 'navPipelineSystems' : 'navPipelines')}>
+    <div className="net-management asset-creation-workspace">
+      <nav className="network-views"><button type="button" className="secondary" disabled={writePending} onClick={()=>{if(discard()) onCancelCreate?.();}}>{t('orgBackToRecords')}</button></nav>
+      {content}
+    </div>
+  </WorkspaceLayout>;
   if(directSystemId) return <section className="net-management">{content}</section>;
   return <ManagementPage area={t('management')} title={t(registerMode === 'systems' ? 'navPipelineSystems' : registerMode === 'pipelines' ? 'navPipelines' : 'netTitle')} className="net-management management-enterprise" hint={t('netHint')}
     actions={<button disabled={writePending} onClick={() => { uncertain.current = false; setFailure(undefined); refresh(v => v + 1); }}>{t('orgRefresh')}</button>}>
@@ -50,14 +60,15 @@ export function TopologyManagement({ registerMode, directSystemId, draftGuard, o
   </ManagementPage>;
 }
 
-function Admission({ company, ...props }: Omit<Scope, 'company' | 'writable'> & { company: number; registerMode?: RegisterMode; onRegisterCreated?:(kind:RegisterMode,id:string)=>void; directSystemId?: string; onAcknowledged?:()=>void; markDirty:(dirty:boolean)=>void; discard:()=>boolean }) {
+function Admission({ company, ...props }: Omit<Scope, 'company' | 'writable'> & Creation & { company: number; registerMode?: RegisterMode; onRegisterCreated?:(kind:RegisterMode,id:string)=>void; directSystemId?: string; directSystemSection?: SystemSection; onAcknowledged?:()=>void; markDirty:(dirty:boolean)=>void; discard:()=>boolean }) {
   const decode = useCallback((raw: unknown) => companyPermissions(raw, company), [company]);
   const state = useScopedRead(props.read, String(company), withQuery('/me/permissions', { companyId: company }), decode);
   if (state.failure || state.value && !state.value.includes(api.readPermission))
     return <p role="alert">{props.t(state.failure ?? 'workspaceReadDenied')}</p>;
   if (!state.value) return <p role="status">{props.t('workspaceReadLoading')}</p>;
+  if (props.createKind && !(props.send && state.value.includes(api.managePermission))) return <p role="alert">{props.t('workspaceReadDenied')}</p>;
   return <Directory {...props} company={String(company)} writable={Boolean(props.send && state.value.includes(api.managePermission))}
-    embedded={props.directSystemId ? {view:{kind:'systems',systemId:props.directSystemId,detail:true},systemInformation:true,onAcknowledged:props.onAcknowledged??(()=>{}),onDirty:props.markDirty,guard:props.discard} : undefined} />;
+    embedded={props.directSystemId ? {view:props.directSystemSection ? {kind:props.directSystemSection,systemId:props.directSystemId} : {kind:'systems',systemId:props.directSystemId,detail:true},systemInformation:!props.directSystemSection,onAcknowledged:props.onAcknowledged??(()=>{}),onDirty:props.markDirty,guard:props.discard} : undefined} />;
 }
 
 type Screen = { system?: api.Row; selected?: api.Row; page: api.Page<api.Row>; after: string; segmentOrder?: string[] };
@@ -182,9 +193,10 @@ async function load(scope: Scope, view: View, signal: AbortSignal, receipt?: Rec
   }
 }
 
-export function Directory(scope: Scope & { registerMode?: RegisterMode; onRegisterCreated?:(kind:RegisterMode,id:string)=>void; embedded?: { view: View; nestedCoordinates?: boolean; nestedSuppliers?: boolean; systemInformation?: boolean; onCollapse?: () => void; onAcknowledged: () => void; onDirty: (dirty: boolean) => void; guard: () => boolean } }) {
+export function Directory(scope: Scope & Creation & { markDirty?: (dirty:boolean)=>void; discard?:()=>boolean; registerMode?: RegisterMode; onRegisterCreated?:(kind:RegisterMode,id:string)=>void; embedded?: { view: View; nestedCoordinates?: boolean; nestedSuppliers?: boolean; systemInformation?: boolean; onCollapse?: () => void; onAcknowledged: () => void; onDirty: (dirty: boolean) => void; guard: () => boolean } }) {
   const { t, language, stop, writable, read, company, writePending, registerMode } = scope;
   const location = useLocation();
+  const createKind = scope.createKind ?? location.state?.registerCreate;
   const navigateRoute = useNavigate();
   const [route, setRoute] = useState<{ view: View; receipt?: Receipt; conflict?: boolean }>(() => {
     if (scope.embedded) return { view: scope.embedded.view };
@@ -193,7 +205,7 @@ export function Directory(scope: Scope & { registerMode?: RegisterMode; onRegist
     const valid = (value: unknown): value is string => typeof value === 'string' && /^[1-9][0-9]{0,18}$/.test(value) && BigInt(value) <= 9223372036854775807n;
     const paging = { after: origin?.after === '0' || valid(origin?.after) ? origin.after : undefined,
       search: typeof origin?.search === 'string' ? origin.search.slice(0, 160) : undefined };
-    const fromRegister = state?.registerCreate === 'pipelines' && typeof state.registerOrigin === 'string' && state.registerOrigin.startsWith('/network/pipelines?') ? new URLSearchParams(state.registerOrigin.split('?')[1]).get('systemId') : undefined;
+    const fromRegister = createKind === 'pipelines' && typeof state?.registerOrigin === 'string' && state.registerOrigin.startsWith('/network/pipelines?') ? new URLSearchParams(state.registerOrigin.split('?')[1]).get('systemId') : undefined;
     if(valid(fromRegister)) return {view:{kind:'pipelines',systemId:fromRegister}};
     if (registerMode === 'systems' || !valid(origin?.systemId))
       return { view: registerMode && origin?.register === registerMode ? { ...start, ...paging } : start };
@@ -221,6 +233,7 @@ export function Directory(scope: Scope & { registerMode?: RegisterMode; onRegist
   const activeIndex = tabs.indexOf(activeTab);
   const ready = hasParents(view);
   const locked = writePending || Boolean(receipt && !screen);
+  useLayoutEffect(()=>{ if(scope.creationReadback) scope.creationReadback.current=Boolean(receipt && !screen); return ()=>{if(scope.creationReadback)scope.creationReadback.current=false;}; },[scope.creationReadback,receipt,screen]);
   const { system, selected, page } = screen ?? {};
   const systemName = (row: api.Row) => row.values['name' + language[0].toUpperCase() + language.slice(1)]
     || row.values.nameEn || row.values.nameFr || row.values.nameAr || row.values.code;
@@ -261,7 +274,7 @@ export function Directory(scope: Scope & { registerMode?: RegisterMode; onRegist
       setScreen(result);
       if (receipt) {
         scope.embedded?.onAcknowledged();
-        if(receipt.edit.action==='create' && (kind==='systems'||kind==='pipelines') && location.state?.registerCreate===kind) scope.onRegisterCreated?.(kind,receipt.resourceId);
+        if(receipt.edit.action==='create' && (kind==='systems'||kind==='pipelines') && createKind===kind) scope.onRegisterCreated?.(kind,receipt.resourceId);
       }
     }).catch(error => {
       if (request.signal.aborted) return;
@@ -319,10 +332,10 @@ export function Directory(scope: Scope & { registerMode?: RegisterMode; onRegist
   }
   const editable = writable && Boolean(screen) && !system?.revisionBlocked;
   useLayoutEffect(()=>{
-    if (!creationStarted.current && editable && location.state?.registerCreate === kind && !selected) {
+    if (!creationStarted.current && editable && createKind === kind && !selected) {
       creationStarted.current=true; setEdit({kind,action:'create'});
     }
-  },[editable,kind,location.state,selected]);
+  },[editable,kind,createKind,selected]);
   function choose(row: api.Row) {
     if (locked || registerMode && edit) return;
     pendingFocus.current = 'detail';
@@ -331,7 +344,7 @@ export function Directory(scope: Scope & { registerMode?: RegisterMode; onRegist
       navigateRoute('/network?' + new URLSearchParams({ context: 'pipeline-system:' + row.id }));
       return;
     }
-    if ((registerMode === 'pipelines' || location.state?.registerCreate === 'pipelines') && kind === 'systems') {
+    if ((registerMode === 'pipelines' || createKind === 'pipelines') && kind === 'systems') {
       pendingFocus.current = 'register';
       navigate({ kind: 'pipelines', systemId: row.id, stamp: row });
       return;
@@ -379,7 +392,7 @@ export function Directory(scope: Scope & { registerMode?: RegisterMode; onRegist
     {api.actions(kind).map(action => <button key={action} data-action={action} disabled={locked}
       onClick={() => setEdit({ kind, action, row: selected })}>{actionLabel(t, kind, action)}</button>)}
   </div>;
-  const canCreate = editable && kind !== 'nodes' && !(kind === 'systems' && (selected || registerMode === 'pipelines'));
+  const canCreate = editable && kind !== 'nodes' && !(kind === 'systems' && (selected || registerMode === 'pipelines' || scope.createKind === 'pipelines'));
   const register = page && <>
     <ManagementToolbar title={label(t, kind) + (kind === 'coordinates' ? ' · WGS84' : '')}
       actions={canCreate && <button data-action="create" disabled={locked || Boolean(edit) || coordinateDirty}
@@ -438,6 +451,7 @@ export function Directory(scope: Scope & { registerMode?: RegisterMode; onRegist
         {registerMode === 'systems' && kind === 'systems' && <Link to={'/network?' + new URLSearchParams({ context: 'pipeline-system:' + selected.id })}>{t('assetInformation')}</Link>}
         {registerMode === 'pipelines' && kind === 'pipelines' && systemId && <Link to={'/network/pipelines/' + encodeURIComponent(selected.id)}
           state={{ topologyRegister: { systemId, pipelineId: selected.id, after: screen?.after, search: view.search, register: 'pipelines' } }}>{t('assetInformation')}</Link>}
+        {scope.embedded && kind==='facilities' && selected.values.facilityId && <Link to={'/network/assets/'+encodeURIComponent('facility:'+selected.values.facilityId)} onClick={event=>{if(!scope.embedded?.guard())event.preventDefault();}}>{t('assetInformation')}</Link>}
         {!registerMode && !embeddedSegment && !systemInformation && children[kind] && <div className="org-actions net-tabs">{children[kind]?.map(child =>
           <button key={child} data-section={child} disabled={locked} onClick={() => openChild(child)}>{label(t, child)}</button>)}</div>}
         {systemInformation ? <>
@@ -589,7 +603,20 @@ export function Directory(scope: Scope & { registerMode?: RegisterMode; onRegist
       </>}
     </div>;
   }
-  if (scope.embedded) return <section className="panel">
+  if (scope.createKind) return <section className="panel asset-detail">
+    {route.conflict && <p role="alert">{t('facConflict')}</p>}
+    {system?.revisionBlocked && <p role="note">{t('netFrozen')}</p>}
+    {scope.createKind==='pipelines' && system && !receipt && <button type="button" disabled={locked} onClick={()=>{if(scope.discard?.()===false)return;creationStarted.current=false;scope.markDirty?.(false);navigate(start);}}>{t('navChangeSystem')}</button>}
+    {!screen ? <p role="status">{t('workspaceReadLoading')}</p> : kind === 'systems' && scope.createKind === 'pipelines' ?
+      <><p>{t('netChooseSystem')}</p>{register}</> :
+      receipt ? <p role="status">{t('workspaceReadLoading')}</p> :
+      edit ? <Editor {...{scope,view,system,edit,done}} inline onDirty={scope.markDirty}
+        renderInline={editors=><InformationFields missing={t('netUnknown')} fields={Object.keys(editors).map(key=>({key,label:label(t,key),value:null}))} editors={editors}/>}
+        close={()=>{scope.markDirty?.(false);scope.onCancelCreate?.();}}
+        stale={()=>{scope.markDirty?.(false);creationStarted.current=false;navigate({...view,stamp:undefined},undefined,true);}}/> :
+      system?.revisionBlocked ? null : <p role="status">{t('workspaceReadLoading')}</p>}
+  </section>;
+  if (scope.embedded) return <section className={systemInformation ? "canonical-information" : "panel"}>
     {system && !segmentWorkspace && !systemInformation && <p className="net-version">{t('netVersion')} <bdi>{system.version}</bdi></p>}
     {system?.revisionBlocked && <p role="note">{t('netFrozen')}</p>}
     {route.conflict && <p role="alert">{t('facConflict')}</p>}

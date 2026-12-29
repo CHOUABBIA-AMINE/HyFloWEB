@@ -11,7 +11,7 @@ type Props = {
   company: string;
   t: Translate;
   stop: (message: Message) => void;
-  catalog: 'owners' | 'parties' | 'countries' | 'localities' | 'facilities';
+  catalog: 'owners' | 'parties' | 'countries' | 'localities' | 'facilities' | 'facility-types' | 'asset-statuses';
   name: string;
   inputId?: string;
   label: Message;
@@ -27,6 +27,8 @@ type Props = {
 export function FacilityReferenceAutocomplete({ read, company, t, stop, catalog, name, label,
   value, onChange, country, exclude, inputId, required = false, disabled = false }: Props) {
   const [search, setSearch] = useState('');
+  const [after, setAfter] = useState('0');
+  const pageable = catalog === 'facility-types' || catalog === 'asset-statuses';
   const decode = useCallback((raw: unknown) => api.page(raw, (item): FacilityReference => {
     if (catalog === 'facilities') {
       const row = api.summary(item);
@@ -37,10 +39,10 @@ export function FacilityReferenceAutocomplete({ read, company, t, stop, catalog,
       throw new Error('Invalid facility reference');
     }
     return { id: row.id, label: row.label, active: row.active };
-  }, row => row.id, '0'), [catalog, country]);
+  }, row => row.id, pageable ? after : '0'), [catalog, country, pageable, after]);
   const url = catalog === 'facilities' ? api.root : api.root + '/lookups/' + catalog;
   const result = useScopedRead(read, company, api.scoped(url, company, {
-    afterId: '0', search: ['owners', 'parties', 'facilities'].includes(catalog) ? search.trim() : undefined, countryId: catalog === 'localities' ? country : undefined,
+    afterId: pageable ? after : '0', search: ['owners', 'parties', 'facilities'].includes(catalog) ? search.trim() : undefined, countryId: catalog === 'localities' ? country : undefined,
   }), decode);
   useLayoutEffect(() => { if (result.failure) stop(result.failure); }, [result.failure, stop]);
   const items = (result.value?.items ?? []).filter(row => row.id !== exclude);
@@ -50,7 +52,7 @@ export function FacilityReferenceAutocomplete({ read, company, t, stop, catalog,
     <input type="hidden" name={name} value={selected?.id ?? ''} />
     <Autocomplete<FacilityReference> fullWidth options={options} value={selected}
       disabled={disabled || Boolean(result.failure)} loading={result.loading}
-      filterOptions={rows => ['countries', 'localities'].includes(catalog) ? rows.filter(row => row.label.toLocaleLowerCase().includes(search.toLocaleLowerCase())) : rows} getOptionLabel={row => row.label}
+      filterOptions={rows => ['countries', 'localities', 'facility-types', 'asset-statuses'].includes(catalog) ? rows.filter(row => row.label.toLocaleLowerCase().includes(search.toLocaleLowerCase())) : rows} getOptionLabel={row => row.label}
       isOptionEqualToValue={(a, b) => a.id === b.id}
       getOptionDisabled={row => row.active === false}
       onInputChange={(_, input, reason) => {
@@ -62,5 +64,9 @@ export function FacilityReferenceAutocomplete({ read, company, t, stop, catalog,
         slotProps={{ ...params.slotProps, htmlInput: { ...params.slotProps.htmlInput,
           'aria-label': t(label), maxLength: 160 } }} />}
     />
+    {pageable && (after !== '0' || result.value?.nextAfterId) && <div className="org-actions">
+      {after !== '0' && <button type="button" disabled={result.loading} onClick={()=>setAfter('0')}>{t('orgFirst')}</button>}
+      {result.value?.nextAfterId && <button type="button" disabled={result.loading} onClick={()=>setAfter(result.value!.nextAfterId!)}>{t('orgNext')}</button>}
+    </div>}
   </div>;
 }

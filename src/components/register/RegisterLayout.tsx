@@ -41,7 +41,7 @@ export function RegisterLayout<T extends { id: string }>({ config }: { config: C
   const page = result.failure || result.loading ? undefined : result.value;
   const writable = allowed && Boolean(page) && Boolean(commandWorkspace && permissions.value?.includes(config.permission.replace('.read', '.manage')));
   return <section className="page page-wide asset-register"><header className="page-header register-heading"><h1>{t(config.title)}</h1>
-    <div className="register-actions">{writable && config.create?.(origin,t("orgCreate"))}{allowed && config.legacy && <Link className="secondary" to={config.legacy}>{t("management")}</Link>}</div></header>
+    <div className="register-actions">{writable && config.create?.(origin,t("orgCreate"))}{allowed && config.legacy && <Link className="secondary" to={config.legacy}>{t("legacyManagement")}</Link>}</div></header>
     {!allowed ? <RegisterFeedback {...{ t }} loading={actor.loading || permissions.loading} failure={actor.failure ?? permissions.failure ?? (!actor.loading && !permissions.loading ? 'workspaceReadDenied' : undefined)} retry={() => { actor.retry(); permissions.retry(); }} /> :
       company && scope && read && <section className="panel register-panel">
         <RegisterToolbar key={scope + location.pathname} {...{ t, query, filters, company, scope, read, change }} loading={result.loading} suggestions={page?.content.flatMap(row=>{const code=(row as {code?:unknown}).code;return typeof code==='string'?[code]:[];})??[]} />

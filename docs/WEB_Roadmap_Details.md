@@ -5791,3 +5791,27 @@ Owner requests removal of separate search/apply controls, reactive filtering and
 ### W17-A.1-R1 Build #454 compilation correction
 
 Baseline WEB `b643f342c51d0df784d3e6dce7f1a1bbb9a84eb9`; Build #454 failed at TypeScript compilation (TS2339, RegisterToolbar.tsx:46, freeSolo equality callback receives string | Choice). Route and four live identity lanes passed; controlled browser tests skipped. UPDATE only src/components/register/RegisterToolbar.tsx and this append-only register. Narrow the equality callback value before reading its identifier; preserve freeSolo identifier fallback and existing filtering behavior. Commit `fix(navigation): narrow autocomplete equality value type`. No local build/test or publication; hosted CI and owner review pending. R2 remains gated.
+
+### W17-A.1-R2 — Canonical creation and workspace alignment candidate — 2026-12-29
+
+Owner explicitly accepted R1 functional and visual behavior and selected R2, followed by Next. Current WEB main `6d51998b5c7d98943b11bbfb660c3ba8a0456112`, parent `b643f342c51d0df784d3e6dce7f1a1bbb9a84eb9`, tree `14daa12e0ed6b23892b8bd5cd2b9a41db1992a4d`, [Build #455](https://github.com/CHOUABBIA-AMINE/HyFloWEB/actions/runs/52627881240) SUCCESS. Local baseline refreshed to that exact commit. API main `e6a51fab0303c12a0dd0d8a059ad595b3c69cf9e`; preserve accepted executable API pin `e8a9c8c96cad44077498f2783f92bd5cf66f8d1c`. No API or shared roadmap change.
+
+R2 candidate scope: use canonical /network/*/new routes for four independent asset registers, preserve validated register origin on cancel and acknowledged creation, retain facility-origin equipment return semantics, independently admit read and manage permission before owner creation. Reuse existing owner commands, exact identifiers, version checks and readback; no new endpoint or dependency. Equipment detail uses the asset-name heading, canonical information sections and contextual attribute/installation/port panels, their current permission gates and existing owner editors. In canonical equipment and creation forms use contextual icon actions and required modification reason; keep legacy command scenarios intact. Use existing autocomplete primitives and bounded lookup continuation where applicable. Pipeline System information uses shared section styling and exposes independently admitted Facilities, Nodes and Connections tabs via the existing topology owner directory, preserving its version/readback semantics. Keep Facility's established owner information/composition and operational fallback behavior. Distinguish existing legacy management explicitly in all three languages without silently removing unique legacy operations or compatibility routes before replacement parity. R1 register toolbar, filters, sorting, pagination and API data contracts unchanged.
+
+Exact candidate commit: `fix(workspace): align canonical asset creation and detail workspaces`. 0 CREATE / 13 UPDATE / 0 DELETE. Exact UPDATE paths:
+
+- `src/app/App.tsx`
+- `src/components/register/RegisterLayout.tsx`
+- `src/design-system/styles.css`
+- `src/modules/assets/equipment/EquipmentManagement.tsx`
+- `src/modules/assets/facility/FacilityComposition.tsx`
+- `src/modules/assets/facility/FacilityManagement.tsx`
+- `src/modules/assets/facility/FacilityReferenceAutocomplete.tsx`
+- `src/modules/topology/management/TopologyManagement.tsx`
+- `src/processes/workspace/ApiWorkspaces.tsx`
+- `src/processes/workspace/assetWorkspaceRoutes.ts`
+- `src/shared/i18n/i18n.ts`
+- `tests/identity.spec.ts`
+- this append-only register
+
+Validation: local tracked baseline and exact Git parent/tree verified; source review and git diff --check only. Controlled test candidates cover all four denied direct creation entries without resource access, canonical route targets, equipment name/section editing, cancel, reason, acknowledgement/readback and return to register; preserve prior command/authorization assertions, adjusting only legacy link label where used. No local compilation/browser runs or dependency downloads per owner delivery preference. No commit/push by assistant; one consolidated ZIP for guarded owner publication. Hosted Build must validate typecheck, route and controlled/live lanes. Owner must review visual and functional parity in EN/FR/AR and RTL, every canonical creation and acknowledgement, versioned child operations and navigation, including pending and dirty drafts. Equipment child controls still reuse existing owner dialogs/forms; legacy routes remain explicitly accessible pending verified replacement of all unique functions (catalogues and engineering); do not assert legacy retirement or final W17-A.1 acceptance. Browser-history/global-navigation guard parity and all creation write/readback combinations require further verification. R2 candidate is not CI-passed or accepted. W17-A.1 remains IN PROGRESS; W17-B/C/D gated.

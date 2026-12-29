@@ -441,6 +441,7 @@ const messages = {
   managementNetwork: ['Network management', 'Gestion du réseau', 'إدارة الشبكة'],
   managementEquipment: ['Equipment', 'Équipements', 'المعدات'],
   management: ["Management", "Gestion", "الإدارة"],
+  legacyManagement: ["Legacy management", "Gestion historique", "الإدارة السابقة"],
   orgUnits: ["Organization units", "Unités organisationnelles", "الوحدات التنظيمية"],
   orgEmployees: ["Employees", "Employés", "الموظفون"],
   orgPositions: ["Shared positions", "Postes partagés", "المناصب المشتركة"],

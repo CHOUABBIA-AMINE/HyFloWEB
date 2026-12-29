@@ -1,3 +1,4 @@
+import { WorkspaceLayout } from '../../../components/workspace/WorkspaceLayout';
 import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { ManagementCommand, ManagementDetail, ManagementPage, ManagementRegister, ManagementWorkspace } from '../../../shell/ManagementLayout';
 import { Link, useLocation, useOutletContext } from 'react-router';
@@ -26,6 +27,8 @@ type FacilityManagementProps = {
   embedded?: FacilityManagementEmbedding;
   onOpenFacility?: (facilityId: string) => void;
   onRegisterCreated?: (facilityId:string)=>void;
+  standaloneCreate?: boolean;
+  onCancelCreate?: () => void;
 };
 type Scope = FacilityManagementProps & { markReferenceDirty?: () => void; read: Read; send?: Send; company: string; t: Translate; language: WorkspaceContext['language']; stop: (message: Message) => void; writable: boolean; systemReadable: boolean; systemWritable: boolean; setWritePending: (pending: boolean) => void; draftGuard: { current: () => boolean } };
 type Edit = { action: api.Action; association?: api.Association; section?: 'summary' | 'lifecycle' };
@@ -69,7 +72,7 @@ function Pager({ after, next, move, t, disabled = false, previous }: { after: st
   </div>;
 }
 
-export function FacilityManagement({ embedded, onOpenFacility, onRegisterCreated }: FacilityManagementProps = {}) {
+export function FacilityManagement({ embedded, onOpenFacility, onRegisterCreated, standaloneCreate, onCancelCreate }: FacilityManagementProps = {}) {
   const { readWorkspace, commandWorkspace, language, t, profile, demoMode } = useOutletContext<WorkspaceContext>();
   const read = useMemo<Read | undefined>(() => !demoMode && readWorkspace ?
     ((path, signal) => readWorkspace(path, signal, language)) : undefined, [readWorkspace, language, demoMode]);
@@ -84,10 +87,16 @@ export function FacilityManagement({ embedded, onOpenFacility, onRegisterCreated
   const content = failure || actor.failure ? <p role="alert">{t((failure || actor.failure)!)}</p>
       : actor.value && read ? actor.value.userTypeCode === 'HUMAN'
         ? <Admission key={actor.value.userId + ':' + actor.value.companyId + ':' + language + ':' + revision + ':' + (embedded?.facilityId ?? 'register')}
-          {...{ read, t, language, stop, setWritePending, draftGuard, embedded, onOpenFacility, onRegisterCreated }} send={commandWorkspace} company={actor.value.companyId} />
+          {...{ read, t, language, stop, setWritePending, draftGuard, embedded, onOpenFacility, onRegisterCreated, standaloneCreate, onCancelCreate }} send={commandWorkspace} company={actor.value.companyId} />
         : <p role="alert">{t('orgHumanOnly')}</p>
       : actor.loading ? <p role="status">{t('workspaceReadLoading')}</p> : <p>{t('workspaceReadDenied')}</p>;
   const refreshButton = <button disabled={writePending} onClick={() => { if (draftGuard.current()) { setFailure(undefined); refresh(v => v + 1); } }}>{t('orgRefresh')}</button>;
+  if (standaloneCreate) return <WorkspaceLayout title={t('facNewFacility')}>
+    <div className="facility-management asset-creation-workspace">
+      <nav className="network-views"><button type="button" className="secondary" disabled={writePending} onClick={()=>{if(draftGuard.current()) onCancelCreate?.();}}>{t('orgBackToRecords')}</button></nav>
+      {content}{failure && refreshButton}
+    </div>
+  </WorkspaceLayout>;
   if (embedded) return <section className="facility-management facility-management-embedded" aria-label={t('facDetails')}>{content}{failure && refreshButton}</section>;
   return <ManagementPage area={t('management')} title={t('facFacilities')} className="facility-management management-enterprise" hint={t('facHint')}
     actions={<div className="org-actions"><Link to="/management/facility-symbols" aria-disabled={writePending} onClick={event => { if (writePending || !draftGuard.current()) event.preventDefault(); }}>{t('symbolManagement')}</Link>{refreshButton}</div>}>{content}</ManagementPage>;
@@ -99,6 +108,7 @@ function Admission({ company, ...props }: Omit<Scope, 'company' | 'writable' | '
   if (state.failure || state.value && !state.value.includes(api.readPermission))
     return <p role="alert">{props.t(state.failure ?? 'workspaceReadDenied')}</p>;
   if (!state.value) return <p role="status">{props.t('workspaceReadLoading')}</p>;
+  if (props.standaloneCreate && !(props.send && state.value.includes(api.managePermission))) return <p role="alert">{props.t('workspaceReadDenied')}</p>;
   return <Directory {...props} company={String(company)} writable={Boolean(props.send && state.value.includes(api.managePermission))}
     systemReadable={state.value.includes('topology.read')} systemWritable={Boolean(props.send && state.value.includes('topology.manage'))} />;
 }
@@ -171,7 +181,7 @@ function Directory(scope: Scope) {
   const [tab, setTab] = useState<Tab>('facTab');
   const [revision, refresh] = useState(0);
   const location = useLocation();
-  const [edit, setEdit] = useState<Edit | undefined>(()=>!scope.embedded && writable && location.state?.registerCreate === 'facilities' ? {action:'create'} : undefined);
+  const [edit, setEdit] = useState<Edit | undefined>(()=>!scope.embedded && writable && (scope.standaloneCreate || location.state?.registerCreate === 'facilities') ? {action:'create'} : undefined);
   const [ack, setAck] = useState<Ack>();
   const [conflict, setConflict] = useState(false);
   const [notice, setNotice] = useState<Message>();
@@ -186,7 +196,7 @@ function Directory(scope: Scope) {
   const focusPane = useRef<'register' | 'detail' | undefined>(undefined);
   const [focusedTab, setFocusedTab] = useState<number>();
   const activeIndex = tabs.indexOf(tab);
-  const list = useRows(scope, !scope.embedded && tab === 'facTab' ? api.root : undefined, api.summary, facilityKey, after, { search }, revision);
+  const list = useRows(scope, !scope.embedded && !scope.standaloneCreate && tab === 'facTab' ? api.root : undefined, api.summary, facilityKey, after, { search }, revision);
   const decode = useCallback((raw: unknown) => api.detail(raw, selected!), [selected]);
   const detail = useScopedRead(read, company + ':' + revision, tab === 'facTab' && selected ? api.scoped(api.path(selected), company) : undefined, decode);
   useLayoutEffect(() => { if (detail.failure) stop(detail.failure); }, [detail.failure, stop]);
@@ -210,7 +220,7 @@ function Directory(scope: Scope) {
     if (saved && ack && notified.current !== ack) {
       notified.current = ack;
       scope.embedded?.onAcknowledged?.(ack.facilityId, ack.version);
-      if(ack.action==='create' && location.state?.registerCreate==='facilities')scope.onRegisterCreated?.(ack.facilityId);
+      if(ack.action==='create' && (scope.standaloneCreate || location.state?.registerCreate==='facilities'))scope.onRegisterCreated?.(ack.facilityId);
     }
   }, [saved, ack, scope.embedded]);
   useLayoutEffect(() => { if (ack && row && (!matches || contradictoryChild)) stop('orgCommandUnknown'); }, [ack, row, matches, contradictoryChild, stop]);
@@ -220,7 +230,7 @@ function Directory(scope: Scope) {
     focusPane.current = undefined;
   });
   function mayDiscard() {
-    if (busy || systemEditing) return false;
+    if (busy || systemEditing || ((scope.standaloneCreate || scope.embedded) && Boolean(ack && !saved))) return false;
     if (dirty.current && !window.confirm(t('facDiscardDraft'))) return false;
     dirty.current = false;
     return true;
@@ -285,7 +295,7 @@ function Directory(scope: Scope) {
     </button>
   </div>;
   const form = writable && edit && (edit.action === 'create' || row) && <Editor key={edit.action + ':' + row?.version + ':' + edit.association?.associationId}
-    {...{ scope, edit, row, done, stale, unchanged, editorId }} setBusy={markBusy} markDirty={() => { dirty.current = true; }} close={() => { if (scope.embedded ? !busy : mayDiscard()) { dirty.current = false; setEdit(undefined); focusPane.current = selected ? 'detail' : 'register'; } }} />;
+    {...{ scope, edit, row, done, stale, unchanged, editorId }} setBusy={markBusy} markDirty={() => { dirty.current = true; }} close={() => { if (scope.embedded ? !busy : mayDiscard()) { if(scope.standaloneCreate){scope.onCancelCreate?.();return;} dirty.current = false; setEdit(undefined); focusPane.current = selected ? 'detail' : 'register'; } }} />;
   const register = <>
     <div className="fac-register-tools">
       {writable && list && <button type="button" disabled={busy} onClick={() => {
@@ -432,6 +442,7 @@ function Directory(scope: Scope) {
       </>}
     </> : <p role="status">{t('workspaceReadLoading')}</p>}
   </>;
+  if (scope.standaloneCreate) return <section className="panel asset-detail">{conflict && <p role="alert">{t('facConflict')}</p>}{form ?? (conflict ? <button type="button" onClick={()=>begin({action:'create'})}>{t('orgCreate')}</button> : <p role="status">{t('workspaceReadLoading')}</p>)}</section>;
   if (scope.embedded) return <section className="facility-embedded-detail" ref={inspector} tabIndex={-1}>{content}</section>;
   return <>
     <div className="facility-tabs" role="tablist" aria-label={t('facFacilities')} ref={tabList}
@@ -571,10 +582,10 @@ function Choice(props: Parameters<typeof LegacyChoice>[0]) {
   const { scope, catalog, name, label, initial, optional, country, exclude, change, hideLabel = false } = props;
   const [value, setValue] = useState<Option | null>(initial ?? null);
   useLayoutEffect(() => { setValue(initial ?? null); }, [initial?.id]);
-  if (!scope.embedded || !['owners', 'parties', 'countries', 'localities', 'facilities'].includes(catalog)) return <LegacyChoice {...props}/>;
+  if (!(scope.embedded || scope.standaloneCreate) || !['owners', 'parties', 'countries', 'localities', 'facilities', ...(scope.standaloneCreate ? ['facility-types', 'asset-statuses'] : [])].includes(catalog)) return <LegacyChoice {...props}/>;
   return <div className={'fac-choice fac-field-' + name}>{!hideLabel && <label htmlFor={'fac-reference-' + name}>{scope.t(label)}</label>}<FacilityReferenceAutocomplete
     read={scope.read} company={scope.company} t={scope.t} stop={scope.stop}
-    catalog={catalog as 'owners' | 'parties' | 'countries' | 'localities' | 'facilities'}
+    catalog={catalog as 'owners' | 'parties' | 'countries' | 'localities' | 'facilities' | 'facility-types' | 'asset-statuses'}
     {...{ name, label, value, country, exclude }} inputId={'fac-reference-' + name} required={!optional}
     onChange={next => { scope.markReferenceDirty?.(); setValue(next); change?.(next?.id); }}/></div>;
 }
@@ -655,17 +666,19 @@ function Editor({ scope, edit, row, close, done, stale, unchanged, editorId, set
   const profile = action === 'create' || action === 'profile';
   const summarySection = edit.section === 'summary';
   const lifecycleSection = edit.section === 'lifecycle';
-  const controls = <div className={scope.embedded ? 'org-actions pipeline-inline-actions fac-command-actions' : 'org-actions fac-command-actions'}>
+  const canonical = Boolean(scope.embedded || scope.standaloneCreate);
+  const controls = <div className={canonical ? 'org-actions pipeline-inline-actions fac-command-actions' : 'org-actions fac-command-actions'}>
     <button type="submit" aria-label={t('orgSubmit')} title={t('orgSubmit')} disabled={action === 'location' && mode === 'ASSIGN' && !point.value?.locationId}>
-      {scope.embedded ? <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="m5 12 4 4L19 6"/></svg> : t('orgSubmit')}
+      {canonical ? <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="m5 12 4 4L19 6"/></svg> : t('orgSubmit')}
     </button>
     <button type="button" aria-label={t('orgCancel')} title={t('orgCancel')} onClick={close}>
-      {scope.embedded ? <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="m6 6 12 12M18 6 6 18"/></svg> : t('orgCancel')}
+      {canonical ? <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="m6 6 12 12M18 6 6 18"/></svg> : t('orgCancel')}
     </button>
   </div>;
   return <ManagementCommand id={editorId} aria-label={t(labels[action])} onSubmit={submit} onChange={markDirty} autoComplete="off">
     <fieldset disabled={busy} className={scope.embedded ? "org-fields pipeline-inline-fields fac-inline-fields" + (summarySection ? " fac-summary-inline-fields" : action === 'location' ? " fac-location-inline-fields" : action === 'product' || action === 'party' ? " fac-association-inline-fields" : "") : "org-fields"}>
 
+      {scope.standaloneCreate && controls}
       {action === 'create' && field('code', 'orgCode', null, true, 64)}
       {summarySection && <>
         {choice('facility-types', 'facilityTypeId', 'facType', row && recorded(t, row.facilityType.id, display(row.facilityType, t)))}
@@ -725,7 +738,7 @@ function Editor({ scope, edit, row, close, done, stale, unchanged, editorId, set
         {choice('party-roles', 'partyRoleId', 'partyRole', undefined, false, undefined, Boolean(scope.embedded))}
       </>}
       {association && !scope.embedded && <p>{'product' in association ? display(association.product, t) : display(association.party, t) + ' · ' + display(association.partyRole, t)}</p>}
-      {scope.embedded ? (action === 'unlink-product' || action === 'unlink-party' ? <>
+      {scope.standaloneCreate ? <textarea className="workspace-editor-reason" name="reason" aria-label={t('orgReason')} placeholder={t('orgReason')} required maxLength={255} rows={3}/> : scope.embedded ? (action === 'unlink-product' || action === 'unlink-party' ? <>
         <input className="fac-command-reason fac-unlink-reason" name="reason" type="text" aria-label={t('orgReason')} placeholder={t('orgReason')} required maxLength={255}/>
         {controls}
       </> : action === 'product' || action === 'party' ? <div className="fac-association-reason-cell">

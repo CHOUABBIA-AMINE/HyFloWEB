@@ -16,6 +16,7 @@ export function registerReturn(state: unknown, kind: AssetRegisterKind) {
   const base = registers[kind];
   return (origin === base || origin.startsWith(base + '?')) && !origin.includes('\\') && !origin.includes('#') ? origin : undefined;
 }
-export function legacyCreation(kind: AssetRegisterKind) {
-  return kind === 'systems' || kind === 'pipelines' ? '/management/network' : '/management/' + kind;
+export function assetCreationRoute(kind: AssetRegisterKind) {
+  return registers[kind] + '/new';
 }
+export function assetRegisterRoute(kind: AssetRegisterKind) { return registers[kind]; }

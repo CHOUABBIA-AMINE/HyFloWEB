@@ -3373,7 +3373,7 @@ test('Equipment commands retain precision, typed values and placement history @p
   const entryRegister = page.getByRole('main');
   await expect(entryRegister.getByRole('heading', { name: 'Equipment', exact: true, level: 1 })).toBeVisible();
   await expect(entryRegister.getByText('No records on this page.', { exact: true })).toBeVisible();
-  await entryRegister.getByRole('link', { name: 'Management', exact: true }).click();
+  await entryRegister.getByRole('link', { name: 'Legacy management', exact: true }).click();
   await expect(page).toHaveURL(/\/management\/equipment$/);
   const area = page.locator('.equipment-management'), form = area.locator('.org-command');
   const tabs = area.getByRole('tab');
@@ -3764,7 +3764,7 @@ test('W17-A.1 independent system and pipeline pages, direct admission, search, s
   const main=page.getByRole('main'), nav=page.locator('#desktop-nav');
   await expect(main.getByRole('heading',{name:'Pipeline Systems',exact:true,level:1})).toBeVisible();
   await expect(main.getByRole('link',{name:'FROZEN',exact:true})).toBeVisible();
-  await expect(main.getByRole('link',{name:'Create',exact:true})).toBeVisible();
+  await expect(main.getByRole('link',{name:'Create',exact:true})).toHaveAttribute('href','/network/pipeline-systems/new');
   expect(requests).toEqual(['/topology/systems?companyId=1&page=0&size=25&sort=code%2Casc']);
   await main.getByRole('link',{name:'FROZEN',exact:true}).click();
   await expect(page).toHaveURL(/network\/pipeline-systems\/pipeline-system%3A1/);
@@ -3774,6 +3774,7 @@ test('W17-A.1 independent system and pipeline pages, direct admission, search, s
   await expect(main.getByRole('link',{name:'FROZEN',exact:true})).toBeVisible();
   await nav.getByRole('link',{name:'Pipelines',exact:true}).click();
   await expect(main.getByRole('link',{name:'P-TEST'})).toBeVisible();
+  await expect(main.getByRole('link',{name:'Create',exact:true})).toHaveAttribute('href','/network/pipelines/new');
   await expect(main.getByRole('table')).toContainText('123.456');
   await expect(main.getByRole('table')).toContainText('DN500');
   await expect(main.getByRole('combobox',{name:'Search',exact:true})).toHaveAttribute('placeholder','Search');
@@ -4089,7 +4090,7 @@ for (const mode of ['write', 'read-only', 'denied', 'stale', 'readback-mismatch'
       await expect(register.getByRole('link', { name: 'EQ_TEST', exact: true })).toHaveAttribute('href', '/network/equipment/' + eqId);
       await expect(register.getByRole('table')).toContainText('Synthetic equipment');
       // The retained management workspace owns the existing port command journey.
-      await register.getByRole('link', { name: 'Management', exact: true }).click();
+      await register.getByRole('link', { name: 'Legacy management', exact: true }).click();
       await expect(page).toHaveURL(/\/management\/equipment$/);
     }
     const area = page.locator('.equipment-management');
@@ -4177,4 +4178,71 @@ test('W17-A filters company navigation and fails closed on a failed refresh', as
   await expect(nav.locator('a[href="/operations"]')).toHaveCount(0);
   await expect(nav.locator('[data-group]')).toHaveCount(6);
   expect(protectedReads).toEqual([]);
+});
+
+test('W17-A.1-R2 canonical creation routes require both owner permissions before resource reads', async ({page})=>{
+  await mockManagementIdentity(page);
+  await page.route(api+'/me/permissions**',route=>route.fulfill({json:{companyId:1,permissionCodes:['topology.read','facility.read','equipment.read']}}));
+  const calls:string[]=[];
+  await page.route(/\/v1\/(topology|facilities|equipment)(?:\/|\?|$)/,route=>{
+    calls.push(route.request().method()+' '+route.request().url());
+    return route.fulfill({status:403});
+  });
+  for (const path of ['/network/pipeline-systems/new','/network/pipelines/new','/network/facilities/new','/network/equipment/new']) {
+    await page.goto(path);
+    await signIn(page);
+    await expect(page).toHaveURL(new RegExp(path+'$'));
+    const main=page.getByRole('main');
+    await expect(main.getByRole('alert')).toContainText('This data is unavailable to your account.');
+    await expect(main.locator('form.org-command,form.pipeline-inline-editor')).toHaveCount(0);
+    await expect(main.locator('.management-header')).toHaveCount(0);
+  }
+  expect(calls).toEqual([]);
+});
+
+test('W17-A.1-R2 canonical equipment workspace edits within its section and restores register origin',async({page})=>{
+  await mockManagementIdentity(page);
+  await page.route(api+'/me/permissions**',route=>route.fulfill({json:{companyId:1,permissionCodes:['equipment.read','equipment.manage']}}));
+  let master=eqMaster();
+  let writes=0;
+  await page.route(api+'/equipment**',route=>{
+    const request=route.request(),url=new URL(request.url()),path=url.pathname.split('/v1')[1];
+    expect(url.searchParams.get('companyId')).toBe('1');
+    if(path==='/equipment' && request.method()==='GET')return route.fulfill({json:eqRegisterFixture(url,master)});
+    if(path==='/equipment/'+eqId && request.method()==='GET')return route.fulfill({json:master});
+    if(path==='/equipment/'+eqId+'/profile' && request.method()==='PUT'){
+      const body=request.postDataJSON();
+      expect(body).toEqual({name:'Renamed equipment',serialNumber:null,batchNumber:null,manufacturingDate:null,expectedVersion:'0',reason:'Synthetic name correction'});
+      writes++;
+      master=eqMaster({name:body.name,version:'1'});
+      return route.fulfill({json:{equipmentId:eqId,resourceId:eqId,version:'1'}});
+    }
+    throw new Error('Unexpected equipment request: '+request.method()+' '+path);
+  });
+  await page.goto('/network/equipment');
+  await signIn(page);
+  const main=page.getByRole('main');
+  await expect(main.getByRole('link',{name:'Create',exact:true})).toHaveAttribute('href','/network/equipment/new');
+  await main.getByRole('link',{name:'EQ_TEST',exact:true}).click();
+  await expect(main.getByRole('heading',{level:1,name:'Synthetic equipment',exact:true})).toBeVisible();
+  const workspace=main.locator('.equipment-canonical-workspace');
+  await expect(main.locator('.management-header')).toHaveCount(0);
+  await expect(workspace.getByRole('button',{name:'Information',exact:true})).toHaveAttribute('aria-current','page');
+  await workspace.locator('[data-action=profile]').click();
+  const form=workspace.getByRole('form',{name:'Edit profile'});
+  await form.locator('[name=name]').fill('Discard this');
+  await form.getByRole('button',{name:'Cancel',exact:true}).click();
+  await expect(workspace).not.toContainText('Discard this');
+  expect(writes).toBe(0);
+  await workspace.locator('[data-action=profile]').click();
+  await form.locator('[name=name]').fill('Renamed equipment');
+  await form.getByLabel('Reason',{exact:true}).fill('Synthetic name correction');
+  await expect(form.getByRole('checkbox')).toHaveCount(0);
+  await form.getByRole('button',{name:'Submit',exact:true}).click();
+  await expect(main.getByRole('heading',{level:1,name:'Renamed equipment',exact:true})).toBeVisible();
+  await expect(workspace.locator('[data-saved="'+eqId+'"]')).toBeVisible();
+  expect(writes).toBe(1);
+  await workspace.getByRole('button',{name:'Back to records',exact:true}).click();
+  await expect(page).toHaveURL(/\/network\/equipment$/);
+  await expect(main.getByRole('table')).toContainText('Renamed equipment');
 });

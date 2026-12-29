@@ -3,7 +3,7 @@ import { PipelinesRegisterPage } from '../modules/topology/management/PipelinesR
 import { FacilitiesRegisterPage } from '../modules/assets/facility/FacilitiesRegisterPage';
 import { EquipmentRegisterPage } from '../modules/assets/equipment/EquipmentRegisterPage';
 import { EquipmentWorkspace } from '../processes/workspace/EquipmentWorkspace';
-import { assetWorkspaceRoute, legacyCreation, registerReturn, type AssetRegisterKind } from '../processes/workspace/assetWorkspaceRoutes';
+import { assetWorkspaceRoute, assetCreationRoute, assetRegisterRoute, registerReturn, type AssetRegisterKind } from '../processes/workspace/assetWorkspaceRoutes';
 import { ApiOperations } from '../processes/operations/ApiOperations';
 import { TopologyManagement } from '../modules/topology/management/TopologyManagement';
 import { EquipmentManagement } from '../modules/assets/equipment/EquipmentManagement';
@@ -81,6 +81,8 @@ export function App() {
     void navigate(assetWorkspaceRoute(kind,id),{replace:true,state:origin ? {registerOrigin:origin} : undefined});
   };
 
+  const cancelCreate = (kind: AssetRegisterKind) => { void navigate(registerReturn(location.state, kind) ?? assetRegisterRoute(kind), {replace:true}); };
+
   useEffect(() => {
     document.documentElement.lang = language;
     document.documentElement.dir = language === 'ar' ? 'rtl' : 'ltr';
@@ -136,10 +138,10 @@ export function App() {
           <Route path="administration" element={demoMode ? <ScopeRegister /> : <ApiScopeRegister />} />
           <Route path="profile" element={<Profile account={api.profile} />} />
           <Route path="network" element={demoMode ? <Network /> : <ApiNetwork />} />
-          <Route path="network/pipeline-systems" element={demoMode ? <DemoNetworkRegister kind="systems" /> : <PipelineSystemsRegisterPage details={id=>assetWorkspaceRoute("systems",id)} create={()=>legacyCreation("systems")} />} />
-          <Route path="network/pipelines" element={demoMode ? <DemoNetworkRegister kind="pipelines" /> : <PipelinesRegisterPage details={id=>assetWorkspaceRoute("pipelines",id)} create={()=>legacyCreation("pipelines")} />} />
-          <Route path="network/facilities" element={demoMode ? <DemoNetworkRegister kind="facilities" /> : <FacilitiesRegisterPage details={id=>assetWorkspaceRoute("facilities",id)} create={()=>legacyCreation("facilities")} />} />
-          <Route path="network/equipment" element={demoMode ? <DemoNetworkRegister kind="equipment" /> : <EquipmentRegisterPage details={id=>assetWorkspaceRoute("equipment",id)} create={()=>legacyCreation("equipment")} />} />
+          <Route path="network/pipeline-systems" element={demoMode ? <DemoNetworkRegister kind="systems" /> : <PipelineSystemsRegisterPage details={id=>assetWorkspaceRoute("systems",id)} create={()=>assetCreationRoute("systems")} />} />
+          <Route path="network/pipelines" element={demoMode ? <DemoNetworkRegister kind="pipelines" /> : <PipelinesRegisterPage details={id=>assetWorkspaceRoute("pipelines",id)} create={()=>assetCreationRoute("pipelines")} />} />
+          <Route path="network/facilities" element={demoMode ? <DemoNetworkRegister kind="facilities" /> : <FacilitiesRegisterPage details={id=>assetWorkspaceRoute("facilities",id)} create={()=>assetCreationRoute("facilities")} />} />
+          <Route path="network/equipment" element={demoMode ? <DemoNetworkRegister kind="equipment" /> : <EquipmentRegisterPage details={id=>assetWorkspaceRoute("equipment",id)} create={()=>assetCreationRoute("equipment")} />} />
           <Route path="network/pipeline-systems/:id" element={demoMode ? <DemoRegisterDetail kind="systems" /> : <ApiCanonicalPipelineSystem />} />
           <Route path="network/equipment/:id" element={demoMode ? <DemoRegisterDetail kind="equipment" /> : <EquipmentWorkspace />} />
           {demoMode && <>
@@ -148,6 +150,10 @@ export function App() {
             <Route path="management/equipment" element={<DemoNetworkRegister kind="equipment" />} />
           </>}
           {!demoMode && <>
+            <Route path="network/pipeline-systems/new" element={<TopologyManagement key="create-system" createKind="systems" onRegisterCreated={created} onCancelCreate={()=>cancelCreate("systems")} />} />
+            <Route path="network/pipelines/new" element={<TopologyManagement key="create-pipeline" createKind="pipelines" onRegisterCreated={created} onCancelCreate={()=>cancelCreate("pipelines")} />} />
+            <Route path="network/facilities/new" element={<FacilityManagement standaloneCreate onRegisterCreated={id=>created("facilities",id)} onCancelCreate={()=>cancelCreate("facilities")} />} />
+            <Route path="network/equipment/new" element={<EquipmentManagement standaloneCreate onRegisterCreated={id=>created("equipment",id)} onBack={()=>cancelCreate("equipment")} />} />
             <Route path="management" element={<OrganizationManagement />} />
             <Route path="management/parties" element={<PartyManagement />} />
             <Route path="management/network" element={<TopologyManagement onRegisterCreated={created} />} />

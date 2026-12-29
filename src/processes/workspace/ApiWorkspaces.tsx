@@ -255,7 +255,7 @@ export function ApiCanonicalPipelineSystem() {
   const decode = useCallback((value:unknown)=>topologyOwner.record(value,'systems',{},undefined,systemId),[systemId]);
   const result = useScopedRead(read,company && systemId ? company+':'+systemId : undefined,allowed && company && systemId ? topologyOwner.scoped(topologyOwner.path('systems',{},systemId),company):undefined,decode);
   const view = new URLSearchParams(location.search).get('view');
-  const tab: PipelineSystemTab = (['information','pipelines','elevation','schematic','map'] as const).find(item=>item===view) ?? 'information';
+  const tab: PipelineSystemTab = (['information','pipelines','facilities','nodes','connections','elevation','schematic','map'] as const).find(item=>item===view) ?? 'information';
   const guard = useRef<()=>boolean>(()=>true);
   const origin = registerReturn(location.state,'systems') ?? '/network/pipeline-systems';
   if (!result.value || result.failure || !id || !systemId) return <PipelineSystemWorkspace t={t} admission={{kind:'unavailable',status:<>
@@ -264,9 +264,9 @@ export function ApiCanonicalPipelineSystem() {
   </>}} tab={tab} availableTabs={[]} navigation={[]} guard={()=>true}/>;
   const name = result.value.values['name'+language[0].toUpperCase()+language.slice(1)] || result.value.values.nameEn || result.value.values.nameFr || result.value.values.nameAr || result.value.values.code;
   return <PipelineSystemWorkspace t={t} admission={{kind:'admitted',scopeId:id,name}} tab={tab}
-    availableTabs={['information','pipelines','elevation','schematic','map']} state={location.state}
+    availableTabs={['information','pipelines','facilities','nodes','connections','elevation','schematic','map']} state={location.state}
     navigation={[{to:origin,label:'orgBackToRecords'},{to:'/network/map',label:'sharedMapTitle'}]} guard={()=>guard.current()}>
-    {tab==='information' && <TopologyManagement key={systemId} directSystemId={systemId} draftGuard={guard} onAcknowledged={result.revalidateAdmitted} />}
+    {(tab==='information'||tab==='facilities'||tab==='nodes'||tab==='connections') && <TopologyManagement key={systemId+':'+tab} directSystemId={systemId} directSystemSection={tab==='information'?undefined:tab} draftGuard={guard} onAcknowledged={result.revalidateAdmitted} />}
     {tab==='pipelines' && <SystemPipelineMembers scopeId={id}/>}
     {(tab==='map'||tab==='elevation') && <ApiNetworkRoute key={id} scopeId={id} view={tab}/>}
     {tab==='schematic' && <ApiNetworkSchematic key={id} scopeId={id}/>}

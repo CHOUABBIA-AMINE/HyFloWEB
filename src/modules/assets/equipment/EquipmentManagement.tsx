@@ -1,3 +1,7 @@
+import Autocomplete from '@mui/material/Autocomplete';
+import TextField from '@mui/material/TextField';
+import { WorkspaceLayout } from '../../../components/workspace/WorkspaceLayout';
+import { InformationFields } from '../../../components/workspace/InformationFields';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { ManagementCommand, ManagementDetail, ManagementPage, ManagementRegister, ManagementWorkspace, ManagementToolbar, ManagementSection } from '../../../shell/ManagementLayout';
 import { useLocation, useNavigate, useOutletContext } from 'react-router';
@@ -34,7 +38,7 @@ function useFailure(scope: Scope, failure?: 'workspaceReadDenied' | 'workspaceRe
   const { stop } = scope;
   useLayoutEffect(() => { if (failure) stop(failure); }, [failure, stop]);
 }
-export function EquipmentManagement({directId,onBack,onRegisterCreated}: {directId?:string;onBack?:()=>void;onRegisterCreated?:(id:string)=>void} = {}) {
+export function EquipmentManagement({directId,onBack,onRegisterCreated,standaloneCreate}: {directId?:string;onBack?:()=>void;onRegisterCreated?:(id:string)=>void;standaloneCreate?:boolean} = {}) {
   const location = useLocation();
   const navigate = useNavigate();
   const origin = creationOrigin(location.state);
@@ -58,22 +62,37 @@ export function EquipmentManagement({directId,onBack,onRegisterCreated}: {direct
     ? (equipmentId?: string) => { void navigate('/network/assets/' + encodeURIComponent('facility:' + origin.facilityId) + '/composition', {
         replace: true, state: equipmentId ? { facilityEquipmentReturn: { ...origin, equipmentId } } : undefined,
       }); } : undefined;
-  return <ManagementPage area={t('management')} title={t('eqTitle')} className="equipment-management management-enterprise" hint={t('eqHint')}
-    actions={<button disabled={writePending || portDraft} onClick={() => { uncertain.current = false; setFailure(undefined); refresh(v => v + 1); }}>{t('orgRefresh')}</button>}>
-    {origin && actor.value && !actor.loading && String(actor.value.companyId) !== origin.companyId ? <p role="alert">{t('workspaceReadDenied')}</p> : failure || actor.failure ? <p role="alert">{t((failure || actor.failure)!)}</p> : actor.value && !actor.loading && read ?
+  const createPage = standaloneCreate || location.state?.registerCreate === 'equipment';
+  const refreshButton = <button disabled={writePending || portDraft} onClick={() => { uncertain.current = false; setFailure(undefined); refresh(v => v + 1); }}>{t('orgRefresh')}</button>;
+  const content = origin && actor.value && !actor.loading && String(actor.value.companyId) !== origin.companyId ? <p role="alert">{t('workspaceReadDenied')}</p> : failure || actor.failure ? <p role="alert">{t((failure || actor.failure)!)}</p> : actor.value && !actor.loading && read ?
       actor.value.userTypeCode === 'HUMAN' ? <Admission key={actor.value.userId + ':' + actor.value.companyId + ':' + language + ':' + revision}
-        {...{ read, t, language, stop, writePending, setWritePending, portDraft, setPortDraft }} send={commandWorkspace} company={actor.value.companyId} returnFromCreate={returnFromCreate} directId={directId} onBack={onBack} standaloneCreate={location.state?.registerCreate === "equipment"} onRegisterCreated={onRegisterCreated} /> : <p role="alert">{t('orgHumanOnly')}</p>
-      : <p role="status">{t(actor.loading ? 'workspaceReadLoading' : 'workspaceReadDenied')}</p>}
-  </ManagementPage>;
+        {...{ read, t, language, stop, writePending, setWritePending, portDraft, setPortDraft }} send={commandWorkspace} company={actor.value.companyId} returnFromCreate={returnFromCreate} directId={directId} onBack={onBack} standaloneCreate={createPage} onRegisterCreated={onRegisterCreated} /> : <p role="alert">{t('orgHumanOnly')}</p>
+      : <p role="status">{t(actor.loading ? 'workspaceReadLoading' : 'workspaceReadDenied')}</p>;
+  if (directId || standaloneCreate) {
+    if (failure || actor.failure || !actor.value || actor.loading || !read || actor.value.userTypeCode !== 'HUMAN' ||
+        (origin && String(actor.value.companyId) !== origin.companyId))
+      return <WorkspaceLayout title={t(directId ? 'eqTitle' : 'orgCreate')}><nav className="network-views">
+        <button type="button" className="secondary" disabled={writePending || portDraft} onClick={onBack}>{t('orgBackToRecords')}</button>{refreshButton}
+      </nav>{content}</WorkspaceLayout>;
+    return <>{content}</>;
+  }
+  return <ManagementPage area={t('management')} title={t('eqTitle')} className="equipment-management management-enterprise" hint={t('eqHint')} actions={refreshButton}>{content}</ManagementPage>;
 }
 function Admission({ company, ...props }: Omit<Scope, 'company' | 'writable' | 'installationWritable'> & { company: number }) {
   const decode = useCallback((raw: unknown) => companyPermissions(raw, company), [company]);
   const state = useScopedRead(props.read, String(company), withQuery('/me/permissions', { companyId: company }), decode);
-  if (state.failure || state.value && !state.value.includes(api.readPermission)) return <p role="alert">{props.t(state.failure ?? 'workspaceReadDenied')}</p>;
-  if (!state.value) return <p role="status">{props.t('workspaceReadLoading')}</p>;
+  const admissionStatus = (message: Message, loading = false) => {
+    const status = <p role={loading ? 'status' : 'alert'}>{props.t(message)}</p>;
+    return props.directId || props.standaloneCreate ? <WorkspaceLayout title={props.t('eqTitle')}><nav className="network-views">
+      <button type="button" className="secondary" onClick={props.returnFromCreate ? ()=>props.returnFromCreate?.() : props.onBack}>{props.t('orgBackToRecords')}</button>
+    </nav>{status}</WorkspaceLayout> : status;
+  };
+  if (state.failure || state.value && !state.value.includes(api.readPermission)) return admissionStatus(state.failure ?? 'workspaceReadDenied');
+  if (!state.value || state.loading) return admissionStatus('workspaceReadLoading', true);
   const writable = Boolean(props.send && state.value.includes(api.managePermission));
   const scope = { ...props, company: String(company), writable,
     installationWritable: Boolean(props.send && state.value.includes(api.installationManagePermission)) };
+  if (props.standaloneCreate && !writable) return admissionStatus('workspaceReadDenied');
   if (props.returnFromCreate) return writable
     ? <Directory {...scope} />
     : <><p role="alert">{props.t('workspaceReadDenied')}</p><button type="button" onClick={() => props.returnFromCreate?.()}>{props.t('orgCancel')}</button></>;
@@ -231,14 +250,14 @@ function Directory(scope: Scope) {
     focusPane.current = undefined;
   }, [selected, edit]);
   function navigate(id?: string, tab?: api.Section | 'ports') {
-    if (writePending || portEditing || (scope.directId && edit && !window.confirm(t('pipelineDiscard')))) return;
+    if (writePending || portEditing || ((scope.directId || scope.standaloneCreate) && edit && !window.confirm(t('pipelineDiscard')))) return;
     if(scope.directId && !id) {scope.onBack?.();return;}
     setEdit(undefined); setSaved(undefined); setConflict(false);
     if (id !== selected) focusPane.current = id ? 'detail' : 'register';
     select(id); open(tab); moveChild('0');
   }
   function start(value: api.Edit) {
-    if (writePending || portEditing || !(api.writePermission(value.action) === api.installationManagePermission ? scope.installationWritable : writable)) return;
+    if (writePending || portEditing || (scope.directId && edit) || !(api.writePermission(value.action) === api.installationManagePermission ? scope.installationWritable : writable)) return;
     setSaved(undefined); setConflict(false); setEdit(value); if (!selected) focusPane.current = 'detail';
   }
   function turnPage(value: string) {
@@ -246,7 +265,7 @@ function Directory(scope: Scope) {
     navigate(); move(value);
   }
   function turnChild(value: string) {
-    if (writePending) return;
+    if (writePending || (scope.directId && edit && !window.confirm(t('pipelineDiscard')))) return;
     setEdit(undefined); setSaved(undefined); moveChild(value);
   }
   function done(ack: api.Ack) {
@@ -307,7 +326,50 @@ function Directory(scope: Scope) {
       {section && section !== 'ports' && <History key={section + ':' + revision + ':' + row.version} {...{ scope, section, row, start, form }} after={childAfter} move={turnChild} />}
     </> : <p role="status">{t('workspaceReadLoading')}</p>}
   </>;
-  if (scope.directId || scope.standaloneCreate) return <section className="equipment-workspace">{content}</section>;
+  if (scope.standaloneCreate) return <WorkspaceLayout title={t('orgCreate') + ' · ' + t('eqTitle')}>
+    <div className="equipment-management asset-creation-workspace">
+      <nav className="network-views"><button type="button" className="secondary" disabled={writePending} onClick={()=>{
+        if (!edit || window.confirm(t('pipelineDiscard'))) {
+          if(scope.returnFromCreate) scope.returnFromCreate(); else scope.onBack?.();
+        }
+      }}>{t('orgBackToRecords')}</button></nav>
+      <section className="panel asset-detail">{conflict && <p role="alert">{t('facConflict')}</p>}{form ?? (conflict ? <button type="button" onClick={()=>start({action:'create'})}>{t('orgCreate')}</button> : <p role="status">{t('workspaceReadLoading')}</p>)}</section>
+    </div>
+  </WorkspaceLayout>;
+  if (scope.directId) {
+    const reference = (ref: api.Reference | null) => ref?.label ?? null;
+    const info = (heading: Message, action: api.Action, fields: [string, Message, string | null][]) =>
+      <section className="panel asset-detail canonical-information-section" aria-label={t(heading)}>
+        <div className="management-toolbar-line"><h2>{t(heading)}</h2>{writable && !edit && <button type="button" className="workspace-icon-action" data-action={action} aria-label={t(labels[action])} title={t(labels[action])}
+          disabled={writePending || portEditing || detail.loading} onClick={()=>start({action})}><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="m16 3 5 5-12 12-6 1 1-6Z"/><path d="m13 6 5 5"/></svg></button>}</div>
+        {edit?.action === action ? form : <InformationFields missing={t('netUnknown')} fields={fields.map(([key,label,value])=>({key,label:t(label),value}))}/>}
+      </section>;
+    const choices = [[undefined,'assetInformation'],['attributes','eqAttributes'],['installations','eqInstallations'],['ports','eqPorts']] as const;
+    return <WorkspaceLayout title={row?.name ?? t('eqTitle')}>
+      <div className="equipment-management equipment-canonical-workspace">
+        <nav className="network-views" aria-label={t('networkViews')}><button type="button" className="secondary" disabled={writePending || portEditing} onClick={()=>navigate()}>{t('orgBackToRecords')}</button></nav>
+        {row && <nav className="asset-tabs" aria-label={t('assetViews')}>{choices.map(([key,label])=>
+          <button type="button" key={label} data-section={key} aria-current={section===key?'page':undefined} disabled={writePending || portEditing} onClick={()=>{if(section!==key) navigate(selected,key);}}>{t(label)}</button>)}
+          <button type="button" disabled>{t('assetTelemetry')}</button><button type="button" disabled>{t('assetAlarms')}</button>
+        </nav>}
+        {conflict && <p role="alert">{t('facConflict')}</p>}
+        {row ? <>
+          {saved && row.version===saved.version && <p role="status" data-saved={saved.resourceId}>{t('orgSaved')}</p>}
+          {!section && <div className="canonical-information">
+            {info('factSummary','profile',[
+              ['code','orgCode',row.code],['name','netName',row.name],['serialNumber','eqSerial',row.serialNumber],['batchNumber','eqBatch',row.batchNumber],['manufacturingDate','eqManufactured',row.manufacturingDate],
+              ['equipmentType','eqType',reference(row.equipmentType)],['equipmentModel','eqModel',reference(row.equipmentModel)],['manufacturer','eqManufacturer',reference(row.manufacturer)],['modelNumber','eqModelNumber',row.modelNumber],
+            ])}
+            {info('facOwnershipSection','ownership',[['ownerOrganizationUnit','facOwner',reference(row.ownerOrganizationUnit)]])}
+            {info('orgStatus','status',[['assetStatus','orgStatus',reference(row.assetStatus)]])}
+            {info('facLifecycleSection','lifecycle',[['decommissioningDate','facDecommissioned',row.decommissioningDate],['retirementDate','facRetired',row.retirementDate]])}
+          </div>}
+          {section==='ports' && <section className="panel asset-detail"><Ports key={row.equipmentId+':'+row.version} {...{scope,row,done,stale}} after={childAfter} move={turnChild} editing={portEditing} setEditing={setPortEditing}/></section>}
+          {section && section!=='ports' && <section className="panel asset-detail"><History key={section+':'+revision+':'+row.version} {...{scope,section,row,start,form}} after={childAfter} move={turnChild}/></section>}
+        </> : <p role="status">{t('workspaceReadLoading')}</p>}
+      </div>
+    </WorkspaceLayout>;
+  }
   if (scope.returnFromCreate) return <>{form || <button type="button" disabled={writePending || portEditing} onClick={close}>{t('orgCancel')}</button>}</>;
   return <div className="eq-workspace" data-eq-selected={Boolean(selected || edit)}>
     <ManagementWorkspace registerLabel={t('eqRegister')} detailLabel={t('eqDetails')} registerRef={master} detailRef={inspector} register={register} detail={content} />
@@ -440,6 +502,20 @@ function Choice({ scope, catalog, name, label, query = {}, domain, optional = fa
   useFailure(scope, data.failure);
   const options = data.value?.items.filter(item => !filter || filter(item)) ?? [];
   const describe = (item: api.Lookup) => [item.code, item.label, item.modelNumber, item.manufacturerPartyId && '#' + item.manufacturerPartyId, item.valueType, item.required && t('eqRequired'), item.measurementUnitSymbol, item.revisionBlocked && t('eqFrozen')].filter(Boolean).join(' · ');
+  if (scope.directId || scope.standaloneCreate) {
+    const choices = options.map(item=>({id:item.id,label:item.label,active:item.active}));
+    const admitted = selected && !choices.some(item=>item.id===selected.id) ? [{...selected,active:null},...choices] : choices;
+    return <div className="workspace-reference-choice" aria-busy={data.loading}>
+      <label>{t(label)}</label><input type="hidden" name={name} value={selected?.id??''}/>
+      <Autocomplete<{id:string;label:string;active:boolean|null}> options={admitted} fullWidth value={selected ? admitted.find(item=>item.id===selected.id)??null:null}
+        loading={data.loading} getOptionLabel={item=>item.label} isOptionEqualToValue={(a,b)=>a.id===b.id}
+        getOptionDisabled={item=>item.active===false} filterOptions={rows=>api.searchable(catalog)?rows:rows.filter(item=>item.label.toLocaleLowerCase().includes(search.toLocaleLowerCase()))}
+        onInputChange={(_,value,reason)=>{if(reason==='input'||reason==='clear'){setSearch(value.slice(0,160));move('0');}}}
+        onChange={(_,item)=>{const option=options.find(row=>row.id===item?.id); if(item&&!option)return;select(item??undefined);change?.(option);setSearch('');move('0');}}
+        renderInput={params=><TextField {...params} fullWidth size="small" placeholder={t('orgChoose')} required={!optional&&!selected} slotProps={{...params.slotProps,htmlInput:{...params.slotProps.htmlInput,'aria-label':t(label),maxLength:160}}}/>}/>
+      {(after!=='0'||data.value?.nextAfterId) && <Pager {...{after,move,t}} next={data.value?.nextAfterId??null}/>}
+    </div>;
+  }
   return <fieldset className="org-selector"><legend>{t(label)}</legend>
     {api.searchable(catalog) && <label>{t('orgSearch')}<input type="search" maxLength={160} onChange={event => { setSearch(event.target.value.trim()); move('0'); }} /></label>}
     <label>{t(label)}<select name={name} required={!optional} value={selected?.id ?? ''} onChange={event => {
@@ -497,6 +573,7 @@ async function verify(scope: Scope, ack: api.Ack, edit: api.Edit, body: object, 
 function Editor({ scope, edit, row, close, done, stale }: { scope: Scope; edit: api.Edit; row?: api.Detail; close: () => void; done: (ack: api.Ack) => void; stale: () => void }) {
   const { t, send, company, language, stop, setWritePending } = scope;
   const { action, child } = edit;
+  const canonical = Boolean(scope.directId || scope.standaloneCreate);
   const [choices, setChoices] = useState<api.Selections>({});
   const choose = (key: keyof api.Selections, reset: (keyof api.Selections)[] = []) => (value?: api.Lookup) =>
     setChoices(prev => ({ ...prev, ...Object.fromEntries(reset.map(k => [k, undefined])), [key]: value }));
@@ -510,7 +587,7 @@ function Editor({ scope, edit, row, close, done, stale }: { scope: Scope; edit: 
   }, [setWritePending, stop]);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!(api.writePermission(action) === api.installationManagePermission ? scope.installationWritable : scope.writable) || pending.current || !send || !confirmed || event.currentTarget.querySelector('[aria-busy="true"]')) return;
+    if (!(api.writePermission(action) === api.installationManagePermission ? scope.installationWritable : scope.writable) || pending.current || !send || (!canonical && !confirmed) || event.currentTarget.querySelector('[aria-busy="true"]')) return;
     let command;
     try { command = api.command(edit, new FormData(event.currentTarget), company, row, choices); }
     catch { setError('orgInvalid'); return; }
@@ -535,10 +612,17 @@ function Editor({ scope, edit, row, close, done, stale }: { scope: Scope; edit: 
   const def = action === 'attribute' ? choices.definition : child && 'valueId' in child ? child : undefined;
   const defId = def && ('id' in def ? def.id : def.equipmentAttributeDefinitionId);
   const valueType = def?.valueType;
+  const invalid = (!canonical && !confirmed) || action === 'create' && !choices.model || action === 'attribute' && !defId ||
+    action === 'install' && (mode !== 'facility' && !choices.segment || mode !== 'segment' && !choices.facility) ||
+    (action === 'attribute' || action === 'supersede') && valueType === 'NUMERIC' && !choices.unit;
+  const controls = <div className="org-actions workspace-editor-actions">
+    <button type="submit" className={canonical ? "workspace-icon-action" : undefined} aria-label={t('orgSubmit')} title={t('orgSubmit')} disabled={Boolean(invalid)}>{canonical ? <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="m5 12 4 4L19 6"/></svg>:t('orgSubmit')}</button>
+    <button type="button" className={canonical ? "workspace-icon-action" : undefined} aria-label={t('orgCancel')} title={t('orgCancel')} onClick={close}>{canonical ? <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="m6 6 12 12M18 6 6 18"/></svg>:t('orgCancel')}</button>
+  </div>;
   return <ManagementCommand aria-label={t(labels[action])} onSubmit={submit} autoComplete="off" onChange={event => {
     if (!(event.target instanceof HTMLInputElement && event.target.type === 'checkbox')) confirm(false);
   }}>
-    <fieldset className="org-fields" disabled={busy}><legend>{t(labels[action])}{child && ' #' + api.childKey(child)}</legend>
+    <fieldset className="org-fields" disabled={busy}>{!canonical && <legend>{t(labels[action])}{child && ' #' + api.childKey(child)}</legend>}{canonical && controls}
       {action === 'create' && <>
         {field('code','orgCode',null,true,64)}
         <Choice {...{ scope }} catalog="equipment-types" name="equipmentTypeId" label="eqType" change={choose('type',['model'])} />
@@ -583,11 +667,9 @@ function Editor({ scope, edit, row, close, done, stale }: { scope: Scope; edit: 
         {field('effectiveFrom','eqFrom',null,true,27)}{field('effectiveTo','eqTo',null,false,27)}<p>{t('eqUtc')}</p>
       </div>}
       {action === 'end' && <>{field('effectiveTo','eqTo',null,true,27)}<p>{t('eqUtc')}</p></>}
-      {field('reason','orgReason',null,true,255)}<label><input type="checkbox" required checked={confirmed} onChange={event => confirm(event.target.checked)} />{t('partyConfirm')}</label>
-      <div className="org-actions"><button disabled={!confirmed || action === 'create' && !choices.model || action === 'attribute' && !defId ||
-        action === 'install' && (mode !== 'facility' && !choices.segment || mode !== 'segment' && !choices.facility) ||
-        (action === 'attribute' || action === 'supersede') && valueType === 'NUMERIC' && !choices.unit}>{t('orgSubmit')}</button>
-        <button type="button" onClick={close}>{t('orgCancel')}</button></div>
+      {canonical ? <textarea className="workspace-editor-reason" aria-label={t('orgReason')} placeholder={t('orgReason')} name="reason" required maxLength={255} rows={3}/> : <>
+        {field('reason','orgReason',null,true,255)}<label><input type="checkbox" required checked={confirmed} onChange={event => confirm(event.target.checked)} />{t('partyConfirm')}</label>{controls}
+      </>}
     </fieldset>{error && <p role="alert">{t(error)}</p>}
   </ManagementCommand>;
 }
