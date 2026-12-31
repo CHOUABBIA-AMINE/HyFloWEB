@@ -14,7 +14,7 @@ import Notifications from '@mui/icons-material/Notifications';
 import People from '@mui/icons-material/People';
 import Speed from '@mui/icons-material/Speed';
 import { useId, type ComponentType } from 'react';
-import { matchPath, NavLink, useLocation } from 'react-router';
+import { Link, matchPath, NavLink, useLocation } from 'react-router';
 
 import { companyMapPath } from '../processes/company-map/ApiCompanyMap';
 import type { Message, Translate } from '../shared/i18n/i18n';
@@ -108,11 +108,18 @@ export function Navigation({ demoMode, t, expanded, onToggle, onNavigate, permis
   const { pathname } = useLocation();
   const visibleEntries = admittedEntries(demoMode, permissions);
   function destination({ path, label, icon: ItemIcon, end }: Destination) {
-    return (
-      <NavLink key={path} className={({isActive})=>"nav-item"+(!isActive && ((path==="/network/facilities"&&pathname==="/management/facilities")||(path==="/network/equipment"&&pathname==="/management/equipment"))?" active":"")} to={path} end={end} onClick={onNavigate} aria-current={(path==="/network/facilities" && pathname==="/management/facilities")||(path==="/network/equipment" && pathname==="/management/equipment") ? "page" : undefined} aria-label={t(label)} title={t(label)}>
-        <ItemIcon className="nav-icon" aria-hidden /><span>{t(label)}</span>
-      </NavLink>
+    const contextualActive = !demoMode && (
+      path === '/network/facilities' && (pathname === '/management/facilities' ||
+        pathname === '/network/facilities/new' || /^\/network\/assets\/facility(?:%3a|:)[1-9][0-9]*(?:\/|$)/i.test(pathname)) ||
+      path === '/network/equipment' && pathname === '/management/equipment'
     );
+    const content = <><ItemIcon className="nav-icon" aria-hidden /><span>{t(label)}</span></>;
+    // NavLink itself only sets aria-current for its literal destination.
+    // A known contextual alias is still the same sidebar entry.
+    if (contextualActive) return <Link key={path} className="nav-item active" to={path}
+      onClick={onNavigate} aria-current="page" aria-label={t(label)} title={t(label)}>{content}</Link>;
+    return <NavLink key={path} className={() => "nav-item"} to={path} end={end} onClick={onNavigate}
+      aria-label={t(label)} title={t(label)}>{content}</NavLink>;
   }
 
   return (

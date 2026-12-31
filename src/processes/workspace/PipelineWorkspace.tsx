@@ -7,6 +7,7 @@ import { WorkspaceTabs } from '../../components/workspace/WorkspaceTabs';
 import { InformationFields } from '../../components/workspace/InformationFields';
 import { usePipelineOwner, label } from '../../modules/topology/management/PipelineEditor';
 import type { Action } from '../../modules/topology/management/topologyManagementApi';
+import type { Message } from '../../shared/i18n/i18n';
 import type { WorkspaceContext } from '../../shell/Shell';
 
 type Origin = { systemId: string; pipelineId: string; after?: string; search?: string; register?: 'pipelines' };
@@ -24,10 +25,10 @@ function registerOrigin(state: unknown, pipelineId?: string): Origin | undefined
 }
 type Editors = Readonly<Record<string, ReactNode>>;
 export type PipelineControls = (actions: Action[], content: (editors: Editors) => ReactNode, sectionId?: string) => ReactNode;
-export function PipelineWorkspace({ context, pipelineId, system, state, mapState, mapLink, elevationLink, tab,
+export function PipelineWorkspace({ context, pipelineId, system, state, mapState, mapLink, mapReturnLabel, elevationLink, tab,
   infoPresent, loading, failed, retry, readStatus, render, title, independentMode = false, independentAdmission = false }: {
   context: WorkspaceContext; pipelineId?: string; system?: string; state: unknown; mapState: unknown;
-  mapLink: string; elevationLink?: string; tab: 'information' | 'alarms' | 'elevation' | 'schematic' | 'segments' | 'coordinates' | 'facilities' | 'suppliers';
+  mapLink: string; mapReturnLabel?: Message; elevationLink?: string; tab: 'information' | 'alarms' | 'elevation' | 'schematic' | 'segments' | 'coordinates' | 'facilities' | 'suppliers';
   title?: string; independentMode?: boolean; independentAdmission?: boolean;
   infoPresent: boolean; loading: boolean; failed: boolean; retry: () => void; readStatus: ReactNode;
   render: (section: PipelineControls, guard: () => boolean, endpoints: ReactNode) => ReactNode;
@@ -97,8 +98,8 @@ export function PipelineWorkspace({ context, pipelineId, system, state, mapState
     <div className={engineeringTab === 'segments' ? 'pipeline-workspace pipeline-segment-workspace' : 'pipeline-workspace'}>
       <nav className="network-views" aria-label={t('networkViews')}>
         <Link className="secondary" to={pageOrigin ?? (returnState ? origin?.register === 'pipelines' ? '/network/pipelines' : '/management/network' : independentlyAdmitted ? '/network/pipelines' : mapLink)} state={returnState ?? mapState}
-          onClick={e => { if (!guard()) e.preventDefault(); }}>{t(pageOrigin || returnState || independentlyAdmitted ? 'orgBackToRecords' : 'pipelineBackMap')}</Link>
-        {elevationLink && <Link className="secondary" to={elevationLink} state={{ scopeId: system, pipelineId }}
+          onClick={e => { if (!guard()) e.preventDefault(); }}>{t(pageOrigin || returnState || independentlyAdmitted ? 'orgBackToRecords' : mapReturnLabel ?? 'pipelineBackMap')}</Link>
+        {elevationLink && <Link className="secondary" to={elevationLink} state={mapState ?? { scopeId: system, pipelineId }}
           onClick={e => { if (!guard()) e.preventDefault(); }}>{t('networkElevation')}</Link>}
         {row && systemId && <Link className="secondary" to="/management/network"
           state={{ topologyRegister: { ...(origin ?? {}), systemId, pipelineId }, topologyLegacy: true }}

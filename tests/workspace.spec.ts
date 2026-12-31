@@ -5288,6 +5288,15 @@ test('P1-05 opens authorized asset tabs, restores map layers, and clears data on
     await expect(online).toHaveAttribute('aria-pressed', 'true');
     await basemap.press('Escape');
   };
+  // A non-asset sidebar exit must preserve the same session presentation.
+  await page.locator('#desktop-nav').getByRole('link', { name: 'Overview', exact: true }).click();
+  await expect(page).toHaveURL(/\/overview$/);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/network\/map$/);
+  await restored();
+  await layers().click();
+  await expect(cities).not.toBeChecked();
+  await layers().click();
   await route.focus();
   await route.press('Enter');
   await expect(page.getByText('65.000 m³/h')).toBeVisible();
@@ -5322,6 +5331,7 @@ test('P1-05 opens authorized asset tabs, restores map layers, and clears data on
   expect(paths).not.toContain('pipeline-alarms');
   await openPath(page, '/network/assets/facility%3A31/composition');
   await expect(page.getByRole('heading', { level: 1, name: 'P1-05 station', exact: true })).toBeVisible();
+  await expect(page.locator('#desktop-nav').getByRole('link', { name:'Facilities', exact:true })).toHaveAttribute('aria-current','page');
   await expect(tabs.getByRole('link', { name: 'Composition', exact: true })).toHaveAttribute('aria-current', 'page');
   await expect(page.getByText(/TEST-PUMP/)).toBeVisible();
   expect(equipmentReads).toBe(0);
@@ -6514,6 +6524,57 @@ test('W14 admits system identity before reading paginated pipeline membership', 
   await expect(page.getByRole('alert')).toHaveText('This data is unavailable to your account.');
   await expect(page.getByRole('link', { name: westPipeline.label, exact: true })).toHaveCount(0);
   expect(reads).toHaveLength(2);
+});
+
+test('W17-C canonical system map selection and return preserve the admitted workspace route', async ({ page }) => {
+  await r09Admission(page, () => ['topology.read']);
+  const ref = { id: '1', code: 'SYNTHETIC', label: 'Synthetic reference', active: true };
+  const system = { systemId:'10', version:'1', revisionBlocked:false, code:'ALPHA',
+    nameEn:'Canonical Alpha', nameFr:null, nameAr:null, commissioningDate:null, retirementDate:null,
+    productId:null, product:null, ownerOrganizationUnitId:'1', ownerOrganizationUnit:ref,
+    pipelineSystemTypeId:'1', pipelineSystemType:ref, operationalStatusId:'1', operationalStatus:ref };
+  await page.route('**' + api + '/topology/systems/**', route => {
+    const url = new URL(route.request().url());
+    expect(url.searchParams.get('companyId')).toBe('1');
+    return url.pathname === api + '/topology/systems/10' ? route.fulfill({json:system}) : route.fulfill({status:403});
+  });
+  let operationalReads = 0;
+  await page.route('**' + api + '/network/pipelines?*', route => {
+    operationalReads++;
+    expect(new URL(route.request().url()).searchParams.get('scopeId')).toBe(alpha);
+    return route.fulfill({json:{...context(alpha),items:[westPipeline,eastPipeline],nextAfterId:null}});
+  });
+  await page.route('**' + api + '/network/pipelines/*/geometry?*', route => {
+    const url = new URL(route.request().url());
+    expect(url.searchParams.get('scopeId')).toBe(alpha);
+    const selected = url.pathname.includes('/'+westPipeline.pipelineId+'/') ? westPipeline : eastPipeline;
+    return route.fulfill({json:routeGeometry(alpha,selected,[mapSegment('1','Synthetic reach',[2,2.01])])});
+  });
+  await page.route('**' + workspaceNetwork + '/pipelines/' + eastPipeline.pipelineId + '/geometry*',
+    route => route.fulfill({json:resourceGeometry(alpha,eastPipeline,[])}));
+  const base='/network/pipeline-systems/pipeline-system%3A10';
+  await signIn(page,base+'?view=map');
+  await expect(page.getByRole('heading',{name:'Canonical Alpha',level:1,exact:true})).toBeVisible();
+  await choosePipeline(page).selectOption(eastPipeline.pipelineId);
+  await expect(page).toHaveURL(new RegExp(base+'\\?view=map$'));
+  await page.getByRole('link',{name:'Pipeline information',exact:true}).click();
+  await expect(page.getByRole('heading',{name:eastPipeline.label,level:1,exact:true})).toBeVisible();
+  const back=page.getByRole('link',{name:'Back to system map',exact:true});
+  await expect(back).toHaveAttribute('href',base+'?view=map');
+  await back.click();
+  await expect(page).toHaveURL(new RegExp(base+'\\?view=map$'));
+  await expect(choosePipeline(page)).toHaveValue(eastPipeline.pipelineId);
+  // The canonical membership origin is also retained, rather than redirecting to a map.
+  await page.locator('.asset-tabs').getByRole('link',{name:'Pipelines',exact:true}).click();
+  await page.getByRole('link',{name:eastPipeline.label,exact:true}).click();
+  await expect(page.getByRole('link',{name:'Back to records',exact:true})).toHaveAttribute('href',base+'?view=pipelines');
+  await page.getByRole('link',{name:'Back to records',exact:true}).click();
+  await expect(page.getByRole('link',{name:eastPipeline.label,exact:true})).toBeVisible();
+  const before=operationalReads;
+  await openPath(page,'/network/pipeline-systems/pipeline-system%3A999?view=map');
+  await expect(page.getByRole('alert')).toContainText('This data is unavailable to your account.');
+  await expect(choosePipeline(page)).toHaveCount(0);
+  expect(operationalReads).toBe(before);
 });
 
 // W15-A: contract tests use synthetic identities above Number.MAX_SAFE_INTEGER.

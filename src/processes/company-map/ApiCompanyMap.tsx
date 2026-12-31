@@ -16,12 +16,18 @@ export const companyMapPath = '/network/map';
 const emptyExclusions: ReadonlySet<string> = new Set();
 
 export function ApiCompanyMap({ profile }: { profile: AccountProfile }) {
+  const { mapPresentationEpoch } = useOutletContext<WorkspaceContext>();
+  return <CompanyMap key={mapPresentationEpoch ?? 0} profile={profile}/>;
+}
+
+function CompanyMap({ profile }: { profile: AccountProfile }) {
   const { readWorkspace, t, language, readMapPresentation, saveMapPresentation, clearMapPresentation } = useOutletContext<WorkspaceContext>();
   const { data: admittedData, retry, previouslyAvailable } = useCompanyMap(readWorkspace, profile, language);
   const [savedPresentation, setRestore] = useState<{ profile: AccountProfile; value?: MapPresentation } | undefined>(
     () => ({ profile, value: readMapPresentation?.() }));
   const restore = savedPresentation?.profile === profile ? savedPresentation.value : undefined;
   const camera = useRef<LandingCamera | undefined>(undefined);
+  const lastOverview = useRef<LandingCamera | undefined>(restore?.camera);
   const [band, setBand] = useState(() => industrialBand(restore?.camera?.zoom ?? 0));
   const [filters, setFilters] = useState<{ profile: AccountProfile; excluded: ReadonlySet<string>; geographic: GeographicLayers }>();
   const [panel, setPanel] = useState<MapToolbarPanel | null>(null);
@@ -64,6 +70,7 @@ export function ApiCompanyMap({ profile }: { profile: AccountProfile }) {
       preFocus.current = undefined;
       setCameraCommand(undefined);
       camera.current = undefined;
+      lastOverview.current = undefined;
       setFilters(undefined);
       setRestore(undefined);
       clearMapPresentation?.();
@@ -109,6 +116,8 @@ export function ApiCompanyMap({ profile }: { profile: AccountProfile }) {
     if (data?.denied || (filters && filters.profile !== profile) || (savedPresentation && savedPresentation.profile !== profile)) {
       setFilters(undefined);
       setRestore(undefined);
+      lastOverview.current = undefined;
+      camera.current = undefined;
       clearMapPresentation?.();
     }
   }, [data?.denied, filters, savedPresentation, profile, clearMapPresentation]);
@@ -142,14 +151,26 @@ export function ApiCompanyMap({ profile }: { profile: AccountProfile }) {
   }, [data, excluded, focused, linked, band]);
   const currentLayers = useRef({ excluded, geographic });
   currentLayers.current = { excluded, geographic };
+  // Keep the session's ordinary map presentation current even when the user
+  // leaves through the sidebar or browser history. Temporary focus is not a
+  // new overview camera; only its explicitly chosen basemap may carry over.
+  function persistPresentation() {
+    if (!authorized) return;
+    const saved = preFocus.current;
+    const preceding = saved?.context === focusContext ? saved.camera : undefined;
+    const overview = preceding ?? lastOverview.current;
+    const navigationCamera = focused
+      ? overview && { ...overview, basemap: camera.current?.basemap ?? overview.basemap }
+      : camera.current ?? lastOverview.current;
+    lastOverview.current = navigationCamera;
+    saveMapPresentation?.({ camera: navigationCamera, ...currentLayers.current });
+  }
   const admission = useCompanyMapSelection(profile, data, candidates, readWorkspace, language,
-    () => {
-      const saved = preFocus.current;
-      const preceding = saved?.context === focusContext ? saved.camera : undefined;
-      const navigationCamera = focused ? (preceding && { ...preceding, basemap: camera.current?.basemap ?? preceding.basemap }) : camera.current;
-      saveMapPresentation?.({ camera: navigationCamera, ...currentLayers.current });
-    },
-    () => clearMapPresentation?.());
+    persistPresentation, () => clearMapPresentation?.());
+  // Filter changes need not move the camera. Save them independently of moveend.
+  useLayoutEffect(() => {
+    if (authorized && admission.status !== 'mapAdmissionDenied' && admission.status !== 'mapAdmissionPending') persistPresentation();
+  }, [authorized, excluded, geographic, admission.status]);
   const [hit, setHit] = useState<{ data: typeof data; excluded: ReadonlySet<string>; band: typeof band; focus: typeof focused; keys: string[] }>();
   const origin = useRef<HTMLElement | null>(null);
   const visibleKeys = useMemo(() => new Set(candidates
@@ -243,7 +264,10 @@ export function ApiCompanyMap({ profile }: { profile: AccountProfile }) {
         onLandingZoom={zoom => setBand(industrialBand(zoom))}
         landingDataReady={authorized}
         cameraCommand={authorized && cameraCommand?.context === focusContext ? cameraCommand.command : undefined}
-        captureCamera={authorized ? value => { camera.current = value; } : undefined}
+        captureCamera={authorized ? value => {
+          camera.current = value;
+          if (admission.status !== 'mapAdmissionDenied' && admission.status !== 'mapAdmissionPending') persistPresentation();
+        } : undefined}
         landingBasemapAvailable={!focusDenied && (data ? !data.unavailable : previouslyAvailable)}
         onLandingHit={selectHits} landingPanel={panel} onLandingPanelToggle={togglePanel} onLandingDismiss={closePanel}
         landingSearch={(center, ready) => data && !data.unavailable && <CompanyMapAssetSearch key={`asset-search:${language}`}

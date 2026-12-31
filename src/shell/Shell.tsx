@@ -19,6 +19,7 @@ export type MapPresentation = { camera?: LandingCamera; excluded: ReadonlySet<st
 
 export interface WorkspaceContext {
   demoMode: boolean;
+  mapPresentationEpoch?: number;
   readMapPresentation?: () => MapPresentation | undefined;
   saveMapPresentation?: (value: MapPresentation) => void;
   clearMapPresentation?: () => void;
@@ -94,10 +95,13 @@ export function Shell({ language, onLanguage, onSignOut, demoMode, readScopes, r
 }) {
   const location = useLocation();
   const mapPresentation = useRef<{ profile: AccountProfile; value: MapPresentation } | undefined>(undefined);
+  const mapCompany = useRef<{ profile: AccountProfile; id: number } | undefined>(undefined);
+  const [mapPresentationEpoch, setMapPresentationEpoch] = useState(0);
+  const mapActorDenied = useRef(false);
   const readMapPresentation = useCallback(() => mapPresentation.current?.profile === profile
     ? mapPresentation.current?.value : undefined, [profile]);
   const saveMapPresentation = useCallback((value: MapPresentation) => {
-    if (profile) mapPresentation.current = { profile, value };
+    if (profile && !mapActorDenied.current) mapPresentation.current = { profile, value };
   }, [profile]);
   const clearMapPresentation = useCallback(() => { mapPresentation.current = undefined; }, []);
   useLayoutEffect(() => {
@@ -114,6 +118,24 @@ export function Shell({ language, onLanguage, onSignOut, demoMode, readScopes, r
     admissionKey ? '/me/profile' : undefined, navigationActor);
   const company = !actor.loading && !actor.failure && actor.value?.username === profile?.username &&
     actor.value?.userTypeCode === 'HUMAN' ? actor.value.companyId : undefined;
+  // The account profile is session-bound; the independent navigation actor
+  // supplies the current company. On an observed company change, discard
+  // the snapshot and reset only the company map, never an active editor.
+  useLayoutEffect(() => {
+    if (!profile) { mapCompany.current = undefined; mapActorDenied.current = false; return; }
+    const previous = mapCompany.current;
+    if (company !== undefined) {
+      mapActorDenied.current = false;
+      mapCompany.current = { profile, id: company };
+      if (previous?.profile === profile && previous.id !== company) {
+        clearMapPresentation();
+        setMapPresentationEpoch(value => value + 1);
+      }
+    } else if (actor.failure === 'workspaceReadDenied') {
+      mapActorDenied.current = true;
+      clearMapPresentation();
+    }
+  }, [profile, company, actor.failure, clearMapPresentation]);
   const decodePermissions = useCallback((raw: unknown) => {
     const row = admissionRecord(raw);
     if (row.companyId !== company || !Array.isArray(row.permissionCodes) ||
@@ -194,7 +216,7 @@ export function Shell({ language, onLanguage, onSignOut, demoMode, readScopes, r
       <aside className="sidebar" id="desktop-nav"><Navigation demoMode={demoMode} permissions={permissions} t={t} expanded={collapsed ? undefined : expanded} onToggle={toggleGroup} onNavigate={navigateFromMenu} /></aside>
       <main id="workspace" tabIndex={-1} className="workspace">
         <FacilitySymbolProvider read={demoMode ? undefined : sessionRead} scope={location.pathname + location.search + ':' + location.key + ':' + language}>
-          <Outlet context={{ demoMode, profile, readScopes, readCompanyScopes, readWorkspace: sessionRead, commandWorkspace, readMapPresentation, saveMapPresentation, clearMapPresentation, t, language } satisfies WorkspaceContext} />
+          <Outlet context={{ demoMode, profile, readScopes, readCompanyScopes, readWorkspace: sessionRead, commandWorkspace, mapPresentationEpoch, readMapPresentation, saveMapPresentation, clearMapPresentation, t, language } satisfies WorkspaceContext} />
         </FacilitySymbolProvider>
       </main>
       {navigationOpen && mobile && (
