@@ -42,6 +42,27 @@ async function verifyLiveRegister(target:Page, label:string, endpoint:string, co
   await target.goBack();
 }
 
+// The register link must resolve through the admitted owner endpoint and
+// restore the exact register query when returning from canonical detail.
+async function verifyLiveRegisterDetail(target:Page, registerPath:string, code:string, name:string,
+  detailPath:string, ownerEndpoint:string, companyId:number) {
+  await openPath(target,registerPath+'?search='+encodeURIComponent(code));
+  const main=target.getByRole('main');
+  const link=main.getByRole('link',{name:code,exact:true});
+  await expect(link).toHaveAttribute('href',detailPath);
+  const original=target.url();
+  const pending=responseFor(target,ownerEndpoint,'GET');
+  await link.click();
+  const response=await pending;
+  expect(response.status()).toBe(200);
+  expect(new URL(response.url()).searchParams.get('companyId')).toBe(String(companyId));
+  await expect(main.getByRole('heading',{name,level:1,exact:true})).toBeVisible();
+  await main.getByRole('link',{name:'Back to records',exact:true})
+    .or(main.getByRole('button',{name:'Back to records',exact:true})).click();
+  await expect(target).toHaveURL(original);
+  await expect(link).toBeVisible();
+}
+
 async function signIn(page: Page, password: string) {
   await page.getByLabel('Username').fill(account);
   try {
@@ -2669,6 +2690,14 @@ test('Core facility management with independent grants and recorded map readback
     const retiredMap = await companyMapFacilities();
     expect(retiredMap.some((item: { assetId: string }) => item.assetId === 'facility:' + station.facilityId)).toBe(false);
     await expect(target.getByRole('button', { name: /delete/i })).toHaveCount(0);
+    // The retired station is absent from the operational map but remains
+    // independently readable by the engineering owner.
+    const stationDetail=await call(scoped(stationPath),200,undefined,bearer);
+    await verifyLiveRegisterDetail(target,'/network/facilities',stationDetail.code,stationDetail.name,
+      '/network/assets/facility%3A'+station.facilityId,stationPath,companyId);
+    const facilityReload=responseFor(target,root,'GET');
+    await openPath(target,'/management/facilities');
+    expect((await facilityReload).status()).toBe(200);
     await call(scoped(reader + '/role-grants/' + readerGrant.id + '/revoke'), 204, { reason });
     await call(scoped(row), 403, undefined, readerAuth);
     await call(scoped(manager + '/role-grants/' + grants.readGrant.id + '/revoke'), 204, { reason });
@@ -3180,7 +3209,18 @@ test('Core network management with independent grants and recorded map readback 
       await call(permissionPath + '/remove', 204, { reason }, curator);
       await call(writer + '/platform-role-grants/' + catalogGrant.id + '/revoke', 204, { reason });
     }
+    const independentPipe=await call(scoped('/topology/pipelines/'+pipeId),200,undefined,bearer);
+    expect(independentPipe).toEqual(await call(scoped(pipe),200,undefined,bearer));
+    const systemDetail=await call(scoped(system),200,undefined,bearer);
+    await verifyLiveRegisterDetail(target,'/network/pipeline-systems',systemDetail.code,systemDetail.nameEn,
+      '/network/pipeline-systems/pipeline-system%3A'+systemId,system,companyId);
+    await verifyLiveRegisterDetail(target,'/network/pipelines',independentPipe.code,independentPipe.name,
+      '/network/pipelines/'+pipeId,'/topology/pipelines/'+pipeId,companyId);
+    const networkReload=responseFor(target,root,'GET');
+    await openPath(target,'/management/network');
+    expect((await networkReload).status()).toBe(200);
     await call(scoped(reader + '/role-grants/' + readerGrant.id + '/revoke'), 204, { reason });
+    await call(scoped('/topology/pipelines/'+pipeId),403,undefined,readerAuth);
     await call(scoped(system), 403, undefined, readerAuth);
     await call(scoped(manager + '/role-grants/' + grants.readGrant.id + '/revoke'), 204, { reason });
     await call(scoped(system), 403, undefined, bearer);
@@ -3627,6 +3667,11 @@ test('Core equipment management with independent grants and retained composition
       expect((await afterRetirement).status()).toBe(200);
       await expect(page.getByRole('region',{name:'Composition',exact:true}).getByRole('heading',{name:'Current equipment',exact:true})).toBeVisible();
       await expect(page.getByText(/P10608 revised pump/)).toHaveCount(0);
+      await verifyLiveRegisterDetail(target,'/network/equipment','P10608_EQUIPMENT','P10608 revised pump',
+        '/network/equipment/'+equipmentId,row,companyId);
+      const equipmentReload=responseFor(target,root,'GET');
+      await openPath(target,'/management/equipment');
+      expect((await equipmentReload).status()).toBe(200);
       await call(scoped(reader+'/role-grants/'+readerGrant.id+'/revoke'),204,{reason});
       await call(scoped(row),403,undefined,readerAuth);
       await call(scoped(manager+'/role-grants/'+grants.readGrant.id+'/revoke'),204,{reason});

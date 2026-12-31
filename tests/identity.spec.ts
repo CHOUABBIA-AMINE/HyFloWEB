@@ -2069,9 +2069,18 @@ test('W15 facility workspace independently admits owner records and cancels inli
   const before = ownerReads;
   operationalDenied = true;
   await openAuthenticatedFacility();
+  await expect(page.getByRole('heading', {level:1,name:current.name,exact:true})).toBeVisible();
+  await expect(embedded).toBeVisible();
+  await expect(page.locator('[data-facility-fallback]')).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Alarms',exact:true})).toBeDisabled();
+  expect(ownerReads).toBeGreaterThan(before);
+  permissions = ['facility.manage'];
+  const beforeRevocation = ownerReads;
+  await openAuthenticatedFacility();
   await expect(page.getByRole('alert')).toBeVisible();
   await expect(embedded).toHaveCount(0);
-  expect(ownerReads).toBe(before);
+  await expect(page.getByRole('heading',{name:current.name,exact:true})).toHaveCount(0);
+  expect(ownerReads).toBe(beforeRevocation);
 });
 
 
@@ -2668,6 +2677,11 @@ test('Network named commands preserve parent, precision and coordinate order @p1
     const send = (json: unknown, status = 200) => route.fulfill({ status, json });
     expect(url.searchParams.get('companyId')).toBe('1');
     const path = url.pathname.split('/topology/')[1];
+    if (request.method() === 'GET' && /^pipelines\/[0-9]+$/.test(path)) {
+      const found = (records.pipelines ?? []).find(row => row.pipelineId === path.split('/')[1]);
+      if (!found) return send({}, 403);
+      return send({...found,systemId:records.systems[0].systemId,version:String(revision),revisionBlocked:false});
+    }
     if (path.startsWith('lookups/')) {
       expect(request.headers()['accept-language']).toBe(locale);
       return send(facilityPage(['1', '2', '3', product].map(networkRef)));
@@ -2731,6 +2745,7 @@ test('Network named commands preserve parent, precision and coordinate order @p1
     revision = revision === 0n ? 9007199254740998n : revision + 1n;
     return send({ systemId: parts[1] ?? resourceId, resourceId, version: String(revision) }, id ? 200 : 201);
   });
+  await page.route(api + '/workspace/network/pipelines/**', route => route.fulfill({status:403}));
   await page.goto('/management/network');
   await signIn(page);
   const workspace = page.locator('.net-management');
@@ -3746,12 +3761,29 @@ test('W17-A.1 independent system and pipeline pages, direct admission, search, s
   const system = {...frozenSystem, revisionBlocked:false};
   const row = {id:'1',code:system.code,name:'Recorded system',product:null,systemType:networkRef('1'),operationalStatus:networkRef('1'),ownerOrganizationUnit:networkRef('1')};
   const pipeline = {id:'9007199254740997',code:'P-TEST',name:'Independent pipeline',pipelineSystem:networkRef('1'),product:null,pipelineType:networkRef('1'),lengthKm:'123.456',nominalDiameter:'DN500',operationalStatus:networkRef('1'),ownerOrganizationUnit:networkRef('1')};
+  const pipelineDetail = {
+    systemId:'1',pipelineId:pipeline.id,version:system.version,revisionBlocked:false,code:pipeline.code,name:pipeline.name,
+    nominalDiameter:'DN500',nominalThickness:null,lengthKm:'123.456',nominalRoughness:null,nominalConstructionMaterial:null,
+    designMaxPressureBarAbsolute:null,designMinPressureBarAbsolute:null,operatingMaxPressureBarAbsolute:null,operatingMinPressureBarAbsolute:null,
+    designCapacity:null,operatingCapacity:null,installationDate:null,commissioningDate:null,decommissioningDate:'2020-01-01',retirementDate:'2020-02-01',
+    ownerOrganizationUnitId:'1',ownerOrganizationUnit:networkRef('1'),departureFacilityId:null,departureFacility:null,arrivalFacilityId:null,arrivalFacility:null,
+    pipelineTypeId:'1',pipelineType:networkRef('1'),operationalStatusId:'1',operationalStatus:networkRef('1'),
+    lengthUnit:'KILOMETRE',pressureUnit:'BAR_ABSOLUTE',capacityUnit:'CUBIC_METRE_PER_HOUR'
+  };
+  let wrongId = false;
+  const operationalRequests:string[]=[];
+  await page.route(api+'/workspace/network/pipelines/**',route=>{
+    operationalRequests.push(new URL(route.request().url()).pathname);
+    return route.fulfill({status:403});
+  });
   await page.route(api+'/me/permissions**',route=>route.fulfill({json:{companyId:1,permissionCodes:allowed?['topology.read','topology.manage']:[]}}));
   await page.route(api+'/topology/**',route=>{
     const url=new URL(route.request().url()), path=url.pathname.split('/v1')[1];
     expect(route.request().method()).toBe('GET'); expect(url.searchParams.get('companyId')).toBe('1');
     requests.push(path+url.search);
     if(path==='/topology/systems/1')return route.fulfill({json:system});
+    if(path==='/topology/pipelines/'+pipeline.id)return route.fulfill({json:{...pipelineDetail,pipelineId:wrongId?'2':pipeline.id}});
+    if(path==='/topology/systems/1/pipelines/'+pipeline.id)return route.fulfill({json:pipelineDetail});
     if(path==='/topology/systems'||path==='/topology/pipelines'){
       if(!url.searchParams.has('page'))return route.fulfill({json:facilityPage([system])});
       const content=path==='/topology/systems'?[row]:[pipeline];
@@ -3810,6 +3842,22 @@ test('W17-A.1 independent system and pipeline pages, direct admission, search, s
   await expect(page).toHaveURL(/size=10/);
   await expect(main.getByRole('link',{name:'P-TEST'})).toBeVisible();
   expect(requests.some(path=>path.startsWith('/topology/pipelines?')&&path.includes('systemId=1')&&path.includes('sort=name%2Casc')&&path.includes('size=10'))).toBe(true);
+  const registerUrl=page.url();
+  await main.getByRole('link',{name:'P-TEST',exact:true}).click();
+  await expect(main.getByRole('heading',{name:pipeline.name,level:1,exact:true})).toBeVisible();
+  await expect(main.getByRole('button',{name:'Elevation profile',exact:true})).toBeDisabled();
+  await expect(main.getByRole('button',{name:'Alarms',exact:true})).toBeDisabled();
+  await expect(main.locator('.pipeline-owner-version')).toHaveAttribute('data-owner-version',system.version);
+  expect(requests.some(path=>path.startsWith('/topology/pipelines/'+pipeline.id+'?'))).toBe(true);
+  expect(operationalRequests.every(path=>path.endsWith('/geometry'))).toBe(true);
+  await main.getByRole('link',{name:'Back to records',exact:true}).click();
+  await expect(page).toHaveURL(registerUrl);
+  await expect(main.getByRole('link',{name:'P-TEST',exact:true})).toBeVisible();
+  wrongId=true;
+  await main.getByRole('link',{name:'P-TEST',exact:true}).click();
+  await expect(main.getByRole('alert')).toBeVisible();
+  await expect(main.getByRole('heading',{name:pipeline.name,level:1,exact:true})).toHaveCount(0);
+  await expect(main.locator('.pipeline-owner-version')).toHaveCount(0);
   allowed=false; const before=requests.length;
   await page.goto('/network/pipelines'); await signIn(page);
   await expect(main.getByRole('alert')).toContainText('This data is unavailable to your account.');

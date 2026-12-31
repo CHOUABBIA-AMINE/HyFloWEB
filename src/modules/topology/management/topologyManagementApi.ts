@@ -148,6 +148,13 @@ export function record(raw: unknown, kind: Kind, ctx: Parent, expected?: Stamp, 
   if (kind === 'systems' && !['nameAr', 'nameFr', 'nameEn'].some(k => row.values[k])) invalid();
   return row;
 }
+// The independent owner endpoint returns the same exact detail DTO as the
+// nested endpoint, including the authoritative owning system locator.
+export function independentPipelineRecord(raw: unknown, selected: string) {
+  const systemId = id(object(raw).systemId);
+  return { systemId, row: record(raw, 'pipelines', { systemId }, undefined, selected) };
+}
+
 function decodePage<T extends { id: string }>(raw: unknown, after: string, decode: (value: unknown) => T,
   ordered?: (value: T) => string): Page<T> {
   const data = object(raw);
