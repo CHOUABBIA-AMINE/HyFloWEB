@@ -48,7 +48,22 @@ function pipelineLink(id: string) {
   return '/network/pipelines/' + encodeURIComponent(id);
 }
 
-function networkHistory(state: unknown) {
+// History state is untrusted input and carries navigation hints only.
+// An explicit return contract also preserves the literal types after decoding.
+type NetworkHistory = {
+  scopeId: string;
+  systemWorkspace: boolean;
+  registerOrigin?: string;
+  originView?: Extract<PipelineSystemTab, 'map' | 'pipelines' | 'schematic'>;
+  pipelineId?: string;
+  systemFilter?: string;
+  facility?: string;
+  profileMode?: 'system' | 'pipeline';
+  fromSchematic: boolean;
+  assetRegister?: '/network/assets' | '/engineering';
+};
+
+function networkHistory(state: unknown): NetworkHistory | undefined {
   if (!state || typeof state !== 'object' || !('scopeId' in state) || typeof state.scopeId !== 'string') return undefined;
   return {
     scopeId: state.scopeId,
