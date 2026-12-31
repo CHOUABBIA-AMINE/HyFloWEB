@@ -4294,3 +4294,186 @@ test('W17-A.1-R2 canonical equipment workspace edits within its section and rest
   await expect(page).toHaveURL(/\/network\/equipment$/);
   await expect(main.getByRole('table')).toContainText('Renamed equipment');
 });
+
+// W17-D: exercise the independent creation routes themselves, not the retained
+// management editors. Every fixture returns a real owner DTO after the command.
+async function chooseCanonicalReference(page: Page, label: string, option: string) {
+  await page.getByRole('main').getByRole('combobox', {name: label, exact: true}).click();
+  await page.getByRole('listbox').getByRole('option', {name: option, exact: true}).click();
+}
+
+for (const kind of ['systems', 'pipelines'] as const) {
+  test('W17-D standalone canonical '+kind+' creation and owner readback @p10607', async ({page}) => {
+    await mockManagementIdentity(page);
+    await page.route(api+'/me/permissions**', route=>route.fulfill({json:{companyId:1,permissionCodes:['topology.read','topology.manage']}}));
+    await page.route(api+'/workspace/network/pipelines/**', route=>route.fulfill({status:403}));
+    const isSystem=kind==='systems';
+    const systemId='9007199254741001', pipelineId='9007199254741003';
+    const name=isSystem?'Standalone synthetic system':'Standalone synthetic pipeline';
+    const code=isSystem?'D_SYS':'D_PIPE';
+    let system={...frozenSystem,systemId,version:'0',revisionBlocked:false,code:isSystem?code:'PARENT',nameEn:isSystem?name:'Existing parent'};
+    const pipeline={
+      systemId,pipelineId,version:'1',revisionBlocked:false,code,name,
+      nominalDiameter:'DN500',nominalThickness:null,lengthKm:'12.345',nominalRoughness:null,nominalConstructionMaterial:null,
+      designMaxPressureBarAbsolute:null,designMinPressureBarAbsolute:null,operatingMaxPressureBarAbsolute:null,operatingMinPressureBarAbsolute:null,
+      designCapacity:null,operatingCapacity:null,installationDate:null,commissioningDate:null,decommissioningDate:null,retirementDate:null,
+      ownerOrganizationUnitId:'1',ownerOrganizationUnit:networkRef('1'),departureFacilityId:null,departureFacility:null,arrivalFacilityId:null,arrivalFacility:null,
+      pipelineTypeId:'1',pipelineType:networkRef('1'),operationalStatusId:'1',operationalStatus:networkRef('1'),
+      lengthUnit:'KILOMETRE',pressureUnit:'BAR_ABSOLUTE',capacityUnit:'CUBIC_METRE_PER_HOUR',
+    };
+    let writes=0, readbacks=0;
+    const root='/topology/systems', nested=root+'/'+systemId+'/pipelines';
+    await page.route(api+'/topology/**', route=>{
+      const request=route.request(),url=new URL(request.url()),path=url.pathname.split('/v1')[1];
+      expect(url.searchParams.get('companyId')).toBe('1');
+      if(request.method()==='POST'){
+        expect(path).toBe(isSystem?root:nested);
+        expect(writes).toBe(0);
+        const body=request.postDataJSON();
+        expect(body).toMatchObject({code,ownerOrganizationUnitId:'1',operationalStatusId:'1',reason:'Synthetic standalone creation'});
+        if(isSystem) {
+          expect(body).toMatchObject({nameEn:name,pipelineSystemTypeId:'1',nameAr:null,nameFr:null,productId:null});
+          expect(body).not.toHaveProperty('expectedVersion');
+        } else {
+          expect(body).toMatchObject({name,pipelineTypeId:'1',expectedVersion:'0',nominalDiameter:'DN500',lengthKm:'12.345'});
+          system={...system,version:'1'};
+        }
+        writes++;
+        return route.fulfill({status:201,json:{systemId,resourceId:isSystem?systemId:pipelineId,version:system.version}});
+      }
+      expect(request.method()).toBe('GET');
+      if(path.startsWith('/topology/lookups/'))return route.fulfill({json:facilityPage([networkRef('1')])});
+      if(path===root)return route.fulfill({json:facilityPage(!isSystem||writes?[system]:[])});
+      if(path===root+'/'+systemId){
+        if(isSystem&&writes){
+          if(!readbacks)expect(new URL(page.url()).pathname).toBe('/network/pipeline-systems/new');
+          readbacks++;
+        }
+        return route.fulfill({json:system});
+      }
+      if(path===nested)return route.fulfill({json:{systemId,version:system.version,revisionBlocked:false,...facilityPage(!isSystem&&writes?[pipeline]:[])}});
+      if(path===nested+'/'+pipelineId||path==='/topology/pipelines/'+pipelineId){
+        expect(writes).toBe(1);
+        if(!readbacks)expect(new URL(page.url()).pathname).toBe('/network/pipelines/new');
+        readbacks++;
+        return route.fulfill({json:pipeline});
+      }
+      return route.fulfill({status:403});
+    });
+    const base=isSystem?'/network/pipeline-systems':'/network/pipelines';
+    await page.goto(base+'/new');await signIn(page);
+    const main=page.getByRole('main');
+    if(!isSystem)await main.locator('[data-record="'+systemId+'"] button').click();
+    const form=main.locator('form.pipeline-inline-editor');
+    await expect(form).toBeVisible();
+    await expect(form.getByRole('checkbox')).toHaveCount(0);
+    await form.locator('[name=code]').fill(code);
+    await form.locator(isSystem?'[name=nameEn]':'[name=name]').fill(name);
+    await form.locator(isSystem?'[name=pipelineSystemTypeId]':'[name=pipelineTypeId]').selectOption('1');
+    await form.locator('[name=operationalStatusId]').selectOption('1');
+    await chooseCanonicalReference(page,'Owner','Choice 1');
+    if(!isSystem){
+      await form.locator('[name=nominalDiameter]').fill('DN500');
+      await form.locator('[name=lengthKm]').fill('12.345');
+    }
+    await form.locator('[name=reason]').fill('Synthetic standalone creation');
+    await expect(form.locator('[aria-busy=true]')).toHaveCount(0);
+    await form.getByRole('button',{name:'Submit',exact:true}).click();
+    await expect(page).toHaveURL(new RegExp(base+'/'+(isSystem?'pipeline-system%3A'+systemId:pipelineId)+'$'));
+    await expect(main.getByRole('heading',{level:1,name,exact:true})).toBeVisible();
+    expect(writes).toBe(1);expect(readbacks).toBeGreaterThan(0);
+  });
+}
+
+test('W17-D standalone canonical facility creation and independent owner readback @p10606', async ({page})=>{
+  await mockManagementIdentity(page);
+  await page.route(api+'/me/permissions**',route=>route.fulfill({json:{companyId:1,permissionCodes:['facility.read','facility.manage']}}));
+  await page.route(api+'/workspace/network/assets/*',route=>route.fulfill({status:403}));
+  const name='Standalone synthetic facility',code='D_FAC';
+  const record={...facilityRecord,version:'0',code,name,ownerLabel:'Facility choice 1'};
+  let writes=0,readbacks=0;
+  await page.route(api+'/facilities**',route=>{
+    const request=route.request(),url=new URL(request.url()),path=url.pathname.split('/v1')[1];
+    expect(url.searchParams.get('companyId')).toBe('1');
+    if(request.method()==='POST'){
+      expect(path).toBe('/facilities');expect(writes).toBe(0);
+      expect(request.postDataJSON()).toEqual({code,name,nominalCapacity:null,installationDate:null,commissioningDate:null,
+        managerOrganizationUnitId:null,supplierPartyId:null,facilityTypeId:'1',ownerOrganizationUnitId:'1',assetStatusId:'1',
+        parentFacilityId:null,reason:'Synthetic standalone creation'});
+      writes++;
+      return route.fulfill({status:201,json:{facilityId,version:record.version,associationId:null}});
+    }
+    expect(request.method()).toBe('GET');
+    if(path.startsWith('/facilities/lookups/'))return route.fulfill({json:facilityPage([facilityRef('1')])});
+    if(path==='/facilities')return route.fulfill({json:facilityPage(writes?[record]:[])});
+    if(path==='/facilities/'+facilityId){
+      expect(writes).toBe(1);
+      if(!readbacks)expect(new URL(page.url()).pathname).toBe('/network/facilities/new');
+      readbacks++;
+      return route.fulfill({json:record});
+    }
+    return route.fulfill({status:403});
+  });
+  await page.goto('/network/facilities/new');await signIn(page);
+  const main=page.getByRole('main'),form=main.locator('form.org-command');
+  await expect(form).toBeVisible();
+  await expect(form.getByRole('checkbox')).toHaveCount(0);
+  await form.locator('[name=code]').fill(code);await form.locator('[name=name]').fill(name);
+  await chooseCanonicalReference(page,'Facility type','Facility choice 1');
+  await chooseCanonicalReference(page,'Owner organization unit','Facility choice 1');
+  await chooseCanonicalReference(page,'Status','Facility choice 1');
+  await form.locator('[name=reason]').fill('Synthetic standalone creation');
+  await expect(form.locator('[aria-busy=true]')).toHaveCount(0);
+  await form.getByRole('button',{name:'Submit',exact:true}).click();
+  await expect(page).toHaveURL(new RegExp('/network/assets/facility%3A'+facilityId+'$'));
+  await expect(main.getByRole('heading',{level:1,name,exact:true})).toBeVisible();
+  expect(writes).toBe(1);expect(readbacks).toBeGreaterThan(0);
+});
+
+test('W17-D standalone canonical equipment creation without installation authority @p10608',async({page})=>{
+  await mockManagementIdentity(page);
+  await page.route(api+'/me/permissions**',route=>route.fulfill({json:{companyId:1,permissionCodes:['equipment.read','equipment.manage']}}));
+  const code='D_EQ',name='Standalone synthetic equipment',master=eqMaster({code,name});
+  let writes=0,readbacks=0;
+  await page.route(api+'/equipment**',route=>{
+    const request=route.request(),url=new URL(request.url()),path=url.pathname.split('/v1')[1];
+    expect(url.searchParams.get('companyId')).toBe('1');
+    if(request.method()==='POST'){
+      // Any unexpected installation mutation is rejected by this assertion.
+      expect(path).toBe('/equipment');expect(writes).toBe(0);
+      expect(request.postDataJSON()).toEqual({code,name,serialNumber:null,batchNumber:null,manufacturingDate:null,
+        decommissioningDate:null,retirementDate:null,ownerOrganizationUnitId:'1',equipmentModelId:eqModel,assetStatusId:'1',
+        reason:'Synthetic standalone creation'});
+      writes++;
+      return route.fulfill({status:201,json:{equipmentId:eqId,resourceId:eqId,version:'0'}});
+    }
+    expect(request.method()).toBe('GET');
+    if(path.startsWith('/equipment/lookups/')){
+      const catalog=path.split('/').at(-1)!;
+      if(catalog==='models')expect(url.searchParams.get('equipmentTypeId')).toBe(eqType);
+      return route.fulfill({json:facilityPage(eqOptions[catalog]??[])});
+    }
+    if(path==='/equipment/'+eqId){
+      expect(writes).toBe(1);
+      if(!readbacks)expect(new URL(page.url()).pathname).toBe('/network/equipment/new');
+      readbacks++;
+      return route.fulfill({json:master});
+    }
+    return route.fulfill({status:403});
+  });
+  await page.goto('/network/equipment/new');await signIn(page);
+  const main=page.getByRole('main'),form=main.locator('form.org-command');
+  await expect(form).toBeVisible();
+  await expect(form.getByRole('checkbox')).toHaveCount(0);
+  await form.locator('[name=code]').fill(code);await form.locator('[name=name]').fill(name);
+  await chooseCanonicalReference(page,'Equipment type','Reference '+eqType);
+  await chooseCanonicalReference(page,'Equipment model','Reference '+eqModel);
+  await chooseCanonicalReference(page,'Owner organization unit','Reference 1');
+  await chooseCanonicalReference(page,'Status','Reference 1');
+  await form.locator('[name=reason]').fill('Synthetic standalone creation');
+  await expect(form.locator('[aria-busy=true]')).toHaveCount(0);
+  await form.getByRole('button',{name:'Submit',exact:true}).click();
+  await expect(page).toHaveURL(new RegExp('/network/equipment/'+eqId+'$'));
+  await expect(main.getByRole('heading',{level:1,name,exact:true})).toBeVisible();
+  expect(writes).toBe(1);expect(readbacks).toBeGreaterThan(0);
+});
