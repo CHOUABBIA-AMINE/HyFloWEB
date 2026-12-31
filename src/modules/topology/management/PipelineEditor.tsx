@@ -61,6 +61,7 @@ function Choice({ scope, view, system, name, field, value, change, required, inl
       <Autocomplete<api.Ref> fullWidth options={options} value={selected ?? null} loading={result.loading}
         filterOptions={rows => rows} getOptionLabel={r => r.label || t('netUnknown')}
         isOptionEqualToValue={(a,b) => a.id === b.id} getOptionDisabled={r => r.active === false}
+        renderOption={(props,item)=>{const {key,...rest}=props;return <li key={key} {...rest} data-choice-id={item.id}>{item.label || t('netUnknown')}</li>;}}
         onInputChange={(_, text, reason) => { if (reason === 'input' || reason === 'clear') { move('0'); filter(text); } }}
         onChange={(_, ref) => { setChosen(ref ?? undefined); change(name, ref?.id ?? ''); move('0'); filter(''); }}
         renderInput={params => <TextField {...params} fullWidth size="small" placeholder={t('orgChoose')} required={required && !selected} slotProps={{...params.slotProps, htmlInput: {...params.slotProps.htmlInput, 'aria-label': label(t, field)}}} />} />
@@ -174,7 +175,7 @@ export function Editor({ scope, view, system, edit, done, stale, close, onDirty,
     if (key.endsWith('Id')) return <Choice key={name + context.pipelineId} view={context}
       {...{ scope, system, name, value, required, change, inline }} field={key} currentRef={row?.refs[key]} />;
     return <label key={name}>{!inline && label(t, key)}
-      <input aria-label={label(t, key)} {...{ name, value, required }} type={key.endsWith('Date') ? 'date' : 'text'}
+      <input dir={key==='nameAr'?'rtl':key==='nameEn'||key==='nameFr'?'ltr':undefined} aria-label={label(t, key)} {...{ name, value, required }} type={key.endsWith('Date') ? 'date' : 'text'}
         inputMode={api.decimal(key) ? 'decimal' : key === 'sequence' ? 'numeric' : undefined}
         onChange={e => change(name, e.target.value)} /></label>;
   }

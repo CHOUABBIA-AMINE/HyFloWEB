@@ -1,6 +1,30 @@
 import { expect, test, type Locator, type Page, type Request, type Response } from '@playwright/test';
 import { access, writeFile } from 'node:fs/promises';
 
+// Drive the actual canonical reference control; the hidden ID is asserted, never assigned.
+async function chooseOwnerField(page: Page, field: Locator, value: string) {
+  await expect(field).toBeAttached();
+  const tag=await field.evaluate(element=>element.tagName);
+  if(tag==='SELECT'){await field.selectOption(value);return;}
+  const container=field.locator('..');
+  const input=container.getByRole('combobox');
+  if(!value){
+    await container.getByRole('button',{name:'Clear',exact:true}).click();
+    await expect(field).toHaveValue('');
+    return;
+  }
+  await input.click();
+  await input.press('ArrowDown');
+  const target=page.getByRole('option').and(page.locator('[data-choice-id="'+value+'"]'));
+  await target.click();
+  await expect(field).toHaveValue(value);
+}
+async function openOwnerPath(page:Page,path:string) {
+  await page.evaluate(next=>{history.pushState(null,'',next);dispatchEvent(new PopStateEvent('popstate'));},path);
+  await expect(page).toHaveURL(new RegExp(path.replace(/[.*+?^$()|[\]\\]/g,'\\$&')+'$'));
+}
+
+
 const identityPath = '/hyflo/api/v1';
 const account = 'r02-smoke';
 const email = 'r02-smoke@example.invalid';
@@ -26,6 +50,7 @@ async function verifyLiveRegister(target:Page, label:string, endpoint:string, co
     return url.pathname===identityPath+endpoint && url.searchParams.has('page') && response.request().method()==='GET';
   });
   const nav=target.locator('#desktop-nav');
+  if(!(await nav.getByRole('link',{name:label,exact:true}).isVisible()))await nav.locator('[data-group=network] > button').click();
   await nav.getByRole('link',{name:label,exact:true}).click();
   const response=await pending;
   expect(response.status()).toBe(200);
@@ -304,11 +329,17 @@ test('@r07 verifies and measures the live GIS handover', async ({ page, browser 
   const alpha = inventoryItems.find((row: { label: string }) => row.label === 'R07 Alpha');
   const beta = inventoryItems.find((row: { label: string }) => row.label === 'R07 Beta');
   expect(alpha).toMatchObject({ pipelineSystems: 1, pipelines: 2, stations: 1, pumpingStations: 1, compressionStations: 0, inletTerminals: 0, outletTerminals: 1 });
+  for(const row of [alpha,beta]){
+    expect(Array.isArray(row.productCounts)).toBe(true);
+    expect(row.productCounts.reduce((sum:number,item:{pipelineSystems:number})=>sum+item.pipelineSystems,0)).toBe(row.pipelineSystems);
+    expect(row.productCounts.reduce((sum:number,item:{pipelines:number})=>sum+item.pipelines,0)).toBe(row.pipelines);
+  }
   expect(beta).toMatchObject({ pipelineSystems: 1, pipelines: 0, stations: 0, pumpingStations: 0, compressionStations: 0, inletTerminals: 0, outletTerminals: 0 });
-  await expect(page.getByRole('region', { name: 'R07 Alpha' }).locator('strong, dd')).toHaveText(['1', '2', '1', '1', '0', '0', '1']);
+  await expect(page.getByRole('region', { name: 'R07 Alpha' }).locator('.summary-card > strong, .summary-card:last-child dd')).toHaveText(['1', '2', '1', '1', '0']);
   await expect(page.getByRole('combobox', { name: 'Operating scope' })).toHaveCount(0);
   await expect(page.locator('#desktop-nav').getByRole('button', { name: 'Network', exact: true })).toHaveAttribute('aria-expanded', 'true');
-  await page.getByRole('main').getByRole('link', { name: 'Network topology', exact: true }).click();
+  await expect(page.getByRole('main').getByRole('link', { name: 'Network topology', exact: true })).toHaveCount(0);
+  await page.evaluate(()=>{history.pushState(null,'','/network');dispatchEvent(new PopStateEvent('popstate'));});
   await page.getByRole('link', { name: 'R07 Alpha', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'R07 Alpha', exact: true })).toBeVisible();
   const systemTabs = page.getByRole('navigation', { name: 'Views', exact: true });
@@ -453,7 +484,7 @@ test('@r07 verifies and measures the live GIS handover', async ({ page, browser 
   const betaInventory = responseFor(page, '/workspace/overview/inventory', 'GET');
   await page.locator('#desktop-nav').getByRole('link', { name: 'Overview', exact: true }).click();
   expect((await betaInventory).status()).toBe(200);
-  await expect(page.getByRole('region', { name: 'R07 Beta' }).locator('strong, dd')).toHaveText(['1', '0', '0', '0', '0', '0', '0']);
+  await expect(page.getByRole('region', { name: 'R07 Beta' }).locator('.summary-card > strong, .summary-card:last-child dd')).toHaveText(['1', '0', '0', '0', '0']);
 
   const emptyPipelines = responseFor(page, '/network/pipelines', 'GET');
   const emptyFacilities = responseFor(page, '/network/assets', 'GET');
@@ -712,7 +743,7 @@ test('@company verifies real company capability and Overview', async ({ page }) 
     expect(parity.direct).toMatchObject({ ...parity.map, scopeId: company.contextId, inletTerminals: 0, outletTerminals: 1 });
     expect(items).toHaveLength(1);
     expect(company).toMatchObject({ pipelineSystems: 2, pipelines: 2, stations: 1, pumpingStations: 1, compressionStations: 0, inletTerminals: 0, outletTerminals: 1 });
-    await expect(page.getByRole('region', { name: company.label }).locator('strong, dd')).toHaveText(['2', '2', '1', '1', '0', '0', '1']);
+    await expect(page.getByRole('region', { name: company.label }).locator('.summary-card > strong, .summary-card:last-child dd')).toHaveText(['2', '2', '1', '1', '0']);
   } else {
     expect(company).toBeUndefined();
     expect(items.map((row: { label: string }) => row.label)).toEqual(['R07 Alpha', 'R07 Beta']);
@@ -735,7 +766,7 @@ test('@company verifies real company capability and Overview', async ({ page }) 
     expect((await refreshed).status()).toBe(200);
     expect((await (await refreshed).json()).items.map((row: { label: string }) => row.label)).toEqual(['R07 Alpha', 'R07 Beta']);
     await expect(page.getByRole('region', { name: company.label })).toHaveCount(0);
-    await expect(page.getByRole('region', { name: 'R07 Alpha' }).locator('strong, dd')).toHaveText(['1', '2', '1', '1', '0', '0', '1']);
+    await expect(page.getByRole('region', { name: 'R07 Alpha' }).locator('.summary-card > strong, .summary-card:last-child dd')).toHaveText(['1', '2', '1', '1', '0']);
     const bearer = (await response.request().allHeaders()).authorization;
     const denied = await page.evaluate(async ({ bearer, id, prefix }) => {
       const result = await fetch(prefix + '/overview/inventory?' + new URLSearchParams({ scopeId: id }),
@@ -2396,7 +2427,7 @@ test('Core facility management with independent grants and recorded map readback
   const context = await browser.newContext({ baseURL });
   try {
     const target = await context.newPage();
-    await target.goto('/management/facilities');
+    await target.goto('/network/facilities');
     await target.getByLabel('Username').fill('facility-manager');
     try { await target.getByLabel('Password', { exact: true }).fill(password); }
     catch { throw new Error('Could not enter the disposable manager credential'); }
@@ -2405,6 +2436,7 @@ test('Core facility management with independent grants and recorded map readback
     const list = await admitted;
     expect(list.status()).toBe(200);
     const bearer = (await list.request().allHeaders()).authorization;
+    await openOwnerPath(target,'/profile');
     await verifyLiveRegister(target,'Facilities','/facilities',companyId);
 
     async function login(username: string) {
@@ -2443,43 +2475,48 @@ test('Core facility management with independent grants and recorded map readback
     const stationPath = root + '/' + station.facilityId;
     const stationBefore = await call(scoped(stationPath), 200, undefined, bearer);
     expect(stationBefore.locationId).not.toBeNull();
-    const click = (name: string) => button(target, name).click();
-    const tabs = target.getByRole('tablist', { name: 'Core facilities' });
-    const inspector = target.locator('.management-inspector');
-    await expect(tabs.getByRole('tab')).toHaveText(['Facilities', 'Categories', 'Types']);
-    await tabs.getByRole('tab', { name: 'Types', exact: true }).click();
-    const types = target.getByRole('tabpanel', { name: 'Types' });
+    const inspector = target.locator('.facility-management-embedded');
+    const main=target.getByRole('main');
+    const click=async(name:string)=>{
+      if(['Correct ownership','Change status','Change parent facility'].includes(name))name='Amend';
+      if(name==='Products'||name==='External counterparties'){await inspector.locator('[data-fac-section="'+(name==='Products'?'products':'parties')+'"]').getByRole('button',{expanded:false}).click();return;}
+      if(name==='New facility'){await openOwnerPath(target,'/network/facilities/new');return;}
+      if(name==='All facilities'){await openOwnerPath(target,'/network/facilities');return;}
+      await main.getByRole('button',{name,exact:true}).click();
+    };
+    await openOwnerPath(target,'/management/facility-classifications');
+    const types=main.getByRole('region',{name:'Types',exact:true});
     const lookupPage = await call(scoped(root + '/lookups/facility-types'), 200, undefined, bearer);
     const stationType = lookupPage.items.find((item: { id: string }) => String(item.id) === type);
     expect(stationType).toMatchObject({ code: 'STATION' });
     await expect(types.locator('.org-records')).toContainText(stationType.label);
     await expect(types.getByRole('button', { name: /create|amend|unlink/i })).toHaveCount(0);
-    await tabs.getByRole('tab', { name: 'Categories', exact: true }).click();
-    const categories = target.getByRole('tabpanel', { name: 'Categories' });
+    const categories = main.getByRole('region', { name: 'Categories', exact: true });
     await expect(categories.getByText(/Categories represented by active types/)).toBeVisible();
     const categoryIds = new Set<string>(lookupPage.items.filter((item: { categoryId: string | null }) => item.categoryId).map((item: { categoryId: string }) => item.categoryId));
     await expect(categories.locator('.org-records li')).toHaveCount(categoryIds.size);
-    await tabs.getByRole('tab', { name: 'Facilities', exact: true }).click();
+    await openOwnerPath(target,'/network/facilities');
     const form = target.locator('form.org-command');
     const fill = (name: string, value: string) => form.locator('[name=' + name + ']').fill(value);
-    const choose = (name: string, value: string) => form.locator('[name=' + name + ']').selectOption(value);
+    const choose = (name: string, value: string) => chooseOwnerField(target,form.locator('[name=' + name + ']'),value);
     async function save(path: string, status = 200, method = 'PUT') {
       await expect(form.locator('[aria-busy=true]')).toHaveCount(0);
       await fill('reason', reason);
-      await form.getByLabel('Confirm this change').check();
+      await expect(form.getByRole('checkbox')).toHaveCount(0);
       const result = responseFor(target, path, method);
       await click('Submit');
       const reply = await result;
       expect(reply.status(), path).toBe(status);
       await expect(form).toHaveCount(0);
-      await expect(target.getByText('Server confirmed the action.')).toBeVisible();
-      return reply.json();
+      const ack=await reply.json();
+      if(path===root)await expect(target).toHaveURL(new RegExp('/network/assets/facility%3A'+ack.facilityId+'$'));
+      else await expect(inspector.getByText('Server confirmed the action.',{exact:true})).toBeVisible();
+      return ack;
     }
-    const select = async (code: string, label: string) => {
-      await target.getByLabel('Search', { exact: true }).fill(code);
-      await click('Search');
-      await expect(target.getByRole('button', { name: label, exact: true })).toHaveAttribute('title', code);
-      await click(label);
+    const select=async(code:string,label:string)=>{
+      await main.getByRole('combobox',{name:'Search',exact:true}).fill(code);
+      await main.getByRole('link',{name:code,exact:true}).click();
+      await expect(main.getByRole('heading',{name:label,level:1,exact:true})).toBeVisible();
     };
     await click('New facility');
     await fill('code', 'P10606_SAMPLE');
@@ -2496,7 +2533,7 @@ test('Core facility management with independent grants and recorded map readback
       facilityTypeId: type, assetStatusId: status, reason };
     await call(scoped(root), 403, forbiddenCreate, readerAuth);
     await click('Amend');
-    await expect(inspector.locator('[data-fac-section=profile] form')).toBeVisible();
+    await expect(inspector.locator('[data-fac-section=summary] form')).toBeVisible();
     await fill('name', 'Revised isolated facility');
     await choose('facilityTypeId', terminal);
     await save(row + '/profile');
@@ -2696,14 +2733,15 @@ test('Core facility management with independent grants and recorded map readback
     await verifyLiveRegisterDetail(target,'/network/facilities',stationDetail.code,stationDetail.name,
       '/network/assets/facility%3A'+station.facilityId,stationPath,companyId);
     const facilityReload=responseFor(target,root,'GET');
-    await openPath(target,'/management/facilities');
+    await openPath(target,'/network/facilities');
     expect((await facilityReload).status()).toBe(200);
     await call(scoped(reader + '/role-grants/' + readerGrant.id + '/revoke'), 204, { reason });
     await call(scoped(row), 403, undefined, readerAuth);
     await call(scoped(manager + '/role-grants/' + grants.readGrant.id + '/revoke'), 204, { reason });
     await call(scoped(stationPath), 403, undefined, bearer);
-    await click('Refresh access and records');
-    await expect(target.getByText('This data is unavailable to your account.')).toBeVisible();
+    await openPath(target,'/profile');
+    await openPath(target,'/network/assets/facility:'+station.facilityId);
+    await expect(target.getByText('This data is unavailable to your account.').first()).toBeVisible();
     await expect(target.getByRole('heading', { name: /P10606 revised station/ })).toHaveCount(0);
   } finally {
     await context.close();
@@ -2795,7 +2833,7 @@ test('Core network management with independent grants and recorded map readback 
   try {
     const target = await context.newPage();
     target.setDefaultTimeout(10000);
-    await target.goto('/management/network');
+    await target.goto('/network/pipeline-systems');
     await target.getByLabel('Username').fill('network-manager');
     try { await target.getByLabel('Password', { exact: true }).fill(password); }
     catch { throw new Error('Could not enter the disposable manager credential'); }
@@ -2804,6 +2842,7 @@ test('Core network management with independent grants and recorded map readback 
     const list = await admitted;
     expect(list.status()).toBe(200);
     const bearer = (await list.request().allHeaders()).authorization;
+    await openOwnerPath(target,'/profile');
     await verifyLiveRegister(target,'Pipeline Systems','/topology/systems',companyId);
     await verifyLiveRegister(target,'Pipelines','/topology/pipelines',companyId);
 
@@ -2836,79 +2875,130 @@ test('Core network management with independent grants and recorded map readback 
     const unlocated = await lookup('facilities', 'P10606_SAMPLE');
     const party = await lookup('parties', 'P10605_SAMPLE'), product = await lookup('products', 'P10606_PRODUCT');
     const link = await lookup('connection-types', 'R07_LINK'), flow = await lookup('flow-directions', 'R07_FORWARD');
-    const directory = await list.json();
-    const frozen = directory.items.find((row: { code: string }) => row.code === 'R07_ALPHA');
+    const directory=await call(scoped(root),200,undefined,bearer);
+    const frozen=directory.items.find((row:{code:string})=>row.code==='R07_ALPHA');
     expect(frozen.revisionBlocked).toBe(true);
-    await target.locator('[data-record="' + frozen.systemId + '"] button').click();
+    await openOwnerPath(target,'/network/pipeline-systems/'+encodeURIComponent('pipeline-system:'+frozen.systemId));
     await expect(target.getByRole('note')).toContainText('Revision recorded');
-    await expect(target.locator('[data-action]')).toHaveCount(0);
-    const networkTabs = target.locator('.net-management').getByRole('tablist');
-    await expect(networkTabs.getByRole('tab')).toHaveText(['Pipeline systems', 'Pipelines', 'Segments', 'Nodes', 'Connections']);
-    await expect(networkTabs.getByRole('tab', { name: 'Pipeline systems' })).toHaveAttribute('aria-selected', 'true');
-    await target.locator('.net-management nav button').first().click();
+    await expect(target.locator('.net-management [data-action]')).toHaveCount(0);
+    await expect(target.locator('.asset-tabs').getByText('Nodes',{exact:true})).toHaveCount(0);
+    await expect(target.locator('.asset-tabs').getByText('Connections',{exact:true})).toHaveCount(0);
     await call(scoped(root), 403, { code: 'P10607_DENIED', nameEn: 'Denied', pipelineSystemTypeId: type,
       ownerOrganizationUnitId: owner, operationalStatusId: status, reason }, readerAuth);
-    const area = target.locator('.net-management');
-    const form = area.locator('.org-command');
-    const tabNames: Record<string, string> = { systems: 'Pipeline systems', pipelines: 'Pipelines', segments: 'Segments', nodes: 'Nodes', connections: 'Connections' };
-    const section = (name: string) => tabNames[name]
-      ? area.getByRole('tab', { name: tabNames[name], exact: true }).click()
-      : area.locator('[data-section="' + name + '"]').click();
-    const back = (level: number) => area.locator('nav button').nth(level).click();
-    const record = (id: string) => area.locator('[data-record="' + id + '"]');
-    const openRecord = (id: string) => record(id).getByRole('button').click();
-    const selectedRecord = (id: string) => area.locator('[data-selected-record="' + id + '"]');
-    let version = '';
-    async function save(path: string, action: string, fields: Record<string, string>, id?: string, conflict = false): Promise<string> {
-      if (id && !(await selectedRecord(id).count())) await openRecord(id);
-      await area.locator('[data-action="' + action + '"]').click();
-      for (const [name, value] of Object.entries(fields)) {
-        const field = form.locator('[name="' + name + '"]');
-        if (path.includes('/segments') && ['departureFacilityId', 'arrivalFacilityId', 'managerOrganizationUnitId'].includes(name)) {
-          const catalog = name === 'managerOrganizationUnitId' ? 'owners' : 'facilities';
-          const reference = referenceLabels.get(catalog + ':' + value);
-          expect(reference).toBeTruthy();
-          const input = form.locator('.pipeline-facility-autocomplete').getByRole('combobox', { name: name === 'departureFacilityId' ? 'Departure facility' : name === 'arrivalFacilityId' ? 'Arrival facility' : 'Managing unit', exact: true });
-          await input.fill(reference!);
-          await target.getByRole('option', { name: reference!, exact: true }).click();
-        } else if (name.endsWith('Id') || name === 'from' || name === 'to') await field.selectOption(value);
-        else await field.fill(value);
+    const area = target.getByRole('main');
+  const form = area.locator('form.org-command,form.pipeline-inline-editor');
+  const systemRoute=(id:string,view='information')=>'/network/pipeline-systems/'+encodeURIComponent('pipeline-system:'+id)+'?view='+view;
+  const pipeRoute=(id:string,tab='')=>'/network/pipelines/'+id+(tab?'/'+tab:'');
+  let currentSystem='',currentPipe='',version='';
+  const section=async(name:string)=>{
+    if(name==='systems')return openOwnerPath(target,currentSystem?systemRoute(currentSystem):'/network/pipeline-systems');
+    if(name==='pipelines')return openOwnerPath(target,systemRoute(currentSystem,'pipelines'));
+    if(name==='segments'||name==='coordinates')return openOwnerPath(target,pipeRoute(currentPipe,'segments'));
+    if(name==='suppliers')return openOwnerPath(target,pipeRoute(currentPipe,'suppliers'));
+    if(name==='facilities')return openOwnerPath(target,systemRoute(currentSystem,'facilities'));
+    if(name==='nodes'||name==='connections')return openOwnerPath(target,'/management/network-records?systemId='+currentSystem+'&section='+name);
+  };
+  const record=(id:string)=>area.locator('[data-record="'+id+'"]');
+  const selectedRecord=(id:string)=>area.locator('[data-selected-record="'+id+'"]');
+  const openRecord=async(id:string)=>{
+    if(id===currentPipe)return openOwnerPath(target,pipeRoute(id));
+    if(id===currentSystem||id==='1')return openOwnerPath(target,systemRoute(id));
+    await record(id).getByRole('button').click();
+  };
+  const back=async(_level:number)=>{await openOwnerPath(target,systemRoute(currentSystem));};
+  async function save(path:string,action:string,fields:Record<string,string>,id?:string,conflict=false):Promise<string>{
+    const parts=path.split('/');
+    const systemId=parts[3],pipeId=parts[5],segmentId=parts[7];
+    const kind=parts[8]??parts[6]??parts[4]??'systems';
+    let active=area;
+    if(action==='create'&&(path==='/topology/systems'||kind==='pipelines')){
+      await openOwnerPath(target,'/network/'+(kind==='pipelines'?'pipelines':'pipeline-systems')+'/new');
+      if(kind==='pipelines')await record(systemId).getByRole('button').click();
+    }else if(kind==='systems'||['profile','ownership','status','lifecycle','product'].includes(kind)&&!pipeId){
+      await openOwnerPath(target,systemRoute(systemId));
+      await area.locator('[data-action="'+(action==='lifecycle'?'lifecycle':'profile')+'"]').click();
+    }else if(parts[4]==='pipelines'&&pipeId&&!['segments','suppliers','coordinates'].includes(parts[6]??'')){
+      await openOwnerPath(target,pipeRoute(pipeId));
+      const key=action==='technical'?'technical':action==='endpoints'?'endpoints':'summary';
+      await area.locator('[data-section-edit="'+key+'"]').first().click();
+    }else if(parts[4]==='pipelines'&&parts[6]==='segments'){
+      await openOwnerPath(target,pipeRoute(pipeId,'segments'));
+      if(segmentId&&kind!=='segments'){
+        const selected=selectedRecord(segmentId);
+        if(!(await selected.count()))await expect(selected).toBeVisible();
+        if(kind==='coordinates'){
+          active=selected.getByRole('region',{name:'Coordinates',exact:true});
+          const toggle=active.getByRole('button',{expanded:false});
+          if(await toggle.count())await toggle.click();
+          if(id) {
+            await expect(active.locator('.coordinate-inline-heading')).toBeVisible();
+            for(let cursor=0;cursor<100&&!(await record(id).count());cursor++){
+              const next=active.getByRole('button',{name:'Next page',exact:true});
+              await expect(next).toBeEnabled();await next.click();
+              await expect(active.locator('.coordinate-inline-heading')).toBeVisible();
+            }
+            await expect(record(id)).toBeVisible();
+          }
+          await (id?record(id):active).locator('[data-action="'+action+'"]').click();
+        }else {
+          const key=['profile','manager','status','endpoints'].includes(action)?'profile':action;
+          await selected.locator('[data-action="'+key+'"]').click();
+        }
+      }else if(action==='create')await area.locator('[data-action=create]').first().click();
+      else {
+        const key=['profile','manager','status','endpoints'].includes(action)?'profile':action;
+        await selectedRecord(segmentId).locator('[data-action="'+key+'"]').click();
       }
-      await expect(form.locator('[aria-busy=true]')).toHaveCount(0);
-      await form.locator('[name=reason]').fill(reason);
-      await form.getByRole('checkbox').check();
-      const method = action === 'create' || action === 'unlink' ? 'POST' : 'PUT';
-      const pending = target.waitForResponse(r => new URL(r.url()).pathname.endsWith('/v1' + path) && r.request().method() === method, { timeout: 15000 });
-      await form.getByRole('button', { name: 'Submit' }).click();
-      const response = await pending;
-      expect(new URL(response.url()).search).toBe('?companyId=' + companyId);
-      const body = response.request().postDataJSON();
-      expect(body.expectedVersion).toBe(version || undefined);
-      expect(body.reason).toBe(reason);
-      expect(response.status(), path).toBe(conflict ? 409 : action === 'create' ? 201 : 200);
-      if (conflict) {
-        await expect(area.getByRole('alert')).toBeVisible();
-        await expect(form).toHaveCount(0);
-        return '';
-      }
-      const result = await response.json();
-      version = result.version;
-      await expect(area.locator('[data-saved="' + result.resourceId + '"]')).toBeVisible();
-      await expect(area.locator('.net-version bdi')).toHaveText(version);
-      const detail = path;
-      const displayed = await area.locator('.org-detail').count() ? area : record(result.resourceId);
-      if (action !== 'unlink') for (const [key, value] of Object.entries(fields)) {
-        if (key.includes('.') || ['from', 'to', 'pipelineId'].includes(key)) continue;
-        const cell = displayed.locator('[data-value="' + key + '"]');
-        if (!value) await expect(cell, detail).toHaveText('Not recorded');
-        else if (key.endsWith('Id')) await expect(cell, detail).toContainText(value);
-        else if (/Km$|Mm$|Deg$|elevationM$|Capacity$/.test(key))
-          expect((await cell.innerText()).replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '')).toBe(value);
-        else await expect(cell, detail).toHaveText(value);
-      }
-      return result.resourceId;
+    }else {
+      if(parts[4]==='pipelines'&&parts[6]==='suppliers')await openOwnerPath(target,pipeRoute(pipeId,'suppliers'));
+      else await section(parts[4]);
+      if(id&&!(await selectedRecord(id).count()))await record(id).getByRole('button').click();
+      await area.locator('[data-action="'+action+'"]').click();
     }
-    const systemId = await save(root, 'create', { code: 'P10607_SYS', nameEn: 'Synthetic system', pipelineSystemTypeId: type,
+    for(const [name,value] of Object.entries(fields)){
+      const field=form.locator('[name="'+name+'"]');
+      if(name.endsWith('Id')||name==='from'||name==='to')await chooseOwnerField(target,field,value);
+      else await field.fill(value);
+    }
+    await expect(form.locator('[aria-busy=true]')).toHaveCount(0);
+    await form.locator('[name=reason]').fill(reason);
+    const confirm=form.getByRole('checkbox');
+    if(await confirm.count())await confirm.check();
+    const method=action==='create'||action==='unlink'?'POST':'PUT';
+    const pending=target.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/v1'+path)&&r.request().method()===method,{timeout:15000});
+    await form.getByRole('button',{name:'Submit',exact:true}).click();
+    const response=await pending;
+    expect(new URL(response.url()).search).toBe('?companyId='+companyId);
+    const body=response.request().postDataJSON();
+    expect(body.expectedVersion).toBe(version||undefined);
+    expect(body.reason).toBe(reason);
+    for(const [name,value] of Object.entries(fields)){
+      if(name.includes('.')||name==='from'||name==='to')continue;
+      const actual=body[name];
+      if(value==='')expect(actual??'').toBe('');
+      else if(name.endsWith('Id')||name==='sequence')expect(String(actual)).toBe(value);
+      else if(/Km$|Mm$|Deg$|elevationM$|Capacity$/.test(name))expect(String(actual).replace(/(\.\d*?)0+$/,'$1').replace(/\.$/,'')).toBe(value);
+      else expect(actual).toBe(value);
+    }
+    expect(response.status(),path).toBe(conflict?409:action==='create'?201:200);
+    if(conflict){await expect(area.getByRole('alert')).toBeVisible();await expect(form).toHaveCount(0);return '';}
+    const result=await response.json();version=result.version;
+    const resource=String(result.resourceId);
+    if(action==='create'&&path==='/topology/systems'){
+      currentSystem=resource;await expect(target).toHaveURL(new RegExp('/network/pipeline-systems/pipeline-system%3A'+resource+'$'));
+    }else if(action==='create'&&kind==='pipelines'){
+      currentPipe=resource;await expect(target).toHaveURL(new RegExp('/network/pipelines/'+resource+'$'));
+    }else if(kind==='coordinates'){
+      await expect(form).toHaveCount(0);
+      await expect(selectedRecord(segmentId).getByRole('region',{name:'Coordinates',exact:true}).locator('[data-action=create]')).toBeEnabled();
+    }else{
+      await expect(area.locator('[data-saved="'+resource+'"]')).toBeVisible();
+      await expect(form).toHaveCount(0);
+    }
+
+    return resource;
+  }
+  const systemId = await save(root, 'create', { code: 'P10607_SYS', nameEn: 'Synthetic system', pipelineSystemTypeId: type,
       ownerOrganizationUnitId: owner, operationalStatusId: status });
     const system = root + '/' + systemId;
     await save(system + '/profile', 'profile', { nameEn: 'Reviewed system', pipelineSystemTypeId: alternateType });
@@ -3024,12 +3114,11 @@ test('Core network management with independent grants and recorded map readback 
   }
   await engineeringTabs.getByRole('link', { name: 'Information', exact: true }).click();
   await expect(target).toHaveURL(new RegExp('/network/pipelines/' + pipeId + '$'));
-  await canonical.getByRole('link', { name: 'Engineering records' }).click();
-  await expect(selectedRecord(pipeId)).toBeVisible();
-  await expect(selectedRecord(pipeId).locator('[data-value=name]')).toHaveText('Reviewed line W12');
+  await expect(canonical.getByRole('link',{name:'Engineering records'})).toHaveCount(0);
+  await expect(canonical.locator('[data-value=name]')).toContainText('Reviewed line W12');
 
     await section('segments');
-    await expect(area.getByRole('tabpanel', { name: 'Segments', exact: true })).toBeVisible();
+    await expect(area.locator('.pipeline-segment-workspace')).toBeVisible();
     const segmentId = await save(pipe + '/segments', 'create', { code: 'P10607_SEG', name: 'Synthetic section',
       outsideDiameterMm: '500', wallThicknessMm: '10', lengthKm: '10', startPointKm: '0', endPointKm: '10', operationalStatusId: status });
     const segment = pipe + '/segments/' + segmentId;
@@ -3041,12 +3130,12 @@ test('Core network management with independent grants and recorded map readback 
     await save(segment + '/status', 'status', { operationalStatusId: reviewed });
     await save(segment + '/lifecycle', 'lifecycle', dates);
     await section('coordinates');
-    await expect(area.getByRole('tab', { name: 'Segments', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await expect(area.getByRole('link', { name: 'Segments', exact: true })).toHaveAttribute('aria-current', 'page');
     const coords = segment + '/coordinates';
     const first = await save(coords, 'create', { sequence: '1', latitudeDeg: '35.1234567', longitudeDeg: '3', elevationM: '200', chainageKm: '0' });
     await save(coords + '/' + first, 'correct', { elevationM: '201' }, first);
     const middle = await save(coords, 'create', { sequence: '2', latitudeDeg: '35.15', longitudeDeg: '3.03' });
-    await expect(selectedRecord(middle).locator('[data-value=elevationM]')).toHaveText('Not recorded');
+    await expect(area.locator('form.pipeline-inline-editor')).toHaveCount(0);
     const last = await save(coords, 'create', { sequence: '3', latitudeDeg: '35.17', longitudeDeg: '3.06', elevationM: '220', chainageKm: '9' });
     expect((await call(scoped(coords), 200, undefined, bearer)).items.map((r: { coordinateId: string }) => r.coordinateId))
       .toEqual([first, middle, last]);
@@ -3105,8 +3194,7 @@ test('Core network management with independent grants and recorded map readback 
     expect((await call(scoped(system), 200, undefined, bearer)).version).toBe(version);
     expect((await call(scoped(coords), 200, undefined, bearer)).items.map((r: { coordinateId: string }) => r.coordinateId))
       .toEqual([first, middle, last]);
-    await canonical.getByRole('link', { name: 'Engineering records' }).click();
-    await expect(selectedRecord(pipeId)).toBeVisible();
+    await expect(canonical.getByRole('link',{name:'Engineering records'})).toHaveCount(0);
     await section('suppliers');
     const suppliers = pipe + '/suppliers';
     const supplier = await save(suppliers, 'create', { partyId: party, pipelineSegmentId: segmentId, contractReference: 'SYNTHETIC' });
@@ -3200,8 +3288,7 @@ test('Core network management with independent grants and recorded map readback 
       await section('pipelines');
       await openRecord(pipeId);
       await expect(target).toHaveURL(new RegExp('/network/pipelines/' + pipeId + '$'));
-      await target.locator('.pipeline-workspace').getByRole('link', { name: 'Engineering records', exact: true }).click();
-      await expect(selectedRecord(pipeId)).toBeVisible();
+      await expect(target.locator('.pipeline-workspace').getByRole('link',{name:'Engineering records',exact:true})).toHaveCount(0);
       await save(pipe + '/lifecycle', 'lifecycle', { decommissioningDate: '2024-01-01', retirementDate: '2025-01-01' });
       expect((await mapRows('pipelines')).some(row => row.pipelineId === pipeId)).toBe(false);
       await call(geometry, 403);
@@ -3217,16 +3304,17 @@ test('Core network management with independent grants and recorded map readback 
     await verifyLiveRegisterDetail(target,'/network/pipelines',independentPipe.code,independentPipe.name,
       '/network/pipelines/'+pipeId,'/topology/pipelines/'+pipeId,companyId);
     const networkReload=responseFor(target,root,'GET');
-    await openPath(target,'/management/network');
+    await openPath(target,'/network/pipeline-systems');
     expect((await networkReload).status()).toBe(200);
     await call(scoped(reader + '/role-grants/' + readerGrant.id + '/revoke'), 204, { reason });
     await call(scoped('/topology/pipelines/'+pipeId),403,undefined,readerAuth);
     await call(scoped(system), 403, undefined, readerAuth);
     await call(scoped(manager + '/role-grants/' + grants.readGrant.id + '/revoke'), 204, { reason });
     await call(scoped(system), 403, undefined, bearer);
-    await button(target, 'Refresh access and records').click();
-    await expect(area.getByRole('alert')).toHaveText('This data is unavailable to your account.');
-    await expect(area.locator('.org-detail')).toHaveCount(0);
+    await openPath(target,'/profile');
+    await openPath(target,systemRoute(systemId));
+    await expect(area.getByText('This data is unavailable to your account.').first()).toBeVisible();
+    await expect(area.locator('.canonical-information')).toHaveCount(0);
   } finally {
     await context.close();
   }
@@ -3337,7 +3425,7 @@ test('Core equipment management with independent grants and retained composition
   const context = await browser.newContext({baseURL});
   try {
     const target = await context.newPage();
-    await target.goto('/management/equipment');
+    await target.goto('/network/equipment');
     await target.getByLabel('Username').fill('equipment-manager');
     try { await target.getByLabel('Password',{exact:true}).fill(password); }
     catch { throw new Error('Could not enter the disposable manager credential'); }
@@ -3346,6 +3434,7 @@ test('Core equipment management with independent grants and retained composition
     const list = await admitted;
     expect(list.status()).toBe(200);
     const bearer = (await list.request().allHeaders()).authorization;
+    await openOwnerPath(target,'/profile');
     await verifyLiveRegister(target,'Equipment','/equipment',companyId);
 
     async function login(username:string) {
@@ -3428,7 +3517,7 @@ test('Core equipment management with independent grants and retained composition
         await call(path+'/associate',204,{reason},curator);
         restored.push(path);
       }
-      await button(target,'Refresh access and records').click();
+      await openOwnerPath(target,'/management/equipment-references');
       await call(compositionAt('2021-01-01'),200,undefined,readerAuth);
       await call(compositionAt('2021-01-01'),403,undefined,writerAuth);
       checkpoint('facility composition authorizations established');
@@ -3459,11 +3548,7 @@ test('Core equipment management with independent grants and retained composition
       expect(schematicBefore.latestPublishedRevision).toBeTruthy();
 
       const area = target.locator('.equipment-management'), form = area.locator('.org-command');
-      const equipmentTabs = area.getByRole('tab');
-      await expect(equipmentTabs).toHaveText(['Equipment', 'Types']);
-      await equipmentTabs.nth(1).click();
-      await expect(equipmentTabs.nth(1)).toHaveAttribute('aria-selected', 'true');
-      const types = area.getByRole('tabpanel', { name: 'Types', exact: true });
+      const types = area;
       const selectedType = types.locator('[data-type-record="' + type + '"] button');
       // The synthetic catalog is bounded; use its actual continuation if needed.
       for (let p = 0; p < 20 && !(await selectedType.count()); p++) {
@@ -3486,23 +3571,22 @@ test('Core equipment management with independent grants and retained composition
       await definitions.locator('[data-definition-record="' + numeric + '"]').click();
       await expect(types.getByRole('region', { name: 'Compatible units', exact: true }).locator('[data-catalog-record="' + measure + '"]')).toContainText('bar');
       await expect(types.locator('[data-action]')).toHaveCount(0);
-      await equipmentTabs.nth(0).click();
+      await openOwnerPath(target,'/network/equipment/new');
       checkpoint('catalog view checked');
-      await expect(equipmentTabs.nth(0)).toHaveAttribute('aria-selected', 'true');
-
       const section = (name:string)=>area.locator('[data-section="'+name+'"]').click();
       const record = (id:string)=>area.locator('[data-record="'+id+'"]');
       let version:string|undefined, equipmentId='', row='';
       async function save(action:string,path:string,fields:Record<string,string>,child?:string,conflict=false) {
-        await (child?record(child):area).locator('[data-action="'+action+'"]').click();
+        if(action==='lifecycle') await area.getByRole('button',{name:'Information',exact:true}).click();
+        if(action!=='create')await (child?record(child):area).locator('[data-action="'+action+'"]').click();
         for (const [name,value] of Object.entries(fields)) {
           const field=form.locator('[name="'+name+'"]');
-          if (name.endsWith('Id')||['mode','booleanValue'].includes(name)) await field.selectOption(value);
+          if (name.endsWith('Id')||['mode','booleanValue'].includes(name)) await chooseOwnerField(target,field,value);
           else await field.fill(value);
         }
         await expect(form.locator('[aria-busy=true]')).toHaveCount(0);
         await form.getByLabel('Reason').fill(reason);
-        await form.getByRole('checkbox').check();
+        await expect(form.getByRole('checkbox')).toHaveCount(0);
         const method=['create','install','attribute','supersede'].includes(action)?'POST':'PUT';
         const pending=responseFor(target,path,method);
         await form.getByRole('button',{name:'Submit'}).click();
@@ -3520,7 +3604,8 @@ test('Core equipment management with independent grants and retained composition
         version=result.version;
         equipmentId=result.equipmentId;
         row=root+'/'+equipmentId;
-        await expect(area.getByText('Server confirmed the action.',{exact:true})).toBeVisible();
+        if(action==='create')await expect(target).toHaveURL(new RegExp('/network/equipment/'+equipmentId+'$'));
+        else await expect(area.getByText('Server confirmed the action.',{exact:true})).toBeVisible();
         await expect(form).toHaveCount(0);
         expect((await call(scoped(row),200,undefined,bearer)).version).toBe(version);
         return String(result.resourceId);
@@ -3600,7 +3685,7 @@ test('Core equipment management with independent grants and retained composition
       // Refresh remounts EquipmentTabs and clears the selected record and section.
       // Equipment rights have not changed: preserve the selected workspace while
       // authoritative API commands below establish the newly granted facility right.
-      await expect(area.locator('.eq-workspace')).toHaveAttribute('data-eq-selected','true',{timeout:5000});
+      await expect(area.locator('[data-section=ports]')).toBeVisible({timeout:5000});
       await area.locator('[data-section="ports"]').click({timeout:5000});
       checkpoint('port panel opened with retained equipment selection');
       await area.locator('[data-action="port-create"]').click({timeout:5000});
@@ -3670,15 +3755,16 @@ test('Core equipment management with independent grants and retained composition
       await verifyLiveRegisterDetail(target,'/network/equipment','P10608_EQUIPMENT','P10608 revised pump',
         '/network/equipment/'+equipmentId,row,companyId);
       const equipmentReload=responseFor(target,root,'GET');
-      await openPath(target,'/management/equipment');
+      await openPath(target,'/network/equipment');
       expect((await equipmentReload).status()).toBe(200);
       await call(scoped(reader+'/role-grants/'+readerGrant.id+'/revoke'),204,{reason});
       await call(scoped(row),403,undefined,readerAuth);
       await call(scoped(manager+'/role-grants/'+grants.readGrant.id+'/revoke'),204,{reason});
       await call(scoped(row),403,undefined,bearer);
-      await button(target,'Refresh access and records').click();
-      await expect(area.getByRole('alert')).toHaveText('This data is unavailable to your account.');
-      await expect(area.locator('.org-detail')).toHaveCount(0);
+      await openPath(target,'/profile');
+      await openPath(target,'/network/equipment/'+equipmentId);
+      await expect(target.getByRole('main').getByRole('alert')).toHaveText('This data is unavailable to your account.');
+      await expect(target.locator('.canonical-information')).toHaveCount(0);
       checkpoint('equipment revocation and protected UI verified');
     } finally {
       checkpoint('permission cleanup started');

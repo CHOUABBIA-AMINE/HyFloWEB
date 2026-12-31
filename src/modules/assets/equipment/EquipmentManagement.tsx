@@ -38,7 +38,7 @@ function useFailure(scope: Scope, failure?: 'workspaceReadDenied' | 'workspaceRe
   const { stop } = scope;
   useLayoutEffect(() => { if (failure) stop(failure); }, [failure, stop]);
 }
-export function EquipmentManagement({directId,onBack,onRegisterCreated,standaloneCreate}: {directId?:string;onBack?:()=>void;onRegisterCreated?:(id:string)=>void;standaloneCreate?:boolean} = {}) {
+export function EquipmentManagement({directId,onBack,onRegisterCreated,standaloneCreate,referencesOnly}: {directId?:string;onBack?:()=>void;onRegisterCreated?:(id:string)=>void;standaloneCreate?:boolean;referencesOnly?:boolean} = {}) {
   const location = useLocation();
   const navigate = useNavigate();
   const origin = creationOrigin(location.state);
@@ -66,7 +66,7 @@ export function EquipmentManagement({directId,onBack,onRegisterCreated,standalon
   const refreshButton = <button disabled={writePending || portDraft} onClick={() => { uncertain.current = false; setFailure(undefined); refresh(v => v + 1); }}>{t('orgRefresh')}</button>;
   const content = origin && actor.value && !actor.loading && String(actor.value.companyId) !== origin.companyId ? <p role="alert">{t('workspaceReadDenied')}</p> : failure || actor.failure ? <p role="alert">{t((failure || actor.failure)!)}</p> : actor.value && !actor.loading && read ?
       actor.value.userTypeCode === 'HUMAN' ? <Admission key={actor.value.userId + ':' + actor.value.companyId + ':' + language + ':' + revision}
-        {...{ read, t, language, stop, writePending, setWritePending, portDraft, setPortDraft }} send={commandWorkspace} company={actor.value.companyId} returnFromCreate={returnFromCreate} directId={directId} onBack={onBack} standaloneCreate={createPage} onRegisterCreated={onRegisterCreated} /> : <p role="alert">{t('orgHumanOnly')}</p>
+        {...{ read, t, language, stop, writePending, setWritePending, portDraft, setPortDraft }} send={commandWorkspace} company={actor.value.companyId} returnFromCreate={returnFromCreate} directId={directId} onBack={onBack} standaloneCreate={createPage} onRegisterCreated={onRegisterCreated} referencesOnly={referencesOnly} /> : <p role="alert">{t('orgHumanOnly')}</p>
       : <p role="status">{t(actor.loading ? 'workspaceReadLoading' : 'workspaceReadDenied')}</p>;
   if (directId || standaloneCreate) {
     if (failure || actor.failure || !actor.value || actor.loading || !read || actor.value.userTypeCode !== 'HUMAN' ||
@@ -78,7 +78,7 @@ export function EquipmentManagement({directId,onBack,onRegisterCreated,standalon
   }
   return <ManagementPage area={t('management')} title={t('eqTitle')} className="equipment-management management-enterprise" hint={t('eqHint')} actions={refreshButton}>{content}</ManagementPage>;
 }
-function Admission({ company, ...props }: Omit<Scope, 'company' | 'writable' | 'installationWritable'> & { company: number }) {
+function Admission({ company, ...props }: Omit<Scope, 'company' | 'writable' | 'installationWritable'> & { company: number;referencesOnly?:boolean }) {
   const decode = useCallback((raw: unknown) => companyPermissions(raw, company), [company]);
   const state = useScopedRead(props.read, String(company), withQuery('/me/permissions', { companyId: company }), decode);
   const admissionStatus = (message: Message, loading = false) => {
@@ -97,6 +97,7 @@ function Admission({ company, ...props }: Omit<Scope, 'company' | 'writable' | '
     ? <Directory {...scope} />
     : <><p role="alert">{props.t('workspaceReadDenied')}</p><button type="button" onClick={() => props.returnFromCreate?.()}>{props.t('orgCancel')}</button></>;
   if(props.directId || props.standaloneCreate) return <Directory {...scope}/>;
+  if(props.referencesOnly)return <Types {...scope}/>;
   return <EquipmentTabs {...scope} />;
 }
 const tabs = ['eqTab', 'facTypes'] as const;
@@ -509,6 +510,7 @@ function Choice({ scope, catalog, name, label, query = {}, domain, optional = fa
       <label>{t(label)}</label><input type="hidden" name={name} value={selected?.id??''}/>
       <Autocomplete<{id:string;label:string;active:boolean|null}> options={admitted} fullWidth value={selected ? admitted.find(item=>item.id===selected.id)??null:null}
         loading={data.loading} getOptionLabel={item=>item.label} isOptionEqualToValue={(a,b)=>a.id===b.id}
+        renderOption={(props,item)=>{const {key,...rest}=props;return <li key={key} {...rest} data-choice-id={item.id}>{item.label}</li>;}}
         getOptionDisabled={item=>item.active===false} filterOptions={rows=>api.searchable(catalog)?rows:rows.filter(item=>item.label.toLocaleLowerCase().includes(search.toLocaleLowerCase()))}
         onInputChange={(_,value,reason)=>{if(reason==='input'||reason==='clear'){setSearch(value.slice(0,160));move('0');}}}
         onChange={(_,item)=>{const option=options.find(row=>row.id===item?.id); if(item&&!option)return;select(item??undefined);change?.(option);setSearch('');move('0');}}

@@ -58,6 +58,21 @@ function inventoryCounts(row: RecordValue) {
     stations, pumpingStations, compressionStations };
 }
 
+function productCounts(row: RecordValue) {
+  const nullable = (value: unknown) => value === null ? null : text(value);
+  const entries = array(row.productCounts, 100000).map(value => {
+    const item = object(value);
+    return { productId: item.productId === null ? null : longId(item.productId),
+      productCode: nullable(item.productCode), nameEn: nullable(item.nameEn),
+      nameFr: nullable(item.nameFr), nameAr: nullable(item.nameAr),
+      pipelineSystems: integer(item.pipelineSystems), pipelines: integer(item.pipelines) };
+  });
+  if (new Set(entries.map(item=>item.productId)).size !== entries.length ||
+      entries.reduce((sum,item)=>sum+item.pipelineSystems,0)!==row.pipelineSystems ||
+      entries.reduce((sum,item)=>sum+item.pipelines,0)!==row.pipelines) invalid();
+  return entries;
+}
+
 export function decodeMapInventory(value: unknown) {
   const row = object(value);
   return { asOfDate: workspaceDate(row.asOfDate), ...inventoryCounts(row) };
@@ -66,7 +81,7 @@ export function decodeMapInventory(value: unknown) {
 export function decodeInventory(value: unknown, scopeId: string) {
   const { item } = scoped(value, scopeId);
   return {
-    asOfDate: workspaceDate(item.asOfDate), ...inventoryCounts(item),
+    asOfDate: workspaceDate(item.asOfDate), ...inventoryCounts(item), productCounts: productCounts(item),
     inletTerminals: integer(item.inletTerminals), outletTerminals: integer(item.outletTerminals),
   };
 }
@@ -525,7 +540,7 @@ export function decodeWorkspaceContexts(value: unknown, afterId: string | null =
 export function decodeWorkspaceInventory(value: unknown, afterId: string | null = null) {
   return workspacePage(value, afterId, row => ({
     ...workspaceContext(row), asOfDate: workspaceDate(row.asOfDate),
-    ...inventoryCounts(row), inletTerminals: integer(row.inletTerminals),
+    ...inventoryCounts(row), productCounts: productCounts(row), inletTerminals: integer(row.inletTerminals),
     outletTerminals: integer(row.outletTerminals),
   }));
 }

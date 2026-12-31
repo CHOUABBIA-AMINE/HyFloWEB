@@ -21,6 +21,7 @@ const counts = (scopeId: string, populated: boolean) => ({
   scopeId, asOfDate: '2026-12-06', pipelineSystems: 1, pipelines: populated ? 1 : 0,
   stations: populated ? 5 : 0, pumpingStations: populated ? 2 : 0, compressionStations: populated ? 3 : 0,
   inletTerminals: 0, outletTerminals: populated ? 1 : 0,
+  productCounts:[{productId:'1',productCode:'GAS',nameEn:'Gas',nameFr:'Gaz',nameAr:'غاز',pipelineSystems:1,pipelines:populated?1:0}],
 });
 
 function graph(scopeId: string) {
@@ -155,16 +156,17 @@ test('shows authorized inventory blocks and follows an independently read schema
   });
   await signIn(page);
   const overview = page.getByRole('region', { name: 'Alpha' });
-  await expect(overview.locator('.inventory-grid .summary-card')).toHaveCount(4);
-  await expect(overview.locator('.station-counts dd')).toHaveText(['2','3']);
-  await expect(overview.locator('time')).toBeHidden();
-  await overview.locator('summary').click();
-  await expect(overview.locator('time')).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Alpha' }).locator('strong, dd')).toHaveText(['1', '1', '5', '2', '3', '0', '1']);
-  await expect(page.getByRole('region', { name: 'Beta' }).locator('strong, dd')).toHaveText(['1', '0', '0', '0', '0', '0', '0']);
+  await expect(overview.locator('.inventory-grid .summary-card')).toHaveCount(3);
+  await expect(overview.locator('.summary-card').last().locator('.station-counts dd')).toHaveText(['2','3']);
+  await expect(overview.locator('time')).toHaveCount(0);
+  await expect(overview.locator('.product-counts')).toHaveCount(2);
+  await expect(overview.locator('.terminal-counts')).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Alpha' }).locator('strong, dd')).toHaveText(['1', '1', '1', '1', '5', '2', '3']);
+  await expect(page.getByRole('region', { name: 'Beta' }).locator('strong, dd')).toHaveText(['1', '1', '0', '0', '0', '0']);
   const networkNavigation = page.locator('#desktop-nav');
   await expect(networkNavigation.getByRole('button', { name: 'Network', exact: true })).toHaveAttribute('aria-expanded', 'true');
-  await page.getByRole('main').getByRole('link', { name: 'Network topology', exact: true }).click();
+  await expect(page.getByRole('main').getByRole('link', { name: 'Network topology', exact: true })).toHaveCount(0);
+  await openPath(page,'/network');
   await page.getByRole('link', { name: 'Alpha', exact: true }).click();
   await page.locator('.pipeline-system-workspace .asset-tabs').getByRole('link', { name: 'Physical Diagram', exact: true }).click();
   await expect(page.getByRole('list', { name: 'Network connections' })).toContainText('FORWARD');
@@ -272,7 +274,7 @@ test('distinguishes an unavailable inventory from zero and ignores a superseded 
     await expect(page.getByRole('alert')).toHaveText('Workspace data could not be loaded.');
     await expect(inventoryNumbers(page)).toHaveCount(0);
     await page.getByRole('button', { name: 'Retry' }).click();
-    await expect(inventoryNumbers(page)).toHaveText(['1', '0', '0', '0', '0', '0', '0']);
+    await expect(inventoryNumbers(page)).toHaveText(['1', '1', '0', '0', '0', '0']);
     release();
     await expect(page.getByText('Stale Alpha')).toHaveCount(0);
   } finally { release(); }
@@ -2354,7 +2356,7 @@ test('company inventory denial clears protected data and requires a fresh reques
       : route.fulfill({ json: responsePage([inventoryBlock('company:10', true, 'Company ten')]) });
   });
   await signIn(page);
-  await expect(inventoryNumbers(page)).toHaveText(['1', '1', '5', '2', '3', '0', '1']);
+  await expect(inventoryNumbers(page)).toHaveText(['1', '1', '1', '1', '5', '2', '3']);
   revoked = true;
   await openPath(page, '/network');
   await openPath(page, '/overview');
@@ -2366,7 +2368,7 @@ test('company inventory denial clears protected data and requires a fresh reques
 });
 
 test('company Overview preserves earlier blocks on unavailable continuation and clears them on denial', async ({ page }) => {
-  const blocks = Array.from({ length: 50 }, (_, i) => ({ ...inventoryBlock('company:' + (i + 1), false), pipelineSystems: 0 }));
+  const blocks = Array.from({ length: 50 }, (_, i) => ({ ...inventoryBlock('company:' + (i + 1), false), pipelineSystems: 0, productCounts: [] }));
   let continuation = 0;
   await page.route('**' + workspaceInventory + '*', route => {
     const cursor = new URL(route.request().url()).searchParams.get('afterId');
@@ -2375,10 +2377,10 @@ test('company Overview preserves earlier blocks on unavailable continuation and 
     return route.fulfill({ status: ++continuation === 1 ? 503 : 403 });
   });
   await signIn(page);
-  await expect(page.getByRole('region', { name: 'company:50', exact: true }).locator('strong, dd')).toHaveText(['0', '0', '0', '0', '0', '0', '0']);
+  await expect(page.getByRole('region', { name: 'company:50', exact: true }).locator('strong, dd')).toHaveText(['0','0','0','0','0']);
   await page.getByRole('button', { name: 'Load more resources' }).click();
   await expect(page.getByRole('alert')).toHaveText('Workspace data could not be loaded.');
-  await expect(inventoryNumbers(page)).toHaveCount(350);
+  await expect(inventoryNumbers(page)).toHaveCount(250);
   await page.getByRole('button', { name: 'Retry' }).click();
   await expect(page.getByRole('alert')).toHaveText('This data is unavailable to your account.');
   await expect(inventoryNumbers(page)).toHaveCount(0);
@@ -7031,3 +7033,76 @@ for (const mode of ['series', 'parallel', 'mixed', 'cancel', 'stale', 'readonly'
     await panel.getByRole('button',{name:'Revision history'}).click();if(mode==='denied-history'){await expect(panel.getByRole('alert')).toBeVisible();await expect(panel.getByText(/Revision: 1/)).toHaveCount(0);return;}await panel.getByRole('button',{name:/1 · 2026-12-26/}).click();await expect(panel.getByText(/Synthetic configuration/)).toBeVisible();await expect(edit).toHaveCount(0);
   });
 }
+
+
+test('R2 inventory product count contract rejects duplicates and mismatched totals', async () => {
+  const {decodeInventory}=await import('../src/processes/workspace/workspaceApi');
+  const valid=counts(alpha,true);
+  expect(decodeInventory(valid,alpha).productCounts).toEqual(valid.productCounts);
+  expect(()=>decodeInventory({...valid,productCounts:[]},alpha)).toThrow();
+  expect(()=>decodeInventory({...valid,productCounts:[...valid.productCounts,...valid.productCounts]},alpha)).toThrow();
+  expect(()=>decodeInventory({...valid,productCounts:[{...valid.productCounts[0],pipelines:-1}]},alpha)).toThrow();
+});
+
+// R2: one admitted system, two member pipelines, one chart and one physical diagram.
+test('R2 combines member profiles and recorded facility connections without inferring continuity',async({page})=>{
+  await r09Admission(page,()=>['topology.read','facility.read']);
+  const ref={id:'1',code:'GAS',label:'Gas',active:true};
+  const system={systemId:'10',version:'1',revisionBlocked:false,code:'ALPHA',
+    nameEn:'Canonical Alpha',nameFr:'Alpha FR',nameAr:'ألفا',commissioningDate:null,retirementDate:null,
+    productId:'1',product:ref,ownerOrganizationUnitId:'1',ownerOrganizationUnit:ref,
+    pipelineSystemTypeId:'1',pipelineSystemType:ref,operationalStatusId:'1',operationalStatus:ref};
+  await page.route('**'+api+'/topology/systems/10?*',route=>route.fulfill({json:system}));
+  const second={assetId:'facility:32',code:'END32',label:'Second station',facilityTypeCode:'STATION',markerKind:'station'};
+  const endpoint=(site:{assetId:string;code:string;label:string})=>({assetId:site.assetId,code:site.code,label:site.label,graphicalSymbolRef:null,localityLabel:null});
+  const geometry=(pipeline:typeof westPipeline,segmentId:string,site:typeof facility,pairs:[number|null,number|null][])=>{
+    const raw=resourceGeometry(alpha,pipeline,[elevationSegment(segmentId,'Recorded reach',pairs)]);
+    return {...raw,elevationReference:'MSL',segmentDetails:raw.segmentDetails.map(d=>({...d,departureFacility:endpoint(site)}))};
+  };
+  const west=geometry(westPipeline,'1',facility,[[0,10],[10,20],[20,null],[30,40]]);
+  const east=geometry(eastPipeline,'2',second,[[0,20],[30,30]]);
+  let denied=false;
+  const reads:string[]=[];
+  await page.route('**'+api+'/network/pipelines?*',route=>{
+    const params=new URL(route.request().url()).searchParams;
+    expect(params.get('scopeId')).toBe(alpha);
+    return route.fulfill({json:{...context(alpha),items:params.has('afterId')?[eastPipeline]:[westPipeline],nextAfterId:params.has('afterId')?null:westPipeline.pipelineId}});
+  });
+  await page.route('**'+workspaceNetwork+'/pipelines/*/geometry*',route=>{
+    const id=new URL(route.request().url()).pathname.split('/').at(-2)!;reads.push(id);
+    return denied&&id===eastPipeline.pipelineId?route.fulfill({status:403}):route.fulfill({json:id===westPipeline.pipelineId?west:east});
+  });
+  await page.route('**'+api+'/network/schematic?*',route=>{
+    const source=graph(alpha);
+    return route.fulfill({json:{...source,facilities:[...source.facilities,second],nodes:source.nodes.map(node=>node.nodeId==='22'?{...node,assetId:second.assetId}:node)}});
+  });
+  const peer=(id:string,code:string)=>({facilityId:id,code,name:code,version:'1',
+    facilityType:{...ref,countryId:null,categoryId:null,categoryCode:null,categoryLabel:null,station:true,markerKind:'station',graphicalSymbolRef:null},
+    assetStatus:ref,locationId:null,decommissioningDate:null,retirementDate:null});
+  await page.route('**'+api+'/facilities/*/connections?*',route=>{
+    const params=new URL(route.request().url()).searchParams;
+    expect(params.get('companyId')).toBe('1');
+    const id=new URL(route.request().url()).pathname.split('/').at(-2);
+    return route.fulfill({json:responsePage([{connectionId:'51',version:'1',peer:id==='31'?peer('32','END32'):peer('31','STATION_31')}])});
+  });
+  const base='/network/pipeline-systems/pipeline-system%3A10';
+  await signIn(page,base+'?view=elevation');
+  const series=page.locator('.system-profile-series');
+  await expect(series).toHaveCount(2);
+  await expect(page.locator('.system-profiles canvas')).toHaveCount(1);
+  await expect(series).toContainText([westPipeline.code,eastPipeline.code]);
+  await series.first().getByRole('checkbox').uncheck();
+  await expect(page.locator('.system-profiles canvas')).toHaveCount(1);
+  expect(new Set(reads)).toEqual(new Set([westPipeline.pipelineId,eastPipeline.pipelineId]));
+  await page.locator('.asset-tabs').getByRole('link',{name:'Physical Diagram',exact:true}).click();
+  const diagram=page.locator('.system-physical');
+  await expect(diagram.locator('svg[role=group]')).toHaveCount(1);
+  await expect(diagram.getByRole('button',{name:'SEG_1',exact:true})).toBeVisible();
+  await expect(diagram.getByRole('button',{name:'SEG_2',exact:true})).toBeVisible();
+  await expect(diagram.locator('[data-facility-connection="51"]')).toHaveCount(1);
+  await expect(diagram.locator('[data-shared-facility]')).toHaveCount(0);
+  denied=true;
+  await page.locator('.asset-tabs').getByRole('link',{name:'Elevation profile',exact:true}).click();
+  await expect(page.getByRole('alert')).toContainText('This data is unavailable to your account.');
+  await expect(page.locator('.system-profiles canvas')).toHaveCount(0);
+});

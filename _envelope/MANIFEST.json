@@ -1,0 +1,198 @@
+{
+  "stage": "W17-A.1 WEB R2",
+  "status": "CONSOLIDATED IMPLEMENTATION FOR HOSTED CI \u2014 UNVALIDATED",
+  "web_baseline": "a4af9e5889cf62690fe4a04e7ee419591cc52be6",
+  "web_baseline_ci": "463 SUCCESS (preceding turn)",
+  "api_baseline": "0e4de6597d25a7137a4f5fb009743eb43e8d6a5f",
+  "api_baseline_ci": "466 SUCCESS (preceding turn)",
+  "proposed_commit": "fix(workspace): align overview registers and pipeline system workspace",
+  "source_files": [
+    {
+      "path": ".github/workflows/build.yml",
+      "operation": "UPDATE",
+      "base_sha256": "1213cf6c09f2a0df897a73044046eb0071581bef33f2b026a8410d4d45150e8b",
+      "sha256": "434921f3efd2fb04e038960ce3e22c8ebffe6a6bafc89035768d09db1681ea0c"
+    },
+    {
+      "path": "docs/WEB_Roadmap_Details.md",
+      "operation": "UPDATE",
+      "base_sha256": "8adbe2bb53bd94328185a91276a64487e9ed1d78295b91a2778b851ca4adcfe5",
+      "sha256": "28f73b4a81f01e9939f80c3d7efc93926b544cad4599914b06caf89a2d388ee6"
+    },
+    {
+      "path": "src/app/App.tsx",
+      "operation": "UPDATE",
+      "base_sha256": "1e70c8cb5d7ef435bb3a313a2c1f0701dad4de342f8b118bad7da45d25a835f3",
+      "sha256": "34bf78a904544a9f912803145e78dfc79ca6d6dc7211995778d06c7e36140038"
+    },
+    {
+      "path": "src/components/register/RegisterLayout.tsx",
+      "operation": "UPDATE",
+      "base_sha256": "61a737b4fb52304600af69a142a8ace0766446a50826d3abe536b419ea617d27",
+      "sha256": "e95cbff1f5f55c39961bfb251cec037895aded7f470006029781558a118095e3"
+    },
+    {
+      "path": "src/components/register/RegisterToolbar.tsx",
+      "operation": "UPDATE",
+      "base_sha256": "2f328745116080f95149d8f458e652b92ca6c6ff9f6380a3ac383e394bc0f5b8",
+      "sha256": "88fa986ef4999a4ebaf45d2d2aa7c83902ef3f7dac45ebb4f18d9a3da911fe90"
+    },
+    {
+      "path": "src/components/register/register.css",
+      "operation": "UPDATE",
+      "base_sha256": "e23a35826414ad9c5fb19afb1a439d0edea03c0ffae66238fd85640646b7093e",
+      "sha256": "c8e16449631570d3b140a8f3e6c2f486606cfa7cb28214616211276febc66dba"
+    },
+    {
+      "path": "src/components/workspace/InformationFields.tsx",
+      "operation": "UPDATE",
+      "base_sha256": "698a0ac61b44d6ea097090e9824546effe3fe16bd084f643d8659c22b0a3480f",
+      "sha256": "b5e9db0c3fcb8d99c83bfeab5dc94fcc0045bf59ac447e2bb1f34753faf8bceb"
+    },
+    {
+      "path": "src/design-system/styles.css",
+      "operation": "UPDATE",
+      "base_sha256": "ac563bcc2273810334ebb288513e5c9a2301f52fb2234f1697b36b9805727d04",
+      "sha256": "0d1eff1306a8ba676b346ff8fc8b5c5a31d16e69e7c796f926db3f6aac32651f"
+    },
+    {
+      "path": "src/modules/assets/equipment/EquipmentManagement.tsx",
+      "operation": "UPDATE",
+      "base_sha256": "c3e871b7540568d7815bedc7dd9e7ffdbaf9deaf4bb4da8331865327686113e7",
+      "sha256": "d04bd30656b4513dbf6800c17a3e7109efa055b5e74daae71b576f414f03eafb"
+    },
+    {
+      "path": "src/modules/assets/equipment/EquipmentRegisterPage.tsx",
+      "operation": "UPDATE",
+      "base_sha256": "b1c830c71b6e579b9c9d09a2eafef12e3282c59bb8c977746cd9005c0887459f",
+      "sha256": "f3f3295d01c6a03d92129760e9f3ab83940fbb9706be3b3bdc8b6c6a438234cb"
+    },
+    {
+      "path": "src/modules/assets/facility/FacilitiesRegisterPage.tsx",
+      "operation": "UPDATE",
+      "base_sha256": "ec769b31e00118d19a1592994266f62c40e9ca718a90c8b63ddfd5ed15461a01",
+      "sha256": "8481be3775e6d58dfba9f1816d982d548bf6fd003c5cb49ca410346289b7cdc4"
+    },
+    {
+      "path": "src/modules/assets/facility/FacilityManagement.tsx",
+      "operation": "UPDATE",
+      "base_sha256": "5437de83332fdab110564996a7cd835a9203c0d69e19e0926fc3ef280a1ac861",
+      "sha256": "602e7b31d1a4b27ff5bf5de945cfee33dac8c97dc94aef7928eeb9b18c52af04"
+    },
+    {
+      "path": "src/modules/assets/facility/FacilityReferenceAutocomplete.tsx",
+      "operation": "UPDATE",
+      "base_sha256": "d84be6a68c65d87222b50ddaa1084599416c30c7adf4259cbbade6f834fda7b9",
+      "sha256": "135d294a64cc11caf043af13810c5325a503829fbcd4f6fb761f6d0ada9d668f"
+    },
+    {
+      "path": "src/modules/topology/diagram/SystemPhysicalDiagram.tsx",
+      "operation": "CREATE",
+      "base_sha256": null,
+      "sha256": "e966a64de456222bc68060f2c766cdbe933f3d91922b7222be850687be3e0f2a"
+    },
+    {
+      "path": "src/modules/topology/elevation/NetworkElevationProfile.tsx",
+      "operation": "UPDATE",
+      "base_sha256": "05b275cba202745cf328740bd4fbedfbd2d60cc13acabc985b58c6eaed2992db",
+      "sha256": "8cf247be1191c0e969b920d27f4aee556297fd2b6f5fe07fc38f14779116dd2a"
+    },
+    {
+      "path": "src/modules/topology/elevation/useScopedSystemGeometry.ts",
+      "operation": "UPDATE",
+      "base_sha256": "85b48262d7dcebda42101e2684d1824ac044f751602d76bec7ed437ec41de158",
+      "sha256": "2de80ace7119f522e8ae4df6fba68583c3e3570646c94b4f8b6e4dee0f8e3ab3"
+    },
+    {
+      "path": "src/modules/topology/management/PipelineEditor.tsx",
+      "operation": "UPDATE",
+      "base_sha256": "d6bd2ef9c509cc72ce7072306d26bc7b8cda460ffdd1c0d17df3e6e6d3e2b446",
+      "sha256": "052ff31c25807d8330f10f00565e50891e35efd1f595cd083270da6ccd482b55"
+    },
+    {
+      "path": "src/modules/topology/management/PipelineSystemsRegisterPage.tsx",
+      "operation": "UPDATE",
+      "base_sha256": "acbee4094f8492dcdb01bd98cc76e2bc041cddcc0420d35073253ea0ae012ec8",
+      "sha256": "b9d52aaf74ee66d34d1aa8c3f81bed9f7115db04841cc60d528b7c7262669fbc"
+    },
+    {
+      "path": "src/modules/topology/management/PipelinesRegisterPage.tsx",
+      "operation": "UPDATE",
+      "base_sha256": "61af7a4d615e6f167d263c2e874f93567bbafd60eb3f61ecc5fa5ab365aca102",
+      "sha256": "80b2ce72f62dd39fd6b6cf3dde47ccdd0290cf12b23b76c18739942e5d3928ef"
+    },
+    {
+      "path": "src/modules/topology/management/TopologyManagement.tsx",
+      "operation": "UPDATE",
+      "base_sha256": "3db314de7068d54a8726e00ed5fd14dd633efde2c4c451929b08c6fd35e44557",
+      "sha256": "bd2d53825da0d51ea8c6146036b4ca074759f423c2513cefc04f8ef770d713c0"
+    },
+    {
+      "path": "src/processes/workspace/ApiWorkspaces.tsx",
+      "operation": "UPDATE",
+      "base_sha256": "616905b26d48dd0785fe7e2b8650bf6b7f8d65b77ca2945ab84348c6c8263b5d",
+      "sha256": "67778c18fcf85070928d97fbdd70b1c71aa3bd315d68122f288a00c5e61c9144"
+    },
+    {
+      "path": "src/processes/workspace/PipelineSystemWorkspace.tsx",
+      "operation": "UPDATE",
+      "base_sha256": "a7ba920a2633cb62469630e61bea6415905f9eccb9ee0b49225be932ca548546",
+      "sha256": "bb1fe03cba4a181676e5a831c18565ddb987a307ff4f8a0250e5d18bc598bbc6"
+    },
+    {
+      "path": "src/processes/workspace/PipelineWorkspace.tsx",
+      "operation": "UPDATE",
+      "base_sha256": "21b7f7f92be62df3619488af9b0655e148c660161d76603e9163f58d3a777167",
+      "sha256": "da646fb324422c3c552f638cd3e302a398063a87524974a6ac04274186dcac5c"
+    },
+    {
+      "path": "src/processes/workspace/Workspaces.tsx",
+      "operation": "UPDATE",
+      "base_sha256": "bc4c1e786f6e654a51a415de790fdbf15628735331af89788619c8c34ef922d4",
+      "sha256": "169c3c84f8c2557b3bbadaf5b4c2aed709b84303fa4bcd87b1c8e4593941b471"
+    },
+    {
+      "path": "src/processes/workspace/workspaceApi.ts",
+      "operation": "UPDATE",
+      "base_sha256": "d85dad46b83afaf833a2672d83c0d87e1fff820a1aaf33a941901a7cc3e50f30",
+      "sha256": "0e272e016b697d90793f9e1050c62a9496be5eb33239e8b806168ec59a67f224"
+    },
+    {
+      "path": "src/shared/hooks/useRegisterQuery.ts",
+      "operation": "UPDATE",
+      "base_sha256": "44c17cf1a916387e9a19c849fecd7da8876b7a236315378a974e8b6598a3d054",
+      "sha256": "796fee3a38933dded1ecd5b156693be092517a3effbc1657c8ad83bd7e898219"
+    },
+    {
+      "path": "src/shared/i18n/i18n.ts",
+      "operation": "UPDATE",
+      "base_sha256": "a1b0e420b2b0cbddc95aedbbeb5e03ef2a99cfbfc2942e772e7eab84b7d7cdd3",
+      "sha256": "a87f5a5b5e0b006a57d4477e2159f5ad230f878e65271bcbaeb7cb8f8501c497"
+    },
+    {
+      "path": "src/shell/Navigation.tsx",
+      "operation": "UPDATE",
+      "base_sha256": "4fbd9e465422a928125b3f9e4a9b32451e9f60e9f8b8056182ca40c73e7a09ba",
+      "sha256": "e8a774a6732e28809e4815b08b439ba0c171b5f6a13ff71e8f5117d4c3b34663"
+    },
+    {
+      "path": "tests/identity.live.spec.ts",
+      "operation": "UPDATE",
+      "base_sha256": "9744b260fb0180b9644a8444a43054a750d79d68c9a54d0a90e9f05f0e27be60",
+      "sha256": "4ae554b12d9b28a4cdeca1d833360e05da89701d662002badaa7eb4da8bdb22f"
+    },
+    {
+      "path": "tests/identity.spec.ts",
+      "operation": "UPDATE",
+      "base_sha256": "30251c63a75e03d6a4336d28df56f8d831d034440fd304d38ffa24267ba19010",
+      "sha256": "e577f6f6b9014c18bc61f0b52a0194b60bce13d81eafcd73cd470ddbaec2587e"
+    },
+    {
+      "path": "tests/workspace.spec.ts",
+      "operation": "UPDATE",
+      "base_sha256": "dff3a849209ff706be604aab7124812a2e25a8a8a9d2dbb5df32474434dd1d61",
+      "sha256": "f3a370b7500b64074ac208f9e00f37ecbac0be6307e9cafce2096a8f383ed857"
+    }
+  ],
+  "delete": []
+}

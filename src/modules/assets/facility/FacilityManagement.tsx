@@ -28,6 +28,7 @@ type FacilityManagementProps = {
   onOpenFacility?: (facilityId: string) => void;
   onRegisterCreated?: (facilityId:string)=>void;
   standaloneCreate?: boolean;
+  referencesOnly?: boolean;
   onCancelCreate?: () => void;
 };
 type Scope = FacilityManagementProps & { markReferenceDirty?: () => void; read: Read; send?: Send; company: string; t: Translate; language: WorkspaceContext['language']; stop: (message: Message) => void; writable: boolean; systemReadable: boolean; systemWritable: boolean; setWritePending: (pending: boolean) => void; draftGuard: { current: () => boolean } };
@@ -72,7 +73,7 @@ function Pager({ after, next, move, t, disabled = false, previous }: { after: st
   </div>;
 }
 
-export function FacilityManagement({ embedded, onOpenFacility, onRegisterCreated, standaloneCreate, onCancelCreate }: FacilityManagementProps = {}) {
+export function FacilityManagement({ embedded, onOpenFacility, onRegisterCreated, standaloneCreate, onCancelCreate, referencesOnly }: FacilityManagementProps = {}) {
   const { readWorkspace, commandWorkspace, language, t, profile, demoMode } = useOutletContext<WorkspaceContext>();
   const read = useMemo<Read | undefined>(() => !demoMode && readWorkspace ?
     ((path, signal) => readWorkspace(path, signal, language)) : undefined, [readWorkspace, language, demoMode]);
@@ -87,7 +88,7 @@ export function FacilityManagement({ embedded, onOpenFacility, onRegisterCreated
   const content = failure || actor.failure ? <p role="alert">{t((failure || actor.failure)!)}</p>
       : actor.value && read ? actor.value.userTypeCode === 'HUMAN'
         ? <Admission key={actor.value.userId + ':' + actor.value.companyId + ':' + language + ':' + revision + ':' + (embedded?.facilityId ?? 'register')}
-          {...{ read, t, language, stop, setWritePending, draftGuard, embedded, onOpenFacility, onRegisterCreated, standaloneCreate, onCancelCreate }} send={commandWorkspace} company={actor.value.companyId} />
+          {...{ read, t, language, stop, setWritePending, draftGuard, embedded, onOpenFacility, onRegisterCreated, standaloneCreate, onCancelCreate, referencesOnly }} send={commandWorkspace} company={actor.value.companyId} />
         : <p role="alert">{t('orgHumanOnly')}</p>
       : actor.loading ? <p role="status">{t('workspaceReadLoading')}</p> : <p>{t('workspaceReadDenied')}</p>;
   const refreshButton = <button disabled={writePending} onClick={() => { if (draftGuard.current()) { setFailure(undefined); refresh(v => v + 1); } }}>{t('orgRefresh')}</button>;
@@ -109,6 +110,10 @@ function Admission({ company, ...props }: Omit<Scope, 'company' | 'writable' | '
     return <p role="alert">{props.t(state.failure ?? 'workspaceReadDenied')}</p>;
   if (!state.value) return <p role="status">{props.t('workspaceReadLoading')}</p>;
   if (props.standaloneCreate && !(props.send && state.value.includes(api.managePermission))) return <p role="alert">{props.t('workspaceReadDenied')}</p>;
+  if(props.referencesOnly){
+    const scope={...props,company:String(company),writable:Boolean(props.send&&state.value.includes(api.managePermission)),systemReadable:state.value.includes('topology.read'),systemWritable:Boolean(props.send&&state.value.includes('topology.manage'))};
+    return <><Classification scope={scope} tab="facCategories"/><Classification scope={scope} tab="facTypes"/></>;
+  }
   return <Directory {...props} company={String(company)} writable={Boolean(props.send && state.value.includes(api.managePermission))}
     systemReadable={state.value.includes('topology.read')} systemWritable={Boolean(props.send && state.value.includes('topology.manage'))} />;
 }

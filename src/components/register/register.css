@@ -55,3 +55,6 @@
 .asset-register .register-autocomplete .MuiAutocomplete-endAdornment {display:flex;align-items:center;gap:0;padding:0}
 .asset-register .register-autocomplete .MuiAutocomplete-endAdornment button {min-height:0;padding:4px}
 .register-filter {flex-direction:column;align-items:stretch;min-inline-size:0}
+
+.asset-register .register-active button{background:#e8f3ef;color:var(--accent-dark);border:1px solid var(--accent);box-shadow:none}
+.asset-register .register-advanced[hidden]{display:none}

@@ -10,7 +10,7 @@ import Waves from '@mui/icons-material/Waves';
 import { useId, useState, type ReactNode } from 'react';
 import { Link, useLocation, useOutletContext, useParams, useSearchParams } from 'react-router';
 
-import { assignedToDemoOperator, demoOperator, demoReportingDate, demoEquipment, scopes, type Asset, type DemoScope } from '../../demo/demo';
+import { assignedToDemoOperator, demoOperator, demoEquipment, scopes, type Asset, type DemoScope } from '../../demo/demo';
 import { Dialog } from '../../components/feedback/Dialog';
 import type { AccountProfile } from '../../api/client/identityApi';
 import type { Translate } from '../../shared/i18n/i18n';
@@ -110,11 +110,10 @@ function ActivityItems({ t }: { t: Translate }) {
   );
 }
 
-export function InventoryRow({ counts, language, t, asOfDate, heading }: {
-  counts: { pipelineSystems: number; pipelines: number; stations: number; inletTerminals: number; outletTerminals: number; pumpingStations?: number; compressionStations?: number };
+export function InventoryRow({ counts, language, t, heading }: {
+  counts: { pipelineSystems: number; pipelines: number; stations: number; inletTerminals: number; outletTerminals: number; pumpingStations?: number; compressionStations?: number; productCounts: readonly { productId: string | null; productCode: string | null; nameEn: string | null; nameFr: string | null; nameAr: string | null; pipelineSystems: number; pipelines: number }[] };
   language: WorkspaceContext['language'];
   t: Translate;
-  asOfDate?: string;
   heading?: string;
 }) {
   const id = useId();
@@ -127,27 +126,24 @@ export function InventoryRow({ counts, language, t, asOfDate, heading }: {
   return (
     <section aria-labelledby={id}>
       <h2 id={id}>{heading ? <bdi>{heading}</bdi> : t('inventory')}</h2>
-      {asOfDate && <details className="engineering-evidence"><summary>{t('readEvidence')}</summary><p className="network-reference">{t('reportingDay')} · <time dateTime={asOfDate}>{new Intl.DateTimeFormat(language, {
-        dateStyle: 'medium', timeZone: 'UTC',
-      }).format(new Date(asOfDate))}</time></p></details>}
+
       <div className="inventory-grid">
         {inventory.map(({ label, icon: Icon, value }) => (
           <div className="panel summary-card" key={label}>
             <span className="summary-label"><Icon fontSize="small" aria-hidden />{t(label)}</span>
             <strong>{number.format(value)}</strong>
+            {label !== 'stations' && <dl className="station-counts product-counts">
+              {counts.productCounts.filter(row=>row[label]>0).map(row=><div key={row.productId ?? 'unassigned'}>
+                <dt><bdi>{row.productCode ?? (language==='ar'?row.nameAr:language==='fr'?row.nameFr:row.nameEn) ?? t('assetNotRecorded')}</bdi></dt>
+                <dd>{number.format(row[label])}</dd>
+              </div>)}
+            </dl>}
             {label === 'stations' && <dl className="station-counts">
               {(['pumpingStations', 'compressionStations'] as const).map(key =>
                 <div key={key}><dt>{t(key)}</dt><dd>{counts[key] === undefined ? t('assetNotRecorded') : number.format(counts[key])}</dd></div>)}
             </dl>}
           </div>
         ))}
-        <div className="panel summary-card">
-          <span className="summary-label"><Hub fontSize="small" aria-hidden />{t('terminals')}</span>
-          <dl className="terminal-counts">
-            <div><dt>{t('inlet')}</dt><dd>{number.format(counts.inletTerminals)}</dd></div>
-            <div><dt>{t('outlet')}</dt><dd>{number.format(counts.outletTerminals)}</dd></div>
-          </dl>
-        </div>
       </div>
     </section>
   );
@@ -156,18 +152,21 @@ export function InventoryRow({ counts, language, t, asOfDate, heading }: {
 export function Overview() {
   const { t, language } = useWorkspace();
   const number = new Intl.NumberFormat(language);
-  const date = new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeZone: 'UTC' });
   const stations = demoAssets.filter(({ kind }) => kind === 'station').length;
   const terminals = demoAssets.filter(({ kind }) => kind === 'terminal');
   const pipelineIds = new Set(demoSystems.flatMap(({ pipelineIds }) => pipelineIds));
   return (
     <Page title={t('overview')} description={t('overviewIntro')}>
-      <div className="scope-actions"><Link to="/network">{t('topology')}</Link><Link to="/network/assets">{t('table')}</Link><Link to="/engineering">{t('engineering')}</Link></div>
       <div className="overview-rows">
         <InventoryRow t={t} language={language} counts={{
           pipelineSystems: demoSystems.length,
           pipelines: pipelineIds.size,
           stations,
+          productCounts: (['naturalGas','liquid'] as const).map(product=>{
+            const systems=uniqueById(scopes.filter(scope=>scope.product===product).flatMap(scope=>scope.pipelineSystems));
+            return {productId:product,productCode:t(product),nameAr:null,nameFr:null,nameEn:null,
+              pipelineSystems:systems.length,pipelines:new Set(systems.flatMap(system=>system.pipelineIds)).size};
+          }),
           inletTerminals: terminals.filter((terminal) => terminal.direction === 'inlet').length,
           outletTerminals: terminals.filter((terminal) => terminal.direction === 'outlet').length,
         }} />
@@ -175,7 +174,6 @@ export function Overview() {
         <section className="panel volume-row" aria-labelledby="overview-volume">
           <header className="panel-heading">
             <h2 id="overview-volume">{t('transportedVolume')}</h2>
-            <details className="engineering-evidence"><summary>{t('readEvidence')}</summary><p>{t('reportingDay')} · <time dateTime={demoReportingDate}>{date.format(new Date(demoReportingDate))}</time></p></details>
           </header>
           <dl className="volume-list">
             {[...demoVolumes].map(([key, { product, amount, unit }]) => (

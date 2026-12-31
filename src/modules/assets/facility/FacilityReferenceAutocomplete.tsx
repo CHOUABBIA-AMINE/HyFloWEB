@@ -54,6 +54,7 @@ export function FacilityReferenceAutocomplete({ read, company, t, stop, catalog,
       disabled={disabled || Boolean(result.failure)} loading={result.loading}
       filterOptions={rows => ['countries', 'localities', 'facility-types', 'asset-statuses'].includes(catalog) ? rows.filter(row => row.label.toLocaleLowerCase().includes(search.toLocaleLowerCase())) : rows} getOptionLabel={row => row.label}
       isOptionEqualToValue={(a, b) => a.id === b.id}
+      renderOption={(props,item)=>{const {key,...rest}=props;return <li key={key} {...rest} data-choice-id={item.id}>{item.label}</li>;}}
       getOptionDisabled={row => row.active === false}
       onInputChange={(_, input, reason) => {
         if (reason === 'input' || reason === 'clear') setSearch(input.slice(0, 160));

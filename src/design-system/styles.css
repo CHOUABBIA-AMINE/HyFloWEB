@@ -1744,3 +1744,25 @@ tbody th { font-weight: 600; }
   :is(.canonical-information-section,.asset-creation-workspace) .record-fields,
   :is(.equipment-canonical-workspace,.asset-creation-workspace) .org-fields { grid-template-columns:minmax(0,1fr); }
 }
+
+/* W17-A.1 R2 */
+.pipeline-system-workspace .net-management {border:0;box-shadow:none;padding:0;background:transparent}
+.pipeline-system-workspace .system-summary-section .record-fields {grid-template-columns:repeat(3,minmax(0,1fr))}
+.pipeline-system-workspace .system-summary-section .record-field-empty {border:0}
+.pipeline-system-workspace .record-fields > div {align-items:start}
+.inventory-grid {grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr))}
+.product-counts {margin-block:.5rem 0}
+@media(max-width:680px){
+.pipeline-system-workspace .system-summary-section .record-fields {grid-template-columns:minmax(0,1fr)}
+.pipeline-system-workspace .record-field-empty {display:none}
+}
+
+.system-member-list {padding:0;list-style:none}
+.system-member-list li {display:grid;grid-template-columns:minmax(5rem,.35fr) minmax(0,1fr);gap:.65rem;padding:.45rem .65rem;border-block-end:1px solid var(--border)}
+.system-physical svg g[role=button] {cursor:pointer}
+.system-physical svg g[role=button]:focus-visible {outline:2px solid var(--accent)}
+.system-physical .physical-scroll {overflow:auto}
+
+.system-facility-list li{display:grid;grid-template-columns:minmax(5rem,.35fr) minmax(0,1fr);align-items:center;gap:.65rem;padding:.35rem;border-block-end:1px solid var(--border)}
+
+.system-profile-series { display:flex; align-items:center; gap:.4rem; flex-wrap:wrap; }

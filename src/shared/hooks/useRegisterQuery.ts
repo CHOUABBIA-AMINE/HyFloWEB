@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from 'react';
+import { useCallback, useEffect, useMemo } from 'react';
 import { useSearchParams } from 'react-router';
 import { useScopedRead } from './useScopedRead';
 import { decodeRegisterPage, registerPath, validFilter, type RegisterFilterValue, type RegisterQuery } from '../presentation/registerPage';
@@ -17,11 +17,23 @@ export function useRegisterQuery<T extends { id: string }>(read: ((path: string,
       const value = params.get(key);
       if (value) { const accepted = validFilter(value, type); if (accepted) selected[key] = accepted; }
     }
-    return { page: /^\d+$/.test(pageText) && Number.isSafeInteger(requested) && requested * size <= 2147483647 ? requested : 0,
+    const stale = [...params.keys()].some(key=>!['page','size','sort','search'].includes(key) && !(key in selected)) ||
+      !sortFields.some(field=>sort===field+',asc'||sort===field+',desc');
+    return { page: stale ? 0 : /^\d+$/.test(pageText) && Number.isSafeInteger(requested) && requested * size <= 2147483647 ? requested : 0,
       size,
       sort: sortFields.some(field => sort === field + ',asc' || sort === field + ',desc') ? sort : 'code,asc',
       search: (params.get('search') ?? '').trim().slice(0, 160) || undefined, filters: selected };
   }, [params, sortFields, filters]);
+  useEffect(()=>{
+    if (!enabled) return;
+    const stale=[...params.keys()].some(key=>!['page','size','sort','search'].includes(key)&&!(key in query.filters)) ||
+      (params.has('sort')&&params.get('sort')!==query.sort);
+    if(!stale)return;
+    const url=new URLSearchParams({page:'0',size:String(query.size),sort:query.sort});
+    if(query.search)url.set('search',query.search);
+    Object.entries(query.filters).forEach(([key,value])=>url.set(key,value));
+    setParams(url,{replace:true});
+  },[enabled,params,query,setParams]);
   const page = query.page, size = query.size;
   const decode = useCallback((raw: unknown) => decodeRegisterPage(raw, { page, size }, decoder), [page, size, decoder]);
   const path = enabled && company ? registerPath(root, company, query) : undefined;

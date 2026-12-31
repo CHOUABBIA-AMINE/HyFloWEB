@@ -94,7 +94,7 @@ function prepare(segments: ReturnType<typeof profileSegment>[], reference: strin
   return { samples, curves, horizontal, vertical, interpolated: curves.some(c => c.b.bridge) };
 }
 
-type Plot = NonNullable<ReturnType<typeof prepare>>;
+type Plot = NonNullable<ReturnType<typeof prepare>> & { isolated?: Sample[] };
 const fraction = (value: number, domain: Axis) => (value - domain.low) / (domain.high - domain.low);
 
 function paint(canvas: HTMLCanvasElement, plot: Plot, continuous = false) {
@@ -117,6 +117,12 @@ function paint(canvas: HTMLCanvasElement, plot: Plot, continuous = false) {
     const dx = (x(b.km) - x(a.km)) / 3;
     context.bezierCurveTo(x(a.km) + dx, y(c1), x(b.km) - dx, y(c2), x(b.km), y(b.m));
     context.stroke();
+  }
+  for(const point of plot.isolated??[]){
+    context.fillStyle=['#007463','#355369','#7a5195','#a94f27','#3266a8'][(point.series??0)%5];
+    context.beginPath();
+    context.arc(x(point.km),y(point.m),3,0,Math.PI*2);
+    context.fill();
   }
 }
 
@@ -156,9 +162,9 @@ function profileAnnotations(route:RouteGeometry & {segmentDetails?:WorkspaceSegm
   return [...result.values()].filter(item=>!ambiguous.has(item.key));
 }
 
-function ProfileChart({ plot, language, t, annotations, pipelineDetail, description, derived = false, facilityKinds }: { plot: Plot; language: Language; t: Translate; annotations:Annotation[]; pipelineDetail: boolean; description?: string; derived?: boolean; facilityKinds?: ReadonlyMap<string, string> }) {
+function ProfileChart({ plot, language, t, annotations, pipelineDetail, description, derived = false, facilityKinds, seriesLabels }: { plot: Plot; language: Language; t: Translate; annotations:Annotation[]; pipelineDetail: boolean; description?: string; derived?: boolean; facilityKinds?: ReadonlyMap<string, string>; seriesLabels?: ReadonlyMap<number,string> }) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const [hover, setHover] = useState<{ km: number; m: number; recorded: boolean; rawKm?: number; connectionId?: string }>();
+  const [hover, setHover] = useState<{ km: number; m: number; recorded: boolean; rawKm?: number; connectionId?: string; series?: number }>();
   const index = useRef(0);
   const number = new Intl.NumberFormat(language, { maximumFractionDigits: 8 });
   const integerTick = new Intl.NumberFormat(language, { maximumFractionDigits: 0 });
@@ -194,7 +200,10 @@ function ProfileChart({ plot, language, t, annotations, pipelineDetail, descript
           const box = event.currentTarget.getBoundingClientRect();
           const km = horizontal.low + (event.clientX - box.left) / box.width * (horizontal.high - horizontal.low);
           const matches = plot.curves.filter(({ a, b }) => km >= a.km && km <= b.km);
-          if (!matches.length) return setHover(undefined);
+          if (!matches.length) {
+            const isolated=(plot.isolated??[]).find(point=>Math.abs(fraction(point.km,horizontal)*box.width-(event.clientX-box.left))<5&&Math.abs((1-fraction(point.m,vertical))*box.height-(event.clientY-box.top))<5);
+            return setHover(isolated?{...isolated,recorded:true}:undefined);
+          }
           const projected = matches.map(({ a, b, c1, c2 }) => {
             const u = (km - a.km) / (b.km - a.km), v = 1 - u;
             const m = v ** 3 * a.m + 3 * v * v * u * c1 + 3 * v * u * u * c2 + u ** 3 * b.m;
@@ -205,7 +214,7 @@ function ProfileChart({ plot, language, t, annotations, pipelineDetail, descript
           const { near, m, rawKm } = projected;
           index.current = plot.samples.indexOf(near);
           setHover(Math.abs(km - near.km) * box.width / (horizontal.high - horizontal.low) < 3
-            ? { ...near, recorded: true } : { km, m, rawKm, connectionId: near.connectionId, recorded: false });
+            ? { ...near, recorded: true } : { km, m, rawKm, connectionId: near.connectionId, series:near.series, recorded: false });
         }} />
       {annotations.map(a=>
         <span key={a.key} className="profile-facility-symbol" role="img"
@@ -216,7 +225,7 @@ function ProfileChart({ plot, language, t, annotations, pipelineDetail, descript
       {!pipelineDetail && plot.interpolated && <span className="profile-key">{t('interpolatedHeight')}</span>}
       {hover && <output className="height-tip" style={{ left: fraction(hover.km, horizontal) < .5 ? 'auto' : '4px',
         right: fraction(hover.km, horizontal) < .5 ? '4px' : 'auto' }}>
-        {t(hover.recorded ? 'recordedHeight' : 'interpolatedHeight')} · {derived?'PK ':''}{measure(hover.rawKm??(hover.recorded || pipelineDetail ? hover.km : +hover.km.toFixed(3)), 'km')}
+        {hover.series!==undefined&&seriesLabels?.has(hover.series)&&<><bdi>{seriesLabels.get(hover.series)}</bdi> · </>}{t(hover.recorded ? 'recordedHeight' : 'interpolatedHeight')} · {derived?'PK ':''}{measure(hover.rawKm??(hover.recorded || pipelineDetail ? hover.km : +hover.km.toFixed(3)), 'km')}
         {derived&&<> · {t('branchDerivedAxis')} {measure(hover.km,'km')} · <bdi>{hover.connectionId}</bdi></>}
         {' · '}{measure(hover.recorded || pipelineDetail ? hover.m : +hover.m.toFixed(2), 'm')}
       </output>}
@@ -389,6 +398,72 @@ export function NetworkElevationProfile({ route, language, t, system = false, pi
   );
 }
 
+
+export function CombinedSystemElevationProfiles({ items, geometry, discovered, listIncomplete, onSelect, language, t }: {
+  items: RouteGeometry['pipeline'][];
+  geometry: ReturnType<typeof useScopedSystemGeometry>;
+  discovered: number;
+  listIncomplete: boolean;
+  onSelect: (id: string) => void;
+  language: Language;
+  t: Translate;
+}) {
+  const [hidden, setHidden] = useState<string[]>([]);
+  const failures = items.filter(item=>geometry.routes?.get(item.pipelineId)?.failure);
+  const loaded = items.flatMap((item,series)=>{
+    const route=geometry.routes?.get(item.pipelineId)?.route;
+    return route ? [{route,series}] : [];
+  });
+  // Independent local chainage: never join across pipelines or absent observations.
+  const pieces = loaded.filter(({route})=>!hidden.includes(route.pipeline.pipelineId)).flatMap(({route,series})=>
+    route.segments.flatMap(segment=>profileSegment(segment).runs.flatMap(run=>{
+      const runs:Sample[][]=[];
+      for(const point of run){
+        if(!runs.length||point.bridge)runs.push([]);
+        runs.at(-1)!.push({...point,series,bridge:false});
+      }
+      return runs;
+    })));
+  const curves=pieces.flatMap(piece=>smooth(piece));
+  const samples=pieces.flat();
+  const isolated=pieces.filter(piece=>piece.length===1).flat();
+  const plot:Plot|null=samples.length?{samples,curves,isolated,horizontal:axis(samples.map(p=>p.km),true),
+    vertical:axis(samples.map(p=>p.m)),interpolated:false}:null;
+  const labels=new Map(loaded.map(({route,series})=>[series,route.pipeline.code]));
+  const annotations=loaded.filter(({route})=>!hidden.includes(route.pipeline.pipelineId)).flatMap(({route})=>{
+    const routeCurves=curves.filter(curve=>curve.a.series===loaded.find(item=>item.route===route)?.series);
+    if(!routeCurves.length)return [];
+    const localPlot:Plot={samples:routeCurves.flatMap(curve=>[curve.a,curve.b]),curves:routeCurves,
+      horizontal:axis(routeCurves.flatMap(curve=>[curve.a.km,curve.b.km]),true),
+      vertical:axis(routeCurves.flatMap(curve=>[curve.a.m,curve.b.m])),interpolated:false};
+    return profileAnnotations(route,localPlot,false).map(a=>({...a,key:route.pipeline.pipelineId+':'+a.key}));
+  });
+  const pending=items.length-loaded.length-failures.length;
+  const format=new Intl.NumberFormat(language);
+  return <section className="panel system-profiles" aria-label={t('systemProfiles')}>
+    <p>{t('systemCombinedAxes')}</p>
+    <div className="profile-counts" aria-label={t('profilePageCoverage')}>
+      <span>{t('profilePipelines')} <bdi>{format.format(discovered)}</bdi></span>
+      <span>{t('profileLoaded')} <bdi>{format.format(loaded.length)}</bdi></span>
+      <span>{t('profileFailed')} <bdi>{format.format(failures.length)}</bdi></span>
+      <span>{t('profileUnread')} <bdi>{format.format(pending)}</bdi></span>
+    </div>
+    {(geometry.loading||listIncomplete)&&<p role="status">{t('gisSystemPartial')}</p>}
+    {failures.length>0&&<div className="scope-actions"><p role="alert">{t('workspaceReadUnavailable')}</p>
+      <button type="button" onClick={geometry.retry}>{t('retryScopes')}</button></div>}
+    <div className="physical-layers">
+      {loaded.map(({route,series})=><div className="system-profile-series" key={route.pipeline.pipelineId}><label>
+        <input type="checkbox" checked={!hidden.includes(route.pipeline.pipelineId)} onChange={e=>setHidden(prev=>e.target.checked?prev.filter(id=>id!==route.pipeline.pipelineId):[...prev,route.pipeline.pipelineId])}/>
+        <span style={{color:['#007463','#355369','#7a5195','#a94f27','#3266a8'][series%5]}}><bdi>{route.pipeline.code}</bdi></span>
+        <bdi>{route.elevationReference ?? t('elevationUnknownReference')}</bdi></label>
+        {!route.segments.some(segment=>segment.points.some(point=>point.chainageKm!==null&&point.elevationM!==null))&&<span>{t('elevationEmpty')}</span>}
+        <button type="button" onClick={()=>onSelect(route.pipeline.pipelineId)}>{t('individualProfile')}</button>
+      </div>)}
+    </div>
+    {plot?<ProfileChart plot={plot} language={language} t={t} annotations={annotations} seriesLabels={labels} pipelineDetail/>:
+      !geometry.loading&&!listIncomplete&&<p role="status">{t('elevationEmpty')}</p>}
+  </section>;
+}
 
 export function SystemElevationProfiles({ items, geometry, discovered, listIncomplete, onSelect, language, t }: {
   items: RouteGeometry['pipeline'][];

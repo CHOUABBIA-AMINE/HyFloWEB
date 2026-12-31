@@ -74,7 +74,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      HYFLO_LIVE_API_SHA: d1f1f2906b57d90d35b03c3aa2b99cd11aec834d
+      HYFLO_LIVE_API_SHA: 0e4de6597d25a7137a4f5fb009743eb43e8d6a5f
     steps:
       - name: Start live job clock
         run: echo "LIVE_START=$(date +%s)" >> "$GITHUB_ENV"

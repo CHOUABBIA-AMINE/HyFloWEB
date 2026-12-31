@@ -11,8 +11,8 @@ import { FacilityManagement } from '../modules/assets/facility/FacilityManagemen
 import { GraphicalSymbolManagement } from '../features/facility-symbols/GraphicalSymbolManagement';
 import { PartyManagement } from '../modules/party/PartyManagement';
 import { IdentityManagement } from '../modules/identity/IdentityManagement';
-import { Component, useEffect, useState, type ReactNode } from 'react';
-import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router';
+import { Component, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Link, Navigate, Route, Routes, useLocation, useNavigate, useOutletContext } from 'react-router';
 
 import { ApiCompanyMap, companyMapPath } from '../processes/company-map/ApiCompanyMap';
 import { demoOperator } from '../demo/demo';
@@ -20,7 +20,9 @@ import { languages, translator, type Language, type Translate } from '../shared/
 import { LoginPage } from './auth/LoginPage';
 import { ApiAssetDetail, ApiAssetRegister, ApiNetwork, ApiOverview, ApiPipelineInformation, ApiCanonicalPipelineSystem } from '../processes/workspace/ApiWorkspaces';
 import { OrganizationManagement } from '../modules/organization/OrganizationManagement';
-import { Shell } from '../shell/Shell';
+import { Shell, type WorkspaceContext } from '../shell/Shell';
+import { WorkspaceLayout } from '../components/workspace/WorkspaceLayout';
+import { registerId } from '../shared/presentation/registerPage';
 import { useApiSession } from './auth/useApiSession';
 import { IdentityApiError } from '../api/client/identityApi';
 import { ApiScopeRegister, AssetRecord, DemoNetworkRegister, DemoRegisterDetail, Engineering, Missing, Network, Operations, Overview, Profile, ScopeRegister, Updates, Work } from '../processes/workspace/Workspaces';
@@ -64,6 +66,41 @@ class RuntimeBoundary extends Component<{ children: ReactNode; t: Translate }, {
       </main>
     );
   }
+}
+
+
+/** Old deep links carry only a locator; canonical admission still determines access. */
+function RetiredNetworkRedirect() {
+  const { state } = useLocation();
+  const context = state && typeof state === 'object' ? state.topologyRegister : undefined;
+  let destination = '/network/pipeline-systems';
+  if (context && typeof context === 'object') {
+    try {
+      const systemId = registerId(context.systemId);
+      destination = assetWorkspaceRoute('systems', systemId);
+      if (state.topologyLegacy === true && context.pipelineId != null)
+        destination = assetWorkspaceRoute('pipelines', registerId(context.pipelineId));
+    } catch { /* do not use an invalid legacy locator */ }
+  }
+  return <Navigate to={destination} replace />;
+}
+
+/** Retain the unique topology record operations, not a parallel asset register. */
+function SystemEngineeringRecords() {
+  const { t } = useOutletContext<WorkspaceContext>();
+  const location = useLocation();
+  const guard = useRef<() => boolean>(() => true);
+  const params = new URLSearchParams(location.search);
+  const section = params.get('section');
+  let id: string | undefined;
+  try { id = registerId(params.get('systemId')); } catch { /* invalid locator */ }
+  if (!id || (section !== 'nodes' && section !== 'connections')) return <Navigate to="/network/pipeline-systems" replace />;
+  const origin = registerReturn(location.state, 'systems');
+  return <WorkspaceLayout title={t(section === 'nodes' ? 'systemNodeRecords' : 'systemConnectionRecords')}>
+    <nav className="network-views"><Link className="secondary" to={assetWorkspaceRoute('systems', id)} state={origin ? { registerOrigin: origin } : undefined}
+      onClick={event => { if (!guard.current()) event.preventDefault(); }}>{t('navPipelineSystems')}</Link></nav>
+    <TopologyManagement key={id+':'+section} directSystemId={id} directSystemSection={section} draftGuard={guard} />
+  </WorkspaceLayout>;
 }
 
 export function App() {
@@ -146,8 +183,9 @@ export function App() {
           <Route path="network/equipment/:id" element={demoMode ? <DemoRegisterDetail kind="equipment" /> : <EquipmentWorkspace />} />
           {demoMode && <>
             <Route path="network/pipelines/:pipelineId" element={<DemoRegisterDetail kind="pipelines" />} />
-            <Route path="management/facilities" element={<DemoNetworkRegister kind="facilities" />} />
-            <Route path="management/equipment" element={<DemoNetworkRegister kind="equipment" />} />
+            <Route path="management/facilities" element={<Navigate to="/network/facilities" replace />} />
+            <Route path="management/equipment" element={<Navigate to="/network/equipment" replace />} />
+            <Route path="management/network" element={<Navigate to="/network/pipeline-systems" replace />} />
           </>}
           {!demoMode && <>
             <Route path="network/pipeline-systems/new" element={<TopologyManagement key="create-system" createKind="systems" onRegisterCreated={created} onCancelCreate={()=>cancelCreate("systems")} />} />
@@ -156,16 +194,19 @@ export function App() {
             <Route path="network/equipment/new" element={<EquipmentManagement standaloneCreate onRegisterCreated={id=>created("equipment",id)} onBack={()=>cancelCreate("equipment")} />} />
             <Route path="management" element={<OrganizationManagement />} />
             <Route path="management/parties" element={<PartyManagement />} />
-            <Route path="management/network" element={<TopologyManagement onRegisterCreated={created} />} />
-            <Route path="management/facilities" element={<FacilityManagement onRegisterCreated={id=>created("facilities",id)} />} />
+            <Route path="management/network-records" element={<SystemEngineeringRecords />} />
+            <Route path="management/network" element={<RetiredNetworkRedirect />} />
+            <Route path="management/facilities" element={<Navigate to="/network/facilities" replace />} />
+            <Route path="management/facility-classifications" element={<FacilityManagement referencesOnly/>} />
+            <Route path="management/equipment-references" element={<EquipmentManagement referencesOnly/>} />
             <Route path="management/facility-symbols" element={<GraphicalSymbolManagement />} />
-            <Route path="management/equipment" element={<EquipmentManagement onRegisterCreated={id=>created("equipment",id)} onBack={()=>{void navigate(registerReturn(location.state,"equipment")??"/network/equipment");}} />} />
+            <Route path="management/equipment" element={<Navigate to="/network/equipment" replace />} />
             <Route path="management/identity" element={<IdentityManagement />} />
             <Route path="network/pipelines/:pipelineId" element={<ApiPipelineInformation />} />
             <Route path="network/pipelines/:pipelineId/segments" element={<ApiPipelineInformation tab="segments" />} />
             <Route path="network/pipelines/:pipelineId/coordinates" element={<Navigate to={{ pathname: "../segments", search: location.search, hash: location.hash }} relative="path" replace state={location.state} />} />
             <Route path="network/pipelines/:pipelineId/facilities" element={<ApiPipelineInformation tab="facilities" />} />
-            <Route path="network/pipelines/:pipelineId/suppliers" element={<Navigate to={{ pathname: "../segments", search: location.search, hash: location.hash }} relative="path" replace state={location.state} />} />
+            <Route path="network/pipelines/:pipelineId/suppliers" element={<ApiPipelineInformation tab="suppliers" />} />
             <Route path="network/pipelines/:pipelineId/alarms" element={<Navigate to=".." relative="path" replace state={location.state} />} />
             <Route path="network/pipelines/:pipelineId/elevation" element={<ApiPipelineInformation tab="elevation" />} />
             <Route path="network/pipelines/:pipelineId/schematic" element={<ApiPipelineInformation tab="schematic" />} />

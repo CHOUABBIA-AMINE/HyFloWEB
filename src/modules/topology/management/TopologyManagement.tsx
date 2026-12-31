@@ -53,7 +53,9 @@ export function TopologyManagement({ registerMode, directSystemId, directSystemS
       {content}
     </div>
   </WorkspaceLayout>;
-  if(directSystemId) return <section className="net-management">{content}</section>;
+  if(directSystemId) return <section className="net-management">{content}
+    {(failure||actor.failure)&&<button type="button" disabled={writePending} onClick={()=>{uncertain.current=false;setFailure(undefined);refresh(v=>v+1);}}>{t('orgRefresh')}</button>}
+  </section>;
   return <ManagementPage area={t('management')} title={t(registerMode === 'systems' ? 'navPipelineSystems' : registerMode === 'pipelines' ? 'navPipelines' : 'netTitle')} className="net-management management-enterprise" hint={t('netHint')}
     actions={<button disabled={writePending} onClick={() => { uncertain.current = false; setFailure(undefined); refresh(v => v + 1); }}>{t('orgRefresh')}</button>}>
     {content}
@@ -409,8 +411,9 @@ export function Directory(scope: Scope & Creation & { markDirty?: (dirty:boolean
       </form>}
     </ManagementToolbar>
     {!page.items.length && <p>{t('netEmpty')}</p>}
-    <ManagementRegister className="net-register">{page.items.map(row => <li key={row.id} data-record={row.id}>
-      <button disabled={locked || Boolean(registerMode && edit)} aria-pressed={selected?.id === row.id} onClick={() => choose(row)}>{kind === 'pipelines' ? row.values.name || row.values.code : registerMode && kind === 'systems' ? systemName(row) : title(row, language)}</button>
+    <ManagementRegister className={"net-register"+(scope.embedded&&kind==='facilities'?' system-facility-list':'')}>{page.items.map(row => <li key={row.id} data-record={row.id}>
+      <button disabled={locked || Boolean(registerMode && edit)} aria-pressed={selected?.id === row.id} onClick={() => choose(row)}>{scope.embedded&&kind==='facilities' ? row.refs.facilityId?.code || row.refs.facilityId?.label || t('netUnknown') : kind === 'pipelines' ? row.values.name || row.values.code : registerMode && kind === 'systems' ? systemName(row) : title(row, language)}</button>
+      {scope.embedded&&kind==='facilities'&&<bdi>{row.refs.facilityId?.label}</bdi>}
       {!api.hasDetail(kind) && kind === 'coordinates' && <span>{t('netSequence')}: <bdi>{row.values.sequence}</bdi></span>}
     </li>)}</ManagementRegister>
     <fieldset className="net-paging" disabled={locked}>
@@ -461,12 +464,12 @@ export function Directory(scope: Scope & Creation & { markDirty?: (dirty:boolean
           ] as { heading: string; actions: api.Action[] }[]).map(group => {
             const action = group.actions[0];
             const active = inlineSystem && edit?.action === action;
-            const keys = [...new Set(group.actions.flatMap(a => [
+            const keys = action === 'profile' ? ['code','summarySpacer','ownerOrganizationUnitId','nameEn','nameFr','nameAr','pipelineSystemTypeId','operationalStatusId','productId'] : [...new Set(group.actions.flatMap(a => [
               ...(a === 'profile' ? ['code'] : []), ...api.fields(kind, a),
             ]))];
             const fields = (editors: Readonly<Record<string, ReactNode>> = {}) => <InformationFields
-              missing={t('netUnknown')} editors={editors} fields={keys.map(key => ({ key, label: label(t, key), value: displayValue(selected, key, t, language) }))} />;
-            return <section className="panel asset-detail pipeline-inline-section" aria-label={group.heading} key={action}>
+              missing={t('netUnknown')} editors={editors} fields={keys.map(key => ({ key, label: key==='summarySpacer'?'':label(t, key), value: key==='summarySpacer'?null:displayValue(selected, key, t, language), empty:key==='summarySpacer', direction:key==='nameAr'?'rtl':key==='nameFr'||key==='nameEn'?'ltr':undefined }))} />;
+            return <section className={"panel asset-detail pipeline-inline-section"+(action==='profile'?' system-summary-section':'')} aria-label={group.heading} key={action}>
               <div className="management-toolbar-line"><h2>{group.heading}</h2>
                 {editable && !edit && <button type="button" data-action={action} disabled={locked}
                   aria-label={group.heading + ' · ' + actionLabel(t, kind, action)} title={actionLabel(t, kind, action)} onClick={() => setEdit({ kind, action, row: selected })}>✎</button>}

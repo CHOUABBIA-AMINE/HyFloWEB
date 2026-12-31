@@ -1,3 +1,4 @@
+import { pipelineSystemLink } from './PipelineSystemWorkspace';
 import { registerReturn } from './assetWorkspaceRoutes';
 import { Directory } from '../../modules/topology/management/TopologyManagement';
 import { useState, type ReactNode } from 'react';
@@ -24,7 +25,7 @@ function registerOrigin(state: unknown, pipelineId?: string): Origin | undefined
     register: 'register' in value && value.register === 'pipelines' ? 'pipelines' : undefined };
 }
 type Editors = Readonly<Record<string, ReactNode>>;
-export type PipelineControls = (actions: Action[], content: (editors: Editors) => ReactNode, sectionId?: string) => ReactNode;
+export type PipelineControls = (actions: Action[], content: (editors: Editors, parent?: ReactNode) => ReactNode, sectionId?: string) => ReactNode;
 export function PipelineWorkspace({ context, pipelineId, system, state, mapState, mapLink, mapReturnLabel, elevationLink, tab,
   infoPresent, loading, failed, retry, readStatus, render, title, independentMode = false, independentAdmission = false }: {
   context: WorkspaceContext; pipelineId?: string; system?: string; state: unknown; mapState: unknown;
@@ -54,6 +55,7 @@ export function PipelineWorkspace({ context, pipelineId, system, state, mapState
   const admittedOrigin = returnState && row && origin?.systemId === systemId;
   const independentlyAdmitted = Boolean(independentAdmission && row && !owner.readFailure);
   const savedPending = acknowledged && (loading || owner.loading || !owner.verified);
+  const parent = !owner.readFailure && owner.system && row && systemId ? <Link to={pipelineSystemLink('pipeline-system:'+systemId)} onClick={event=>{if(!guard())event.preventDefault();}}>{owner.system.values.code}</Link> : null;
   const ownerFields = (actions: Action[], editors: Editors = {}) => <InformationFields editors={editors} missing={t('netUnknown')} fields={row ?
     Object.entries(row.values).filter(([key]) => actions.some(action => {
       const fields: Partial<Record<Action, string[]>> = { profile: ['code', 'name', 'pipelineTypeId'], status: ['operationalStatusId'],
@@ -61,14 +63,14 @@ export function PipelineWorkspace({ context, pipelineId, system, state, mapState
         technical: ['nominalDiameter','nominalThickness','nominalRoughness','nominalConstructionMaterial','lengthKm',
           'designMaxPressureBarAbsolute','designMinPressureBarAbsolute','operatingMaxPressureBarAbsolute','operatingMinPressureBarAbsolute','designCapacity','operatingCapacity'] };
       return fields[action]?.includes(key);
-    })).map(([key,value]) => ({ key, label: label(t,key), value: row.refs[key]?.label || (row.refs[key] ? row.refs[key].code : value) || null })) : []} />;
+    })).flatMap(([key,value]) => [{ key, label: label(t,key), value: row.refs[key]?.label || (row.refs[key] ? row.refs[key].code : value) || null }, ...(key==='code'?[{key:'pipelineSystem',label:t('systemScope'),value:parent}]:[])]) : []} />;
   const [activeSection, setActiveSection] = useState<string>();
   const section: PipelineControls = (requestedActions, content, sectionId) => {
     const summary = requestedActions.includes('profile') && requestedActions.includes('status');
     const actions: Action[] = summary ? [...new Set<Action>([...requestedActions, 'ownership'])] : requestedActions;
     const id = sectionId ?? (summary ? 'summary' : 'technical');
     const editing = owner.edit && activeSection === id && actions.includes(owner.edit.action);
-    const body = (editors: Editors) => <>{content(editors)}{summary && row && ownerFields(['ownership'], editors)}</>;
+    const body = (editors: Editors) => <>{content(editors, parent)}{summary && row && ownerFields(['ownership'], editors)}</>;
     if (editing && owner.edit) return owner.renderEditor(owner.edit.action, body, actions);
     const actionLabel = actions.map(action => label(t, action)).join(' / ');
     return <>
@@ -97,13 +99,13 @@ export function PipelineWorkspace({ context, pipelineId, system, state, mapState
   return <WorkspaceLayout title={title ?? (independentlyAdmitted ? row?.values.name : undefined) ?? t('pipelineInformation')}>
     <div className={engineeringTab === 'segments' ? 'pipeline-workspace pipeline-segment-workspace' : 'pipeline-workspace'}>
       <nav className="network-views" aria-label={t('networkViews')}>
-        <Link className="secondary" to={pageOrigin ?? (returnState ? origin?.register === 'pipelines' ? '/network/pipelines' : '/management/network' : independentlyAdmitted ? '/network/pipelines' : mapLink)} state={returnState ?? mapState}
+        <Link className="secondary" to={pageOrigin ?? (returnState ? origin?.register === 'pipelines' ? '/network/pipelines' : '/network/pipeline-systems' : independentlyAdmitted ? '/network/pipelines' : mapLink)} state={returnState ?? mapState}
           onClick={e => { if (!guard()) e.preventDefault(); }}>{t(pageOrigin || returnState || independentlyAdmitted ? 'orgBackToRecords' : mapReturnLabel ?? 'pipelineBackMap')}</Link>
+        {engineeringTab==='segments' && row && <Link className="secondary" to={base+'/suppliers'} state={stateForTabs} onClick={event=>{if(!guard())event.preventDefault();}}>{t('netSuppliers')}</Link>}
+        {engineeringTab==='suppliers' && <Link className="secondary" to={base+'/segments'} state={stateForTabs} onClick={event=>{if(!guard())event.preventDefault();}}>{t('netSegments')}</Link>}
         {elevationLink && <Link className="secondary" to={elevationLink} state={mapState ?? { scopeId: system, pipelineId }}
           onClick={e => { if (!guard()) e.preventDefault(); }}>{t('networkElevation')}</Link>}
-        {row && systemId && <Link className="secondary" to="/management/network"
-          state={{ topologyRegister: { ...(origin ?? {}), systemId, pipelineId }, topologyLegacy: true }}
-          onClick={e => { if (!guard()) e.preventDefault(); }}>{t('pipelineEngineeringRecords')}</Link>}
+
       </nav>
       {readStatus}
       {acknowledged && (owner.loading || loading ? <p role="status">{t('workspaceReadLoading')}</p> :

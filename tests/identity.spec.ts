@@ -1,4 +1,28 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type Locator } from '@playwright/test';
+
+// Drive the actual canonical reference control; the hidden ID is asserted, never assigned.
+async function chooseOwnerField(page: Page, field: Locator, value: string) {
+  await expect(field).toBeAttached();
+  const tag=await field.evaluate(element=>element.tagName);
+  if(tag==='SELECT'){await field.selectOption(value);return;}
+  const container=field.locator('..');
+  const input=container.getByRole('combobox');
+  if(!value){
+    await container.getByRole('button',{name:'Clear',exact:true}).click();
+    await expect(field).toHaveValue('');
+    return;
+  }
+  await input.click();
+  await input.press('ArrowDown');
+  const target=page.getByRole('option').and(page.locator('[data-choice-id="'+value+'"]'));
+  await target.click();
+  await expect(field).toHaveValue(value);
+}
+async function openOwnerPath(page:Page,path:string) {
+  await page.evaluate(next=>{history.pushState(null,'',next);dispatchEvent(new PopStateEvent('popstate'));},path);
+  await expect(page).toHaveURL(new RegExp(path.replace(/[.*+?^$()|[\]\\]/g,'\\$&')+'$'));
+}
+
 
 const api = '**/hyflo/api/v1';
 const scopePath = /\/hyflo\/api\/v1\/me\/operating-scopes(?:\?|$)/;
@@ -2174,6 +2198,7 @@ test('W15 explicitly manages Pipeline System Facility memberships with system-ow
 test('Core facilities use lossless scoped records and explicit versioned commands @p10606', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await mockManagementIdentity(page);
+  await page.route(api+'/workspace/network/assets/**',route=>route.fulfill({status:403}));
   await page.route(api + '/me/permissions*', route => route.fulfill({ json: { companyId: 1, permissionCodes: ['facility.read', 'facility.manage'] } }));
   let row = { ...facilityRecord };
   const other = { ...facilityRecord, facilityId: facilitySourceId, code: 'FAC_SOURCE', name: 'Source facility', locationId: '31', location: facilityPoint,
@@ -2252,6 +2277,13 @@ test('Core facilities use lossless scoped records and explicit versioned command
       return reply(facilityPage(['1', '2'].map(id => ({ ...facilityRef(id, 'CAT' + id,
         kind === 'localities' && country === '2' ? 'Stale locality ' + id : 'Facility choice ' + id), countryId: kind === 'localities' ? country : null })))).catch(() => undefined);
     }
+    if(path==='' && url.searchParams.has('page')){
+      const pageNo=Number(url.searchParams.get('page')), size=Number(url.searchParams.get('size'));
+      const source=[row,other].filter(r=>!url.searchParams.get('search')||r.code.includes(url.searchParams.get('search')!.replace('%','')));
+      const content=source.slice(pageNo*size,(pageNo+1)*size).map(r=>({id:bad==='numeric'?9007199254740992:r.facilityId,code:r.code,name:r.name,
+        facilityType:r.facilityType,assetStatus:r.assetStatus,ownerOrganizationUnit:null,managerOrganizationUnit:null,locality:null}));
+      return reply({content,page:pageNo,size,totalElements:source.length,totalPages:bad==='cursor'?99:Math.ceil(source.length/size),first:pageNo===0,last:true});
+    }
     if (path === '') {
       if (bad === 'numeric') return reply(facilityPage([{ ...row, facilityId: 9007199254740992 }]));
       if (bad === 'cursor') return reply(facilityPage([row], facilitySourceId));
@@ -2269,90 +2301,66 @@ test('Core facilities use lossless scoped records and explicit versioned command
     if (holdChild && path.endsWith('/products') && product) await heldChild;
     return reply(facilityPage(association ? [bad === 'parent' ? { ...association, facilityId: facilitySourceId } : association] : []));
   });
-  await page.goto('/management/facilities');
-  await signIn(page);
-  const click = (name: string) => page.getByRole('button', { name, exact: true }).click();
-  const tabs = page.getByRole('tablist', { name: 'Core facilities' });
-  const tab = (name: string) => tabs.getByRole('tab', { name, exact: true });
-  const register = page.locator('.management-master');
-  const inspector = page.locator('.management-inspector');
-  await expect(tabs.getByRole('tab')).toHaveText(['Facilities', 'Categories', 'Types']);
-  await expect(register.getByRole('button', { name: 'Synthetic facility', exact: true })).toBeVisible();
-  await expect(register.getByRole('button', { name: 'Synthetic facility', exact: true })).toHaveAttribute('title', 'FAC_ONE');
-  expect(catalogReads).toBe(0); expect(childReads).toBe(0);
-  await tab('Facilities').focus();
-  await tab('Facilities').press('ArrowRight');
-  await expect(tab('Categories')).toBeFocused();
-  await expect(tab('Facilities')).toHaveAttribute('aria-selected', 'true');
-  await tab('Categories').press('Enter');
-  const categories = page.getByRole('tabpanel', { name: 'Categories' });
-  await expect(categories.getByText('Station class', { exact: true })).toHaveCount(1);
+  await page.goto('/network/facilities'); await signIn(page);
+  const main=page.getByRole('main'), inspector=page.locator('.facility-management-embedded');
+  const detail=(id:string)=>'/network/assets/'+encodeURIComponent('facility:'+id);
+  const openDetail=async(id:string)=>openOwnerPath(page,detail(id));
+  const click=async(name:string)=>{
+    if(['Correct ownership','Change status','Change parent facility'].includes(name))name='Amend';
+    if(name==='Products'||name==='External counterparties'){await inspector.locator('[data-fac-section="'+(name==='Products'?'products':'parties')+'"]').getByRole('button',{expanded:false}).click();return;}
+    if(name==='New facility'){await openOwnerPath(page,'/network/facilities/new');return;}
+    await main.getByRole('button',{name,exact:true}).click();
+  };
+  await expect(main.getByRole('link',{name:'FAC_ONE',exact:true})).toBeVisible();
+  expect(catalogReads).toBe(0);expect(childReads).toBe(0);
+  await openOwnerPath(page,'/management/facility-classifications');
+  const categories=main.getByRole('region',{name:'Categories',exact:true});
+  const types=main.getByRole('region',{name:'Types',exact:true});
+  await expect(categories.getByText('Station class',{exact:true})).toHaveCount(1);
   await expect(categories.getByText('Terminal class')).toBeVisible();
   await expect(categories.getByText('No recorded category')).toBeVisible();
-  await expect(categories.getByRole('button', { name: /create|amend|unlink/i })).toHaveCount(0);
-  await click('Next page');
+  await expect(categories.getByRole('button',{name:/create|amend|unlink/i})).toHaveCount(0);
+  await categories.getByRole('button',{name:'Next page'}).click();
   await expect(categories.getByText('Second page')).toBeVisible();
-  await expect(categories.getByText('Station class')).toHaveCount(0);
-  await click('First page');
+  await categories.getByRole('button',{name:'First page'}).click();
   await expect(categories.getByText('Station class')).toBeVisible();
-  await tab('Categories').press('End');
-  await tab('Types').press('Space');
-  const types = page.getByRole('tabpanel', { name: 'Types' });
-  await expect(types.getByText('Facility choice 1', { exact: true })).toBeVisible();
-  await expect(types.getByRole('button', { name: /create|amend|unlink/i })).toHaveCount(0);
-  await tab('Types').press('Home');
-  await tab('Facilities').press('Enter');
+  await expect(types.getByText('Facility choice 1',{exact:true})).toBeVisible();
+  await expect(types.getByRole('button',{name:/create|amend|unlink/i})).toHaveCount(0);
+  await openOwnerPath(page,'/network/facilities');
+  await main.getByRole('combobox',{name:'Search',exact:true}).fill(' FAC_% ');
+  await expect(main.getByRole('link',{name:'FAC_SOURCE',exact:true})).toBeVisible();
+  await main.getByRole('link',{name:'FAC_SOURCE',exact:true}).click();
+  await expect(inspector.getByText('Historical type',{exact:true})).toBeVisible();
+  await expect(main.getByRole('heading',{name:'Source facility',exact:true,level:1})).toBeVisible();
+  await expect(inspector.locator('.fac-technical')).toHaveCount(0);
   expect(childReads).toBe(0);
-  await page.getByLabel('Search', { exact: true }).fill(' FAC_% ');
-  await click('Search');
-  await click('Next page');
-  await expect(page.getByRole('button', { name: 'Source facility', exact: true })).toBeVisible();
-  await click('Source facility');
-  await expect(inspector.getByText('Historical type')).toBeVisible();
-  await expect(inspector.getByText('Historical class')).toBeVisible();
-  await expect(inspector.getByRole('heading', { name: 'Source facility', exact: true })).toBeVisible();
-  await expect(inspector.getByText('Historical type · HIST', { exact: true })).toHaveCount(0);
-  await expect(inspector.locator('.fac-technical')).not.toHaveAttribute('open', '');
-  await inspector.getByText('Technical details', { exact: true }).click();
-  await expect(inspector.getByText(facilitySourceId, { exact: true })).toBeVisible();
-  await inspector.getByText('Technical details', { exact: true }).click();
-  await click('Previous page');
   async function save(title: string, method: string, path: string, fields: Record<string, string>, expected: object) {
-    const form = page.getByRole('form', { name: title, exact: true });
-    for (const [key, value] of Object.entries(fields)) {
-      const control = form.locator('[name=' + key + ']');
-      if (await control.evaluate(el => el.tagName === 'SELECT')) {
-        await expect(control.locator('option[value="' + value + '"]')).toHaveCount(1);
-        await control.selectOption(value);
-      } else await control.fill(value);
+    const form = main.getByRole('form',{name:title,exact:true});
+    for(const [key,value] of Object.entries(fields)){
+      const control=form.locator('[name='+key+']');
+      const type=await control.evaluate(el=>el.tagName==='SELECT'||(el instanceof HTMLInputElement&&el.type==='hidden'));
+      if(type)await chooseOwnerField(page,control,value);else await control.fill(value);
     }
     await expect(form.locator('[aria-busy=true]')).toHaveCount(0);
-    // W9A owner visual regression: every desktop editor shares a single value column.
-    const controls = await form.locator('.org-fields input:not([type=checkbox]), .org-fields select')
-      .evaluateAll(elements => elements.map(element => {
-        const { x, width } = element.getBoundingClientRect();
-        return { x, width };
-      }));
-    expect(controls.length).toBeGreaterThan(0);
-    expect(Math.max(...controls.map(control => control.x)) - Math.min(...controls.map(control => control.x))).toBeLessThanOrEqual(1);
-    expect(Math.max(...controls.map(control => control.width)) - Math.min(...controls.map(control => control.width))).toBeLessThanOrEqual(1);
-    await form.getByLabel('Confirm this change').check();
-    const version = row.version;
-    await submitManagement(page, title);
+    await expect(form.getByRole('checkbox')).toHaveCount(0);
+    const version=row.version;
+    await form.getByLabel('Reason',{exact:true}).fill('Synthetic correction');
+    await main.getByRole('button',{name:'Submit',exact:true}).click();
     await expect(form).toHaveCount(0);
-    await expect(page.getByText('Server confirmed the action.')).toBeVisible();
+    if(!path)await expect(page).toHaveURL(new RegExp('/network/assets/facility%3A'+facilityId+'$'));
+    else await expect(inspector.getByText('Server confirmed the action.',{exact:true})).toBeVisible();
     expect(writes.at(-1)).toEqual({ method, path, body: { ...expected, reason: 'Synthetic correction',
       ...(path ? { expectedVersion: version } : {}) } });
   }
   locale = 'fr';
   await page.getByRole('combobox', { name: 'Language', exact: true }).selectOption('fr');
-  await expect(page.getByRole('heading', { name: 'Installations principales' })).toBeVisible();
+  await expect(main.getByRole('heading',{name:'Source facility',level:1})).toBeVisible();
   locale = 'en';
   await page.locator('.language-picker select').selectOption('en');
   await click('New facility');
-  await expect(inspector.getByRole('form', { name: 'Create' })).toBeVisible();
+  await expect(main.getByRole('form', { name: 'Create' })).toBeVisible();
   await click('Cancel');
-  await expect(inspector.getByRole('form')).toHaveCount(0);
+  await expect(main.getByRole('form')).toHaveCount(0);
   await click('New facility');
   const initialProfile = { name: 'Created facility', nominalCapacity: '123.456', installationDate: null, commissioningDate: null,
     managerOrganizationUnitId: null, supplierPartyId: '2', facilityTypeId: '1' };
@@ -2360,21 +2368,19 @@ test('Core facilities use lossless scoped records and explicit versioned command
     ownerOrganizationUnitId: '1', assetStatusId: '1', facilityTypeId: '1', supplierPartyId: '2' },
     { ...initialProfile, code: 'FAC_CREATED', ownerOrganizationUnitId: '1', assetStatusId: '1', parentFacilityId: null });
   const base = '/' + facilityId;
-  await expect(register.getByRole('button', { name: 'Created facility', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await expect(register.getByRole('button', { name: 'Created facility', exact: true })).toHaveAttribute('title', 'FAC_CREATED');
-  const masterBox = await register.boundingBox(), detailBox = await inspector.boundingBox();
-  expect(masterBox && detailBox && masterBox.x + masterBox.width <= detailBox.x).toBeTruthy();
+  await expect(main.getByRole('heading',{name:'Created facility',level:1})).toBeVisible();
+  await expect(inspector.locator('[data-fac-section=summary]')).toBeVisible();
   await click('Amend');
-  await expect(inspector.locator('[data-fac-section=profile]').getByRole('form', { name: 'Amend' })).toBeVisible();
+  await expect(inspector.locator('[data-fac-section=summary]').getByRole('form', { name: 'Amend' })).toBeVisible();
   await expect(inspector.getByRole('form')).toHaveCount(1);
   await save('Amend', 'PUT', base + '/profile', { name: 'Revised facility', facilityTypeId: '2' },
     { ...initialProfile, name: 'Revised facility', facilityTypeId: '2' });
   await click('Correct ownership');
-  await save('Correct ownership', 'PUT', base + '/ownership', { ownerOrganizationUnitId: '2' }, { ownerOrganizationUnitId: '2' });
+  await save('Amend', 'PUT', base + '/ownership', { ownerOrganizationUnitId: '2' }, { ownerOrganizationUnitId: '2' });
   await click('Change status');
-  await save('Change status', 'PUT', base + '/status', { assetStatusId: '2' }, { assetStatusId: '2' });
+  await save('Amend', 'PUT', base + '/status', { assetStatusId: '2' }, { assetStatusId: '2' });
   await click('Change parent facility');
-  await save('Change parent facility', 'PUT', base + '/parent', { parentFacilityId: facilitySourceId }, { parentFacilityId: facilitySourceId });
+  await save('Amend', 'PUT', base + '/parent', { parentFacilityId: facilitySourceId }, { parentFacilityId: facilitySourceId });
   await click('Change location');
   await save('Change location', 'PUT', base + '/location', { mode: 'ASSIGN', sourceFacilityId: facilitySourceId },
     { mode: 'ASSIGN', sourceFacilityId: facilitySourceId, locationId: '31' });
@@ -2382,20 +2388,21 @@ test('Core facilities use lossless scoped records and explicit versioned command
   const locationForm = inspector.getByRole('form', { name: 'Change location' });
   const country = locationForm.locator('[name=countryId]');
   const locality = locationForm.locator('[name=localityId]');
-  await expect(locality.locator('option[value="1"]')).toHaveCount(1);
-  await locality.selectOption('1');
+  await expect(locality).toBeAttached();
+  await chooseOwnerField(page,locality,'1');
   delayLocality = true;
   const localityRequest = page.waitForRequest(r => r.url().includes('/lookups/localities') && new URL(r.url()).searchParams.get('countryId') === '2');
-  await country.selectOption('2');
+  await chooseOwnerField(page,country,'2');
   await localityRequest;
   await expect(locality).toHaveValue('');
-  await country.selectOption('');
+  await chooseOwnerField(page,country,'');
   await expect(locality).toHaveValue('');
   releaseLocality();
-  await expect(locality.locator('option[value="1"]')).toHaveCount(1);
-  await expect(locality.locator('option').filter({ hasText: 'Stale locality' })).toHaveCount(0);
-  await locality.selectOption('1');
-  await locality.selectOption('');
+  await expect(locality).toBeAttached();
+  await locality.locator('..').getByRole('combobox').click();
+  await expect(page.getByRole('option',{name:/Stale locality/})).toHaveCount(0);await page.keyboard.press('Escape');
+  await chooseOwnerField(page,locality,'1');
+  await chooseOwnerField(page,locality,'');
   await save('Change location', 'PUT', base + '/location', { latitudeDeg: '35.125', longitudeDeg: '3.125', nameEn: 'New point' },
     { mode: 'REPLACE', replacement: { nameAr: null, nameFr: null, nameEn: 'New point', latitudeDeg: 35.125, longitudeDeg: 3.125, elevationM: 125, localityId: null } });
   await click('Change location');
@@ -2407,8 +2414,7 @@ test('Core facilities use lossless scoped records and explicit versioned command
   const childRead = page.waitForRequest(r => r.method() === 'GET' && r.url().includes(base + '/products'));
   const savingProduct = save('Link product', 'POST', base + '/products', { productId: '1' }, { productId: '1' });
   await productWrite;
-  await expect(tab('Categories')).toBeDisabled();
-  await expect(page.getByRole('button', { name: 'Refresh access and records' })).toBeDisabled();
+  await expect(inspector.locator('[data-fac-section=summary] button')).toBeDisabled();
   releaseWrite(); holdWrite = false;
   await childRead;
   await expect(page.getByRole('form', { name: 'Link product' })).toHaveCount(0);
@@ -2430,61 +2436,40 @@ test('Core facilities use lossless scoped records and explicit versioned command
   await click('Amend');
   await inspector.getByRole('form', { name: 'Amend' }).locator('[name=name]').fill('Unsaved draft');
   page.once('dialog', dialog => dialog.dismiss());
-  await tab('Categories').click();
-  await expect(inspector.getByRole('form', { name: 'Amend' })).toBeVisible();
-  page.once('dialog', dialog => dialog.accept());
-  await tab('Categories').click();
-  await expect(page.getByRole('form', { name: 'Amend' })).toHaveCount(0);
-  await tab('Facilities').click();
-  await expect(inspector.getByRole('heading', { name: /Revised facility/ })).toHaveCount(0);
-  await register.getByRole('button', { name: 'Revised facility', exact: true }).click();
-  await page.setViewportSize({ width: 390, height: 844 });
-  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await click('All facilities');
-  await expect(register).toBeVisible();
-  await register.getByRole('button', { name: 'Revised facility', exact: true }).click();
-  await expect(inspector).toBeFocused();
-  locale = 'fr';
-  await page.getByRole('combobox', { name: 'Language', exact: true }).selectOption('fr');
-  await expect(page.locator('.facility-tabs').getByRole('tab')).toHaveText(['Installations','Catégories','Types']);
-  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  locale = 'ar';
-  await page.getByRole('combobox', { name: 'Langue', exact: true }).selectOption('ar');
-  const arabic = page.locator('.facility-tabs').getByRole('tab');
-  await expect(arabic).toHaveText(['المنشآت','الفئات','الأنواع']);
-  await arabic.nth(0).focus();
-  await arabic.nth(0).press('ArrowLeft');
-  await expect(arabic.nth(1)).toBeFocused();
-  await expect.poll(() => page.evaluate(() => document.dir === 'rtl' && document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  locale = 'en';
-  await page.locator('.language-picker select').selectOption('en');
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await register.getByRole('button', { name: 'Revised facility', exact: true }).click();
-  product = { associationId: '51', facilityId, product: facilityRef('1') };
-  bad = 'parent';
-  await click('Products');
-  await expect(page.getByRole('alert')).toBeVisible();
-  await expect(page.getByRole('heading', { name: /Revised facility/ })).toHaveCount(0);
-  bad = 'location';
-  await click('Refresh access and records');
-  await register.getByRole('button', { name: 'Revised facility', exact: true }).click();
-  await expect(page.getByRole('alert')).toBeVisible();
-  await expect(inspector.getByRole('heading', { name: /Revised facility/ })).toHaveCount(0);
-  bad = 'category';
-  await click('Refresh access and records');
-  await tab('Categories').click();
-  await expect(page.getByRole('alert')).toBeVisible();
-  await expect(page.getByText('Contradiction')).toHaveCount(0);
-  for (const variant of ['numeric', 'cursor']) {
-    bad = variant;
-    await click('Refresh access and records');
-    await expect(page.getByRole('alert')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Revised facility', exact: true })).toHaveCount(0);
+  await main.getByRole('link',{name:'Back to records'}).click();
+  await expect(inspector.getByRole('form',{name:'Amend'})).toBeVisible();
+  page.once('dialog',dialog=>dialog.accept());
+  await main.getByRole('link',{name:'Back to records'}).click();
+  await expect(main.locator('.register-table')).toBeVisible();
+  await main.getByRole('link',{name:'FAC_CREATED',exact:true}).click();
+  await page.setViewportSize({width:390,height:844});
+  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  locale='fr';await page.locator('.language-picker select').selectOption('fr');
+  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  locale='ar';await page.locator('.language-picker select').selectOption('ar');
+  await expect.poll(()=>page.evaluate(()=>document.dir==='rtl'&&document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  locale='en';await page.locator('.language-picker select').selectOption('en');
+  await page.setViewportSize({width:1440,height:900});
+  product={associationId:'51',facilityId,product:facilityRef('1')};
+  bad='parent';await click('Products');
+  await expect(main.getByRole('alert')).toBeVisible();
+  await expect(inspector.locator('[data-fac-section=summary]')).toHaveCount(0);
+  bad='location';await openOwnerPath(page,'/profile');await openDetail(facilityId);
+  await expect(main.getByRole('alert')).toBeVisible();
+  await expect(inspector.locator('[data-fac-section=summary]')).toHaveCount(0);
+  bad='category';await openOwnerPath(page,'/management/facility-classifications');
+  await expect(main.getByRole('alert')).toBeVisible();
+  await expect(main.getByText('Contradiction')).toHaveCount(0);
+  for(const variant of ['numeric','cursor']){
+    bad=variant;await openOwnerPath(page,'/profile');await openOwnerPath(page,'/network/facilities');
+    await expect(main.getByRole('alert')).toBeVisible();
+    await expect(main.locator('.register-table tbody tr')).toHaveCount(0);
   }
 });
 
 test('Facility appointment and independent permissions fail closed without replay @p10606', async ({ page }) => {
   await mockManagementIdentity(page);
+  await page.route(api+'/workspace/network/assets/**',route=>route.fulfill({status:403}));
   let permissions = ['facility.manage'];
   let facilityReads = 0;
   let writes = 0;
@@ -2562,57 +2547,50 @@ test('Facility appointment and independent permissions fail closed without repla
   await submitManagement(page, 'First manager appointments');
   await expect(page.getByText(/FAC_READ · #21 \/ FAC_MANAGE · #22/)).toBeVisible();
   expect(appointmentCount).toBe(1);
-  await page.evaluate(() => { history.pushState(null, '', '/management/facilities'); dispatchEvent(new PopStateEvent('popstate')); });
-  await expect(page.getByRole('alert')).toContainText('This data is unavailable to your account.');
+  const detailPath='/network/assets/'+encodeURIComponent('facility:'+facilityId);
+  const reopen=async()=>{await openOwnerPath(page,'/profile');await openOwnerPath(page,detailPath);};
+  const main=page.getByRole('main'), inspector=page.locator('.facility-management-embedded');
+  await openOwnerPath(page,detailPath);
+  await expect(main.getByRole('alert')).toContainText('This data is unavailable to your account.');
   expect(facilityReads).toBe(0);
-  permissions = ['facility.read'];
-  await click('Refresh access and records');
-  await click('Synthetic facility');
-  await expect(page.getByRole('button', { name: 'Amend', exact: true })).toHaveCount(0);
-  const tabs = page.getByRole('tablist', { name: 'Core facilities' });
-  await tabs.getByRole('tab', { name: 'Types', exact: true }).click();
-  await expect(page.getByRole('tabpanel', { name: 'Types' }).getByText('Facility choice 1')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'New facility', exact: true })).toHaveCount(0);
-  await tabs.getByRole('tab', { name: 'Facilities', exact: true }).click();
-  delayCatalog = true;
-  const catalogPending = page.waitForRequest(request => request.url().includes('/lookups/facility-types'));
-  await tabs.getByRole('tab', { name: 'Categories', exact: true }).click();
-  await catalogPending;
-  await tabs.getByRole('tab', { name: 'Facilities', exact: true }).click();
-  releaseCatalog(); delayCatalog = false;
-  await click('Synthetic facility');
-  await expect(page.getByRole('heading', { name: /Synthetic facility/ })).toBeVisible();
+  permissions=['facility.read'];await reopen();
+  await expect(inspector.getByRole('region',{name:'Summary'})).toBeVisible();
+  await expect(main.getByRole('button',{name:'Amend',exact:true})).toHaveCount(0);
+  await openOwnerPath(page,'/management/facility-classifications');
+  await expect(main.getByRole('region',{name:'Types'}).getByText('Facility choice 1')).toBeVisible();
+  await expect(main.getByRole('button',{name:'New facility',exact:true})).toHaveCount(0);
+  delayCatalog=true;
+  const catalogPending=page.waitForRequest(request=>request.url().includes('/lookups/facility-types'));
+  await openOwnerPath(page,'/profile');await openOwnerPath(page,'/management/facility-classifications');await catalogPending;
+  await reopen();releaseCatalog();delayCatalog=false;
+  await expect(inspector.getByRole('region',{name:'Summary'})).toBeVisible();
   permissions.push('facility.manage');
-  for (const [index, status] of [409, 503, 200, 403].entries()) {
-    fail = status;
-    await click('Refresh access and records');
-    await click('Synthetic facility');
-    await click('Change status');
-    const form = page.getByRole('form', { name: 'Change status' });
-    await form.locator('[name=assetStatusId]').selectOption('2');
+  for(const [index,status] of [409,503,200,403].entries()){
+    fail=status;await reopen();
+    await inspector.getByRole('button',{name:'Amend',exact:true}).click();
+    const form=inspector.getByRole('form',{name:'Amend',exact:true});
+    await chooseOwnerField(page,form.locator('[name=assetStatusId]'),'2');
     await expect(form.locator('[aria-busy=true]')).toHaveCount(0);
-    await form.getByLabel('Confirm this change').check();
-    await submitManagement(page, 'Change status');
-    await expect(page.getByRole('alert')).toBeVisible();
-    expect(writes).toBe(index + 1);
-    await expect(page.getByText('Protected response')).toHaveCount(0);
-    if (status !== 409) await expect(page.getByRole('heading', { name: /Synthetic facility/ })).toHaveCount(0);
+    await expect(form.getByRole('checkbox')).toHaveCount(0);
+    await form.getByLabel('Reason',{exact:true}).fill('Synthetic correction');
+    await inspector.getByRole('button',{name:'Submit',exact:true}).click();
+    await expect(main.getByRole('alert')).toBeVisible();
+    expect(writes).toBe(index+1);
+    await expect(main.getByText('Protected response')).toHaveCount(0);
+    if(status!==409)await expect(inspector.locator('[data-fac-section=summary]')).toHaveCount(0);
   }
-  await click('Refresh access and records');
-  await click('Synthetic facility');
-  delayProduct = true;
-  const pending = page.waitForRequest(request => request.url().includes('/facilities/' + facilityId + '/products'));
-  await click('Products');
-  await pending;
-  await click('External counterparties');
-  await expect(page.getByText('No records on this page.')).toBeVisible();
-  releaseProduct();
-  await expect(page.getByRole('heading', { name: /Synthetic facility/ })).toBeVisible();
-  delayProduct = false;
-  revoked = true;
-  await click('Products');
-  await expect(page.getByText('This data is unavailable to your account.')).toBeVisible();
-  await expect(page.getByRole('heading', { name: /Synthetic facility/ })).toHaveCount(0);
+  await reopen();
+  delayProduct=true;
+  const pending=page.waitForRequest(request=>request.url().includes('/facilities/'+facilityId+'/products'));
+  await inspector.locator('[data-fac-section=products]').getByRole('button',{expanded:false}).click();await pending;
+  await inspector.locator('[data-fac-section=parties]').getByRole('button',{expanded:false}).click();
+  await expect(inspector.getByText('No records on this page.')).toBeVisible();
+  releaseProduct();delayProduct=false;
+  await expect(inspector.locator('[data-fac-section=summary]')).toBeVisible();
+  revoked=true;
+  await inspector.locator('[data-fac-section=products]').getByRole('button',{expanded:false}).click();
+  await expect(main.getByText('This data is unavailable to your account.')).toBeVisible();
+  await expect(inspector.locator('[data-fac-section=summary]')).toHaveCount(0);
   expect(writes).toBe(4);
 });
 
@@ -2700,6 +2678,11 @@ test('Network named commands preserve parent, precision and coordinate order @p1
         if (id === '1') return send(frozenSystem);
         const search = url.searchParams.get('search')?.toLowerCase();
         const systems: Record<string, any>[] = [frozenSystem, ...items];
+        if(!id&&url.searchParams.has('page')){
+          const found=search?systems.filter(row=>String(row.code).toLowerCase().startsWith(search)):systems;
+          const pageNo=Number(url.searchParams.get('page')),size=Number(url.searchParams.get('size'));
+          return send({content:found.slice(pageNo*size,(pageNo+1)*size).map(row=>({id:row.systemId,code:row.code,name:row.nameEn,product:row.product??null,systemType:row.pipelineSystemType??null,operationalStatus:row.operationalStatus??null,ownerOrganizationUnit:row.ownerOrganizationUnit??null})),page:pageNo,size,totalElements:found.length,totalPages:Math.ceil(found.length/size),first:pageNo===0,last:true});
+        }
         return send(id ? items[0] : facilityPage(search ? systems.filter(row => String(row.code).toLowerCase().startsWith(search)) : systems));
       }
       if (id) return send(items[0]);
@@ -2746,127 +2729,138 @@ test('Network named commands preserve parent, precision and coordinate order @p1
     return send({ systemId: parts[1] ?? resourceId, resourceId, version: String(revision) }, id ? 200 : 201);
   });
   await page.route(api + '/workspace/network/pipelines/**', route => route.fulfill({status:403}));
-  await page.goto('/management/network');
+  await page.goto('/network/pipeline-systems');
   await signIn(page);
-  const workspace = page.locator('.net-management');
-  const tabs = workspace.getByRole('tablist').getByRole('tab');
-  await expect(tabs).toHaveText(['Pipeline systems', 'Pipelines', 'Segments', 'Nodes', 'Connections']);
-  await expect(workspace.locator('[data-record="1"] button')).toBeVisible();
-  const initialReads = topologyReads.length;
-  await tabs.nth(0).focus();
-  await page.keyboard.press('ArrowRight');
-  await expect(tabs.nth(1)).toBeFocused();
-  await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'true');
-  await page.keyboard.press('Enter');
-  await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
-  await expect(workspace.getByRole('tabpanel', { name: 'Pipelines', exact: true })).toContainText('Select a pipeline system first.');
-  await expect(tabs.nth(1)).toHaveAttribute('aria-controls', 'net-panel-pipelines');
-  await expect(workspace.getByRole('tabpanel', { name: 'Pipelines', exact: true })).toHaveAttribute('aria-labelledby', 'net-tab-pipelines');
-  expect(topologyReads.length).toBe(initialReads);
-  await page.keyboard.press('Home');
-  await expect(tabs.nth(0)).toBeFocused();
-  await page.keyboard.press('Enter');
-  await expect(workspace.locator('[data-record="1"] button')).toBeVisible();
-  const search = workspace.locator('.management-master form');
-  await search.locator('[name=search]').fill('FROZEN%_');
-  const literal = page.waitForRequest(r => new URL(r.url()).pathname.endsWith('/topology/systems')
-    && new URL(r.url()).searchParams.get('search') === 'FROZEN%_');
-  await search.getByRole('button', { name: 'Search', exact: true }).click();
-  expect(new URL((await literal).url()).searchParams.get('afterId')).toBe('0');
-  await expect(workspace.getByText('No records on this page.', { exact: true })).toBeVisible();
-  await search.locator('[name=search]').fill('FROZEN');
-  await search.getByRole('button', { name: 'Search', exact: true }).click();
-  await page.locator('[data-record="1"] button').click();
-  await expect(page.getByRole('note')).toContainText('Revision recorded');
-  await expect(page.locator('[data-action]')).toHaveCount(0);
-  const master = workspace.locator('.management-master');
-  const inspector = workspace.locator('.management-inspector');
-  await expect(master).toBeVisible();
-  await expect(inspector).toBeVisible();
-  const masterBox = await master.boundingBox(), detailBox = await inspector.boundingBox();
-  expect(masterBox!.x + masterBox!.width).toBeLessThan(detailBox!.x);
-  await page.setViewportSize({ width: 390, height: 844 });
-  await expect(master).toBeHidden();
-  await expect(inspector).toBeVisible();
-  await expect(inspector).toBeFocused();
-  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await workspace.getByRole('button', { name: 'Back to records', exact: true }).click();
-  await expect(master).toBeVisible();
-  await expect(master).toBeFocused();
-  await expect(inspector).toBeHidden();
-  locale = 'fr';
-  await page.locator('.language-picker select').selectOption(locale);
-  await page.locator('[data-action=create]').click();
-  await expect(page.locator('[name=pipelineSystemTypeId] option')).toHaveCount(5);
-  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  locale = 'ar';
-  await page.locator('.language-picker select').selectOption(locale);
-  await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'true');
-  await expect(workspace.locator('[data-record="1"] button')).toBeVisible();
-  await tabs.nth(0).focus();
-  await page.keyboard.press('ArrowLeft');
-  await expect(tabs.nth(1)).toBeFocused();
-  await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'true');
-  await expect.poll(() => page.evaluate(() => document.dir === 'rtl' && document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  locale = 'en';
-  await page.locator('.language-picker select').selectOption(locale);
-  await page.setViewportSize({ width: 1440, height: 900 });
-  const area = target.locator('.net-management');
-  const form = area.locator('.org-command');
-  const tabNames: Record<string, string> = { systems: 'Pipeline systems', pipelines: 'Pipelines', segments: 'Segments', nodes: 'Nodes', connections: 'Connections' };
-  const section = (name: string) => tabNames[name]
-    ? area.getByRole('tab', { name: tabNames[name], exact: true }).click()
-    : area.locator('[data-section="' + name + '"]').click();
-  const back = (level: number) => area.locator('nav button').nth(level).click();
-  const record = (id: string) => area.locator('[data-record="' + id + '"]');
-  const openRecord = (id: string) => record(id).getByRole('button').click();
-  const selectedRecord = (id: string) => area.locator('[data-selected-record="' + id + '"]');
-  let version = '';
-  async function save(path: string, action: string, fields: Record<string, string>, id?: string, conflict = false): Promise<string> {
-    if (id && !(await selectedRecord(id).count())) await openRecord(id);
-    await area.locator('[data-action="' + action + '"]').click();
-    for (const [name, value] of Object.entries(fields)) {
-      const field = form.locator('[name="' + name + '"]');
-      if (path.includes('/segments') && ['departureFacilityId', 'arrivalFacilityId', 'managerOrganizationUnitId'].includes(name)) {
-        const input = form.locator('.pipeline-facility-autocomplete').getByRole('combobox', { name: name === 'departureFacilityId' ? 'Departure facility' : name === 'arrivalFacilityId' ? 'Arrival facility' : 'Managing unit', exact: true });
-        await input.fill('Choice ' + value);
-        await target.getByRole('option', { name: 'Choice ' + value, exact: true }).click();
-      } else if (name.endsWith('Id') || name === 'from' || name === 'to') await field.selectOption(value);
+  const main=page.getByRole('main');
+  await expect(main.getByRole('link',{name:'FROZEN',exact:true})).toBeVisible();
+  const search=main.getByRole('combobox',{name:'Search',exact:true});
+  const literal=page.waitForRequest(r=>new URL(r.url()).pathname.endsWith('/topology/systems')&&new URL(r.url()).searchParams.get('search')==='FROZEN%_');
+  await search.fill('FROZEN%_');
+  expect(new URL((await literal).url()).searchParams.get('page')).toBe('0');
+  await expect(main.getByText('No records on this page.',{exact:true})).toBeVisible();
+  await search.fill('FROZEN');await main.getByRole('link',{name:'FROZEN',exact:true}).click();
+  await expect(main.getByRole('note')).toContainText('Revision recorded');
+  await expect(main.locator('.net-management [data-action]')).toHaveCount(0);
+  await page.setViewportSize({width:390,height:844});
+  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  locale='fr';await page.locator('.language-picker select').selectOption(locale);
+  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  locale='ar';await page.locator('.language-picker select').selectOption(locale);
+  await expect.poll(()=>page.evaluate(()=>document.dir==='rtl'&&document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  locale='en';await page.locator('.language-picker select').selectOption(locale);
+  await page.setViewportSize({width:1440,height:900});
+  const area = target.getByRole('main');
+  const form = area.locator('form.org-command,form.pipeline-inline-editor');
+  const systemRoute=(id:string,view='information')=>'/network/pipeline-systems/'+encodeURIComponent('pipeline-system:'+id)+'?view='+view;
+  const pipeRoute=(id:string,tab='')=>'/network/pipelines/'+id+(tab?'/'+tab:'');
+  let currentSystem='',currentPipe='',version='';
+  const section=async(name:string)=>{
+    if(name==='systems')return openOwnerPath(target,currentSystem?systemRoute(currentSystem):'/network/pipeline-systems');
+    if(name==='pipelines')return openOwnerPath(target,systemRoute(currentSystem,'pipelines'));
+    if(name==='segments'||name==='coordinates')return openOwnerPath(target,pipeRoute(currentPipe,'segments'));
+    if(name==='suppliers')return openOwnerPath(target,pipeRoute(currentPipe,'suppliers'));
+    if(name==='facilities')return openOwnerPath(target,systemRoute(currentSystem,'facilities'));
+    if(name==='nodes'||name==='connections')return openOwnerPath(target,'/management/network-records?systemId='+currentSystem+'&section='+name);
+  };
+  const record=(id:string)=>area.locator('[data-record="'+id+'"]');
+  const selectedRecord=(id:string)=>area.locator('[data-selected-record="'+id+'"]');
+  const openRecord=async(id:string)=>{
+    if(id===currentPipe)return openOwnerPath(target,pipeRoute(id));
+    if(id===currentSystem||id==='1')return openOwnerPath(target,systemRoute(id));
+    await record(id).getByRole('button').click();
+  };
+  const back=async(_level:number)=>{await openOwnerPath(target,systemRoute(currentSystem));};
+  async function save(path:string,action:string,fields:Record<string,string>,id?:string,conflict=false):Promise<string>{
+    const parts=path.split('/');
+    const systemId=parts[3],pipeId=parts[5],segmentId=parts[7];
+    const kind=parts[8]??parts[6]??parts[4]??'systems';
+    let active=area;
+    if(action==='create'&&(path==='/topology/systems'||kind==='pipelines')){
+      await openOwnerPath(target,'/network/'+(kind==='pipelines'?'pipelines':'pipeline-systems')+'/new');
+      if(kind==='pipelines')await record(systemId).getByRole('button').click();
+    }else if(kind==='systems'||['profile','ownership','status','lifecycle','product'].includes(kind)&&!pipeId){
+      await openOwnerPath(target,systemRoute(systemId));
+      await area.locator('[data-action="'+(action==='lifecycle'?'lifecycle':'profile')+'"]').click();
+    }else if(parts[4]==='pipelines'&&pipeId&&!['segments','suppliers','coordinates'].includes(parts[6]??'')){
+      await openOwnerPath(target,pipeRoute(pipeId));
+      const key=action==='technical'?'technical':action==='endpoints'?'endpoints':'summary';
+      await area.locator('[data-section-edit="'+key+'"]').first().click();
+    }else if(parts[4]==='pipelines'&&parts[6]==='segments'){
+      await openOwnerPath(target,pipeRoute(pipeId,'segments'));
+      if(segmentId&&kind!=='segments'){
+        const selected=selectedRecord(segmentId);
+        if(!(await selected.count()))await expect(selected).toBeVisible();
+        if(kind==='coordinates'){
+          active=selected.getByRole('region',{name:'Coordinates',exact:true});
+          const toggle=active.getByRole('button',{expanded:false});
+          if(await toggle.count())await toggle.click();
+          if(id) {
+            await expect(active.locator('.coordinate-inline-heading')).toBeVisible();
+            for(let cursor=0;cursor<100&&!(await record(id).count());cursor++){
+              const next=active.getByRole('button',{name:'Next page',exact:true});
+              await expect(next).toBeEnabled();await next.click();
+              await expect(active.locator('.coordinate-inline-heading')).toBeVisible();
+            }
+            await expect(record(id)).toBeVisible();
+          }
+          await (id?record(id):active).locator('[data-action="'+action+'"]').click();
+        }else {
+          const key=['profile','manager','status','endpoints'].includes(action)?'profile':action;
+          await selected.locator('[data-action="'+key+'"]').click();
+        }
+      }else if(action==='create')await area.locator('[data-action=create]').first().click();
+      else {
+        const key=['profile','manager','status','endpoints'].includes(action)?'profile':action;
+        await selectedRecord(segmentId).locator('[data-action="'+key+'"]').click();
+      }
+    }else {
+      if(parts[4]==='pipelines'&&parts[6]==='suppliers')await openOwnerPath(target,pipeRoute(pipeId,'suppliers'));
+      else await section(parts[4]);
+      if(id&&!(await selectedRecord(id).count()))await record(id).getByRole('button').click();
+      await area.locator('[data-action="'+action+'"]').click();
+    }
+    for(const [name,value] of Object.entries(fields)){
+      const field=form.locator('[name="'+name+'"]');
+      if(name.endsWith('Id')||name==='from'||name==='to')await chooseOwnerField(target,field,value);
       else await field.fill(value);
     }
     await expect(form.locator('[aria-busy=true]')).toHaveCount(0);
     await form.locator('[name=reason]').fill(reason);
-    await form.getByRole('checkbox').check();
-    const method = action === 'create' || action === 'unlink' ? 'POST' : 'PUT';
-    const pending = target.waitForResponse(r => new URL(r.url()).pathname.endsWith('/v1' + path) && r.request().method() === method);
-    await form.getByRole('button', { name: 'Submit' }).click();
-    const response = await pending;
-    expect(new URL(response.url()).search).toBe('?companyId=' + companyId);
-    const body = response.request().postDataJSON();
-    expect(body.expectedVersion).toBe(version || undefined);
+    const confirm=form.getByRole('checkbox');
+    if(await confirm.count())await confirm.check();
+    const method=action==='create'||action==='unlink'?'POST':'PUT';
+    const pending=target.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/v1'+path)&&r.request().method()===method,{timeout:15000});
+    await form.getByRole('button',{name:'Submit',exact:true}).click();
+    const response=await pending;
+    expect(new URL(response.url()).search).toBe('?companyId='+companyId);
+    const body=response.request().postDataJSON();
+    expect(body.expectedVersion).toBe(version||undefined);
     expect(body.reason).toBe(reason);
-    expect(response.status(), path).toBe(conflict ? 409 : action === 'create' ? 201 : 200);
-    if (conflict) {
-      await expect(area.getByRole('alert')).toBeVisible();
+    for(const [name,value] of Object.entries(fields)){
+      if(name.includes('.')||name==='from'||name==='to')continue;
+      const actual=body[name];
+      if(value==='')expect(actual??'').toBe('');
+      else if(name.endsWith('Id')||name==='sequence')expect(String(actual)).toBe(value);
+      else if(/Km$|Mm$|Deg$|elevationM$|Capacity$/.test(name))expect(String(actual).replace(/(\.\d*?)0+$/,'$1').replace(/\.$/,'')).toBe(value);
+      else expect(actual).toBe(value);
+    }
+    expect(response.status(),path).toBe(conflict?409:action==='create'?201:200);
+    if(conflict){await expect(area.getByRole('alert')).toBeVisible();await expect(form).toHaveCount(0);return '';}
+    const result=await response.json();version=result.version;
+    const resource=String(result.resourceId);
+    if(action==='create'&&path==='/topology/systems'){
+      currentSystem=resource;await expect(target).toHaveURL(new RegExp('/network/pipeline-systems/pipeline-system%3A'+resource+'$'));
+    }else if(action==='create'&&kind==='pipelines'){
+      currentPipe=resource;await expect(target).toHaveURL(new RegExp('/network/pipelines/'+resource+'$'));
+    }else if(kind==='coordinates'){
       await expect(form).toHaveCount(0);
-      return '';
+      await expect(selectedRecord(segmentId).getByRole('region',{name:'Coordinates',exact:true}).locator('[data-action=create]')).toBeEnabled();
+    }else{
+      await expect(area.locator('[data-saved="'+resource+'"]')).toBeVisible();
+      await expect(form).toHaveCount(0);
     }
-    const result = await response.json();
-    version = result.version;
-    await expect(area.locator('[data-saved="' + result.resourceId + '"]')).toBeVisible();
-    await expect(area.locator('.net-version bdi')).toHaveText(version);
-    const detail = path;
-    const displayed = await area.locator('.org-detail').count() ? area : record(result.resourceId);
-    if (action !== 'unlink') for (const [key, value] of Object.entries(fields)) {
-      if (key.includes('.') || ['from', 'to', 'pipelineId'].includes(key)) continue;
-      const cell = displayed.locator('[data-value="' + key + '"]');
-      if (!value) await expect(cell, detail).toHaveText('Not recorded');
-      else if (key.endsWith('Id')) await expect(cell, detail).toContainText(value);
-      else if (/Km$|Mm$|Deg$|elevationM$|Capacity$/.test(key))
-        expect((await cell.innerText()).replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '')).toBe(value);
-      else await expect(cell, detail).toHaveText(value);
-    }
-    return result.resourceId;
+
+    return resource;
   }
   const systemId = await save(root, 'create', { code: 'P10607_SYS', nameEn: 'Synthetic system', pipelineSystemTypeId: type,
     ownerOrganizationUnitId: owner, operationalStatusId: status });
@@ -2876,10 +2870,7 @@ test('Network named commands preserve parent, precision and coordinate order @p1
   await save(system + '/status', 'status', { operationalStatusId: reviewed });
   await save(system + '/lifecycle', 'lifecycle', { commissioningDate: '2020-01-01' });
   await save(system + '/product', 'product', { productId: product });
-  const beforeMissingPipeline = topologyReads.length;
-  await section('segments');
-  await expect(area.getByText('Select a pipeline in the current system first.', { exact: true })).toBeVisible();
-  expect(topologyReads.length).toBe(beforeMissingPipeline);
+  await expect(area.locator('.asset-tabs').getByText('Segments',{exact:true})).toHaveCount(0);
   await section('pipelines');
   const pipeId = await save(system + '/pipelines', 'create', { code: 'P10607_PIPE', name: 'Synthetic line', pipelineTypeId: lineType,
     ownerOrganizationUnitId: owner, operationalStatusId: status, nominalDiameter: 'DN500', lengthKm: '12' });
@@ -2961,9 +2952,8 @@ test('Network named commands preserve parent, precision and coordinate order @p1
   }
   await engineeringTabs.getByRole('link', { name: 'Information', exact: true }).click();
   await expect(target).toHaveURL(new RegExp('/network/pipelines/' + pipeId + '$'));
-  await canonical.getByRole('link', { name: 'Engineering records' }).click();
-  await expect(selectedRecord(pipeId)).toBeVisible();
-  await expect(selectedRecord(pipeId).locator('[data-value=name]')).toHaveText('Reviewed line W12');
+  await expect(canonical.getByRole('link',{name:'Engineering records'})).toHaveCount(0);
+  await expect(canonical.locator('[data-value=name]')).toContainText('Reviewed line W12');
 
   await section('segments');
   const segmentId = await save(pipe + '/segments', 'create', { code: 'P10607_SEG', name: 'Synthetic section',
@@ -2981,13 +2971,9 @@ test('Network named commands preserve parent, precision and coordinate order @p1
   const first = await save(coords, 'create', { sequence: '1', latitudeDeg: '35.1234567', longitudeDeg: '3', elevationM: '200', chainageKm: '0' });
   await save(coords + '/' + first, 'correct', { elevationM: '201' }, first);
   const middle = await save(coords, 'create', { sequence: '2', latitudeDeg: '35.15', longitudeDeg: '3.03' });
-  await expect(selectedRecord(middle).locator('[data-value=elevationM]')).toHaveText('Not recorded');
+  await expect(area.locator('form.pipeline-inline-editor')).toHaveCount(0);
   const last = await save(coords, 'create', { sequence: '3', latitudeDeg: '35.17', longitudeDeg: '3.06', elevationM: '220', chainageKm: '9' });
-  await area.getByRole('button', { name: 'First page' }).click();
-  await expect(record(first)).toBeVisible();
-  await expect(area.locator('[data-selected-record]')).toHaveCount(0);
-  await area.getByRole('button', { name: 'Next page' }).click();
-  await expect(record(middle)).toBeVisible();
+  // Coordinate paging and persisted values are asserted in the canonical inline region below.
   await back(2);
   // W13-B: independently admitted pipeline workspace embeds the selected segment's coordinates.
   await openRecord(pipeId);
@@ -3055,8 +3041,7 @@ test('Network named commands preserve parent, precision and coordinate order @p1
   await expect(embeddedSuppliers.locator('.coordinate-inline-reason input')).toHaveAttribute('required', '');
   await embeddedSuppliers.getByRole('button', { name: 'Cancel', exact: true }).click();
   expect(revision).toBe(beforeSupplierCancel);
-  await canonical.getByRole('link', { name: 'Engineering records' }).click();
-  await expect(selectedRecord(pipeId)).toBeVisible();
+  await expect(canonical.getByRole('link',{name:'Engineering records'})).toHaveCount(0);
   await section('suppliers');
   const suppliers = pipe + '/suppliers';
   const supplier = await save(suppliers, 'create', { partyId: party, pipelineSegmentId: segmentId, contractReference: 'SYNTHETIC' });
@@ -3089,22 +3074,12 @@ test('Network named commands preserve parent, precision and coordinate order @p1
   await openRecord('1');
   await expect(area.getByRole('note')).toContainText('Revision recorded');
   await expect(area.locator('[data-selected-record="1"]')).toBeVisible();
-  const beforeParentReset = topologyReads.length;
-  await section('segments');
-  await expect(area.getByText('Select a pipeline in the current system first.', { exact: true })).toBeVisible();
-  expect(topologyReads.length).toBe(beforeParentReset);
-  await section('systems');
-  await openRecord(systemId);
-  await expect(selectedRecord(systemId)).toBeVisible();
-  await section('segments');
-  await expect(area.getByText('Select a pipeline in the current system first.', { exact: true })).toBeVisible();
-  await section('systems');
-  await expect(selectedRecord(systemId)).toBeVisible();
-  malformed = true;
-  await back(1);
-  await section('pipelines');
+  await expect(area.locator('.asset-tabs').getByText('Segments',{exact:true})).toHaveCount(0);
+  await openOwnerPath(target,systemRoute(systemId));
+  malformed=true;
+  await section('nodes');
   await expect(area.getByRole('alert')).toBeVisible();
-  await expect(area.locator('[data-action]')).toHaveCount(0);
+  await expect(area.locator('.net-management [data-action]')).toHaveCount(0);
 });
 
 test('Network appointment and independent permissions fail closed without replay @p10607', async ({ page }) => {
@@ -3163,6 +3138,7 @@ test('Network appointment and independent permissions fail closed without replay
         return route.fulfill({ status: 403 }).catch(() => undefined);
       }
       const row = { ...frozenSystem, revisionBlocked: false };
+      if(path==='/topology/systems'&&url.searchParams.has('page'))return route.fulfill({json:{content:[{id:row.systemId,code:row.code,name:row.nameEn,product:row.product,systemType:row.pipelineSystemType,operationalStatus:row.operationalStatus,ownerOrganizationUnit:row.ownerOrganizationUnit}],page:0,size:25,totalElements:1,totalPages:malformed?99:1,first:true,last:true}});
       return route.fulfill({ json: path === '/topology/systems' ? facilityPage([row], malformed ? '9' : null) : row });
     }
     return route.fulfill({ status: 403 });
@@ -3183,56 +3159,50 @@ test('Network appointment and independent permissions fail closed without replay
   await submitManagement(page, 'First manager appointments');
   await expect(page.getByText(/FAC_READ · #21 \/ FAC_MANAGE · #22/)).toBeVisible();
   expect(appointmentCount).toBe(1);
-  await page.evaluate(() => { history.pushState(null, '', '/management/network'); dispatchEvent(new PopStateEvent('popstate')); });
-  await expect(page.getByRole('alert')).toContainText('This data is unavailable to your account.');
+  const detailPath='/network/pipeline-systems/'+encodeURIComponent('pipeline-system:1');
+  const reopen=async()=>{await openOwnerPath(page,'/profile');await openOwnerPath(page,detailPath);};
+  const main=page.getByRole('main');
+  await openOwnerPath(page,detailPath);
+  await expect(main.getByRole('alert')).toContainText('This data is unavailable to your account.');
   expect(networkReads).toBe(0);
-  permissions = ['topology.read'];
-  await click('Refresh access and records');
-  await click('FROZEN · Recorded system · #1');
-  await expect(page.getByRole('button', { name: 'Change status', exact: true })).toHaveCount(0);
+  permissions=['topology.read'];await reopen();
+  await expect(main.locator('.system-summary-section')).toBeVisible();
+  await expect(main.locator('[data-action=profile]')).toHaveCount(0);
   permissions.push('topology.manage');
-  for (const [index, status] of [409, 503, 200, 403].entries()) {
-    fail = status;
-    await click('Refresh access and records');
-    await click('FROZEN · Recorded system · #1');
-    await click('Change status');
-    const form = page.getByRole('form', { name: 'Change status' });
-    await form.locator('[name=operationalStatusId]').selectOption('2');
+  for(const [index,status] of [409,503,200,403].entries()){
+    fail=status;await reopen();
+    await main.locator('[data-action=profile]').click();
+    const form=main.locator('form.pipeline-inline-editor');
+    await chooseOwnerField(page,form.locator('[name=operationalStatusId]'),'2');
     await expect(form.locator('[aria-busy=true]')).toHaveCount(0);
-    await form.getByLabel('Reason', { exact: true }).fill('Synthetic correction');
-    await form.getByLabel('Confirm this change').check();
-    await form.getByRole('button', { name: 'Submit' }).click();
-    if (index === 0) {
+    await form.getByLabel('Reason',{exact:true}).fill('Synthetic correction');
+    await expect(form.getByRole('checkbox')).toHaveCount(0);
+    await form.getByRole('button',{name:'Submit'}).click();
+    if(index===0){
       try {
-        await expect.poll(() => writes).toBe(1);
-        await expect(page.locator('.net-management').getByRole('tab', { name: 'Nodes', exact: true })).toBeDisabled();
-        await expect(page.locator('.net-management nav button').first()).toBeDisabled();
-        await expect(page.getByRole('button', { name: 'Refresh access and records' })).toBeDisabled();
-        await expect(form.getByRole('button', { name: 'Submit' })).toBeDisabled();
-      } finally { releaseWrite(); }
+        await expect.poll(()=>writes).toBe(1);
+        await expect(form.getByRole('button',{name:'Submit'})).toBeDisabled();
+        await main.getByRole('link',{name:'Node records',exact:true}).click();
+        await expect(page).toHaveURL(new RegExp(detailPath+'$'));
+      }finally{releaseWrite();}
     }
-    await expect(page.getByRole('alert')).toBeVisible();
-    expect(writes).toBe(index + 1);
-    await expect(page.getByText('Protected response')).toHaveCount(0);
-    if (status !== 409) await expect(page.getByRole('heading', { name: /Recorded system/ })).toHaveCount(0);
+    await expect(main.getByRole('alert')).toBeVisible();
+    expect(writes).toBe(index+1);
+    await expect(main.getByText('Protected response')).toHaveCount(0);
+    if(status!==409)await expect(main.locator('.system-summary-section')).toHaveCount(0);
   }
-  await click('Refresh access and records');
-  await click('FROZEN · Recorded system · #1');
-  delayNodes = true;
-  const pending = page.waitForRequest(r => r.url().includes('/topology/systems/1/nodes'));
-  await click('Nodes');
-  await pending;
-  await page.locator('.net-management nav button').nth(1).click();
-  await expect(page.locator('[data-action=status]')).toBeVisible();
-  releaseNodes();
-  await expect(page.getByRole('heading', { name: /Recorded system/ })).toBeVisible();
-  malformed = true;
-  await click('Refresh access and records');
-  await expect(page.getByRole('alert')).toBeVisible();
-  malformed = false;
-  revoked = true;
-  await click('Refresh access and records');
-  await expect(page.getByText('This data is unavailable to your account.')).toBeVisible();
+  await reopen();
+  delayNodes=true;
+  const pending=page.waitForRequest(r=>r.url().includes('/topology/systems/1/nodes'));
+  await main.getByRole('link',{name:'Node records',exact:true}).click();await pending;
+  await main.getByRole('link',{name:'Pipeline Systems',exact:true}).click();
+  await expect(main.locator('[data-action=profile]')).toBeVisible();
+  releaseNodes();delayNodes=false;
+  await expect(main.locator('.system-summary-section')).toBeVisible();
+  malformed=true;await openOwnerPath(page,'/network/pipeline-systems');
+  await expect(main.getByRole('alert')).toBeVisible();
+  malformed=false;revoked=true;await reopen();
+  await expect(main.getByText('This data is unavailable to your account.').first()).toBeVisible();
   expect(writes).toBe(4);
 });
 
@@ -3388,21 +3358,10 @@ test('Equipment commands retain precision, typed values and placement history @p
   const entryRegister = page.getByRole('main');
   await expect(entryRegister.getByRole('heading', { name: 'Equipment', exact: true, level: 1 })).toBeVisible();
   await expect(entryRegister.getByText('No records on this page.', { exact: true })).toBeVisible();
-  await entryRegister.getByRole('link', { name: 'Legacy management', exact: true }).click();
-  await expect(page).toHaveURL(/\/management\/equipment$/);
+  await expect(entryRegister.getByRole('link', { name: 'Legacy management', exact: true })).toHaveCount(0);
+  expect(catalogReads).toEqual([]);
+  await openOwnerPath(page,'/management/equipment-references');
   const area = page.locator('.equipment-management'), form = area.locator('.org-command');
-  const tabs = area.getByRole('tab');
-  await expect(tabs).toHaveText(['Equipment', 'Types']);
-  await expect(area.getByText('No records on this page.', { exact: true })).toBeVisible();
-  expect(catalogReads).toEqual([]);
-  await tabs.nth(0).focus(); await page.keyboard.press('ArrowRight');
-  await expect(tabs.nth(1)).toBeFocused();
-  await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'true');
-  expect(catalogReads).toEqual([]);
-  await page.keyboard.press('Enter');
-  await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
-  await expect(tabs.nth(1)).toHaveAttribute('aria-controls', 'eq-panel-facTypes');
-  await expect(area.getByRole('tabpanel', { name: 'Types' })).toHaveAttribute('aria-labelledby', 'eq-tab-facTypes');
   const typeRow = (id: string) => area.locator('[data-type-record="' + id + '"] button');
   await expect(typeRow(eqType)).toBeVisible();
   expect(catalogReads).toEqual(['equipment-types::']);
@@ -3432,74 +3391,52 @@ test('Equipment commands retain precision, typed values and placement history @p
   expect(catalogReads).toContain('models:' + otherType + ':');
   expect(writes).toHaveLength(0);
   await expect(area.locator('[data-action]')).toHaveCount(0);
-  await tabs.nth(1).focus(); await page.keyboard.press('Home');
-  await expect(tabs.nth(0)).toBeFocused();
-  await page.keyboard.press('Space');
-  await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'true');
+  await openOwnerPath(page,'/network/equipment/new');
   async function save(action: string, values: Record<string,string>, child?: string) {
-    await (child ? area.locator('[data-record="' + child + '"]') : area).locator('[data-action="' + action + '"]').click();
+    if(action!=='create') await (child ? area.locator('[data-record="' + child + '"]') : area).locator('[data-action="' + action + '"]').click();
     for (const [name,value] of Object.entries(values)) {
       const field = form.locator('[name="' + name + '"]');
-      if (name.endsWith('Id') || ['mode','booleanValue'].includes(name)) await field.selectOption(value);
+      if (name.endsWith('Id') || ['mode','booleanValue'].includes(name)) await chooseOwnerField(page,field,value);
       else await field.fill(value);
     }
     await expect(form.locator('[aria-busy=true]')).toHaveCount(0);
     await form.getByLabel('Reason').fill(reason);
-    await form.getByRole('checkbox').check();
-    if (action === 'profile') {
-      await form.getByLabel('Reason').fill('Changed reason');
-      await expect(form.getByRole('checkbox')).not.toBeChecked();
-      await form.getByLabel('Reason').fill(reason);
-      await form.getByRole('checkbox').check();
-    }
+    await expect(form.getByRole('checkbox')).toHaveCount(0);
     await form.getByRole('button', { name: 'Submit' }).click();
     if (action === 'profile') {
       await expect.poll(() => writes.length).toBe(2);
-      await expect(tabs.nth(1)).toBeDisabled();
-      await expect(area.getByRole('button', { name: 'Refresh access and records' })).toBeDisabled();
-      await expect(area.getByRole('button', { name: 'All equipment' })).toBeDisabled();
+      await expect(area.locator('[data-section=attributes]')).toBeDisabled();
+      await expect(area.getByRole('button', { name: 'Back to records' })).toBeDisabled();
       await expect(form.getByRole('button', { name: 'Submit' })).toBeDisabled();
       await expect(area.getByText('Server confirmed the action.', { exact: true })).toHaveCount(0);
       releaseWrite();
       await expect.poll(() => readbackStarted).toBe(true);
-      await expect(tabs.nth(1)).toBeDisabled();
+      await expect(area.locator('[data-section=attributes]')).toBeDisabled();
       await expect(area.getByText('Server confirmed the action.', { exact: true })).toHaveCount(0);
       releaseReadback();
     }
-    await expect(area.getByText('Server confirmed the action.', { exact: true })).toBeVisible();
+    if(action==='create')await expect(page).toHaveURL(new RegExp('/network/equipment/'+eqId+'$'));
+    else await expect(area.getByText('Server confirmed the action.', { exact: true })).toBeVisible();
     await expect(form).toHaveCount(0);
   }
   await save('create', { code: 'EQ_TEST', name: 'Synthetic equipment', equipmentTypeId: eqType, equipmentModelId: eqModel,
     ownerOrganizationUnitId: '1', assetStatusId: '1', manufacturingDate: '2020-01-01' });
   expect(writes[0].body).toMatchObject({ serialNumber: null, batchNumber: null, retirementDate: null, equipmentModelId: eqModel });
-  const register = area.locator('.management-master'), inspector = area.locator('.management-inspector');
-  await expect(register).toBeVisible(); await expect(inspector).toBeVisible();
-  await expect.poll(async () => {
-    const left = await register.boundingBox(), right = await inspector.boundingBox();
-    return Boolean(left && right && right.x > left.x + left.width - 1);
-  }).toBe(true);
+  await expect(area.locator('.canonical-information')).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(register).toBeHidden(); await expect(inspector).toBeVisible();
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await area.getByRole('button', { name: 'All equipment', exact: true }).click();
-  await expect(register).toBeFocused(); await expect(inspector).toBeHidden();
-  await area.locator('[data-equipment-record="' + eqId + '"] button').click();
-  await expect(inspector).toBeFocused();
-  await expect(inspector.locator('.org-detail')).toBeVisible();
+  await area.getByRole('button',{name:'Back to records'}).click();
+  await expect(page.locator('.register-table')).toBeVisible();
+  await page.getByRole('link',{name:'EQ_TEST',exact:true}).click();
+  await expect(area.locator('.canonical-information')).toBeVisible();
   locale = 'fr'; await page.locator('.language-picker select').selectOption(locale);
-  await expect(tabs.nth(0)).toHaveText('Équipements');
-  await expect(area.locator('[data-equipment-record="' + eqId + '"] button')).toBeVisible();
+  await expect(area.getByRole('button',{name:'Informations',exact:true})).toBeVisible();
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   locale = 'ar'; await page.locator('.language-picker select').selectOption(locale);
-  await expect(tabs.nth(0)).toHaveText('المعدات');
-  await expect(area.locator('[data-equipment-record="' + eqId + '"] button')).toBeVisible();
-  await tabs.nth(0).focus(); await page.keyboard.press('ArrowLeft');
-  await expect(tabs.nth(1)).toBeFocused();
-  await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'true');
+  await expect(area.getByRole('button',{name:'المعلومات',exact:true})).toBeVisible();
   await expect.poll(() => page.evaluate(() => document.dir === 'rtl' && document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   locale = 'en'; await page.locator('.language-picker select').selectOption(locale);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await area.locator('[data-equipment-record="' + eqId + '"] button').click();
   await save('profile', { name: 'Revised equipment', serialNumber: 'SERIAL', manufacturingDate: '2019-01-01' });
   await save('ownership', { ownerOrganizationUnitId: eqOwner });
   await save('status', { assetStatusId: '2' });
@@ -3528,10 +3465,12 @@ test('Equipment commands retain precision, typed values and placement history @p
   expect(writes.at(-1)?.body).toMatchObject({ facilityId: null, systemId: eqSystem, pipelineId: eqPipeline, pipelineSegmentId: eqSegment });
   await area.locator('[data-action=install]').click();
   await form.locator('[name=mode]').selectOption('dual');
-  await form.locator('[name=systemId]').selectOption(eqSystem);
-  await form.locator('[name=pipelineId]').selectOption(eqPipeline);
-  await form.locator('[name=pipelineSegmentId]').selectOption(eqSegment);
-  await expect(form.locator('[name=facilityId] option[value="9007199254741021"]')).toHaveCount(0);
+  await chooseOwnerField(page,form.locator('[name=systemId]'),eqSystem);
+  await chooseOwnerField(page,form.locator('[name=pipelineId]'),eqPipeline);
+  await chooseOwnerField(page,form.locator('[name=pipelineSegmentId]'),eqSegment);
+  await form.locator('[name=facilityId]').locator('..').getByRole('combobox').click();
+  await expect(page.locator('[role=option][data-choice-id="9007199254741021"]')).toHaveCount(0);
+  await page.keyboard.press('Escape');
   await expect(form.getByRole('note')).toContainText('Equipment placement only');
   await form.getByRole('button', { name: 'Cancel' }).click();
   await save('install', { installationDate: '2024-01-01', mode: 'dual', systemId: eqSystem, pipelineId: eqPipeline, pipelineSegmentId: eqSegment, facilityId: eqOther });
@@ -3587,6 +3526,10 @@ test('Equipment appointment, independent admission and stale responses fail clos
       if (delay) { await delayed; return route.fulfill({ status: 403 }).catch(() => undefined); }
       return route.fulfill({ json: { equipmentId: '7', version: '0', items: [], nextAfterId: null } });
     }
+    if(path==='/equipment' && url.searchParams.has('page')) {
+      const fixture=eqRegisterFixture(url,master);
+      return route.fulfill({json:malformed?{...fixture,totalPages:99}:fixture});
+    }
     return route.fulfill({ json: path === '/equipment' ? { items: [master], nextAfterId: malformed ? '9' : null } : master });
   });
   await page.goto('/management'); await signIn(page);
@@ -3607,63 +3550,66 @@ test('Equipment appointment, independent admission and stale responses fail clos
   await submitManagement(page,'First manager appointments');
   await expect(page.getByText(/EQ_READ · #21 \/ EQ_MANAGE · #22/)).toBeVisible();
   expect(appointments).toBe(1);
-  await page.evaluate(() => { history.pushState(null, '', '/management/equipment'); dispatchEvent(new PopStateEvent('popstate')); });
-  const area = page.locator('.equipment-management'), form = area.locator('.org-command');
+  const detailPath='/network/equipment/'+eqId;
+  const reopen=async()=>{await openOwnerPath(page,'/profile');await openOwnerPath(page,detailPath);};
+  await openOwnerPath(page,detailPath);
+  const area = page.getByRole('main'), form = area.locator('.org-command');
   await expect(area.getByRole('alert')).toContainText('This data is unavailable to your account.');
   expect(reads).toBe(0);
   permissions = ['equipment.read'];
-  await click('Refresh access and records'); await click('EQ_TEST · Synthetic equipment');
+  await reopen();
+  await expect(area.locator('.canonical-information')).toBeVisible();
   await expect(area.locator('[data-action]')).toHaveCount(0);
-  await expect(area.locator('.org-detail')).toContainText('REF_777');
-  await expect(area.locator('.org-detail')).toContainText('Inactive');
+  await expect(area.locator('.canonical-information')).toContainText('Reference 777');
   permissions.push('equipment.manage');
   for (const [i, failure] of [409,503,200,403].entries()) {
     status = failure;
-    await click('Refresh access and records'); await click('EQ_TEST · Synthetic equipment');
+    await reopen();
     await area.locator('[data-action=status]').click();
-    await form.locator('[name=assetStatusId]').selectOption('2');
+    await chooseOwnerField(page,form.locator('[name=assetStatusId]'),'2');
     await expect(form.locator('[aria-busy=true]')).toHaveCount(0);
     await form.getByLabel('Reason', { exact: true }).fill('Synthetic correction');
-    await form.getByRole('checkbox').check();
+    await expect(form.getByRole('checkbox')).toHaveCount(0);
     await form.getByRole('button', { name: 'Submit' }).click();
     await expect(area.getByRole('alert')).toBeVisible();
     expect(writes).toBe(i+1);
     await expect(page.getByText('Protected response')).toHaveCount(0);
     await expect(form).toHaveCount(0);
-    if (failure !== 409) await expect(area.locator('.org-detail')).toHaveCount(0);
+    if (failure !== 409) await expect(area.locator('.canonical-information')).toHaveCount(0);
   }
-  await click('Refresh access and records'); await click('EQ_TEST · Synthetic equipment');
+  await reopen();
   await area.locator('[data-section=installations]').click();
   await expect(area.getByRole('alert')).toBeVisible();
-  await expect(area.locator('.org-detail')).toHaveCount(0);
-  await click('Refresh access and records'); await click('EQ_TEST · Synthetic equipment');
+  await expect(area.locator('[data-section=installations]')).toHaveCount(0);
+  await reopen();
   delay = true;
   const pending = page.waitForRequest(req => req.url().includes('/equipment/' + eqId + '/installations'));
   await area.locator('[data-section=installations]').click(); await pending;
-  await click('All equipment'); await click('EQ_TEST · Synthetic equipment'); release();
-  await expect(area.locator('.org-detail')).toBeVisible();
-  const tabs = area.getByRole('tab');
-  await tabs.nth(1).click();
+  await reopen(); release(); delay = false;
+  await expect(area.locator('.canonical-information')).toBeVisible();
+  await openOwnerPath(page,'/management/equipment-references');
   await expect(area.locator('[data-type-record="' + eqType + '"] button')).toBeVisible();
   await expect(area.locator('[data-type-record="777"]')).toHaveCount(0);
   await area.locator('[data-type-record="' + eqType + '"] button').click();
   delayCatalog = true;
   const catalogPending = page.waitForRequest(req => req.url().includes('/equipment/lookups/models'));
   await area.locator('[data-type-section=models]').click(); await catalogPending;
-  await tabs.nth(0).click();
-  await click('EQ_TEST · Synthetic equipment'); releaseCatalog(); delayCatalog = false;
-  await expect(area.locator('.org-detail')).toBeVisible();
+  await reopen(); releaseCatalog(); delayCatalog = false;
+  await expect(area.locator('.canonical-information')).toBeVisible();
   wrongModel = true;
-  await tabs.nth(1).click();
+  await openOwnerPath(page,'/management/equipment-references');
   await area.locator('[data-type-record="' + eqType + '"] button').click();
   await area.locator('[data-type-section=models]').click();
   await expect(area.getByRole('alert')).toBeVisible();
-  await expect(area.locator('.org-detail')).toHaveCount(0);
+  await expect(area.locator('[data-catalog-record]')).toHaveCount(0);
   wrongModel = false;
   malformed = true;
-  await click('Refresh access and records'); await expect(area.getByRole('alert')).toBeVisible();
+  // Canonical page contract rejects a malformed list without rendering protected rows.
+  await openOwnerPath(page,'/network/equipment');
+  await expect(area.getByRole('alert')).toBeVisible();
+  await expect(area.locator('.register-table tbody tr')).toHaveCount(0);
   malformed = false; revoked = true;
-  await click('Refresh access and records'); await expect(area.getByRole('alert')).toContainText('This data is unavailable to your account.');
+  await reopen(); await expect(area.getByRole('alert')).toContainText('This data is unavailable to your account.');
   expect(writes).toBe(4);
 });
 
@@ -3827,21 +3773,21 @@ test('W17-A.1 independent system and pipeline pages, direct admission, search, s
   await expect(main.getByRole('link',{name:'P-TEST'})).toBeVisible();
   const sorted = page.waitForResponse(response => {
     const url = new URL(response.url());
-    return url.pathname.endsWith('/topology/pipelines') && url.searchParams.get('sort') === 'name,asc' && url.searchParams.get('systemId') === '1' && response.status() === 200;
+    return url.pathname.endsWith('/topology/pipelines') && url.searchParams.get('sort') === 'pipelineSystem,asc' && url.searchParams.get('systemId') === '1' && response.status() === 200;
   });
-  await main.getByRole('button',{name:'Name',exact:true}).click();
+  await main.getByRole('button',{name:'Pipeline system',exact:true}).click();
   await sorted;
-  await expect(page).toHaveURL(/sort=name%2Casc/);
+  await expect(page).toHaveURL(/sort=pipelineSystem%2Casc/);
   await expect(main.getByRole('link',{name:'P-TEST'})).toBeVisible();
   const resized = page.waitForResponse(response => {
     const url = new URL(response.url());
-    return url.pathname.endsWith('/topology/pipelines') && url.searchParams.get('size') === '10' && url.searchParams.get('sort') === 'name,asc' && url.searchParams.get('systemId') === '1' && response.status() === 200;
+    return url.pathname.endsWith('/topology/pipelines') && url.searchParams.get('size') === '10' && url.searchParams.get('sort') === 'pipelineSystem,asc' && url.searchParams.get('systemId') === '1' && response.status() === 200;
   });
   await main.getByLabel('Page size').selectOption('10');
   await resized;
   await expect(page).toHaveURL(/size=10/);
   await expect(main.getByRole('link',{name:'P-TEST'})).toBeVisible();
-  expect(requests.some(path=>path.startsWith('/topology/pipelines?')&&path.includes('systemId=1')&&path.includes('sort=name%2Casc')&&path.includes('size=10'))).toBe(true);
+  expect(requests.some(path=>path.startsWith('/topology/pipelines?')&&path.includes('systemId=1')&&path.includes('sort=pipelineSystem%2Casc')&&path.includes('size=10'))).toBe(true);
   const registerUrl=page.url();
   await main.getByRole('link',{name:'P-TEST',exact:true}).click();
   await expect(main.getByRole('heading',{name:pipeline.name,level:1,exact:true})).toBeVisible();
@@ -3885,25 +3831,14 @@ test('W17-A.1 facility and equipment page mode never infers installation or read
   await expect(main.getByRole('table')).not.toContainText('Uninstalled');
   await expect(main.getByLabel('Equipment model',{exact:true})).toHaveCount(0);
   await main.getByRole('button',{name:'Advanced filters'}).click();
-  const filtered = page.waitForResponse(response => {
-    const url = new URL(response.url());
-    return url.pathname.endsWith('/equipment') && url.searchParams.get('modelId') === '9007199254740997' && !url.searchParams.has('equipmentTypeId') && response.status() === 200;
-  });
-  await main.getByLabel('Equipment model',{exact:true}).fill('9007199254740997');
-  await main.getByLabel('Equipment model',{exact:true}).press('Enter');
-  await filtered;
-  await expect(page).toHaveURL(/modelId=9007199254740997/);
+  await expect(main.getByLabel('Equipment model',{exact:true})).toHaveCount(0);
+  await expect(main.getByLabel('Installation state')).toHaveCount(0);
+  await expect(main.getByLabel('Owner',{exact:true})).toHaveCount(0);
+  await expect(main.getByRole('columnheader',{name:'Name',exact:true})).toHaveCount(0);
+  await page.evaluate(()=>{history.pushState(null,'','/network/equipment?page=4&modelId=9007199254740997&installationState=UNINSTALLED&sort=id,asc');dispatchEvent(new PopStateEvent('popstate'));});
   await expect(main.getByRole('link',{name:'EQ-1'})).toBeVisible();
-  await expect(main.getByRole('table')).toContainText('Model-filtered equipment');
-  expect(requests.some(path=>path.includes('modelId=9007199254740997')&&!path.includes('equipmentTypeId'))).toBe(true);
-  const denied = page.waitForResponse(response => {
-    const url = new URL(response.url());
-    return url.pathname.endsWith('/equipment') && url.searchParams.get('installationState') === 'UNINSTALLED' && url.searchParams.get('modelId') === '9007199254740997' && response.status() === 403;
-  });
-  await main.getByLabel('Installation state').selectOption('UNINSTALLED');
-  await denied;
-  await expect(main.getByRole('alert')).toContainText('This data is unavailable to your account.');
-  await expect(main.getByRole('table')).toHaveCount(0);
+  await expect(page).toHaveURL(/page=0/);
+  expect(requests.every(path=>!path.includes('modelId=')&&!path.includes('installationState='))).toBe(true);
   expect(requests.every(path=>path.includes('page=0')&&path.includes('size=25'))).toBe(true);
 });
 
@@ -3956,9 +3891,9 @@ test('W5 discards late party data, denied history and command drafts across cont
   const detail = page.waitForRequest(r => new URL(r.url()).pathname.endsWith('/parties/7'));
   await row.click();
   await detail;
-  await page.evaluate(() => { history.pushState(null, '', '/management/facilities'); dispatchEvent(new PopStateEvent('popstate')); });
+  await page.evaluate(() => { history.pushState(null, '', '/network/facilities'); dispatchEvent(new PopStateEvent('popstate')); });
   release();
-  await expect(page.getByRole('heading', { name: 'Core facilities' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Facilities', exact: true })).toBeVisible();
   await expect(page.getByText(/Example works/)).toHaveCount(0);
   await page.goBack();
   await expect(page).toHaveURL(/\/management\/parties$/);
@@ -4127,27 +4062,21 @@ for (const mode of ['write', 'read-only', 'denied', 'stale', 'readback-mismatch'
         compatibilityKey: mode === 'readback-mismatch' ? 'OTHER' : 'GAS', required: true });
       return route.fulfill({ status: 201, json: { equipmentId: eqId, resourceId: created, version } });
     });
-    await page.goto('/management'); await signIn(page);
     if (mode === 'denied') {
-    await page.evaluate(() => { history.pushState(null, '', '/management/equipment'); dispatchEvent(new PopStateEvent('popstate')); });
-    } else {
-      await page.locator('#desktop-nav [data-group=network] > button').click();
-      await page.getByRole('link', { name: 'Equipment', exact: true }).click();
-      await expect(page).toHaveURL(/\/network\/equipment$/);
-      const register = page.getByRole('main');
-      await expect(register.getByRole('link', { name: 'EQ_TEST', exact: true })).toHaveAttribute('href', '/network/equipment/' + eqId);
-      await expect(register.getByRole('table')).toContainText('Synthetic equipment');
-      // The retained management workspace owns the existing port command journey.
-      await register.getByRole('link', { name: 'Legacy management', exact: true }).click();
-      await expect(page).toHaveURL(/\/management\/equipment$/);
-    }
-    const area = page.locator('.equipment-management');
-    if (mode === 'denied') {
-      await expect(area.getByRole('alert')).toBeVisible();
-      await expect(area.locator('[data-section=ports]')).toHaveCount(0);
+      await page.goto('/network/equipment/' + eqId); await signIn(page);
+      const main = page.getByRole('main');
+      await expect(main.getByRole('alert')).toBeVisible();
+      await expect(main.locator('[data-section=ports]')).toHaveCount(0);
       expect(reads).toEqual([]); expect(writes).toEqual([]); return;
     }
-    await area.getByRole('button', { name: 'EQ_TEST · Synthetic equipment', exact: true }).click();
+    await page.goto('/network/equipment'); await signIn(page);
+    const register = page.getByRole('main');
+    await expect(register.getByRole('link', { name: 'EQ_TEST', exact: true })).toHaveAttribute('href', '/network/equipment/' + eqId);
+    await expect(register.getByRole('table')).not.toContainText('Synthetic equipment');
+    await expect(register.getByRole('link', { name: 'Legacy management', exact: true })).toHaveCount(0);
+    await register.getByRole('link', { name: 'EQ_TEST', exact: true }).click();
+    await expect(page).toHaveURL(new RegExp('/network/equipment/' + eqId + '$'));
+    const area = page.locator('.equipment-canonical-workspace');
     await area.locator('[data-section=ports]').click();
     await expect(area.locator(`[data-port-record="${first}"]`)).toContainText('IN_A');
     await area.getByRole('button', { name: 'Next page', exact: true }).click();
@@ -4292,7 +4221,7 @@ test('W17-A.1-R2 canonical equipment workspace edits within its section and rest
   expect(writes).toBe(1);
   await workspace.getByRole('button',{name:'Back to records',exact:true}).click();
   await expect(page).toHaveURL(/\/network\/equipment$/);
-  await expect(main.getByRole('table')).toContainText('Renamed equipment');
+  await expect(main.getByRole('table')).not.toContainText('Renamed equipment');
 });
 
 // W17-D: exercise the independent creation routes themselves, not the retained
@@ -4476,4 +4405,49 @@ test('W17-D standalone canonical equipment creation without installation authori
   await expect(page).toHaveURL(new RegExp('/network/equipment/'+eqId+'$'));
   await expect(main.getByRole('heading',{level:1,name,exact:true})).toBeVisible();
   expect(writes).toBe(1);expect(readbacks).toBeGreaterThan(0);
+});
+
+// R2 retirement: old route aliases resolve to the sole canonical register, even
+// when accessed directly; no read is authorized by the redirect itself.
+test('W17-A.1-R2 retired asset management URLs redirect and fail closed', async ({page})=>{
+  await mockManagementIdentity(page);
+  await page.route(api+'/me/permissions**',route=>route.fulfill({json:{companyId:1,permissionCodes:[]}}));
+  const calls:string[]=[];
+  await page.route(/\/v1\/(topology|facilities|equipment)(?:\/|\?|$)/,route=>{
+    calls.push(route.request().url());
+    return route.fulfill({status:403});
+  });
+  await page.goto('/management/network'); await signIn(page);
+  const paths=[['/management/network','/network/pipeline-systems'],['/management/facilities','/network/facilities'],['/management/equipment','/network/equipment']];
+  for(const [oldPath,canonical] of paths){
+    await page.evaluate(path=>{history.pushState(null,'',path);dispatchEvent(new PopStateEvent('popstate'));},oldPath);
+    await expect(page).toHaveURL(new RegExp(canonical+'$'));
+    await expect(page.getByRole('main').getByRole('alert')).toContainText('This data is unavailable to your account.');
+    await expect(page.getByRole('main').locator('.management-master,.management-inspector')).toHaveCount(0);
+  }
+  expect(calls).toEqual([]);
+});
+
+test('W17-A.1-R2 restored owner code survives an empty system register',async({page})=>{
+  await mockManagementIdentity(page);
+  await page.route(api+'/me/permissions**',route=>route.fulfill({json:{companyId:1,permissionCodes:['topology.read']}}));
+  const cursors:string[]=[];
+  await page.route(api+'/topology/systems?*',route=>{
+    const params=new URL(route.request().url()).searchParams;
+    expect(params.get('companyId')).toBe('1');
+    expect(params.get('ownerId')).toBe('7');
+    return route.fulfill({json:{content:[],page:0,size:25,totalElements:0,totalPages:0,first:true,last:true}});
+  });
+  await page.route(api+'/topology/lookups/owners?*',route=>{
+    const params=new URL(route.request().url()).searchParams;
+    expect(params.get('companyId')).toBe('1');
+    const after=params.get('afterId')??'0';cursors.push(after);
+    return route.fulfill({json:after==='0'?{items:[{id:'3',code:'EARLY',label:'Earlier'}],nextAfterId:'3'}:{items:[{id:'7',code:'OPS_N',label:'Northern Operations'}],nextAfterId:null}});
+  });
+  await page.goto('/network/pipeline-systems?ownerId=7');await signIn(page);
+  const main=page.getByRole('main');
+  await expect(main.locator('.register-active')).toContainText('OPS_N');
+  await expect(main.locator('.register-active')).not.toContainText('Northern Operations');
+  await expect(main.locator('.register-advanced')).toHaveCount(0);
+  expect(cursors).toEqual(['0','3']);
 });

@@ -69,6 +69,8 @@ const apiEntries: readonly (Destination | Group)[] = [
   { id: 'administration', label: 'navAdministration', icon: Badge, children: [
     { path: '/management', label: 'managementOrg', icon: Apartment, end: true },
     { path: '/management/parties', label: 'managementParties', icon: Business, end: true },
+    { path: '/management/facility-classifications', label: 'facCategories', icon: Factory, anyPermission:['facility.read'] },
+    { path: '/management/equipment-references', label: 'equipmentReferences', icon: Build, anyPermission:['equipment.read'] },
     { path: '/management/facility-symbols', label: 'symbolManagement', icon: Factory, end: true },
     { path: '/management/identity', label: 'managementAccess', icon: Badge, end: true },
     { path: '/administration', label: 'scopeRegister', icon: People },
@@ -88,8 +90,8 @@ function admittedEntries(demoMode: boolean, permissions?: readonly string[]): re
 }
 
 export function activeGroup(pathname: string, demoMode: boolean) {
-  // Legacy operational destinations remain reachable outside the sidebar.
-  if (pathname === '/overview' || pathname === '/engineering' || pathname === '/management/network'
+  // Compatibility redirects and unique topology records belong to Network.
+  if (pathname === '/overview' || pathname === '/engineering' || (pathname === '/management/network' || pathname === '/management/network-records')
       || pathname === '/network' || pathname === '/management/facilities' || pathname === '/management/equipment' || matchPath({ path: '/network/assets', end: false }, pathname)) return 'network';
   return (demoMode ? entries : apiEntries).find((entry): entry is Group => 'children' in entry && entry.children.some(
     ({ path, end }) => matchPath({ path, end: end ?? false }, pathname),
@@ -111,7 +113,7 @@ export function Navigation({ demoMode, t, expanded, onToggle, onNavigate, permis
     const contextualActive = !demoMode && (
       path === '/network/facilities' && (pathname === '/management/facilities' ||
         pathname === '/network/facilities/new' || /^\/network\/assets\/facility(?:%3a|:)[1-9][0-9]*(?:\/|$)/i.test(pathname)) ||
-      path === '/network/equipment' && pathname === '/management/equipment'
+      path === '/network/pipeline-systems' && pathname === '/management/network-records'
     );
     const content = <><ItemIcon className="nav-icon" aria-hidden /><span>{t(label)}</span></>;
     // NavLink itself only sets aria-current for its literal destination.

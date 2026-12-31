@@ -8,7 +8,7 @@ import type { Message, Translate } from '../../shared/i18n/i18n';
 export type PipelineSystemTab = 'information' | 'pipelines' | 'facilities' | 'nodes' | 'connections' | 'elevation' | 'schematic' | 'map';
 const tabs: readonly [PipelineSystemTab, Message][] = [
   ['information', 'assetInformation'], ['pipelines', 'netPipelines'],
-  ['facilities', 'netFacilities'], ['nodes', 'netNodes'], ['connections', 'netConnections'],
+  ['facilities', 'navFacilities'],
   ['elevation', 'assetElevation'], ['schematic', 'assetSchematic'], ['map', 'networkMap'],
 ];
 
