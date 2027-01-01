@@ -90,7 +90,15 @@
 .facility-workspace .asset-tabs a:is(:link, :visited, :hover, :focus-visible, :active) {
   text-decoration: none;
 }
-.facility-workspace .facility-information { display: grid; gap: .9rem; min-inline-size: 0; }
+.facility-workspace { --facility-section-gap: .9rem; }
+.facility-workspace :is(.facility-information, .facility-composition) {
+  display: grid;
+  gap: var(--facility-section-gap);
+  min-inline-size: 0;
+}
+.facility-workspace .facility-composition > .asset-tab-content {
+  gap: var(--facility-section-gap);
+}
 .facility-workspace .facility-information-section,
 .facility-management-embedded .fac-section {
   border: 0; border-block-end: 1px solid var(--border); border-radius: 0;
@@ -227,7 +235,7 @@
    Only its semantic child sections receive the Pipeline panel surface. */
 .facility-workspace .facility-management-embedded .org-detail {
   display: grid;
-  gap: .9rem;
+  gap: var(--facility-section-gap);
   background: transparent;
   border: 0;
   box-shadow: none;

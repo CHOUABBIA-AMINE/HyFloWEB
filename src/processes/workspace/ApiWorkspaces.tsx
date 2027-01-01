@@ -1203,7 +1203,7 @@ export function ApiAssetDetail({ tab = 'information' }: { tab?: FacilityTab }) {
       </div>}
       {active === 'alarms' && detail && <AssetAlarmTab key={id + language} id={id} facility onDenied={onDenied} />}
       {active === 'schematic' && ownerId && <FacilityPhysicalDiagram facilityId={ownerId} onOpenEquipment={equipmentId => { if (pipelineIdentifier.test(equipmentId)) void navigate(assetWorkspaceRoute('equipment', equipmentId), {state:{facilityOrigin:ownerId,facilityReturnState:registerOrigin ? {registerOrigin} : returnContext}}); }} />}
-      {active === 'composition' && <>
+      {active === 'composition' && <div className="facility-composition">
         {ownerId && <FacilityComposition key={ownerId + ':' + language}
           facilityId={ownerId} draftGuard={draftGuard} onOperationalFallback={detail ? onOperationalFallback : undefined} onEquipmentFallback={detail ? onEquipmentFallback : undefined}
           onOpenFacility={childId => { if (pipelineIdentifier.test(childId)) void navigate(assetLink('facility:' + childId)); }}
@@ -1212,6 +1212,6 @@ export function ApiAssetDetail({ tab = 'information' }: { tab?: FacilityTab }) {
         {detail && <AssetCompositionTab key={id + ':' + language + ':' + compositionRevision} id={id}
           facilitiesManaged={Boolean(ownerId) && compositionFallback !== compositionScope}
           equipmentManaged={Boolean(ownerId) && equipmentFallback !== compositionScope} onDenied={onDenied} />}
-      </>}
+      </div>}
     </>}/>;
 }

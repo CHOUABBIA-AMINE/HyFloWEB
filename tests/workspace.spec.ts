@@ -2285,7 +2285,8 @@ test('validates direct pipeline information against resource identity and author
   await expect(page.getByRole('heading', { name: 'East pipeline', exact: true })).toBeVisible();
   await page.locator('select').filter({ has: page.locator('option[value="ar"]') }).selectOption('ar');
   await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
-  await expect(page.getByRole('link', { name: 'العودة إلى خريطة النظام' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'العودة إلى خريطة النظام', exact: true })).toHaveCount(0);
+  await expect(page.locator('.pipeline-workspace .asset-tabs a[aria-current="page"]')).toBeVisible();
 });
 
 test('rejects malformed pipeline IDs and discards delayed information on scope change', async ({ page }) => {
@@ -5316,8 +5317,11 @@ test('P1-05 opens authorized asset tabs, restores map layers, and clears data on
   await restored();
   await route.focus();
   await route.press('Enter');
+  // Map activation waits for an authorized geometry read before pushing the route.
+  await expect(page).toHaveURL(/\/network\/pipelines\/1$/);
   await expect(page.getByRole('link', { name: 'Back to system map', exact: true })).toHaveCount(0);
   await page.goBack();
+  await expect(page).toHaveURL(/\/network\/map$/);
   await restored();
   await expect(route).toHaveCount(1);
   await layers().click();
@@ -5339,8 +5343,15 @@ test('P1-05 opens authorized asset tabs, restores map layers, and clears data on
   await expect(page).toHaveURL(/\/network\/pipelines\/1$/);
   await expect(tabs.getByRole('link', { name: 'Information', exact: true })).toHaveAttribute('aria-current', 'page');
   expect(paths).not.toContain('pipeline-alarms');
+  await openPath(page, '/network/assets/facility%3A31');
+  await expect(page.locator('.facility-information .org-detail')).toBeVisible();
+  const informationGap = await page.locator('.facility-information .org-detail')
+    .evaluate(panel => getComputedStyle(panel).rowGap);
   await openPath(page, '/network/assets/facility%3A31/composition');
   await expect(page.getByRole('heading', { level: 1, name: 'P1-05 station', exact: true })).toBeVisible();
+  const compositionStack = page.locator('.facility-composition');
+  await expect(compositionStack).toHaveCSS('row-gap', informationGap);
+  await expect(compositionStack.locator('.asset-tab-content')).toHaveCSS('row-gap', informationGap);
   await expect(page.locator('#desktop-nav').getByRole('link', { name:'Facilities', exact:true })).toHaveAttribute('aria-current','page');
   await expect(tabs.getByRole('link', { name: 'Composition', exact: true })).toHaveAttribute('aria-current', 'page');
   await expect(page.getByText(/TEST-PUMP/)).toBeVisible();

@@ -49,7 +49,9 @@ test('filters both corridors, restores inspector focus and opens stable asset li
   await inspector.getByRole('link', { name: 'Open asset record' }).click();
   await expect(page).toHaveURL(/\/network\/assets\/N-S02$/);
   await expect(page.getByRole('combobox', { name: 'Operating scope' })).toHaveCount(0);
-  await page.getByRole('link', { name: 'Back to network' }).click();
+  await expect(page.getByRole('link', { name: 'Back to network', exact: true })).toHaveCount(0);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/network$/);
   await expect(page.getByRole('region', { name: 'South Corridor' })).toBeVisible();
   await expect(page.getByRole('region', { name: 'North Corridor' })).toBeVisible();
   await page.goto('/network/assets/S-S02');
