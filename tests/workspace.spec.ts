@@ -5424,6 +5424,21 @@ test('W3 groups facts and selects physical intervals locally across languages', 
   const width = (await page.locator('.pipeline-information').boundingBox())!.width;
   expect(await cards.evaluateAll((nodes, w) => nodes.every(node => Math.abs(node.getBoundingClientRect().width-w)<2),width)).toBe(true);
   const fields = summary.locator('.record-fields > div');
+  const summaryPositions = [
+    ['pipelineSystem','1','1','span 1'], ['code','1','2','span 1'], ['name','1','3','span 2'],
+    ['ownerOrganizationUnitId','2','3','span 2'], ['pipelineTypeId','3','1','span 1'],
+    ['operationalStatusId','3','2','span 1'], ['product','3','3','span 1'],
+    ['installationDate','4','1','span 1'], ['commissioningDate','4','2','span 1'],
+    ['decommissioningDate','4','3','span 1'], ['retirementDate','4','4','span 1'],
+  ];
+  await expect(fields.locator('dd')).toHaveCount(summaryPositions.length);
+  for (const [key,row,column,end] of summaryPositions) {
+    const cell = fields.filter({has:page.locator(`dd[data-value="${key}"]`)});
+    await expect(cell).toHaveCSS('grid-row-start',row);
+    await expect(cell).toHaveCSS('grid-column-start',column);
+    await expect(cell).toHaveCSS('grid-column-end',end);
+  }
+
   // Restored W4B/W4D grid: labels and values align within each cell,
   // with multiple cells per row on desktop and a single column on mobile.
   for (const index of [0, 1]) {

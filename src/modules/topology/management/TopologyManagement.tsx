@@ -196,7 +196,7 @@ async function load(scope: Scope, view: View, signal: AbortSignal, receipt?: Rec
 }
 
 const systemSummaryKeys = ['code','ownerOrganizationUnitId','nameEn','nameFr','nameAr','pipelineSystemTypeId','operationalStatusId','productId'];
-const pipelineSummaryKeys = ['code','pipelineSystem','name','pipelineTypeId','operationalStatusId','product','installationDate','commissioningDate','decommissioningDate','retirementDate','ownerOrganizationUnitId'];
+const pipelineSummaryKeys = ['pipelineSystem','code','name','ownerOrganizationUnitId','pipelineTypeId','operationalStatusId','product','installationDate','commissioningDate','decommissioningDate','retirementDate'];
 
 export function Directory(scope: Scope & Creation & { markDirty?: (dirty:boolean)=>void; discard?:()=>boolean; registerMode?: RegisterMode; onRegisterCreated?:(kind:RegisterMode,id:string)=>void; embedded?: { view: View; nestedCoordinates?: boolean; nestedSuppliers?: boolean; systemInformation?: boolean; onCollapse?: () => void; onAcknowledged: () => void; onDirty: (dirty: boolean) => void; guard: () => boolean } }) {
   const { t, language, stop, writable, read, company, writePending, registerMode } = scope;

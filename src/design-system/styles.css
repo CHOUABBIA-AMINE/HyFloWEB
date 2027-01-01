@@ -1248,9 +1248,9 @@ tbody th { font-weight: 600; }
   :is(.pipeline-information, .segment-management-detail) .record-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (min-width: 1100px) {
-  .pipeline-information > :first-child .record-fields { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .pipeline-information > :first-child .record-fields:not(.pipeline-summary-fields) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .pipeline-information > :nth-child(2) .record-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .pipeline-information > :first-child .record-fields > :nth-child(4),
+  .pipeline-information > :first-child .record-fields:not(.pipeline-summary-fields) > :nth-child(4),
   .pipeline-information > :nth-child(2) .record-fields > :nth-child(3) { grid-column-start: 1; }
 }
 
@@ -1387,7 +1387,7 @@ tbody th { font-weight: 600; }
 
 /* W12 owner width: two ordinary grid tracks, with equally sized controls. */
 @media (min-width: 601px) {
-  :is(.pipeline-workspace,.pipeline-system-workspace,.asset-creation-workspace) :is(.pipeline-information,.segment-management-detail,.pipeline-inline-section) .record-fields > div:has(> dd[data-value="ownerOrganizationUnitId"]) { grid-column: span 2; }
+  :is(.pipeline-workspace,.pipeline-system-workspace,.asset-creation-workspace) :is(.pipeline-information,.segment-management-detail,.pipeline-inline-section) .record-fields:not(.pipeline-summary-fields) > div:has(> dd[data-value="ownerOrganizationUnitId"]) { grid-column: span 2; }
 }
 :is(.pipeline-workspace,.pipeline-system-workspace,.asset-creation-workspace) :is(.pipeline-information,.segment-management-detail,.pipeline-inline-section) .record-fields dd .net-choice.pipeline-inline-owner-choice {
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1576,7 +1576,7 @@ tbody th { font-weight: 600; }
 
 /* W13-D: endpoint and owner alignment; segment-scoped supplier register. */
 .pipeline-workspace .pipeline-endpoint-columns { min-inline-size: 0; }
-.pipeline-workspace .pipeline-information .record-fields > div:has(> dd[data-value="ownerOrganizationUnitId"]) { grid-column: auto; }
+.pipeline-workspace .pipeline-information .record-fields:not(.pipeline-summary-fields) > div:has(> dd[data-value="ownerOrganizationUnitId"]) { grid-column: auto; }
 .pipeline-segment-workspace .supplier-inline-row,
 .pipeline-segment-workspace .coordinate-inline-edit-fields:has(> .supplier-inline-row) {
   grid-template-columns: minmax(12rem, 1.5fr) repeat(3, minmax(9rem, 1fr)) minmax(12rem, 1.3fr) 5rem;
@@ -1778,13 +1778,24 @@ tbody th { font-weight: 600; }
 .pipeline-system-workspace .system-information-detail .record-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.65rem 1.5rem; }
 .pipeline-system-workspace .system-information-detail .system-summary-section .record-fields,
 .asset-creation-workspace .system-summary-section .record-fields { grid-template-columns:repeat(3,minmax(0,1fr)); }
-:is(.pipeline-information,.asset-creation-workspace) .record-fields.pipeline-summary-fields {
-  display:grid; grid-template-columns:repeat(4,minmax(0,1fr));
+ :is(.pipeline-workspace,.asset-creation-workspace) .record-fields.pipeline-summary-fields {
+  display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:.65rem 1.5rem;
 }
-:is(.pipeline-information,.asset-creation-workspace) .record-fields.pipeline-summary-fields > div { grid-column:span 2; }
-:is(.pipeline-information,.asset-creation-workspace) .record-fields.pipeline-summary-fields > div:has(>dd[data-value$="Date"]) { grid-column:span 1; }
-:is(.pipeline-information,.asset-creation-workspace) .record-fields.pipeline-summary-fields > div:has(>dd[data-value="installationDate"]) { grid-column-start:1; }
-:is(.pipeline-information,.asset-creation-workspace) .record-fields.pipeline-summary-fields > div:has(>dd[data-value="ownerOrganizationUnitId"]) { grid-column:span 2; }
+.record-fields.pipeline-summary-fields > div {display:flex; flex-direction:column; align-items:start; gap:.2rem; min-inline-size:0;}
+.record-fields.pipeline-summary-fields > div > dd {text-align:start; inline-size:100%; min-inline-size:0; overflow-wrap:anywhere;}
+@media(min-width:681px){
+  .record-fields.pipeline-summary-fields > div:has(>dd[data-value="pipelineSystem"]) {grid-area:1 / 1 / span 1 / span 1;}
+  .record-fields.pipeline-summary-fields > div:has(>dd[data-value="code"]) {grid-area:1 / 2 / span 1 / span 1;}
+  .record-fields.pipeline-summary-fields > div:has(>dd[data-value="name"]) {grid-area:1 / 3 / span 1 / span 2;}
+  .record-fields.pipeline-summary-fields > div:has(>dd[data-value="ownerOrganizationUnitId"]) {grid-area:2 / 3 / span 1 / span 2;}
+  .record-fields.pipeline-summary-fields > div:has(>dd[data-value="pipelineTypeId"]) {grid-area:3 / 1 / span 1 / span 1;}
+  .record-fields.pipeline-summary-fields > div:has(>dd[data-value="operationalStatusId"]) {grid-area:3 / 2 / span 1 / span 1;}
+  .record-fields.pipeline-summary-fields > div:has(>dd[data-value="product"]) {grid-area:3 / 3 / span 1 / span 1;}
+  .record-fields.pipeline-summary-fields > div:has(>dd[data-value="installationDate"]) {grid-area:4 / 1 / span 1 / span 1;}
+  .record-fields.pipeline-summary-fields > div:has(>dd[data-value="commissioningDate"]) {grid-area:4 / 2 / span 1 / span 1;}
+  .record-fields.pipeline-summary-fields > div:has(>dd[data-value="decommissioningDate"]) {grid-area:4 / 3 / span 1 / span 1;}
+  .record-fields.pipeline-summary-fields > div:has(>dd[data-value="retirementDate"]) {grid-area:4 / 4 / span 1 / span 1;}
+}
 .asset-creation-workspace .pipeline-inline-fields {display:grid; gap:.75rem; border:0; padding:0; margin:0; min-inline-size:0;}
 .asset-creation-workspace .pipeline-inline-section {min-inline-size:0;}
 .asset-creation-workspace .pipeline-limits table {width:100%; table-layout:fixed;}
@@ -1794,10 +1805,8 @@ tbody th { font-weight: 600; }
   .asset-creation-workspace .system-summary-section .record-fields {grid-template-columns:minmax(0,1fr);}
   .asset-creation-workspace .record-field-empty {display:none;}
   /* Preserve the desktop date row, but stack all summary fields on narrow screens. */
-  :is(.pipeline-information,.asset-creation-workspace) .record-fields.pipeline-summary-fields {grid-template-columns:minmax(0,1fr);}
-  :is(.pipeline-information,.asset-creation-workspace) .record-fields.pipeline-summary-fields > div,
-  :is(.pipeline-information,.asset-creation-workspace) .record-fields.pipeline-summary-fields > div:has(>dd[data-value$="Date"]),
-  :is(.pipeline-information,.asset-creation-workspace) .record-fields.pipeline-summary-fields > div:has(>dd[data-value="ownerOrganizationUnitId"]) {grid-column:1/-1;}
+  :is(.pipeline-workspace,.asset-creation-workspace) .record-fields.pipeline-summary-fields {grid-template-columns:minmax(0,1fr);}
+  .record-fields.pipeline-summary-fields > div {grid-area:auto / 1 / auto / -1;}
 }
 
 .asset-creation-workspace .workspace-create-sections {display:grid; grid-template-columns:minmax(0,1fr); gap:.75rem; min-inline-size:0; border:0; padding:0; margin:0;}

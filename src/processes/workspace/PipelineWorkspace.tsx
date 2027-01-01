@@ -25,7 +25,7 @@ function registerOrigin(state: unknown, pipelineId?: string): Origin | undefined
     register: 'register' in value && value.register === 'pipelines' ? 'pipelines' : undefined };
 }
 type Editors = Readonly<Record<string, ReactNode>>;
-export type PipelineControls = (actions: Action[], content: (editors: Editors, parent?: ReactNode) => ReactNode, sectionId?: string) => ReactNode;
+export type PipelineControls = (actions: Action[], content: (editors: Editors, parent?: ReactNode, ownerValue?: ReactNode) => ReactNode, sectionId?: string) => ReactNode;
 export function PipelineWorkspace({ context, pipelineId, system, state, mapState, mapLink, mapReturnLabel, elevationLink, tab,
   infoPresent, loading, failed, retry, readStatus, render, title, independentMode = false, independentAdmission = false }: {
   context: WorkspaceContext; pipelineId?: string; system?: string; state: unknown; mapState: unknown;
@@ -56,7 +56,11 @@ export function PipelineWorkspace({ context, pipelineId, system, state, mapState
   const independentlyAdmitted = Boolean(independentAdmission && row && !owner.readFailure);
   const savedPending = acknowledged && (loading || owner.loading || !owner.verified);
   const parent = !owner.readFailure && owner.system && row && systemId ? <Link to={pipelineSystemLink('pipeline-system:'+systemId)} onClick={event=>{if(!guard())event.preventDefault();}}>{owner.system.values.code}</Link> : null;
-  const ownerFields = (actions: Action[], editors: Editors = {}) => <InformationFields className={actions.includes('lifecycle')?'pipeline-summary-fields':undefined} editors={editors} missing={t('netUnknown')} fields={row ?
+  const ownerValue = row?.refs.ownerOrganizationUnitId?.label || row?.refs.ownerOrganizationUnitId?.code || row?.values.ownerOrganizationUnitId || null;
+  const ownerFields = (actions: Action[], editors: Editors = {}) => <InformationFields className={actions.includes('lifecycle')?'pipeline-summary-fields':undefined} editors={editors} missing={t('netUnknown')} fields={row && actions.includes('lifecycle') ? [
+    {key:'pipelineSystem',label:t('systemScope'),value:parent},
+    ...['code','name','ownerOrganizationUnitId','pipelineTypeId','operationalStatusId','product','installationDate','commissioningDate','decommissioningDate','retirementDate'].map(key=>({key,label:key==='product'?t('product'):label(t,key),value:key==='product'?(owner.system?.refs.productId?.label || owner.system?.refs.productId?.code || null):row.refs[key]?.label || row.refs[key]?.code || row.values[key] || null}))
+  ] : row ?
     Object.entries(row.values).filter(([key]) => actions.some(action => {
       const fields: Partial<Record<Action, string[]>> = { profile: ['code', 'name', 'pipelineTypeId'], status: ['operationalStatusId'],
         lifecycle: ['installationDate','commissioningDate','decommissioningDate','retirementDate'], ownership: ['ownerOrganizationUnitId'], endpoints: ['departureFacilityId','arrivalFacilityId'],
@@ -70,7 +74,7 @@ export function PipelineWorkspace({ context, pipelineId, system, state, mapState
     const actions: Action[] = summary ? [...new Set<Action>([...requestedActions, 'ownership'])] : requestedActions;
     const id = sectionId ?? (summary ? 'summary' : 'technical');
     const editing = owner.edit && activeSection === id && actions.includes(owner.edit.action);
-    const body = (editors: Editors) => <>{content(editors, parent)}{summary && row && ownerFields(['ownership'], editors)}</>;
+    const body = (editors: Editors) => content(editors, parent, ownerValue);
     if (editing && owner.edit) return owner.renderEditor(owner.edit.action, body, actions);
     const actionLabel = actions.map(action => label(t, action)).join(' / ');
     return <>

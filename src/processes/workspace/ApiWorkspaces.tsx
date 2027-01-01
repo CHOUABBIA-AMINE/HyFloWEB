@@ -886,10 +886,11 @@ export function ApiPipelineInformation({ tab = 'information', evidence = false }
       {tab === 'information' && recorded && <>
         <div className="asset-groups pipeline-information">
           <FactGroup title="factSummary">
-            {section(['profile', 'status', 'lifecycle'], (editors,parent) => <InformationFields className="pipeline-summary-fields" missing={t('assetNotRecorded')} editors={editors} fields={[
-            { key: 'code', label: t('netCode'), value: info.pipeline.code },
+            {section(['profile', 'status', 'lifecycle'], (editors,parent,ownerValue) => <InformationFields className="pipeline-summary-fields" missing={t('assetNotRecorded')} editors={editors} fields={[
             { key: 'pipelineSystem', label: t('systemScope'), value: parent },
+            { key: 'code', label: t('netCode'), value: info.pipeline.code },
             { key: 'name', label: t('netName'), value: info.pipeline.label },
+            { key: 'ownerOrganizationUnitId', label: t('netOwnerOrganizationUnitId'), value: ownerValue },
             { key: 'pipelineTypeId', label: t('kind'), value: recorded.pipelineType.label },
             { key: 'operationalStatusId', label: t('assetStatus'), value: recorded.operationalStatus.label },
             { key: 'product', label: t('product'), value: recorded.productCode && productName(recorded.productCode, t) },
