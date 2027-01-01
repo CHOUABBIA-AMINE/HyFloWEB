@@ -2819,12 +2819,44 @@ test('Network named commands preserve parent, precision and coordinate order @p1
       if(id&&!(await selectedRecord(id).count()))await record(id).getByRole('button').click();
       await area.locator('[data-action="'+action+'"]').click();
     }
+    const connectionCommand = parts[4] === 'connections';
     for(const [name,value] of Object.entries(fields)){
       const field=form.locator('[name="'+name+'"]');
-      if(name.endsWith('Id')||name==='from'||name==='to')await chooseOwnerField(target,field,value);
+      if (connectionCommand && name === 'pipelineId') {
+        // The pipeline selects the catalogue, not a field in ConnectionCreate/Correction.
+        const segmentsRead = target.waitForResponse(r => {
+          const url = new URL(r.url());
+          return r.request().method() === 'GET' &&
+            url.pathname.endsWith('/v1/topology/systems/' + systemId + '/pipelines/' + value + '/segments') &&
+            url.searchParams.get('companyId') === String(companyId);
+        }, {timeout:15000});
+        await chooseOwnerField(target,field,value);
+        await expect(field).toHaveValue(value);
+        expect((await segmentsRead).status()).toBe(200);
+      } else if(name.endsWith('Id')||name==='from'||name==='to')await chooseOwnerField(target,field,value);
       else await field.fill(value);
     }
     await expect(form.locator('[aria-busy=true]')).toHaveCount(0);
+    const connectionEndpoints: Record<string, {nodeId: string} | {newNode: {code: string; name: string; facilityId: string | null}}> = {};
+    if (connectionCommand) {
+      for (const side of ['from', 'to'] as const) {
+        const mode = await form.locator('[name="'+side+'"]').inputValue();
+        if (action === 'create') {
+          expect(mode).toBe('new');
+          expect(fields[side]).toBe('new');
+          const code = fields[side+'.code'], name = fields[side+'.name'], facilityId = fields[side+'.facilityId'];
+          await expect(form.locator('[name="'+side+'.code"]')).toHaveValue(code);
+          await expect(form.locator('[name="'+side+'.name"]')).toHaveValue(name);
+          await expect(form.locator('[name="'+side+'.facilityId"]')).toHaveValue(facilityId);
+          connectionEndpoints[side] = {newNode: {code, name, facilityId: facilityId || null}};
+        } else {
+          expect(mode).toBe('existing');
+          const nodeId = await form.locator('[name="'+side+'.nodeId"]').inputValue();
+          expect(nodeId).toMatch(/^[1-9][0-9]*$/);
+          connectionEndpoints[side] = {nodeId};
+        }
+      }
+    }
     await form.locator('[name=reason]').fill(reason);
     const confirm=form.getByRole('checkbox');
     if(await confirm.count())await confirm.check();
@@ -2836,7 +2868,19 @@ test('Network named commands preserve parent, precision and coordinate order @p1
     const body=response.request().postDataJSON();
     expect(body.expectedVersion).toBe(version||undefined);
     expect(body.reason).toBe(reason);
+    if (connectionCommand) {
+      const keys = ['from','to','pipelineSegmentId','connectionTypeId','flowDirectionId','expectedVersion','reason'];
+      if (action === 'create') keys.push('code');
+      expect(Object.keys(body).sort()).toEqual(keys.sort());
+      expect(body).not.toHaveProperty('pipelineId');
+      expect(body.from).toEqual(connectionEndpoints.from);
+      expect(body.to).toEqual(connectionEndpoints.to);
+      if (Object.hasOwn(fields,'pipelineSegmentId')) {
+        expect(body.pipelineSegmentId).toBe(fields.pipelineSegmentId || null);
+      }
+    }
     for(const [name,value] of Object.entries(fields)){
+      if (connectionCommand && name === 'pipelineId') continue;
       if(name.includes('.')||name==='from'||name==='to')continue;
       const actual=body[name];
       if(value==='')expect(actual??'').toBe('');
@@ -2858,6 +2902,18 @@ test('Network named commands preserve parent, precision and coordinate order @p1
     }else{
       await expect(area.locator('[data-saved="'+resource+'"]')).toBeVisible();
       await expect(form).toHaveCount(0);
+    }
+    if (connectionCommand) {
+      const recorded = selectedRecord(resource);
+      if (Object.hasOwn(fields,'pipelineSegmentId')) {
+        await expect(recorded.locator('[data-value="pipelineSegmentId"]')).toHaveText(fields.pipelineSegmentId || 'Not recorded');
+      }
+      for (const side of ['from','to'] as const) {
+        const expected = connectionEndpoints[side];
+        const nodeValue = recorded.locator('[data-value="'+side+'NodeId"]');
+        if ('nodeId' in expected) await expect(nodeValue).toHaveText(expected.nodeId);
+        else await expect(nodeValue).toHaveText(/^[1-9][0-9]*$/);
+      }
     }
 
     return resource;
