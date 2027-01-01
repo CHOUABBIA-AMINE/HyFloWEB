@@ -16,7 +16,7 @@ const filters:Filter[]=[
 ];
 const columns:RegisterColumn<Row>[]=[
   {key:'code',label:'netCode',value:r=>r.code,sort:'code'}, {key:'serial',label:'eqSerial',value:r=>r.serialNumber}, {key:'type',label:'eqType',value:r=>referenceLabel(r.equipmentType),sort:'type'},
-  {key:'model',label:'eqModel',value:r=>referenceLabel(r.model)}, {key:'manufacturer',label:'eqManufacturer',value:r=>referenceLabel(r.manufacturer)}, {key:'status',label:'orgStatus',value:r=>referenceLabel(r.assetStatus),sort:'status'},
+  {key:'modelNumber',label:'eqModelNumber',value:r=>r.modelNumber}, {key:'manufacturer',label:'eqManufacturer',value:r=>referenceLabel(r.manufacturer)}, {key:'status',label:'orgStatus',value:r=>referenceLabel(r.assetStatus),sort:'status'},
   {key:'facility',label:'registerInstallationFacility',value:r=>referenceLabel(r.installationFacility)},
 
 ];

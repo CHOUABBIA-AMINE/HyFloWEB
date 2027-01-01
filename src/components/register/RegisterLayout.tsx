@@ -42,14 +42,13 @@ export function RegisterLayout<T extends { id: string }>({ config }: { config: C
   const ownerRow=page?.content.map(row=>(row as {ownerOrganizationUnit?:{id:string;code:string|null;label:string|null}}).ownerOrganizationUnit).find(ref=>ref?.id===query.filters.ownerId);
   const ownerChoice=ownerRow?.label?{id:ownerRow.id,code:ownerRow.code??undefined,label:ownerRow.label}:undefined;
   const writable = allowed && Boolean(page) && Boolean(commandWorkspace && permissions.value?.includes(config.permission.replace('.read', '.manage')));
-  return <section className="page page-wide asset-register"><header className="page-header register-heading"><h1>{t(config.title)}</h1>
-    <div className="register-actions">{writable && config.create?.(origin,t("orgCreate"))}</div></header>
+  return <section className="page page-wide asset-register"><header className="page-header register-heading"><h1>{t(config.title)}</h1></header>
     {!allowed ? <RegisterFeedback {...{ t }} loading={actor.loading || permissions.loading} failure={actor.failure ?? permissions.failure ?? (!actor.loading && !permissions.loading ? 'workspaceReadDenied' : undefined)} retry={() => { actor.retry(); permissions.retry(); }} /> :
       company && scope && read && <section className="panel register-panel">
-        <RegisterToolbar key={scope + location.pathname} {...{ t, query, filters, company, scope, read, change }} ownerChoice={ownerChoice} loading={result.loading} suggestions={page?.content.flatMap(row=>{const code=(row as {code?:unknown}).code;return typeof code==='string'?[code]:[];})??[]} />
+        <RegisterToolbar key={scope + location.pathname} {...{ t, query, filters, company, scope, read, change }} createAction={writable ? config.create?.(origin,t("orgCreate")) : undefined} ownerChoice={ownerChoice} loading={result.loading} suggestions={page?.content.flatMap(row=>{const code=(row as {code?:unknown}).code;return typeof code==='string'?[code]:[];})??[]} />
         <RegisterFeedback {...{ t }} loading={result.loading} failure={result.failure} empty={page?.content.length === 0} retry={result.retry} />
-        {page && <><RegisterTable rows={page.content} columns={config.columns} sort={query.sort} changeSort={sort => change({ sort })} destination={row => config.destination(row, origin)} t={t} />
-          <RegisterPagination page={page} t={t} move={page => change({ page })} resize={size => change({ size })} /></>}
+        {page && <><RegisterPagination page={page} t={t} move={page => change({ page })} resize={size => change({ size })} />
+          <RegisterTable rows={page.content} columns={config.columns} sort={query.sort} changeSort={sort => change({ sort })} destination={row => config.destination(row, origin)} t={t} /></>}
       </section>}
   </section>;
 }

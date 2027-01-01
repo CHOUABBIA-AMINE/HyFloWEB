@@ -12,7 +12,7 @@ const filters: Filter[] = [
   { key:'statusId',label:'netOperationalStatusId',kind:'id',lookup:registerLookup('operational-statuses') },
 ];
 const columns: RegisterColumn<Row>[] = [
-  {key:'code',label:'netCode',value:r=>r.code,sort:'code'},{key:'name',label:'netName',value:r=>r.name},
+  {key:'code',label:'netCode',value:r=>r.code,sort:'code'},
   {key:'product',label:'product',value:r=>referenceLabel(r.product),sort:'product'},
   {key:'status',label:'netOperationalStatusId',value:r=>referenceLabel(r.operationalStatus),sort:'status'},
   {key:'owner',label:'netOwnerOrganizationUnitId',value:r=>referenceLabel(r.ownerOrganizationUnit)},

@@ -13,8 +13,8 @@ const filters: Filter[] = [
   {key:'statusId',label:'netOperationalStatusId',kind:'id',lookup:registerLookup('operational-statuses')},
 ];
 const columns: RegisterColumn<Row>[] = [
-  {key:'code',label:'netCode',value:r=>r.code,sort:'code'}, {key:'name',label:'netName',value:r=>r.name},
-  {key:'system',label:'systemScope',value:r=>referenceLabel(r.pipelineSystem),sort:'pipelineSystem'}, {key:'product',label:'product',value:r=>referenceLabel(r.product),sort:'product'},
+  {key:'code',label:'netCode',value:r=>r.code,sort:'code'}, 
+  {key:'system',label:'systemScope',value:r=>r.pipelineSystem?.code,sort:'pipelineSystem'}, {key:'product',label:'product',value:r=>referenceLabel(r.product),sort:'product'},
   {key:'lengthKm',label:'assetLength',value:r=>r.lengthKm},
   {key:'diameter',label:'assetDiameter',value:r=>r.nominalDiameter}, {key:'status',label:'netOperationalStatusId',value:r=>referenceLabel(r.operationalStatus),sort:'status'},
   ];

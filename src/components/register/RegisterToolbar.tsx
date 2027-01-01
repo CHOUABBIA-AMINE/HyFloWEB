@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Message, Translate } from '../../shared/i18n/i18n';
 import { registerId, registerObject, registerText, validFilter, decodeRegisterPage, type RegisterFilterValue, type RegisterQuery } from '../../shared/presentation/registerPage';
 import { IdentityApiError } from '../../api/client/identityApi';
@@ -58,7 +58,7 @@ function FilterInput({ filter, value, values, change, company, read, scope, t, r
     </>}
   </div>;
 }
-export function RegisterToolbar({ query, filters, company, scope, read, change, t, suggestions, loading, ownerChoice }: { query: RegisterQuery; filters: readonly Filter[]; company: string; scope: string; read: Read; change: (next: Partial<RegisterQuery>) => void; t: Translate; suggestions: readonly string[]; loading: boolean; ownerChoice?: Choice }) {
+export function RegisterToolbar({ query, filters, company, scope, read, change, t, suggestions, loading, ownerChoice, createAction }: { query: RegisterQuery; filters: readonly Filter[]; company: string; scope: string; read: Read; change: (next: Partial<RegisterQuery>) => void; t: Translate; suggestions: readonly string[]; loading: boolean; ownerChoice?: Choice; createAction?: ReactNode }) {
   const [search,setSearch]=useState(query.search ?? ''), [expanded,setExpanded]=useState(false);
   const [selectedChoices,setSelectedChoices]=useState<Record<string,Choice>>({});
   const ownerId = query.filters.ownerId;
@@ -114,8 +114,8 @@ export function RegisterToolbar({ query, filters, company, scope, read, change, 
     <div className="register-quick"><div className="register-search"><Autocomplete<string,false,false,true> className="register-autocomplete" fullWidth freeSolo forcePopupIcon openOnFocus options={[...suggestions]} inputValue={search} value={null} loading={loading} filterOptions={rows=>rows}
       onInputChange={(_,text,reason)=>{if(reason==='input'||reason==='clear')submitSearch(text.slice(0,160),reason==='clear');}}
       onChange={(_,text)=>submitSearch(text??'',true)} renderInput={params=><TextField {...params} fullWidth size="small" placeholder={t('orgSearch')} slotProps={{...params.slotProps,htmlInput:{...params.slotProps.htmlInput,'aria-label':t('orgSearch'),maxLength:160}}}/>}/></div>
-      <button className="register-icon-action" type="button" title={t('registerAdvanced')} aria-label={t('registerAdvanced')} aria-expanded={expanded} onClick={()=>setExpanded(v=>!v)}><TuneIcon fontSize="small" />{Object.keys(query.filters).length > 0 && <span className="register-filter-count">{Object.keys(query.filters).length}</span>}</button>
-      <button className="register-icon-action" type="button" title={t('registerClear')} aria-label={t('registerClear')} onClick={()=>{clearTimeout(timer.current);pending.current=false;setSearch('');setSelectedChoices({});setRestoredOwner(undefined);change({search:undefined,filters:{}});}}><RestartAltIcon fontSize="small" /></button>
+      <div className="register-actions"><button className="register-icon-action" type="button" title={t('registerAdvanced')} aria-label={t('registerAdvanced')} aria-expanded={expanded} onClick={()=>setExpanded(v=>!v)}><TuneIcon fontSize="small" />{Object.keys(query.filters).length > 0 && <span className="register-filter-count">{Object.keys(query.filters).length}</span>}</button>
+      <button className="register-icon-action" type="button" title={t('registerClear')} aria-label={t('registerClear')} onClick={()=>{clearTimeout(timer.current);pending.current=false;setSearch('');setSelectedChoices({});setRestoredOwner(undefined);change({search:undefined,filters:{}});}}><RestartAltIcon fontSize="small" /></button>{createAction}</div>
     </div>
     {expanded && <div className="register-advanced">{filters.map(filter=><FilterInput key={filter.key} {...{filter,company,scope,read,t}} remembered={displayChoices[filter.key]} values={query.filters} value={query.filters[filter.key]??''} change={(v,choice)=>updateFilter(filter,v,choice)}/>)}</div>}
     {needRestore && restore?.failure && <p role="status">{t(restore.failure)}</p>}

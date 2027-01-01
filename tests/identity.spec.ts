@@ -3812,6 +3812,9 @@ test('W17-A.1 independent system and pipeline pages, direct admission, search, s
   const main=page.getByRole('main'), nav=page.locator('#desktop-nav');
   await expect(main.getByRole('heading',{name:'Pipeline Systems',exact:true,level:1})).toBeVisible();
   await expect(main.getByRole('link',{name:'FROZEN',exact:true})).toBeVisible();
+  await expect(main.getByRole('columnheader',{name:'Name',exact:true})).toHaveCount(0);
+  await expect(main.locator('.register-quick .register-actions').getByRole('link',{name:'Create',exact:true})).toBeVisible();
+  await expect(main.locator('.register-pagination + .register-scroll-top + .register-scroll')).toHaveCount(1);
   await expect(main.getByRole('link',{name:'Create',exact:true})).toHaveAttribute('href','/network/pipeline-systems/new');
   expect(requests).toEqual(['/topology/systems?companyId=1&page=0&size=25&sort=code%2Casc']);
   await main.getByRole('link',{name:'FROZEN',exact:true}).click();
@@ -3823,6 +3826,8 @@ test('W17-A.1 independent system and pipeline pages, direct admission, search, s
   await nav.getByRole('link',{name:'Pipelines',exact:true}).click();
   await expect(main.getByRole('link',{name:'P-TEST'})).toBeVisible();
   await expect(main.getByRole('link',{name:'Create',exact:true})).toHaveAttribute('href','/network/pipelines/new');
+  await expect(main.getByRole('columnheader',{name:'Name',exact:true})).toHaveCount(0);
+  await expect(main.getByRole('row').filter({has:main.getByRole('link',{name:'P-TEST',exact:true})}).getByRole('cell',{name:'REF1',exact:true})).toBeVisible();
   await expect(main.getByRole('table')).toContainText('123.456');
   await expect(main.getByRole('table')).toContainText('DN500');
   await expect(main.getByRole('combobox',{name:'Search',exact:true})).toHaveAttribute('placeholder','Search');
@@ -3895,7 +3900,7 @@ test('W17-A.1 facility and equipment page mode never infers installation or read
     const facility=url.pathname.endsWith('/facilities');
     if(url.searchParams.get('installationState'))return route.fulfill({status:403});
     const content=facility?[{id:'1',code:'FAC-1',name:'Facility one',facilityType:networkRef('1'),assetStatus:networkRef('1'),ownerOrganizationUnit:networkRef('1'),managerOrganizationUnit:null,locality:'Synthetic locality'}]:
-      [{id:'2',code:'EQ-1',name:url.searchParams.get('modelId') === '9007199254740997' ? 'Model-filtered equipment' : 'Equipment one',serialNumber:null,equipmentType:networkRef('1'),model:null,modelNumber:null,manufacturer:null,assetStatus:networkRef('1'),ownerOrganizationUnit:networkRef('1'),installationFacility:null,asOf:'2026-12-29'}];
+      [{id:'2',code:'EQ-1',name:url.searchParams.get('modelId') === '9007199254740997' ? 'Model-filtered equipment' : 'Equipment one',serialNumber:null,equipmentType:networkRef('1'),model:{...networkRef('2'),label:'Synthetic model label'},modelNumber:'MODEL-123',manufacturer:null,assetStatus:networkRef('1'),ownerOrganizationUnit:networkRef('1'),installationFacility:null,asOf:'2026-12-29'}];
     return route.fulfill({json:{content,page:0,size:25,totalElements:1,totalPages:1,first:true,last:true}});
   });
   await page.goto('/network/facilities'); await signIn(page);
@@ -3905,6 +3910,9 @@ test('W17-A.1 facility and equipment page mode never infers installation or read
   await page.locator('#desktop-nav').getByRole('link',{name:'Equipment',exact:true}).click();
   await expect(main.getByRole('link',{name:'EQ-1'})).toHaveAttribute('href','/network/equipment/2');
   await expect(main.getByRole('table')).not.toContainText('Uninstalled');
+  await expect(main.getByRole('columnheader',{name:'Model number',exact:true})).toBeVisible();
+  await expect(main.getByRole('table')).toContainText('MODEL-123');
+  await expect(main.getByRole('table')).not.toContainText('Synthetic model label');
   await expect(main.getByLabel('Equipment model',{exact:true})).toHaveCount(0);
   await main.getByRole('button',{name:'Advanced filters'}).click();
   await expect(main.getByLabel('Equipment model',{exact:true})).toHaveCount(0);

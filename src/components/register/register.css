@@ -58,3 +58,15 @@
 
 .asset-register .register-active button{background:#e8f3ef;color:var(--accent-dark);border:1px solid var(--accent);box-shadow:none}
 .asset-register .register-advanced[hidden]{display:none}
+
+/* Canonical register toolbar and top-only horizontal scrolling. */
+.register-quick .register-search {min-inline-size:0;}
+.register-quick .register-actions {margin-inline-start:auto;flex:0 0 auto;flex-wrap:nowrap;gap:.35rem;}
+.asset-register .register-quick .register-actions > a {display:inline-grid;place-items:center;inline-size:2.25rem;block-size:2.25rem;min-inline-size:2.25rem;padding:0;border:1px solid var(--border);border-radius:.4rem;background:var(--panel);color:var(--ink);font-size:1.35rem;text-decoration:none;box-sizing:border-box;}
+.asset-register .register-quick .register-actions > a:hover {border-color:var(--accent);}
+.asset-register .register-quick .register-actions > a:focus-visible,.register-scroll-top:focus-visible {outline:2px solid var(--accent);outline-offset:2px;}
+.register-pagination {margin-block:.5rem;}
+.register-scroll-top {overflow-x:auto;overflow-y:hidden;max-inline-size:100%;margin-block:.25rem;}
+.register-scroll-top[hidden] {display:none;}
+.register-scroll {scrollbar-width:none;}
+.register-scroll::-webkit-scrollbar {display:none;}
