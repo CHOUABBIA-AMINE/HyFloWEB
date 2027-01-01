@@ -488,7 +488,7 @@ export function CombinedSystemElevationProfiles({ items, geometry, listIncomplet
     }
   }
   const visible=loaded.filter(({route})=>!hidden.includes(route.pipeline.pipelineId));
-  const pieces=visible.flatMap(({route,series})=>{
+  const pieces=visible.flatMap<{runs:Sample[][];annotations:Annotation[]}>(({route,series})=>{
     const placement=placements?.get(route.pipeline.pipelineId);
     if(placement?.kind==='ready'&&placement.projection.reaches.length){
       return placement.projection.reaches.flatMap(reach=>{

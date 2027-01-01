@@ -2952,8 +2952,16 @@ test('Core network management with independent grants and recorded map readback 
     }else {
       if(parts[4]==='pipelines'&&parts[6]==='suppliers')await openOwnerPath(target,pipeRoute(pipeId,'suppliers'));
       else await section(parts[4]);
-      if(id&&!(await selectedRecord(id).count()))await record(id).getByRole('button').click();
-      await area.locator('[data-action="'+action+'"]').click();
+      if(parts[4]==='facilities') {
+        const register=area.locator('.system-facility-workspace .coordinate-inline-register');
+        await expect(register.locator('.coordinate-inline-heading')).toBeVisible();
+        const control=id?register.locator('[data-record="'+id+'"]'):register;
+        await expect(control.locator('[data-action="'+action+'"]')).toBeEnabled();
+        await control.locator('[data-action="'+action+'"]').click();
+      } else {
+        if(id&&!(await selectedRecord(id).count()))await record(id).getByRole('button').click();
+        await area.locator('[data-action="'+action+'"]').click();
+      }
     }
     const connectionCommand = parts[4] === 'connections';
     for(const [name,value] of Object.entries(fields)){
