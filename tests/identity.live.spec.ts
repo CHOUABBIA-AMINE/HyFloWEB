@@ -335,7 +335,7 @@ test('@r07 verifies and measures the live GIS handover', async ({ page, browser 
     expect(row.productCounts.reduce((sum:number,item:{pipelines:number})=>sum+item.pipelines,0)).toBe(row.pipelines);
   }
   expect(beta).toMatchObject({ pipelineSystems: 1, pipelines: 0, stations: 0, pumpingStations: 0, compressionStations: 0, inletTerminals: 0, outletTerminals: 0 });
-  await expect(page.getByRole('region', { name: 'R07 Alpha' }).locator('.summary-card > strong, .summary-card:last-child dd')).toHaveText(['1', '2', '1', '1', '0']);
+  await expect(page.getByRole('region', { name: 'R07 Alpha' }).locator('.summary-card > .inventory-card-heading > strong, .summary-card:last-child dd')).toHaveText(['1', '2', '1', '1', '0']);
   await expect(page.getByRole('combobox', { name: 'Operating scope' })).toHaveCount(0);
   await expect(page.locator('#desktop-nav').getByRole('button', { name: 'Network', exact: true })).toHaveAttribute('aria-expanded', 'true');
   await expect(page.getByRole('main').getByRole('link', { name: 'Network topology', exact: true })).toHaveCount(0);
@@ -484,7 +484,7 @@ test('@r07 verifies and measures the live GIS handover', async ({ page, browser 
   const betaInventory = responseFor(page, '/workspace/overview/inventory', 'GET');
   await page.locator('#desktop-nav').getByRole('link', { name: 'Overview', exact: true }).click();
   expect((await betaInventory).status()).toBe(200);
-  await expect(page.getByRole('region', { name: 'R07 Beta' }).locator('.summary-card > strong, .summary-card:last-child dd')).toHaveText(['1', '0', '0', '0', '0']);
+  await expect(page.getByRole('region', { name: 'R07 Beta' }).locator('.summary-card > .inventory-card-heading > strong, .summary-card:last-child dd')).toHaveText(['1', '0', '0', '0', '0']);
 
   const emptyPipelines = responseFor(page, '/network/pipelines', 'GET');
   const emptyFacilities = responseFor(page, '/network/assets', 'GET');
@@ -743,7 +743,7 @@ test('@company verifies real company capability and Overview', async ({ page }) 
     expect(parity.direct).toMatchObject({ ...parity.map, scopeId: company.contextId, inletTerminals: 0, outletTerminals: 1 });
     expect(items).toHaveLength(1);
     expect(company).toMatchObject({ pipelineSystems: 2, pipelines: 2, stations: 1, pumpingStations: 1, compressionStations: 0, inletTerminals: 0, outletTerminals: 1 });
-    await expect(page.getByRole('region', { name: company.label }).locator('.summary-card > strong, .summary-card:last-child dd')).toHaveText(['2', '2', '1', '1', '0']);
+    await expect(page.getByRole('region', { name: company.label }).locator('.summary-card > .inventory-card-heading > strong, .summary-card:last-child dd')).toHaveText(['2', '2', '1', '1', '0']);
   } else {
     expect(company).toBeUndefined();
     expect(items.map((row: { label: string }) => row.label)).toEqual(['R07 Alpha', 'R07 Beta']);
@@ -766,7 +766,7 @@ test('@company verifies real company capability and Overview', async ({ page }) 
     expect((await refreshed).status()).toBe(200);
     expect((await (await refreshed).json()).items.map((row: { label: string }) => row.label)).toEqual(['R07 Alpha', 'R07 Beta']);
     await expect(page.getByRole('region', { name: company.label })).toHaveCount(0);
-    await expect(page.getByRole('region', { name: 'R07 Alpha' }).locator('.summary-card > strong, .summary-card:last-child dd')).toHaveText(['1', '2', '1', '1', '0']);
+    await expect(page.getByRole('region', { name: 'R07 Alpha' }).locator('.summary-card > .inventory-card-heading > strong, .summary-card:last-child dd')).toHaveText(['1', '2', '1', '1', '0']);
     const bearer = (await response.request().allHeaders()).authorization;
     const denied = await page.evaluate(async ({ bearer, id, prefix }) => {
       const result = await fetch(prefix + '/overview/inventory?' + new URLSearchParams({ scopeId: id }),
