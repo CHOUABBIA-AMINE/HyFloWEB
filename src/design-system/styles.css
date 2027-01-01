@@ -1793,7 +1793,11 @@ tbody th { font-weight: 600; }
   .pipeline-system-workspace .system-information-detail .system-summary-section .record-fields,
   .asset-creation-workspace .system-summary-section .record-fields {grid-template-columns:minmax(0,1fr);}
   .asset-creation-workspace .record-field-empty {display:none;}
-  :is(.pipeline-information,.asset-creation-workspace) .record-fields.pipeline-summary-fields {grid-template-columns:repeat(4,minmax(7rem,1fr)); overflow:auto;}
+  /* Preserve the desktop date row, but stack all summary fields on narrow screens. */
+  :is(.pipeline-information,.asset-creation-workspace) .record-fields.pipeline-summary-fields {grid-template-columns:minmax(0,1fr);}
+  :is(.pipeline-information,.asset-creation-workspace) .record-fields.pipeline-summary-fields > div,
+  :is(.pipeline-information,.asset-creation-workspace) .record-fields.pipeline-summary-fields > div:has(>dd[data-value$="Date"]),
+  :is(.pipeline-information,.asset-creation-workspace) .record-fields.pipeline-summary-fields > div:has(>dd[data-value="ownerOrganizationUnitId"]) {grid-column:1/-1;}
 }
 
 .asset-creation-workspace .workspace-create-sections {display:grid; grid-template-columns:minmax(0,1fr); gap:.75rem; min-inline-size:0; border:0; padding:0; margin:0;}

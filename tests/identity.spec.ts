@@ -3837,8 +3837,13 @@ test('W17-A.1 independent system and pipeline pages, direct admission, search, s
     return url.pathname.endsWith('/topology/pipelines') && url.searchParams.get('search') === 'Independent' && url.searchParams.get('systemId') === '1' && response.status() === 200;
   });
   await systemFilter.fill('Recorded system');
-  await page.getByRole('option',{name:'FROZEN — Recorded system',exact:true}).click();
+  await expect(page.getByRole('option',{name:'Recorded system',exact:true})).toBeVisible();
+  await expect(page.getByRole('option',{name:/FROZEN/})).toHaveCount(0);
+  await page.getByRole('option',{name:'Recorded system',exact:true}).click();
   await searched;
+  await expect(systemFilter).toHaveValue('Recorded system');
+  await expect(main.locator('.register-active')).toContainText('Recorded system');
+  await expect(main.locator('.register-active')).not.toContainText('FROZEN');
   await expect(main.getByRole('button',{name:'Apply filters'})).toHaveCount(0);
   await expect(page).toHaveURL(/search=Independent/);
   await expect(main.getByRole('link',{name:'P-TEST'})).toBeVisible();
