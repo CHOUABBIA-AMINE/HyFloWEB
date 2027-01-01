@@ -1,7 +1,7 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { ManagementPage, ManagementRegister, ManagementToolbar, ManagementWorkspace } from '../../../shell/ManagementLayout';
 import { WorkspaceLayout } from '../../../components/workspace/WorkspaceLayout';
-import { InformationFields } from '../../../components/workspace/InformationFields';
+import { InformationFields, InformationSection, InformationLimitsTable } from '../../../components/workspace/InformationFields';
 import { Link, useLocation, useNavigate, useOutletContext } from 'react-router';
 import { engineeringDisplay } from '../../../shared/presentation/engineeringDisplay';
 import type { Language, Message, Translate } from '../../../shared/i18n/i18n';
@@ -194,6 +194,9 @@ async function load(scope: Scope, view: View, signal: AbortSignal, receipt?: Rec
     after = page.next!;
   }
 }
+
+const systemSummaryKeys = ['code','summarySpacer','ownerOrganizationUnitId','nameEn','nameFr','nameAr','pipelineSystemTypeId','operationalStatusId','productId'];
+const pipelineSummaryKeys = ['code','pipelineSystem','name','pipelineTypeId','operationalStatusId','product','installationDate','commissioningDate','decommissioningDate','retirementDate','ownerOrganizationUnitId'];
 
 export function Directory(scope: Scope & Creation & { markDirty?: (dirty:boolean)=>void; discard?:()=>boolean; registerMode?: RegisterMode; onRegisterCreated?:(kind:RegisterMode,id:string)=>void; embedded?: { view: View; nestedCoordinates?: boolean; nestedSuppliers?: boolean; systemInformation?: boolean; onCollapse?: () => void; onAcknowledged: () => void; onDirty: (dirty: boolean) => void; guard: () => boolean } }) {
   const { t, language, stop, writable, read, company, writePending, registerMode } = scope;
@@ -397,8 +400,22 @@ export function Directory(scope: Scope & Creation & { markDirty?: (dirty:boolean
   const canCreate = editable && kind !== 'nodes' && !(kind === 'systems' && (selected || registerMode === 'pipelines' || scope.createKind === 'pipelines'));
   const register = page && <>
     <ManagementToolbar title={label(t, kind) + (kind === 'coordinates' ? ' · WGS84' : '')}
-      actions={canCreate && <button data-action="create" disabled={locked || Boolean(edit) || coordinateDirty}
-        onClick={() => setEdit({ kind, action: 'create' })}>{actionLabel(t, kind, 'create')}</button>}>
+      actions={scope.embedded&&kind==='facilities'?<div className="system-facility-paging">
+        <nav className="segment-position" aria-label={label(t,kind)}>
+          <button type="button" aria-label={t('segmentPrevious')} disabled={locked||Boolean(edit)||!coordinatePages.length} onClick={()=>{
+            const previous=coordinatePages.at(-1);if(!previous)return;
+            setCoordinatePages(history=>history.slice(0,-1));navigate({...listView(view),after:previous.after,seen:previous.seen,stamp:system});
+          }}>‹</button>
+          <bdi>{coordinatePages.length+1}</bdi>
+          <button type="button" aria-label={t('orgNext')} disabled={locked||Boolean(edit)||!page.next} onClick={()=>{
+            if(!screen||!page.next)return;
+            setCoordinatePages(history=>[...history,{after:screen.after,seen:view.seen??[]}]);choosePage(page.next);
+          }}>›</button>
+        </nav>
+        {canCreate && <button type="button" data-action="create" aria-label={actionLabel(t,kind,'create')} title={actionLabel(t,kind,'create')}
+          disabled={locked||Boolean(edit)} onClick={()=>setEdit({kind,action:'create'})}>+</button>}
+      </div>:canCreate && <button data-action="create" disabled={locked || Boolean(edit) || coordinateDirty}
+        onClick={() => setEdit({ kind, action: 'create' })} aria-label={actionLabel(t,kind,'create')} title={actionLabel(t,kind,'create')}>{actionLabel(t, kind, 'create')}</button>}>
       {api.hasDetail(kind) && <form key={kind + ':' + (view.search ?? '')} className="org-actions" onSubmit={event => {
         event.preventDefault();
         if (locked) return;
@@ -411,14 +428,15 @@ export function Directory(scope: Scope & Creation & { markDirty?: (dirty:boolean
       </form>}
     </ManagementToolbar>
     {!page.items.length && <p>{t('netEmpty')}</p>}
-    <ManagementRegister className={"net-register"+(scope.embedded&&kind==='facilities'?' system-facility-list':'')}>{page.items.map(row => <li key={row.id} data-record={row.id}>
+    {scope.embedded&&kind==='facilities'&&<div className="coordinate-inline-row coordinate-inline-heading system-facility-heading"><span>{t('netCode')}</span><span>{t('netName')}</span></div>}
+    <ManagementRegister className={"net-register"+(scope.embedded&&kind==='facilities'?' system-facility-list coordinate-inline-register':'')}>{page.items.map(row => <li key={row.id} data-record={row.id} className={scope.embedded&&kind==='facilities'?'coordinate-inline-row':undefined}>
       <button disabled={locked || Boolean(registerMode && edit)} aria-pressed={selected?.id === row.id} onClick={() => choose(row)}>{scope.embedded&&kind==='facilities' ? row.refs.facilityId?.code || row.refs.facilityId?.label || t('netUnknown') : kind === 'pipelines' ? row.values.name || row.values.code : registerMode && kind === 'systems' ? systemName(row) : title(row, language)}</button>
       {scope.embedded&&kind==='facilities'&&<bdi>{row.refs.facilityId?.label}</bdi>}
       {!api.hasDetail(kind) && kind === 'coordinates' && <span>{t('netSequence')}: <bdi>{row.values.sequence}</bdi></span>}
     </li>)}</ManagementRegister>
-    <fieldset className="net-paging" disabled={locked}>
+    {!(scope.embedded&&kind==='facilities')&&<fieldset className="net-paging" disabled={locked}>
       <Pager after={screen!.after} next={page.next ?? null} move={choosePage} t={t} />
-    </fieldset>
+    </fieldset>}
   </>;
   const segmentWorkspace = Boolean(scope.embedded && kind === 'segments');
   const embeddedSegment = segmentWorkspace && Boolean(selected);
@@ -443,7 +461,7 @@ export function Directory(scope: Scope & Creation & { markDirty?: (dirty:boolean
       pendingFocus.current = selected ? 'detail' : 'register';
       navigate({ ...view, after: undefined, stamp: undefined, seen: undefined, selectedId: undefined }, undefined, true);
     }} /> : selected ? <div data-selected-record={selected.id}>
-      <article className={embeddedSegment ? "physical-facts segment-management-detail" : "org-detail"}>
+      <article className={embeddedSegment ? "physical-facts segment-management-detail" : systemInformation ? "system-information-detail pipeline-information" : "org-detail"}>
         <div className="management-toolbar-line">{!systemInformation && <h2>{embeddedSegment ? selected.values.name || selected.values.code : title(selected, language)}</h2>}
           {embeddedSegment && segmentPosition >= 0 && <nav className="segment-position" aria-label={t('netSegments')}>
           <button type="button" aria-label={t('netPreviousSegment' as Message)} disabled={locked || Boolean(edit) || coordinateDirty || segmentPosition === 0} onClick={() => moveSegment(-1)}>‹</button>
@@ -464,7 +482,7 @@ export function Directory(scope: Scope & Creation & { markDirty?: (dirty:boolean
           ] as { heading: string; actions: api.Action[] }[]).map(group => {
             const action = group.actions[0];
             const active = inlineSystem && edit?.action === action;
-            const keys = action === 'profile' ? ['code','summarySpacer','ownerOrganizationUnitId','nameEn','nameFr','nameAr','pipelineSystemTypeId','operationalStatusId','productId'] : [...new Set(group.actions.flatMap(a => [
+            const keys = action === 'profile' ? systemSummaryKeys : [...new Set(group.actions.flatMap(a => [
               ...(a === 'profile' ? ['code'] : []), ...api.fields(kind, a),
             ]))];
             const fields = (editors: Readonly<Record<string, ReactNode>> = {}) => <InformationFields
@@ -472,7 +490,7 @@ export function Directory(scope: Scope & Creation & { markDirty?: (dirty:boolean
             return <section className={"panel asset-detail pipeline-inline-section"+(action==='profile'?' system-summary-section':'')} aria-label={group.heading} key={action}>
               <div className="management-toolbar-line"><h2>{group.heading}</h2>
                 {editable && !edit && <button type="button" data-action={action} disabled={locked}
-                  aria-label={group.heading + ' · ' + actionLabel(t, kind, action)} title={actionLabel(t, kind, action)} onClick={() => setEdit({ kind, action, row: selected })}>✎</button>}
+                  aria-label={group.heading + ' · ' + actionLabel(t, kind, action)} title={actionLabel(t, kind, action)} onClick={() => setEdit({ kind, action, row: selected })}><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m16 3 5 5-12 12-6 1 1-6Z"/><path d="m13 6 5 5"/></svg></button>}
               </div>
               {active && edit ? <Editor key={selected.id + ':' + action} {...{ scope, view, system, edit, done }} inline
                 sectionActions={group.actions} onDirty={scope.embedded?.onDirty}
@@ -606,7 +624,7 @@ export function Directory(scope: Scope & Creation & { markDirty?: (dirty:boolean
       </>}
     </div>;
   }
-  if (scope.createKind) return <section className="panel asset-detail">
+  if (scope.createKind) return <section className={kind==='systems'&&scope.createKind==='pipelines'?"panel asset-detail":"canonical-information"}>
     {route.conflict && <p role="alert">{t('facConflict')}</p>}
     {system?.revisionBlocked && <p role="note">{t('netFrozen')}</p>}
     {scope.createKind==='pipelines' && system && !receipt && <button type="button" disabled={locked} onClick={()=>{if(scope.discard?.()===false)return;creationStarted.current=false;scope.markDirty?.(false);navigate(start);}}>{t('navChangeSystem')}</button>}
@@ -614,12 +632,28 @@ export function Directory(scope: Scope & Creation & { markDirty?: (dirty:boolean
       <><p>{t('netChooseSystem')}</p>{register}</> :
       receipt ? <p role="status">{t('workspaceReadLoading')}</p> :
       edit ? <Editor {...{scope,view,system,edit,done}} inline onDirty={scope.markDirty}
-        renderInline={editors=><InformationFields missing={t('netUnknown')} fields={Object.keys(editors).map(key=>({key,label:label(t,key),value:null}))} editors={editors}/>}
+        renderInline={editors=>{
+          const fields=(keys:string[],className?:string)=><InformationFields className={className} missing={t('netUnknown')} editors={editors} fields={keys.map(key=>({
+            key,label:key==='summarySpacer'?'':key==='pipelineSystem'?t('systemScope'):key==='product'?t('product'):label(t,key),
+            value:key==='pipelineSystem'?system?.values.code:key==='product'?system?.refs.productId?.code:null,
+            empty:key==='summarySpacer',direction:key==='nameAr'?'rtl':key==='nameFr'||key==='nameEn'?'ltr':undefined
+          }))}/>;
+          const section=(heading:string,body:ReactNode,className='')=><InformationSection heading={heading} className={'pipeline-inline-section '+className}>{body}</InformationSection>;
+          if(kind==='systems')return <>{section(t('factSummary'),fields(systemSummaryKeys),'system-summary-section')}{section(label(t,'lifecycle'),fields(api.fields(kind,'lifecycle')))}</>;
+          return <>
+            {section(t('factSummary'),fields(pipelineSummaryKeys,'pipeline-summary-fields'))}
+            {section(t('factPhysical'),fields(['lengthKm','nominalConstructionMaterial','nominalDiameter','nominalThickness','nominalRoughness']))}
+            {section(t('pipelineLimits'),<InformationLimitsTable heading={t('pipelineLimits')} item={t('limitItem')} design={t('factDesign')} operating={t('limitOperating')} rows={
+               ([['limitMaxPressure','designMaxPressureBarAbsolute','operatingMaxPressureBarAbsolute'],['limitMinPressure','designMinPressureBarAbsolute','operatingMinPressureBarAbsolute'],['limitCapacity','designCapacity','operatingCapacity']] as const).map(([heading,design,operating])=>({key:heading,label:t(heading),design:editors[design],operating:editors[operating]}))
+            }/>,'pipeline-limits')}
+            {section(t('netEndpoints'),fields(api.fields(kind,'endpoints')),'pipeline-endpoints')}
+          </>;
+        }}
         close={()=>{scope.markDirty?.(false);scope.onCancelCreate?.();}}
         stale={()=>{scope.markDirty?.(false);creationStarted.current=false;navigate({...view,stamp:undefined},undefined,true);}}/> :
       system?.revisionBlocked ? null : <p role="status">{t('workspaceReadLoading')}</p>}
   </section>;
-  if (scope.embedded) return <section className={systemInformation ? "canonical-information" : "panel"}>
+  if (scope.embedded) return <section className={systemInformation ? "canonical-information" : kind==='facilities' ? "panel system-facility-workspace" : "panel"}>
     {system && !segmentWorkspace && !systemInformation && <p className="net-version">{t('netVersion')} <bdi>{system.version}</bdi></p>}
     {system?.revisionBlocked && <p role="note">{t('netFrozen')}</p>}
     {route.conflict && <p role="alert">{t('facConflict')}</p>}

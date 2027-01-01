@@ -11,8 +11,13 @@ type ReadyPlacement = Extract<MeasuredPlacement, {kind:'ready'}>;
 
 type Graph = ReturnType<typeof decodeSchematic>;
 type Site = { assetId: string; code: string; label: string; kind: string; roles: Set<string>; reference: SymbolReference };
+type DiagramRoute = Pick<WorkspaceRouteGeometry, "pipeline" | "segments" | "segmentDetails">;
 type Props = {
-  route: WorkspaceRouteGeometry; graph: Graph; t: Translate; language: Language;
+  route: DiagramRoute; graph: Graph; t: Translate; language: Language;
+  systemRoutes?: readonly DiagramRoute[];
+  systemConnections?: readonly {id:string;from:string;to:string}[];
+  navigationState?: Record<string,unknown>;
+  status?: import("react").ReactNode;
   guard?: () => boolean; placement?: ReadyPlacement; selectedSegmentId?: string; onSelect: (id: string) => void; assetLink: (id: string) => string;
 };
 
@@ -138,7 +143,10 @@ export function PipelinePhysicalDiagram(props: Props) {
   const { route, graph, t, language, selectedSegmentId, onSelect, assetLink, placement } = props;
   const location = useLocation();
   const navigate = useNavigate();
-  const admittedSegments = useMemo(() => new Set(route.segmentDetails.map(row => row.segmentId)), [route]);
+  const systemRoutes = props.systemRoutes;
+  const owners = useMemo(() => new Map((systemRoutes ?? [route]).flatMap(item =>
+    item.segmentDetails.map(row => [row.segmentId, item.pipeline.pipelineId] as const))), [route, systemRoutes]);
+  const admittedSegments = owners;
   const selectSegment = (id: string) => {
     if (!admittedSegments.has(id)) return;
     onSelect(id);
@@ -147,19 +155,35 @@ export function PipelinePhysicalDiagram(props: Props) {
     if (!admittedSegments.has(id) || (props.guard && !props.guard())) return;
     const previous: unknown = location.state;
     const state = previous && typeof previous === 'object' ? previous : {};
-    navigate('/network/pipelines/' + encodeURIComponent(route.pipeline.pipelineId) + '/segments',
-      { state: { ...state, engineeringSelection: { pipelineId: route.pipeline.pipelineId, segmentId: id } } });
+    navigate('/network/pipelines/' + encodeURIComponent(owners.get(id)!) + '/segments',
+      { state: { ...state, ...props.navigationState, engineeringSelection: { pipelineId: owners.get(id)!, segmentId: id } } });
   };
-  const openAsset = (id: string) => { if (!props.guard || props.guard()) void navigate(assetLink(id)); };
+  const openAsset = (id: string) => { if (!props.guard || props.guard()) void navigate(assetLink(id), props.navigationState ? {state:{...props.navigationState,facility:id,fromSchematic:true}} : undefined); };
   const measured = !!placement?.projection.reaches.length;
-  const { rows, first, span, ratio, lanes, gaps, overlap } = useMemo(() => {
+  const { rows, first, span, ratio, lanes, gaps, overlap, laneLabels } = useMemo(() => {
+    const laneLabels = new Map<number,string>();
+    if(systemRoutes) {
+      const layouts = systemRoutes.map(item => ({item, layout:intervals(item)}));
+      let lanes=0;
+      const rows=layouts.flatMap(({item,layout})=>{
+        laneLabels.set(lanes,item.pipeline.code);
+        const result=layout.rows.map(row=>({...row,lane:row.lane+lanes}));
+        lanes+=Math.max(1,layout.lanes)+1;
+        return result;
+      });
+      const first=rows.reduce((a,row)=>row.start<a?row.start:a, rows[0]?.start??0n);
+      const last=rows.reduce((a,row)=>row.end>a?row.end:a,first);
+      const span=last-first;
+      const ratio=(delta:bigint)=>span?Number(delta*1000000000n/span)/1e9:0;
+      return {rows,first,span,ratio,lanes,gaps:new Map(layouts.flatMap(({layout})=>[...layout.gaps])),overlap:layouts.some(({layout})=>layout.overlap),laneLabels};
+    }
     const missing = new Set([...placement?.projection.unplacedSegmentIds ?? [], ...placement?.projection.partialSegmentIds ?? []]);
     const raw = measured ? { segments: route.segments.filter(row=>missing.has(row.segmentId)),
       segmentDetails: route.segmentDetails.filter(row=>missing.has(row.segmentId)) } : route;
     const layout=intervals(raw);
     // Raw intervals never imply connectivity, even when two PK endpoints are equal.
-    return layout;
-  }, [route, placement, measured]);
+    return {...layout,laneLabels};
+  }, [route, placement, measured, systemRoutes]);
   const [hidden, setHidden] = useState<Layer[]>([]);
   const [zoom, setZoom] = useState(1);
   const [focus, setFocus] = useState<string>();
@@ -171,7 +195,7 @@ export function PipelinePhysicalDiagram(props: Props) {
     resize.observe(element);
     return () => resize.disconnect();
   }, []);
-  const defaultSelected = useMemo(() => intervals(route).rows[0]?.detail.segmentId, [route]);
+  const defaultSelected = systemRoutes ? rows[0]?.detail.segmentId : intervals(route).rows[0]?.detail.segmentId;
   const selected = selectedSegmentId && admittedSegments.has(selectedSegmentId) ? selectedSegmentId : defaultSelected;
   const active = (key: Layer) => !hidden.includes(key);
   const sites = new Map<string, Site>();
@@ -186,7 +210,7 @@ export function PipelinePhysicalDiagram(props: Props) {
     if (role) entry.roles.add(role);
     return entry;
   }
-  const declarations = graph.endpointAttachments.map(row => {
+  const declarations = (systemRoutes ? [] : graph.endpointAttachments).map(row => {
     const role = t(row.role === 'DEPARTURE' ? 'schematicDeparture' : 'schematicArrival');
     return { role, entry: site(graph.facilities.find(f => f.assetId === row.assetId)!, role), start: row.role === 'DEPARTURE' };
   });
@@ -238,12 +262,17 @@ export function PipelinePhysicalDiagram(props: Props) {
   const y = (lane: number) => top + lane * 72;
   const height = top + Math.max(1, lanes) * 72 + 10;
   const diagramWidth = length + inset * 2;
+  const placed = new Map<string, typeof symbols>();
+  for(const pin of symbols) placed.set(pin.entry.assetId,[...(placed.get(pin.entry.assetId)??[]),pin]);
+  const line = (a:typeof symbols[number],b:typeof symbols[number]) =>
+    'M'+(x(a.pk)+a.offset)+' '+y(a.lane)+'L'+(x(b.pk)+b.offset)+' '+y(b.lane);
   const selectAsset = (id: string) => { setFocus(id); };
   function fit() {
     setZoom(1);
     view.current?.querySelectorAll('.physical-scroll').forEach(element=>element.scrollTo(0,0));
   }
-  return <section className="panel physical" aria-label={t('physicalView')}>
+  return <section className={"panel physical"+(systemRoutes?" system-physical":"")} aria-label={t('physicalView')}>
+    {props.status}
     <header className="physical-toolbar">
       <div className="physical-layers" role="group" aria-label={t('mapFilters')}>
       {layers.map(key => <label key={key}><input type="checkbox" checked={active(key)} onChange={() => {
@@ -258,12 +287,12 @@ export function PipelinePhysicalDiagram(props: Props) {
         <button type="button" aria-label={t('mapResetFilters')} title={t('mapResetFilters')} onClick={() => { setHidden([]); setFocus(undefined); fit(); }}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M3 12a9 9 0 1 1 3 6.7M3 12V5m0 7h7" /></svg></button>
       </div>
     </header>
-    <div className="physical-ends" aria-label={t('schematicDeclarations')}>
+    {!systemRoutes && <div className="physical-ends" aria-label={t('schematicDeclarations')}>
       {declarations.filter(visible).map(({ role, entry, start }) =>
         <button key={role} className={start ? 'departure' : 'arrival'} onClick={() => selectAsset(entry.assetId)} onDoubleClick={() => openAsset(entry.assetId)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); openAsset(entry.assetId); } }}>
           <FacilitySymbol reference={entry.reference} className="physical-symbol" fallback={<SymbolShape kind={entry.kind} />} /><span><small>{role}</small><bdi>{entry.code}</bdi></span>
         </button>)}
-    </div>
+    </div>}
     <div ref={view} className="branch-boards">
     {measured && placement && <MeasuredBranchBoards placement={placement} selectedPipeline={route.pipeline.pipelineId} selected={selected}
       onSelect={selectSegment} onAsset={selectAsset} onOpenSegment={openSegment} onOpenAsset={openAsset} active={active} kinds={classifications} t={t} language={language} width={width} zoom={zoom}/>}
@@ -275,6 +304,12 @@ export function PipelinePhysicalDiagram(props: Props) {
             <path d={'M' + x(pk) + ' 20V' + (height - 18)} stroke="#c9dad7" strokeDasharray="3 5" />
             {active('physicalPK') && <text x={x(pk)} y="21" textAnchor="middle">{ticks.get(pk)}</text>}
           </g>)}
+          {systemRoutes && [...laneLabels].map(([lane,code])=><text key={lane} x="8" y={y(lane)-34}>{code}</text>)}
+          {systemRoutes && [...placed].flatMap(([id,points])=>points.slice(1).map((point,i)=><path key={id+':'+i} d={line(points[0],point)} stroke="#007463" strokeDasharray="4 4" fill="none" data-shared-facility={id}/>))}
+          {systemRoutes && props.systemConnections?.flatMap(pair=>{
+            const a=placed.get(pair.from)?.[0], b=placed.get(pair.to)?.[0];
+            return a&&b?[<path key={pair.id} d={line(a,b)} stroke="#007463" strokeWidth="2" fill="none" data-facility-connection={pair.id}/>]:[];
+          })}
           {rows.map(({ start, end, lane, detail }) => <g key={detail.segmentId} data-span={detail.segmentId}>
             <path d={'M' + x(start) + ' ' + y(lane) + 'H' + x(end)} stroke={detail.segmentId === selected ? '#008878' : '#355369'} strokeWidth="10" />
             {[x(start), x(end)].map((at, i) => <rect key={i} x={at - 3} y={y(lane) - 11} width="6" height="22" rx="2" fill="#173a45" />)}
@@ -282,7 +317,7 @@ export function PipelinePhysicalDiagram(props: Props) {
         </svg>
         {rows.map(({ segment, start, end, lane }) =>
           <button className="physical-span" key={segment.segmentId} aria-pressed={selected === segment.segmentId}
-            aria-label={segment.label} title={segment.label} onClick={() => selectSegment(segment.segmentId)} onDoubleClick={() => openSegment(segment.segmentId)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); openSegment(segment.segmentId); } }}
+            aria-label={systemRoutes ? segment.code : segment.label} title={segment.label} onClick={() => selectSegment(segment.segmentId)} onDoubleClick={() => openSegment(segment.segmentId)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); openSegment(segment.segmentId); } }}
             style={{ left: x(start) - (start === end ? 20 : 0), width: Math.max(40, x(end) - x(start)), top: y(lane) - 18 }}>
             {active('physicalLabels') && <bdi>{segment.code}</bdi>}
           </button>)}
@@ -294,6 +329,10 @@ export function PipelinePhysicalDiagram(props: Props) {
       </div>}
     </div></>}
     </div>
+    {systemRoutes && active('pipelineEngineeringFacilities') && [...sites.values()].some(site=>!placed.has(site.assetId)) &&
+      <section aria-label={t('schematicFacilities')}><ul>{[...sites.values()].filter(site=>!placed.has(site.assetId)).map(site=><li key={site.assetId}><button type="button" onClick={()=>openAsset(site.assetId)}>{site.code}</button></li>)}</ul></section>}
+    {systemRoutes && active('pipelineEngineeringFacilities') && props.systemConnections?.some(pair=>!placed.has(pair.from)||!placed.has(pair.to)) &&
+      <ul>{props.systemConnections.filter(pair=>!placed.has(pair.from)||!placed.has(pair.to)).map(pair=><li key={pair.id}>{sites.get(pair.from)?.code??t('netUnknown')} ↔ {sites.get(pair.to)?.code??t('netUnknown')}</li>)}</ul>}
     <SymbolCatalogFeedback t={t} refs={[...available.map(site=>site.reference),...symbols.map(pin=>pin.reference)]} />
     <p className="physical-note"><bdi dir="ltr">{t('segmentAxis')}</bdi>
       {schematic && <> · {t('segmentDiscrete')}</>}{overlap && <> · {t('segmentOverlap')}</>}

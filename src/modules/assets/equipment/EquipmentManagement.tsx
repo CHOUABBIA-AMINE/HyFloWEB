@@ -2,7 +2,7 @@ import Autocomplete from '@mui/material/Autocomplete';
 import TextField from '@mui/material/TextField';
 import { WorkspaceLayout } from '../../../components/workspace/WorkspaceLayout';
 import { InformationFields } from '../../../components/workspace/InformationFields';
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { ManagementCommand, ManagementDetail, ManagementPage, ManagementRegister, ManagementWorkspace, ManagementToolbar, ManagementSection } from '../../../shell/ManagementLayout';
 import { useLocation, useNavigate, useOutletContext } from 'react-router';
 import type { Message, Translate } from '../../../shared/i18n/i18n';
@@ -27,6 +27,11 @@ const profileDecode = (raw: unknown) => managementProfile(raw);
 const display = (ref: api.Reference | null, id: string | null, t: Translate) => ref ? ref.code + ' · ' + ref.label + (ref.active === false ? ' · ' + t('netInactive') : '') + ' · #' + ref.id : id ? '#' + id : null;
 const detailKey = (row: api.Detail) => row.equipmentId;
 const lookupKey = (row: api.Lookup) => row.id;
+function EquipmentInformationSection({heading,actions,children}:{heading:string;actions?:ReactNode;children:ReactNode}) {
+  return <section className="panel asset-detail canonical-information-section" aria-label={heading}>
+    <div className="management-toolbar-line"><h2>{heading}</h2>{actions}</div>{children}
+  </section>;
+}
 function Values({ values, t }: { values: [Message, string | boolean | null][]; t: Translate }) {
   return <dl className="org-values">{values.map(([key, value]) => <div key={key}><dt>{t(key)}</dt><dd>{value === null ? t('netUnknown') : typeof value === 'boolean' ? t(value ? 'eqTrue' : 'eqFalse') : value}</dd></div>)}</dl>;
 }
@@ -328,23 +333,22 @@ function Directory(scope: Scope) {
     </> : <p role="status">{t('workspaceReadLoading')}</p>}
   </>;
   if (scope.standaloneCreate) return <WorkspaceLayout title={t('orgCreate') + ' · ' + t('eqTitle')}>
-    <div className="equipment-management asset-creation-workspace">
+    <div className="equipment-management equipment-canonical-workspace asset-creation-workspace">
       <nav className="network-views"><button type="button" className="secondary" disabled={writePending} onClick={()=>{
         if (!edit || window.confirm(t('pipelineDiscard'))) {
           if(scope.returnFromCreate) scope.returnFromCreate(); else scope.onBack?.();
         }
       }}>{t('orgBackToRecords')}</button></nav>
-      <section className="panel asset-detail">{conflict && <p role="alert">{t('facConflict')}</p>}{form ?? (conflict ? <button type="button" onClick={()=>start({action:'create'})}>{t('orgCreate')}</button> : <p role="status">{t('workspaceReadLoading')}</p>)}</section>
+      <section className="canonical-information">{conflict && <p role="alert">{t('facConflict')}</p>}{form ?? (conflict ? <button type="button" onClick={()=>start({action:'create'})}>{t('orgCreate')}</button> : <p role="status">{t('workspaceReadLoading')}</p>)}</section>
     </div>
   </WorkspaceLayout>;
   if (scope.directId) {
     const reference = (ref: api.Reference | null) => ref?.label ?? null;
     const info = (heading: Message, action: api.Action, fields: [string, Message, string | null][]) =>
-      <section className="panel asset-detail canonical-information-section" aria-label={t(heading)}>
-        <div className="management-toolbar-line"><h2>{t(heading)}</h2>{writable && !edit && <button type="button" className="workspace-icon-action" data-action={action} aria-label={t(labels[action])} title={t(labels[action])}
-          disabled={writePending || portEditing || detail.loading} onClick={()=>start({action})}><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="m16 3 5 5-12 12-6 1 1-6Z"/><path d="m13 6 5 5"/></svg></button>}</div>
+      <EquipmentInformationSection heading={t(heading)} actions={writable && !edit && <button type="button" className="workspace-icon-action" data-action={action} aria-label={t(labels[action])} title={t(labels[action])}
+          disabled={writePending || portEditing || detail.loading} onClick={()=>start({action})}><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="m16 3 5 5-12 12-6 1 1-6Z"/><path d="m13 6 5 5"/></svg></button>}>
         {edit?.action === action ? form : <InformationFields missing={t('netUnknown')} fields={fields.map(([key,label,value])=>({key,label:t(label),value}))}/>}
-      </section>;
+      </EquipmentInformationSection>;
     const choices = [[undefined,'assetInformation'],['attributes','eqAttributes'],['installations','eqInstallations'],['ports','eqPorts']] as const;
     return <WorkspaceLayout title={row?.name ?? t('eqTitle')}>
       <div className="equipment-management equipment-canonical-workspace">
@@ -624,7 +628,29 @@ function Editor({ scope, edit, row, close, done, stale }: { scope: Scope; edit: 
   return <ManagementCommand aria-label={t(labels[action])} onSubmit={submit} autoComplete="off" onChange={event => {
     if (!(event.target instanceof HTMLInputElement && event.target.type === 'checkbox')) confirm(false);
   }}>
-    <fieldset className="org-fields" disabled={busy}>{!canonical && <legend>{t(labels[action])}{child && ' #' + api.childKey(child)}</legend>}{canonical && controls}
+    <fieldset className={scope.standaloneCreate?"workspace-create-sections":"org-fields"} disabled={busy}>{!canonical && <legend>{t(labels[action])}{child && ' #' + api.childKey(child)}</legend>}{canonical && controls}
+      {scope.standaloneCreate && action==='create' ? <div className="canonical-information">
+        <EquipmentInformationSection heading={t('factSummary')}>
+          <div className="org-fields">
+            {field('code','orgCode',null,true,64)}
+            {field('name','netName',null,true)}
+            {field('serialNumber','eqSerial')}{field('batchNumber','eqBatch')}
+            {field('manufacturingDate','eqManufactured',null,false,10,'date')}
+            <Choice {...{scope}} catalog="equipment-types" name="equipmentTypeId" label="eqType" change={choose('type',['model'])}/>
+            {choices.type && <Choice key={choices.type.id} {...{scope}} catalog="models" name="equipmentModelId" label="eqModel" query={{equipmentTypeId:choices.type.id}} change={choose('model')}/>}
+            <label>{t('eqManufacturer')}<input readOnly value={t('netUnknown')}/></label>
+            <label>{t('eqModelNumber')}<input readOnly value={choices.model?.modelNumber??t('netUnknown')}/></label>
+          </div>
+        </EquipmentInformationSection>
+        <EquipmentInformationSection heading={t('facOwnershipSection')}><Choice {...{scope}} catalog="owners" name="ownerOrganizationUnitId" label="facOwner"/>
+        </EquipmentInformationSection>
+        <EquipmentInformationSection heading={t('orgStatus')}><Choice {...{scope}} catalog="asset-statuses" name="assetStatusId" label="orgStatus"/>
+        </EquipmentInformationSection>
+        <EquipmentInformationSection heading={t('facLifecycleSection')}><div className="org-fields">
+            {field('decommissioningDate','facDecommissioned',null,false,10,'date')}{field('retirementDate','facRetired',null,false,10,'date')}
+          </div>
+        </EquipmentInformationSection>
+      </div> : <>
       {action === 'create' && <>
         {field('code','orgCode',null,true,64)}
         <Choice {...{ scope }} catalog="equipment-types" name="equipmentTypeId" label="eqType" change={choose('type',['model'])} />
@@ -638,6 +664,7 @@ function Editor({ scope, edit, row, close, done, stale }: { scope: Scope; edit: 
       {(action === 'create' || action === 'status') && <Choice {...{ scope }} catalog="asset-statuses" name="assetStatusId" label="orgStatus" initial={row && recorded(row.assetStatusId,row.assetStatus,t)} />}
       {(action === 'create' || action === 'lifecycle') && <>
         {field('decommissioningDate','facDecommissioned',row?.decommissioningDate,false,10,'date')}{field('retirementDate','facRetired',row?.retirementDate,false,10,'date')}
+      </>}
       </>}
       {action === 'install' && <>
         {field('installationDate','facInstalled',null,true,10,'date')}{field('commissioningDate','facCommissioned',null,false,10,'date')}{field('removalDate','eqRemoved',null,false,10,'date')}

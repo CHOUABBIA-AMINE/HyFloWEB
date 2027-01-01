@@ -10,7 +10,7 @@ import { FacilityManagement } from '../../modules/assets/facility/FacilityManage
 import { PipelineSystemWorkspace, pipelineSystemLink, type PipelineSystemTab } from './PipelineSystemWorkspace';
 import { PipelineWorkspace } from './PipelineWorkspace';
 import { WorkspaceLayout as WorkspacePage } from '../../components/workspace/WorkspaceLayout';
-import { InformationFields } from '../../components/workspace/InformationFields';
+import { InformationFields, InformationSection, InformationLimitsTable } from '../../components/workspace/InformationFields';
 import { engineeringDisplay } from '../../shared/presentation/engineeringDisplay';
 import { SystemPhysicalDiagram } from '../../modules/topology/diagram/SystemPhysicalDiagram';
 import { PipelinePhysicalDiagram } from '../../modules/topology/diagram/PipelinePhysicalDiagram';
@@ -309,12 +309,12 @@ function CanonicalSystemDiagram({scopeId,company,facilityReadable}:{scopeId:stri
   const decode=useCallback((value:unknown,scope:string)=>decodeSchematic(value,scope),[]);
   const graph=useScopedRead(read,scopeId,scopedPath('/network/schematic',scopeId),decode);
   if(geometry.denied||page.failure==='workspaceReadDenied'||graph.failure==='workspaceReadDenied')return <p role="alert">{t('workspaceReadDenied')}</p>;
-  const routes=(ids??[]).flatMap(id=>{const route=geometry.routes?.get(id)?.route;return route?[route]:[];});
+  const routes=(ids??[]).flatMap(id=>{const route=geometry.routes?.get(id)?.route;return route?.segmentDetails?[{...route,segmentDetails:route.segmentDetails}]:[];});
   return <><ReadStatus result={page} t={t}/><ReadStatus result={graph} t={t}/>
     {geometry.loading&&<p role="status">{t('workspaceReadLoading')}</p>}
     {ids?.some(id=>geometry.routes?.get(id)?.failure)&&<p role="alert">{t('workspaceReadUnavailable')} <button type="button" onClick={geometry.retry}>{t('retry')}</button></p>}
     {graph.value&&!graph.failure&&ids&&!geometry.loading&&<SystemPhysicalDiagram routes={routes} graph={graph.value} read={facilityReadable?read:undefined} company={company}
-      scopeId={scopeId} t={t} registerOrigin={registerReturn(location.state,'systems')}/>}
+      scopeId={scopeId} t={t} language={language} registerOrigin={registerReturn(location.state,'systems')}/>}
   </>;
 }
 
@@ -579,11 +579,10 @@ function FactGroup({ title, fields, children }: {
   title: Message; fields?: Parameters<typeof AssetFields>[0]['fields']; children?: ReactNode;
 }) {
   const { language, t } = useWorkspace();
-  return <section className="panel asset-detail" aria-label={t(title)}>
-    <h2>{t(title)}</h2>
+  return <InformationSection heading={t(title)}>
     {children}
     {fields && <AssetFields language={language} t={t} fields={fields} />}
-  </section>;
+  </InformationSection>;
 }
 
 function useAssetDenial(base: ReturnType<typeof useScopedRead>, readKey: string) {
@@ -861,7 +860,7 @@ export function ApiPipelineInformation({ tab = 'information', evidence = false }
       {tab === 'information' && recorded && <>
         <div className="asset-groups pipeline-information">
           <FactGroup title="factSummary">
-            {section(['profile', 'status', 'lifecycle'], (editors,parent) => <InformationFields missing={t('assetNotRecorded')} editors={editors} fields={[
+            {section(['profile', 'status', 'lifecycle'], (editors,parent) => <InformationFields className="pipeline-summary-fields" missing={t('assetNotRecorded')} editors={editors} fields={[
             { key: 'code', label: t('netCode'), value: info.pipeline.code },
             { key: 'pipelineSystem', label: t('systemScope'), value: parent },
             { key: 'name', label: t('netName'), value: info.pipeline.label },
@@ -883,21 +882,17 @@ export function ApiPipelineInformation({ tab = 'information', evidence = false }
               { key: 'nominalRoughness', label: t('assetRoughness'), value: display(recorded.nominalRoughness) },
             ]} />, 'physical')}
           </FactGroup>
-          <section className="panel asset-detail pipeline-limits" aria-label={t('pipelineLimits')}>
-            <h2>{t('pipelineLimits')}</h2>
-            {section(['technical'], editors => <table aria-label={t('pipelineLimits')}>
-              <thead><tr><th scope="col">{t('limitItem')}</th><th scope="col">{t('factDesign')}</th><th scope="col">{t('limitOperating')}</th></tr></thead>
-              <tbody>{([
+          <InformationSection heading={t('pipelineLimits')} className="pipeline-limits">
+            {section(['technical'], editors => <InformationLimitsTable heading={t('pipelineLimits')} item={t('limitItem')} design={t('factDesign')} operating={t('limitOperating')} rows={([
                 ['limitMaxPressure', recorded.designMaxPressureBarAbsolute, recorded.operatingMaxPressureBarAbsolute, t('assetBarAbsolute')],
                 ['limitMinPressure', recorded.designMinPressureBarAbsolute, recorded.operatingMinPressureBarAbsolute, t('assetBarAbsolute')],
                 ['limitCapacity', recorded.designCapacity, recorded.operatingCapacity, 'm³/h'],
-              ] satisfies [Message, number | null, number | null, string][]).map(([label, design, operating, unit]) =>
-                <tr key={label}><th scope="row">{t(label)}</th>
-                  <td>{editors[label === 'limitMaxPressure' ? 'designMaxPressureBarAbsolute' : label === 'limitMinPressure' ? 'designMinPressureBarAbsolute' : 'designCapacity'] ?? <bdi>{display(design, unit)}</bdi>}</td>
-                  <td>{editors[label === 'limitMaxPressure' ? 'operatingMaxPressureBarAbsolute' : label === 'limitMinPressure' ? 'operatingMinPressureBarAbsolute' : 'operatingCapacity'] ?? <bdi>{display(operating, unit)}</bdi>}</td>
-                </tr>)}</tbody>
-            </table>)}
-          </section>
+              ] satisfies [Message, number | null, number | null, string][]).map(([label, design, operating, unit])=>({
+                key:label,label:t(label),
+                design:editors[label === 'limitMaxPressure' ? 'designMaxPressureBarAbsolute' : label === 'limitMinPressure' ? 'designMinPressureBarAbsolute' : 'designCapacity'] ?? <bdi>{display(design, unit)}</bdi>,
+                operating:editors[label === 'limitMaxPressure' ? 'operatingMaxPressureBarAbsolute' : label === 'limitMinPressure' ? 'operatingMinPressureBarAbsolute' : 'operatingCapacity'] ?? <bdi>{display(operating, unit)}</bdi>,
+              }))}/>)}
+          </InformationSection>
           {endpoints}
         </div>
       </>}

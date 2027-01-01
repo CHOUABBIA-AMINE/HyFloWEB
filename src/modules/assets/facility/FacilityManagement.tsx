@@ -1,5 +1,5 @@
 import { WorkspaceLayout } from '../../../components/workspace/WorkspaceLayout';
-import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { ManagementCommand, ManagementDetail, ManagementPage, ManagementRegister, ManagementWorkspace } from '../../../shell/ManagementLayout';
 import { Link, useLocation, useOutletContext } from 'react-router';
 import { FacilitySymbol } from '../../../features/facility-symbols/FacilitySymbol';
@@ -48,6 +48,11 @@ const recordedUnit = (code: string | null, t: Translate) => code === api.capacit
 function Values({ fields, t, missing = '—', className = '' }: { fields: [Message, string | number | null | undefined][]; t: Translate; missing?: string; className?: string }) {
   return <dl className={'fac-values ' + className}>{fields.map(([label, value]) => <div key={label}><dt>{t(label)}</dt><dd><bdi>{value ?? missing}</bdi></dd></div>)}</dl>;
 }
+function FacilityInformationSection({sectionKey, heading, actions, children}: {sectionKey:string; heading:string; actions?:ReactNode; children:ReactNode}) {
+  return <section className="fac-section" data-fac-section={sectionKey} aria-label={heading}>
+    <div className="fac-section-heading"><h2>{heading}</h2>{actions}</div>{children}
+  </section>;
+}
 function EditButton({ label, disabled, onClick }: { label: string; disabled: boolean; onClick: () => void }) {
   return <button type="button" className="fac-edit-button" aria-label={label} title={label} disabled={disabled} onClick={onClick}>
     <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -93,10 +98,10 @@ export function FacilityManagement({ embedded, onOpenFacility, onRegisterCreated
       : actor.loading ? <p role="status">{t('workspaceReadLoading')}</p> : <p>{t('workspaceReadDenied')}</p>;
   const refreshButton = <button disabled={writePending} onClick={() => { if (draftGuard.current()) { setFailure(undefined); refresh(v => v + 1); } }}>{t('orgRefresh')}</button>;
   if (standaloneCreate) return <WorkspaceLayout title={t('facNewFacility')}>
-    <div className="facility-management asset-creation-workspace">
+    <div className="facility-workspace"><div className="facility-management facility-management-embedded asset-creation-workspace">
       <nav className="network-views"><button type="button" className="secondary" disabled={writePending} onClick={()=>{if(draftGuard.current()) onCancelCreate?.();}}>{t('orgBackToRecords')}</button></nav>
       {content}{failure && refreshButton}
-    </div>
+    </div></div>
   </WorkspaceLayout>;
   if (embedded) return <section className="facility-management facility-management-embedded" aria-label={t('facDetails')}>{content}{failure && refreshButton}</section>;
   return <ManagementPage area={t('management')} title={t('facFacilities')} className="facility-management management-enterprise" hint={t('facHint')}
@@ -326,12 +331,9 @@ function Directory(scope: Scope) {
   type EmbeddedFields = [Message, string | number | null | undefined][];
   const embeddedSection = (key: string, heading: Message, action: api.Action, fields: EmbeddedFields, group?: Edit['section']) => {
     const active = edit?.action === action && edit.section === group;
-    return <section className="fac-section" data-fac-section={key} aria-label={t(heading)}>
-      <div className="fac-section-heading"><h2>{t(heading)}</h2>
-        {active ? headingControls : writable && <EditButton label={t(labels[action])} disabled={busy || systemEditing || Boolean(edit) || Boolean(ack && !saved)} onClick={() => begin({ action, section: group })}/>}
-      </div>
+    return <FacilityInformationSection sectionKey={key} heading={t(heading)} actions={active ? headingControls : writable && <EditButton label={t(labels[action])} disabled={busy || systemEditing || Boolean(edit) || Boolean(ack && !saved)} onClick={() => begin({ action, section: group })}/>}>
       {active ? form : <Values t={t} missing={t('netUnknown')} fields={fields}/>}
-    </section>;
+    </FacilityInformationSection>;
   };
   const embeddedAssociations = (['products', 'parties'] as const).map(child =>
     <section key={child} className="fac-section fac-associations" data-fac-section={child}>
@@ -447,7 +449,7 @@ function Directory(scope: Scope) {
       </>}
     </> : <p role="status">{t('workspaceReadLoading')}</p>}
   </>;
-  if (scope.standaloneCreate) return <section className="panel asset-detail">{conflict && <p role="alert">{t('facConflict')}</p>}{form ?? (conflict ? <button type="button" onClick={()=>begin({action:'create'})}>{t('orgCreate')}</button> : <p role="status">{t('workspaceReadLoading')}</p>)}</section>;
+  if (scope.standaloneCreate) return <section className="canonical-information">{conflict && <p role="alert">{t('facConflict')}</p>}{form ?? (conflict ? <button type="button" onClick={()=>begin({action:'create'})}>{t('orgCreate')}</button> : <p role="status">{t('workspaceReadLoading')}</p>)}</section>;
   if (scope.embedded) return <section className="facility-embedded-detail" ref={inspector} tabIndex={-1}>{content}</section>;
   return <>
     <div className="facility-tabs" role="tablist" aria-label={t('facFacilities')} ref={tabList}
@@ -681,9 +683,35 @@ function Editor({ scope, edit, row, close, done, stale, unchanged, editorId, set
     </button>
   </div>;
   return <ManagementCommand id={editorId} aria-label={t(labels[action])} onSubmit={submit} onChange={markDirty} autoComplete="off">
-    <fieldset disabled={busy} className={scope.embedded ? "org-fields pipeline-inline-fields fac-inline-fields" + (summarySection ? " fac-summary-inline-fields" : action === 'location' ? " fac-location-inline-fields" : action === 'product' || action === 'party' ? " fac-association-inline-fields" : "") : "org-fields"}>
+    <fieldset disabled={busy} className={scope.embedded ? "org-fields pipeline-inline-fields fac-inline-fields" + (summarySection ? " fac-summary-inline-fields" : action === 'location' ? " fac-location-inline-fields" : action === 'product' || action === 'party' ? " fac-association-inline-fields" : "") : scope.standaloneCreate ? "workspace-create-sections" : "org-fields"}>
 
-      {scope.standaloneCreate && controls}
+      {scope.standaloneCreate && action==='create' ? <>
+        {controls}
+        <FacilityInformationSection sectionKey="summary" heading={t('factSummary')}>
+          <div className="org-fields pipeline-inline-fields fac-inline-fields fac-summary-inline-fields">
+            {choice('facility-types','facilityTypeId','facType')}
+            {field('code','orgCode',null,true,64)}
+            {field('name','facName',null,true)}
+            {choice('owners','ownerOrganizationUnitId','facOwner')}
+            {choice('owners','managerOrganizationUnitId','facManager',undefined,true)}
+            {choice('facilities','parentFacilityId','orgParent',undefined,true)}
+            {choice('parties','supplierPartyId','facSupplier',undefined,true)}
+            {choice('asset-statuses','assetStatusId','orgStatus')}
+            {field('nominalCapacity','assetNominalCapacity',null,false,20,'text',recordedUnit(api.capacityUnitCode,t))}
+          </div>
+        </FacilityInformationSection>
+        <FacilityInformationSection sectionKey="lifecycle" heading={t('facWorkspaceLifecycle')}>
+          <div className="org-fields pipeline-inline-fields fac-inline-fields">
+            {field('installationDate','facInstalled',null,false,10,'date')}
+            {field('commissioningDate','facCommissioned',null,false,10,'date')}
+            <label>{t('facDecommissioned')}<input readOnly value={t('netUnknown')}/></label>
+            <label>{t('facRetired')}<input readOnly value={t('netUnknown')}/></label>
+          </div>
+        </FacilityInformationSection>
+        <FacilityInformationSection sectionKey="location" heading={t('facLocationSection')}>
+          <p>{t('netUnknown')}</p>
+        </FacilityInformationSection>
+      </> : <>
       {action === 'create' && field('code', 'orgCode', null, true, 64)}
       {summarySection && <>
         {choice('facility-types', 'facilityTypeId', 'facType', row && recorded(t, row.facilityType.id, display(row.facilityType, t)))}
@@ -713,6 +741,7 @@ function Editor({ scope, edit, row, close, done, stale, unchanged, editorId, set
         {lifecycleSection && field('commissioningDate', 'facCommissioned', row?.commissioningDate, false, 10, 'date')}
         {field('decommissioningDate', 'facDecommissioned', row?.decommissioningDate, false, 10, 'date')}
         {field('retirementDate', 'facRetired', row?.retirementDate, false, 10, 'date')}
+      </>}
       </>}
       {action === 'location' && <>
         <label className="fac-location-operation">{t('facLocationMode')}<select name="mode" value={mode} onChange={event => { setMode(event.target.value); setSource(undefined); setCountry(undefined); markCountryChanged(true); }}>

@@ -1339,19 +1339,19 @@ tbody th { font-weight: 600; }
 .pipeline-workspace .pipeline-inline-fields td label { display: block; }
 
 /* W12 #348: only outer information rows own separators; controls occupy the value width. */
-.pipeline-workspace :is(.pipeline-information, .segment-management-detail) .record-fields > div > dd { inline-size: 100%; min-inline-size: 0; }
-.pipeline-workspace :is(.pipeline-information, .segment-management-detail) .record-fields dd .net-choice,
-.pipeline-workspace :is(.pipeline-information, .segment-management-detail) .record-fields dd .net-choice .org-actions {
+:is(.pipeline-workspace,.pipeline-system-workspace,.asset-creation-workspace) :is(.pipeline-information,.segment-management-detail,.pipeline-inline-section) .record-fields > div > dd { inline-size: 100%; min-inline-size: 0; }
+:is(.pipeline-workspace,.pipeline-system-workspace,.asset-creation-workspace) :is(.pipeline-information,.segment-management-detail,.pipeline-inline-section) .record-fields dd .net-choice,
+:is(.pipeline-workspace,.pipeline-system-workspace,.asset-creation-workspace) :is(.pipeline-information,.segment-management-detail,.pipeline-inline-section) .record-fields dd .net-choice .org-actions {
   display: grid; grid-template-columns: minmax(0, 1fr); padding: 0; border: 0; gap: .35rem; inline-size: 100%;
 }
-.pipeline-workspace .pipeline-inline-fields :is(.record-field-editing, td) label { inline-size: 100%; min-inline-size: 0; }
-.pipeline-workspace .pipeline-inline-fields :is(.record-field-editing, td) :is(input, select),
-.pipeline-workspace .pipeline-inline-fields.coordinate-inline-edit-fields :is(input, select) {
+:is(.pipeline-workspace,.pipeline-system-workspace,.asset-creation-workspace) .pipeline-inline-fields :is(.record-field-editing, td) label { inline-size: 100%; min-inline-size: 0; }
+:is(.pipeline-workspace,.pipeline-system-workspace,.asset-creation-workspace) .pipeline-inline-fields :is(.record-field-editing, td) :is(input, select),
+:is(.pipeline-workspace,.pipeline-system-workspace,.asset-creation-workspace) .pipeline-inline-fields.coordinate-inline-edit-fields :is(input, select) {
   display: block; inline-size: 100%; max-inline-size: 100%; min-inline-size: 0; box-sizing: border-box;
   font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--border);
   border-radius: .25rem; padding: .35rem .5rem; min-block-size: 2rem;
 }
-.pipeline-workspace .pipeline-inline-fields .net-choice .org-actions:empty { display: none; }
+:is(.pipeline-workspace,.pipeline-system-workspace,.asset-creation-workspace) .pipeline-inline-fields .net-choice .org-actions:empty { display: none; }
 
 /* W12 final inline presentation: section header actions and full-width audit reason. */
 .pipeline-workspace .pipeline-information > .panel:has(> .pipeline-inline-editor) { position: relative; }
@@ -1360,11 +1360,11 @@ tbody th { font-weight: 600; }
   position: absolute; inset-block-start: .85rem; inset-inline-end: 1rem;
   margin: 0; padding: 0; border: 0; display: flex; gap: .45rem;
 }
-.pipeline-workspace .pipeline-inline-fields > label.pipeline-inline-reason {
+:is(.pipeline-workspace,.pipeline-system-workspace,.asset-creation-workspace) .pipeline-inline-fields > label.pipeline-inline-reason {
   display: grid; grid-template-columns: minmax(0, 1fr); align-items: start;
   gap: .35rem; inline-size: 100%; min-inline-size: 0;
 }
-.pipeline-workspace .pipeline-inline-reason > textarea {
+:is(.pipeline-workspace,.pipeline-system-workspace,.asset-creation-workspace) .pipeline-inline-reason > textarea {
   display: block; inline-size: 100%; max-inline-size: 100%; min-inline-size: 0;
   box-sizing: border-box; font: inherit; color: inherit; background: var(--panel);
   border: 1px solid var(--border); border-radius: .25rem; padding: .35rem .5rem;
@@ -1372,13 +1372,13 @@ tbody th { font-weight: 600; }
 }
 
 /* W12 final polish: reason label above its full-width value; owner controls share one row. */
-.pipeline-workspace .pipeline-inline-fields > label.pipeline-inline-reason:not(:has(input[type="checkbox"])) {
+:is(.pipeline-workspace,.pipeline-system-workspace,.asset-creation-workspace) .pipeline-inline-fields > label.pipeline-inline-reason:not(:has(input[type="checkbox"])) {
   display: grid; grid-template-columns: minmax(0, 1fr); grid-column: 1 / -1;
   align-items: start; justify-items: stretch; gap: .35rem; inline-size: 100%;
 }
-.pipeline-workspace .pipeline-inline-reason > span { display: block; }
-.pipeline-workspace .pipeline-inline-reason > textarea { grid-column: 1 / -1; width: 100%; }
-.pipeline-workspace :is(.pipeline-information, .segment-management-detail) .record-fields dd .net-choice.pipeline-inline-owner-choice {
+:is(.pipeline-workspace,.pipeline-system-workspace,.asset-creation-workspace) .pipeline-inline-reason > span { display: block; }
+:is(.pipeline-workspace,.pipeline-system-workspace,.asset-creation-workspace) .pipeline-inline-reason > textarea { grid-column: 1 / -1; width: 100%; }
+:is(.pipeline-workspace,.pipeline-system-workspace,.asset-creation-workspace) :is(.pipeline-information,.segment-management-detail,.pipeline-inline-section) .record-fields dd .net-choice.pipeline-inline-owner-choice {
   display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
   align-items: center; gap: .35rem;
 }
@@ -1387,9 +1387,9 @@ tbody th { font-weight: 600; }
 
 /* W12 owner width: two ordinary grid tracks, with equally sized controls. */
 @media (min-width: 601px) {
-  .pipeline-workspace :is(.pipeline-information, .segment-management-detail) .record-fields > div:has(> dd[data-value="ownerOrganizationUnitId"]) { grid-column: span 2; }
+  :is(.pipeline-workspace,.pipeline-system-workspace,.asset-creation-workspace) :is(.pipeline-information,.segment-management-detail,.pipeline-inline-section) .record-fields > div:has(> dd[data-value="ownerOrganizationUnitId"]) { grid-column: span 2; }
 }
-.pipeline-workspace :is(.pipeline-information, .segment-management-detail) .record-fields dd .net-choice.pipeline-inline-owner-choice {
+:is(.pipeline-workspace,.pipeline-system-workspace,.asset-creation-workspace) :is(.pipeline-information,.segment-management-detail,.pipeline-inline-section) .record-fields dd .net-choice.pipeline-inline-owner-choice {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
@@ -1485,20 +1485,20 @@ tbody th { font-weight: 600; }
   .pipeline-workspace .pipeline-information > .pipeline-endpoints .record-fields { grid-template-columns: minmax(0, 1fr); }
 }
 /* Override nested record-row grid rules without removing the actual field separator. */
-.pipeline-workspace :is(.pipeline-information, .segment-management-detail) .record-fields .pipeline-facility-autocomplete,
-.pipeline-workspace :is(.pipeline-information, .segment-management-detail) .record-fields .pipeline-facility-autocomplete .MuiAutocomplete-root,
-.pipeline-workspace :is(.pipeline-information, .segment-management-detail) .record-fields .pipeline-facility-autocomplete .MuiFormControl-root {
+:is(.pipeline-workspace,.pipeline-system-workspace,.asset-creation-workspace) :is(.pipeline-information,.segment-management-detail,.pipeline-inline-section) .record-fields .pipeline-facility-autocomplete,
+:is(.pipeline-workspace,.pipeline-system-workspace,.asset-creation-workspace) :is(.pipeline-information,.segment-management-detail,.pipeline-inline-section) .record-fields .pipeline-facility-autocomplete .MuiAutocomplete-root,
+:is(.pipeline-workspace,.pipeline-system-workspace,.asset-creation-workspace) :is(.pipeline-information,.segment-management-detail,.pipeline-inline-section) .record-fields .pipeline-facility-autocomplete .MuiFormControl-root {
   display: block; inline-size: 100%; min-inline-size: 0; max-inline-size: 100%;
   padding: 0; border: 0; margin: 0; box-sizing: border-box;
 }
-.pipeline-workspace :is(.pipeline-information, .segment-management-detail) .record-fields .pipeline-facility-autocomplete .MuiOutlinedInput-root {
+:is(.pipeline-workspace,.pipeline-system-workspace,.asset-creation-workspace) :is(.pipeline-information,.segment-management-detail,.pipeline-inline-section) .record-fields .pipeline-facility-autocomplete .MuiOutlinedInput-root {
   display: flex; align-items: center; inline-size: 100%; min-inline-size: 0;
   box-sizing: border-box; border: 0; gap: 0; padding-block: 0;
 }
-.pipeline-workspace :is(.pipeline-information, .segment-management-detail) .record-fields .pipeline-facility-autocomplete .MuiAutocomplete-endAdornment {
+:is(.pipeline-workspace,.pipeline-system-workspace,.asset-creation-workspace) :is(.pipeline-information,.segment-management-detail,.pipeline-inline-section) .record-fields .pipeline-facility-autocomplete .MuiAutocomplete-endAdornment {
   display: flex; align-items: center; border: 0; padding: 0; gap: 0;
 }
-.pipeline-workspace :is(.pipeline-information, .segment-management-detail) .record-fields .pipeline-facility-autocomplete input.MuiAutocomplete-input {
+:is(.pipeline-workspace,.pipeline-system-workspace,.asset-creation-workspace) :is(.pipeline-information,.segment-management-detail,.pipeline-inline-section) .record-fields .pipeline-facility-autocomplete input.MuiAutocomplete-input {
   flex: 1 1 0; inline-size: 0; min-inline-size: 0; border: 0; box-shadow: none;
   padding: 0; background: transparent; text-align: start;
 }
@@ -1766,3 +1766,62 @@ tbody th { font-weight: 600; }
 .system-facility-list li{display:grid;grid-template-columns:minmax(5rem,.35fr) minmax(0,1fr);align-items:center;gap:.65rem;padding:.35rem;border-block-end:1px solid var(--border)}
 
 .system-profile-series { display:flex; align-items:center; gap:.4rem; flex-wrap:wrap; }
+
+
+/* W17-A.1 R2-C2 – canonical information and coordinate-register layout. */
+.pipeline-system-workspace .canonical-information > section[tabindex="-1"],
+.pipeline-system-workspace .system-information-detail {
+  border:0; box-shadow:none; padding:0; margin:0; background:transparent; min-inline-size:0;
+}
+.pipeline-system-workspace .canonical-information > section[tabindex="-1"]:focus { outline:none; }
+.pipeline-system-workspace .system-information-detail > .pipeline-inline-section { margin-block:0 .75rem; }
+.pipeline-system-workspace .system-information-detail > .management-toolbar-line:empty { display:none; }
+.pipeline-system-workspace .system-information-detail .record-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.65rem 1.5rem; }
+.pipeline-system-workspace .system-information-detail .system-summary-section .record-fields,
+.asset-creation-workspace .system-summary-section .record-fields { grid-template-columns:repeat(3,minmax(0,1fr)); }
+:is(.pipeline-information,.asset-creation-workspace) .record-fields.pipeline-summary-fields {
+  display:grid; grid-template-columns:repeat(4,minmax(0,1fr));
+}
+:is(.pipeline-information,.asset-creation-workspace) .record-fields.pipeline-summary-fields > div { grid-column:span 2; }
+:is(.pipeline-information,.asset-creation-workspace) .record-fields.pipeline-summary-fields > div:has(>dd[data-value$="Date"]) { grid-column:span 1; }
+:is(.pipeline-information,.asset-creation-workspace) .record-fields.pipeline-summary-fields > div:has(>dd[data-value="installationDate"]) { grid-column-start:1; }
+:is(.pipeline-information,.asset-creation-workspace) .record-fields.pipeline-summary-fields > div:has(>dd[data-value="ownerOrganizationUnitId"]) { grid-column:span 2; }
+.pipeline-system-workspace .system-facility-list,
+.pipeline-system-workspace .system-facility-heading { margin:0; padding:0; list-style:none; }
+.pipeline-system-workspace :is(.system-facility-list .coordinate-inline-row,.system-facility-heading) {
+  display:grid; grid-template-columns:minmax(5rem,.55fr) minmax(0,1fr); gap:.65rem;
+  align-items:center; padding-block:.6rem; border-block-end:1px solid var(--border);
+  font-variant-numeric:tabular-nums;
+}
+.pipeline-system-workspace .system-facility-heading {color:var(--muted); font-weight:400;}
+.pipeline-system-workspace .system-facility-list .coordinate-inline-row button {text-align:start; font-weight:650; overflow-wrap:anywhere;}
+.asset-creation-workspace .pipeline-inline-fields {display:grid; gap:.75rem; border:0; padding:0; margin:0; min-inline-size:0;}
+.asset-creation-workspace .pipeline-inline-section {min-inline-size:0;}
+.asset-creation-workspace .pipeline-limits table {width:100%; table-layout:fixed;}
+.asset-creation-workspace .pipeline-limits input {min-inline-size:0; width:100%;}
+@media(max-width:680px){
+  .pipeline-system-workspace .system-information-detail .system-summary-section .record-fields,
+  .asset-creation-workspace .system-summary-section .record-fields {grid-template-columns:minmax(0,1fr);}
+  .asset-creation-workspace .record-field-empty {display:none;}
+  :is(.pipeline-information,.asset-creation-workspace) .record-fields.pipeline-summary-fields {grid-template-columns:repeat(4,minmax(7rem,1fr)); overflow:auto;}
+}
+
+.asset-creation-workspace .workspace-create-sections {display:grid; grid-template-columns:minmax(0,1fr); gap:.75rem; min-inline-size:0; border:0; padding:0; margin:0;}
+.asset-creation-workspace .workspace-create-sections .org-fields {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.65rem 1.5rem;}
+.asset-creation-workspace .workspace-create-sections .org-fields > label {display:flex; flex-direction:column; align-items:start; min-inline-size:0;}
+.asset-creation-workspace .workspace-create-sections .org-fields :is(input,select) {width:100%; min-inline-size:0; box-sizing:border-box;}
+.asset-creation-workspace .workspace-create-sections .fac-section {min-inline-size:0;}
+@media(max-width:680px){.asset-creation-workspace .workspace-create-sections .org-fields {grid-template-columns:minmax(0,1fr);}}
+
+.pipeline-system-workspace :is(.org-detail,.org-command),.asset-creation-workspace .org-command {
+  border:0; box-shadow:none; padding:0; margin:0; background:transparent;
+}
+.asset-creation-workspace .workspace-create-sections .fac-inline-fields {grid-template-columns:repeat(4,minmax(0,1fr));}
+@media(max-width:900px){.asset-creation-workspace .workspace-create-sections .fac-inline-fields {grid-template-columns:repeat(2,minmax(0,1fr));}}
+@media(max-width:680px){.asset-creation-workspace .workspace-create-sections .fac-inline-fields {grid-template-columns:minmax(0,1fr);}}
+
+.pipeline-system-workspace .system-facility-workspace .management-workspace {display:grid; grid-template-columns:minmax(0,1fr); gap:.5rem;}
+.pipeline-system-workspace .system-facility-workspace :is(.management-master,.management-inspector) {border:0; box-shadow:none; padding:0; min-inline-size:0;}
+.pipeline-system-workspace .system-facility-workspace :is(.management-master,.management-inspector):focus {outline:none;}
+.pipeline-system-workspace .system-facility-paging,.pipeline-system-workspace .system-facility-paging .segment-position {display:flex;align-items:center;gap:.45rem;}
+.pipeline-system-workspace .system-facility-paging button {min-inline-size:2.25rem; min-block-size:2.25rem;}

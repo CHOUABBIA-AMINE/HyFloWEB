@@ -399,7 +399,7 @@ export function NetworkElevationProfile({ route, language, t, system = false, pi
 }
 
 
-export function CombinedSystemElevationProfiles({ items, geometry, discovered, listIncomplete, onSelect, language, t }: {
+export function CombinedSystemElevationProfiles({ items, geometry, listIncomplete, language, t }: {
   items: RouteGeometry['pipeline'][];
   geometry: ReturnType<typeof useScopedSystemGeometry>;
   discovered: number;
@@ -424,7 +424,7 @@ export function CombinedSystemElevationProfiles({ items, geometry, discovered, l
       }
       return runs;
     })));
-  const curves=pieces.flatMap(piece=>smooth(piece));
+  const curves=pieces.flatMap(piece=>smooth(piece,true));
   const samples=pieces.flat();
   const isolated=pieces.filter(piece=>piece.length===1).flat();
   const plot:Plot|null=samples.length?{samples,curves,isolated,horizontal:axis(samples.map(p=>p.km),true),
@@ -436,18 +436,12 @@ export function CombinedSystemElevationProfiles({ items, geometry, discovered, l
     const localPlot:Plot={samples:routeCurves.flatMap(curve=>[curve.a,curve.b]),curves:routeCurves,
       horizontal:axis(routeCurves.flatMap(curve=>[curve.a.km,curve.b.km]),true),
       vertical:axis(routeCurves.flatMap(curve=>[curve.a.m,curve.b.m])),interpolated:false};
-    return profileAnnotations(route,localPlot,false).map(a=>({...a,key:route.pipeline.pipelineId+':'+a.key}));
+    return profileAnnotations(route,localPlot,true).map(a=>({...a,key:route.pipeline.pipelineId+':'+a.key}));
   });
-  const pending=items.length-loaded.length-failures.length;
-  const format=new Intl.NumberFormat(language);
-  return <section className="panel system-profiles" aria-label={t('systemProfiles')}>
-    <p>{t('systemCombinedAxes')}</p>
-    <div className="profile-counts" aria-label={t('profilePageCoverage')}>
-      <span>{t('profilePipelines')} <bdi>{format.format(discovered)}</bdi></span>
-      <span>{t('profileLoaded')} <bdi>{format.format(loaded.length)}</bdi></span>
-      <span>{t('profileFailed')} <bdi>{format.format(failures.length)}</bdi></span>
-      <span>{t('profileUnread')} <bdi>{format.format(pending)}</bdi></span>
-    </div>
+  const shown=loaded.filter(({route})=>!hidden.includes(route.pipeline.pipelineId));
+  const incomparable=shown.length>1&&(shown.some(({route})=>!route.elevationReference)||new Set(shown.map(({route})=>route.elevationReference)).size>1);
+  return <section className="panel elevation-profile system-profiles" aria-label={t('systemProfiles')}>
+    {incomparable&&<p role="note">{t('systemCombinedAxes')}</p>}
     {(geometry.loading||listIncomplete)&&<p role="status">{t('gisSystemPartial')}</p>}
     {failures.length>0&&<div className="scope-actions"><p role="alert">{t('workspaceReadUnavailable')}</p>
       <button type="button" onClick={geometry.retry}>{t('retryScopes')}</button></div>}
@@ -455,9 +449,8 @@ export function CombinedSystemElevationProfiles({ items, geometry, discovered, l
       {loaded.map(({route,series})=><div className="system-profile-series" key={route.pipeline.pipelineId}><label>
         <input type="checkbox" checked={!hidden.includes(route.pipeline.pipelineId)} onChange={e=>setHidden(prev=>e.target.checked?prev.filter(id=>id!==route.pipeline.pipelineId):[...prev,route.pipeline.pipelineId])}/>
         <span style={{color:['#007463','#355369','#7a5195','#a94f27','#3266a8'][series%5]}}><bdi>{route.pipeline.code}</bdi></span>
-        <bdi>{route.elevationReference ?? t('elevationUnknownReference')}</bdi></label>
-        {!route.segments.some(segment=>segment.points.some(point=>point.chainageKm!==null&&point.elevationM!==null))&&<span>{t('elevationEmpty')}</span>}
-        <button type="button" onClick={()=>onSelect(route.pipeline.pipelineId)}>{t('individualProfile')}</button>
+        </label>
+
       </div>)}
     </div>
     {plot?<ProfileChart plot={plot} language={language} t={t} annotations={annotations} seriesLabels={labels} pipelineDetail/>:

@@ -56,7 +56,7 @@ export function PipelineWorkspace({ context, pipelineId, system, state, mapState
   const independentlyAdmitted = Boolean(independentAdmission && row && !owner.readFailure);
   const savedPending = acknowledged && (loading || owner.loading || !owner.verified);
   const parent = !owner.readFailure && owner.system && row && systemId ? <Link to={pipelineSystemLink('pipeline-system:'+systemId)} onClick={event=>{if(!guard())event.preventDefault();}}>{owner.system.values.code}</Link> : null;
-  const ownerFields = (actions: Action[], editors: Editors = {}) => <InformationFields editors={editors} missing={t('netUnknown')} fields={row ?
+  const ownerFields = (actions: Action[], editors: Editors = {}) => <InformationFields className={actions.includes('lifecycle')?'pipeline-summary-fields':undefined} editors={editors} missing={t('netUnknown')} fields={row ?
     Object.entries(row.values).filter(([key]) => actions.some(action => {
       const fields: Partial<Record<Action, string[]>> = { profile: ['code', 'name', 'pipelineTypeId'], status: ['operationalStatusId'],
         lifecycle: ['installationDate','commissioningDate','decommissioningDate','retirementDate'], ownership: ['ownerOrganizationUnitId'], endpoints: ['departureFacilityId','arrivalFacilityId'],
