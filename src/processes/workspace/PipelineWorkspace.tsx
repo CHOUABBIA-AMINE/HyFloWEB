@@ -8,7 +8,6 @@ import { WorkspaceTabs } from '../../components/workspace/WorkspaceTabs';
 import { InformationFields } from '../../components/workspace/InformationFields';
 import { usePipelineOwner, label } from '../../modules/topology/management/PipelineEditor';
 import type { Action } from '../../modules/topology/management/topologyManagementApi';
-import type { Message } from '../../shared/i18n/i18n';
 import type { WorkspaceContext } from '../../shell/Shell';
 
 type Origin = { systemId: string; pipelineId: string; after?: string; search?: string; register?: 'pipelines' };
@@ -26,10 +25,10 @@ function registerOrigin(state: unknown, pipelineId?: string): Origin | undefined
 }
 type Editors = Readonly<Record<string, ReactNode>>;
 export type PipelineControls = (actions: Action[], content: (editors: Editors, parent?: ReactNode, ownerValue?: ReactNode) => ReactNode, sectionId?: string) => ReactNode;
-export function PipelineWorkspace({ context, pipelineId, system, state, mapState, mapLink, mapReturnLabel, elevationLink, tab,
+export function PipelineWorkspace({ context, pipelineId, system, state, mapState, elevationLink, tab,
   infoPresent, loading, failed, retry, readStatus, render, title, independentMode = false, independentAdmission = false }: {
   context: WorkspaceContext; pipelineId?: string; system?: string; state: unknown; mapState: unknown;
-  mapLink: string; mapReturnLabel?: Message; elevationLink?: string; tab: 'information' | 'alarms' | 'elevation' | 'schematic' | 'segments' | 'coordinates' | 'facilities' | 'suppliers';
+  elevationLink?: string; tab: 'information' | 'alarms' | 'elevation' | 'schematic' | 'segments' | 'coordinates' | 'facilities' | 'suppliers';
   title?: string; independentMode?: boolean; independentAdmission?: boolean;
   infoPresent: boolean; loading: boolean; failed: boolean; retry: () => void; readStatus: ReactNode;
   render: (section: PipelineControls, guard: () => boolean, endpoints: ReactNode) => ReactNode;
@@ -102,15 +101,13 @@ export function PipelineWorkspace({ context, pipelineId, system, state, mapState
   </section>;
   return <WorkspaceLayout title={title ?? (independentlyAdmitted ? row?.values.name : undefined) ?? t('pipelineInformation')}>
     <div className={engineeringTab === 'segments' ? 'pipeline-workspace pipeline-segment-workspace' : 'pipeline-workspace'}>
-      <nav className="network-views" aria-label={t('networkViews')}>
-        <Link className="secondary" to={pageOrigin ?? (returnState ? origin?.register === 'pipelines' ? '/network/pipelines' : '/network/pipeline-systems' : independentlyAdmitted ? '/network/pipelines' : mapLink)} state={returnState ?? mapState}
-          onClick={e => { if (!guard()) e.preventDefault(); }}>{t(pageOrigin || returnState || independentlyAdmitted ? 'orgBackToRecords' : mapReturnLabel ?? 'pipelineBackMap')}</Link>
+      {(elevationLink || engineeringTab === 'suppliers' || (engineeringTab === 'segments' && row)) && <nav className="network-views" aria-label={t('networkViews')}>
         {engineeringTab==='segments' && row && <Link className="secondary" to={base+'/suppliers'} state={stateForTabs} onClick={event=>{if(!guard())event.preventDefault();}}>{t('netSuppliers')}</Link>}
         {engineeringTab==='suppliers' && <Link className="secondary" to={base+'/segments'} state={stateForTabs} onClick={event=>{if(!guard())event.preventDefault();}}>{t('netSegments')}</Link>}
         {elevationLink && <Link className="secondary" to={elevationLink} state={mapState ?? { scopeId: system, pipelineId }}
           onClick={e => { if (!guard()) e.preventDefault(); }}>{t('networkElevation')}</Link>}
 
-      </nav>
+      </nav>}
       {readStatus}
       {acknowledged && (owner.loading || loading ? <p role="status">{t('workspaceReadLoading')}</p> :
         owner.verified && (infoPresent && !failed || independentlyAdmitted) ? <p role="status" data-saved={owner.receipt?.resourceId}>{t('orgSaved')}</p> :

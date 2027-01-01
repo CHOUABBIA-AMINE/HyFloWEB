@@ -49,7 +49,6 @@ export function TopologyManagement({ registerMode, directSystemId, directSystemS
       : actor.loading ? <p role="status">{t('workspaceReadLoading')}</p> : <p>{t('workspaceReadDenied')}</p>}</>;
   if (createKind) return <WorkspaceLayout title={t('orgCreate') + ' · ' + t(createKind === 'systems' ? 'navPipelineSystems' : 'navPipelines')}>
     <div className="net-management asset-creation-workspace">
-      <nav className="network-views"><button type="button" className="secondary" disabled={writePending} onClick={()=>{if(discard()) onCancelCreate?.();}}>{t('orgBackToRecords')}</button></nav>
       {content}
     </div>
   </WorkspaceLayout>;

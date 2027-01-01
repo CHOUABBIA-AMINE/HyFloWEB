@@ -1156,7 +1156,8 @@ test('fits the system and selects a route from the geographic layer or keyboard'
   await page.locator('#workspace').getByRole('link', { name: 'Map', exact: true }).click();
   await expect(choosePipeline(page)).toHaveValue(eastPipeline.pipelineId);
   await information.click();
-  await page.getByRole('link', { name: 'Back to system map' }).click();
+  await expect(page.getByRole('link', { name: 'Back to system map', exact: true })).toHaveCount(0);
+  await page.goBack();
   await expect(choosePipeline(page)).toHaveValue(eastPipeline.pipelineId);
   await page.getByRole('button', { name: 'Account' }).click();
   await page.getByRole('menuitem', { name: 'Sign out' }).click();
@@ -2551,7 +2552,7 @@ test('company GIS traverses 102 routes and 53 facilities, filters membership and
   await expect(firstFacilityField.locator('dd')).toHaveCSS('font-weight', '650');
   await expect(page.locator('.facility-information').getByText('Represented 1', { exact: true })).toHaveCount(0);
   await expect(page.locator('.facility-information').getByText('Represented 2', { exact: true })).toHaveCount(0);
-  await expect(page.getByRole('link', { name: 'Back to Network' })).toHaveAttribute('href', '/network/map');
+  await expect(page.getByRole('link', { name: 'Back to Network', exact: true })).toHaveCount(0);
   await page.goBack();
   await expect(filter).toHaveValue(represented[1].scopeId);
   await expect(choosePipeline(page)).toHaveValue('2');
@@ -2697,7 +2698,7 @@ test('selects only discovered pipeline schematics and keeps endpoint evidence se
   expect(reads).toEqual([null, '91', '92']);
 });
 
-test('restores a later-page schematic selection and facility focus after keyboard inspection', async ({ page }) => {
+test('restores a later-page schematic selection through browser history after keyboard inspection', async ({ page }) => {
   const first = mapPipeline('91', 'First pipeline');
   const second = mapPipeline('92', 'Second pipeline');
   const cursors: (string | null)[] = [];
@@ -2733,9 +2734,10 @@ test('restores a later-page schematic selection and facility focus after keyboar
   await selection.selectOption(second.pipelineId);
   await diagram.getByRole('link', { name: /Alpha station node/ }).press('Enter');
   await expect(page.getByRole('heading', { name: facility.label, exact: true })).toBeVisible();
-  await page.getByRole('link', { name: 'Back to Network' }).press('Enter');
+  await expect(page.getByRole('link', { name: 'Back to Network', exact: true })).toHaveCount(0);
+  await page.goBack();
   await expect(selection).toHaveValue(second.pipelineId);
-  await expect(page.getByRole('link', { name: facility.label, exact: true })).toBeFocused();
+  await expect(page.getByRole('link', { name: facility.label, exact: true })).toBeVisible();
   expect(cursors).toEqual([null, '91', null, '91']);
   expect(projections).toEqual([null, '92', '92']);
 });
@@ -5314,7 +5316,8 @@ test('P1-05 opens authorized asset tabs, restores map layers, and clears data on
   await restored();
   await route.focus();
   await route.press('Enter');
-  await page.getByRole('link', { name: 'Back to system map' }).click();
+  await expect(page.getByRole('link', { name: 'Back to system map', exact: true })).toHaveCount(0);
+  await page.goBack();
   await restored();
   await expect(route).toHaveCount(1);
   await layers().click();
@@ -6581,16 +6584,16 @@ test('W17-C canonical system map selection and return preserve the admitted work
   await expect(page).toHaveURL(new RegExp(base+'\\?view=map$'));
   await page.getByRole('link',{name:'Pipeline information',exact:true}).click();
   await expect(page.getByRole('heading',{name:eastPipeline.label,level:1,exact:true})).toBeVisible();
-  const back=page.getByRole('link',{name:'Back to system map',exact:true});
-  await expect(back).toHaveAttribute('href',base+'?view=map');
-  await back.click();
+  await expect(page.getByRole('link',{name:'Back to system map',exact:true})).toHaveCount(0);
+  await page.goBack();
   await expect(page).toHaveURL(new RegExp(base+'\\?view=map$'));
   await expect(choosePipeline(page)).toHaveValue(eastPipeline.pipelineId);
-  // The canonical membership origin is also retained, rather than redirecting to a map.
+  // Browser history restores the canonical membership view.
   await page.locator('.asset-tabs').getByRole('link',{name:'Pipelines',exact:true}).click();
   await page.getByRole('link',{name:eastPipeline.label,exact:true}).click();
-  await expect(page.getByRole('link',{name:'Back to records',exact:true})).toHaveAttribute('href',base+'?view=pipelines');
-  await page.getByRole('link',{name:'Back to records',exact:true}).click();
+  await expect(page.getByRole('link',{name:'Back to records',exact:true})).toHaveCount(0);
+  await page.goBack();
+  await expect(page).toHaveURL(new RegExp(base+'\\?view=pipelines$'));
   await expect(page.getByRole('link',{name:eastPipeline.label,exact:true})).toBeVisible();
   const before=operationalReads;
   await openPath(page,'/network/pipeline-systems/pipeline-system%3A999?view=map');

@@ -918,8 +918,8 @@
   }
 }
 
-/* W15: canonical lifecycle layout, including the create information section. */
-.facility-workspace .facility-management-embedded [data-fac-section="lifecycle"] .fac-values,
+/* Match the read-mode section grid specificity so lifecycle dates share the edit layout. */
+.facility-workspace .facility-management-embedded .fac-section[data-fac-section="lifecycle"] > .fac-values,
 .facility-management .fac-inline-fields.fac-lifecycle-fields,
 .facility-workspace .facility-management-embedded .fac-section[data-fac-section="lifecycle"] .org-command .org-fields.fac-lifecycle-fields,
 .facility-workspace .facility-management-embedded .org-command .fac-section[data-fac-section="lifecycle"] .org-fields.fac-lifecycle-fields {
@@ -927,16 +927,16 @@
 }
 .fac-lifecycle-fields > .fac-command-reason { grid-column: 1 / -1; }
 @media (max-width: 950px) {
-  .facility-workspace .facility-management-embedded [data-fac-section="lifecycle"] .fac-values,
+  .facility-workspace .facility-management-embedded .fac-section[data-fac-section="lifecycle"] > .fac-values,
   .facility-management .fac-inline-fields.fac-lifecycle-fields,
   .facility-workspace .facility-management-embedded .fac-section[data-fac-section="lifecycle"] .org-command .org-fields.fac-lifecycle-fields,
 .facility-workspace .facility-management-embedded .org-command .fac-section[data-fac-section="lifecycle"] .org-fields.fac-lifecycle-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 600px) {
-  .facility-workspace .facility-management-embedded [data-fac-section="lifecycle"] .fac-values,
+  .facility-workspace .facility-management-embedded .fac-section[data-fac-section="lifecycle"] > .fac-values,
   .facility-management .fac-inline-fields.fac-lifecycle-fields,
   .facility-workspace .facility-management-embedded .fac-section[data-fac-section="lifecycle"] .org-command .org-fields.fac-lifecycle-fields,
-.facility-workspace .facility-management-embedded .org-command .fac-section[data-fac-section="lifecycle"] .org-fields.fac-lifecycle-fields { grid-template-columns: minmax(0, 1fr); }
+  .facility-workspace .facility-management-embedded .org-command .fac-section[data-fac-section="lifecycle"] .org-fields.fac-lifecycle-fields { grid-template-columns: minmax(0, 1fr); }
 }
 .fac-equipment-option { display: grid; gap: 2px; min-width: 0; width: 100%; }
 .fac-equipment-option small { display: flex; flex-wrap: wrap; gap: 4px 12px; opacity: .8; }

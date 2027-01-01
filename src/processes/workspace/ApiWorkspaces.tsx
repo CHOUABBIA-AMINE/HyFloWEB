@@ -247,10 +247,10 @@ function AdmittedPipelineSystem({ scopeId, view, state }: {
       {!directory.failure && (directory.loading || cursor) && <p role="status">{t('workspaceReadLoading')}</p>}
       {!directory.loading && !directory.failure && !cursor && <p role="alert">{t('workspaceReadDenied')}</p>}
       <Link to="/network">{t('workspaceResources')}</Link>
-    </> }} tab={tab} availableTabs={[]} navigation={[]} guard={() => true} />;
+    </> }} tab={tab} availableTabs={[]} guard={() => true} />;
   return <PipelineSystemWorkspace legacy t={t} admission={{ kind: 'admitted', scopeId, name: admitted.label }}
     tab={tab} availableTabs={['information', 'pipelines', 'elevation', 'schematic', 'map']} state={state}
-    navigation={[{ to: '/network/map', label: 'sharedMapTitle' }, { to: '/network', label: 'workspaceResources' },
+    navigation={[{ to: '/network', label: 'workspaceResources' },
       { to: resourceLink('/network/assets', scopeId), label: 'table' }]}
     guard={() => true}>
     {tab === 'information' && <section className="panel asset-detail" aria-label={t('factSummary')}>
@@ -281,16 +281,15 @@ export function ApiCanonicalPipelineSystem() {
   const view = new URLSearchParams(location.search).get('view');
   const tab: PipelineSystemTab = (['information','pipelines','facilities','nodes','connections','elevation','schematic','map'] as const).find(item=>item===view) ?? 'information';
   const guard = useRef<()=>boolean>(()=>true);
-  const origin = registerReturn(location.state,'systems') ?? '/network/pipeline-systems';
   if (!result.value || result.failure || !id || !systemId) return <PipelineSystemWorkspace t={t} admission={{kind:'unavailable',status:<>
-    <Link to={origin}>{t('orgBackToRecords')}</Link><ReadStatus result={actor.failure || actor.loading ? actor : permissions.failure || permissions.loading ? permissions : result} t={t}/>
+    <ReadStatus result={actor.failure || actor.loading ? actor : permissions.failure || permissions.loading ? permissions : result} t={t}/>
     {!result.loading && !actor.loading && !permissions.loading && !permissions.failure && !actor.failure && !result.failure && <p role="alert">{t('workspaceReadDenied')}</p>}
-  </>}} tab={tab} availableTabs={[]} navigation={[]} guard={()=>true}/>;
+  </>}} tab={tab} availableTabs={[]} guard={()=>true}/>;
   if (tab === 'nodes' || tab === 'connections') return <Navigate replace to={'/management/network-records?'+new URLSearchParams({systemId,section:tab})} state={location.state}/>;
   const name = result.value.values['name'+language[0].toUpperCase()+language.slice(1)] || result.value.values.nameEn || result.value.values.nameFr || result.value.values.nameAr || result.value.values.code;
   return <PipelineSystemWorkspace t={t} admission={{kind:'admitted',scopeId:id,name}} tab={tab}
     availableTabs={['information','pipelines','facilities','elevation','schematic','map']} state={location.state}
-    navigation={[{to:origin,label:'orgBackToRecords'},{to:'/network/map',label:'sharedMapTitle'},{to:'/management/network-records?'+new URLSearchParams({systemId,section:'nodes'}),state:location.state,label:'systemNodeRecords'},{to:'/management/network-records?'+new URLSearchParams({systemId,section:'connections'}),state:location.state,label:'systemConnectionRecords'}]} guard={()=>guard.current()}>
+    guard={()=>guard.current()}>
     {(tab==='information'||tab==='facilities') && <TopologyManagement key={systemId+':'+tab} directSystemId={systemId} directSystemSection={tab==='information'?undefined:tab} draftGuard={guard} onAcknowledged={result.revalidateAdmitted} />}
     {tab==='pipelines' && <SystemPipelineMembers scopeId={id} canonical/>}
     {(tab==='map'||tab==='elevation') && <ApiNetworkRoute key={id} scopeId={id} view={tab} canonical/>}
@@ -875,9 +874,6 @@ export function ApiPipelineInformation({ tab = 'information', evidence = false }
 
   return <PipelineWorkspace title={pipelineTitle} independentMode={independentMode} independentAdmission={Boolean(independent)} key={pipelineId + ':' + language} context={context} pipelineId={pipelineId}
     system={system} state={location.state} mapState={returnContext}
-    mapLink={returnContext ? contextualLink(returnContext.scopeId, returnContext.systemWorkspace ? returnContext.originView ?? 'map' : 'map', returnContext.systemWorkspace) : '/network/map'}
-    mapReturnLabel={returnContext?.systemWorkspace && returnContext.originView === 'pipelines' ? 'orgBackToRecords' :
-      returnContext?.systemWorkspace && returnContext.originView === 'schematic' ? 'backNetwork' : undefined}
     elevationLink={info && system && history?.pipelineId === pipelineId ? contextualLink(system, 'elevation', returnContext?.systemWorkspace) : undefined}
     tab={tab} infoPresent={Boolean(info && pipelineId)} loading={result.loading || owner.loading} failed={Boolean(result.failure || blocked)}
     retry={refresh} readStatus={<>{!path && <p role="alert">{t('workspaceReadDenied')}</p>}
@@ -1169,23 +1165,17 @@ export function ApiAssetDetail({ tab = 'information' }: { tab?: FacilityTab }) {
   const refreshAssociation = () => { if (independentMode) owner.revalidateAdmitted(); else result.revalidateAdmitted(); };
   const returnContext = history?.facility === id && history && asset?.systemScopeIds.includes(history.scopeId) ? history : undefined;
   const registerOrigin = registerReturn(location.state, 'facilities');
-  const returnPath = registerOrigin ?? (returnContext
-    ? returnContext.assetRegister
-      ? resourceLink(returnContext.assetRegister, returnContext.scopeId)
-      : contextualLink(returnContext.scopeId, returnContext.fromSchematic ? 'schematic' : 'map', returnContext.systemWorkspace)
-    : independent ? '/network/facilities' : '/network/map');
   const status = <>
     {!path && <p role="alert">{t('workspaceReadDenied')}</p>}
     {owner.loading && !independent ? <p role="status">{t('workspaceReadLoading')}</p> :
       !independent && <ReadStatus result={blocked ? { loading: false, failure: 'workspaceReadDenied', retry } : result} t={t} />}
   </>;
   if ((!asset && !independent) || !id) return <FacilityWorkspace t={t} tab={tab}
-    admission={{ kind: 'unavailable', status: <><p><Link to={registerOrigin ?? '/network/map'}>{t(registerOrigin ? 'orgBackToRecords' : 'backNetwork')}</Link></p>{status}</> }}
-    availableTabs={[]} navigation={[]} guard={() => true} render={() => null}/>;
+    admission={{ kind: 'unavailable', status }}
+    availableTabs={[]} guard={() => true} render={() => null}/>;
   // Owner-only admission does not mount operational alarm/composition projections.
   return <FacilityWorkspace t={t} tab={tab} admission={{ kind: 'admitted', assetId: id, name: asset?.label ?? independent!.name, status }}
     availableTabs={asset ? ['information', 'composition', ...(ownerId ? ['schematic' as const] : []), 'alarms'] : ['information', 'composition', 'schematic']} state={registerOrigin ? location.state : returnContext}
-    navigation={[{ to: returnPath, state: returnContext, label: registerOrigin || independent ? 'orgBackToRecords' : 'backNetwork' }]}
     guard={() => draftGuard.current()} render={active => <>
       {active === 'information' && <div className="facility-information">
         {/* Keep independently authorized operational facts available if the owner

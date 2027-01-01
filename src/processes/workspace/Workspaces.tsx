@@ -281,20 +281,16 @@ export function DemoNetworkRegister({ kind }: { kind: 'systems' | 'pipelines' | 
 }
 
 export function DemoRegisterDetail({kind}:{kind:'systems'|'pipelines'|'equipment'}) {
-  const {id,pipelineId}=useParams(), {t}=useWorkspace(), location=useLocation();
+  const {id,pipelineId}=useParams(), {t}=useWorkspace();
   const system=kind==='systems'?demoSystems.find(row=>row.id===id):kind==='pipelines'?demoSystems.find(row=>row.pipelineIds.some(value=>value===pipelineId)):undefined;
   const equipment=kind==='equipment'?demoEquipment.find(row=>row.id===id):undefined;
   if(!system&&!equipment)return <Missing/>;
-  const base=kind==='systems'?'/network/pipeline-systems':kind==='pipelines'?'/network/pipelines':'/network/equipment';
-  const requested=location.state?.registerOrigin;
-  const back=typeof requested==='string'&&(requested===base||requested.startsWith(base+'?'))?requested:base;
   const title=equipment?.name??(kind==='systems'?system?.id:pipelineId)??'';
   return <Page title={title} description={t('demo')}><section className="panel asset-detail">
     <dl className="record-fields"><div><dt>{t('netCode')}</dt><dd>{equipment?.code??title}</dd></div>
       {system&&kind==='pipelines'&&<div><dt>{t('systemScope')}</dt><dd>{system.id}</dd></div>}
       {equipment&&<div><dt>{t('asset')}</dt><dd><Link to={'/network/assets/'+encodeURIComponent(equipment.facilityId)}>{equipment.facilityId}</Link></dd></div>}</dl>
     {system&&kind==='systems'&&<ul>{system.pipelineIds.map(value=><li key={value}><Link to={'/network/pipelines/'+encodeURIComponent(value)}>{value}</Link></li>)}</ul>}
-    <Link to={back}>{t('orgBackToRecords')}</Link>
   </section></Page>;
 }
 
@@ -326,14 +322,11 @@ function AssetSearch({ t, onSelect, showHeading }: {
 export function AssetRecord() {
   const { t } = useWorkspace();
   const { id } = useParams();
-  const location=useLocation();
-  const origin=location.state?.registerOrigin;
-  const back=typeof origin==='string'&&(origin==='/network/facilities'||origin.startsWith('/network/facilities?'))?origin:'/network';
   const asset = demoAssets.find((item) => item.id === id);
   if (!asset) return <Missing />;
   return (
     <Page title={asset.name} description={t('detail')}>
-      <section className="panel asset-detail"><AssetFields asset={asset} t={t} /><Link className="text-link" to={back}>{t('backNetwork')}</Link></section>
+      <section className="panel asset-detail"><AssetFields asset={asset} t={t} /></section>
     </Page>
   );
 }

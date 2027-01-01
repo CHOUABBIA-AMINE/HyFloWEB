@@ -2435,13 +2435,25 @@ test('Core facilities use lossless scoped records and explicit versioned command
   await expect(page.getByRole('button', { name: /delete/i })).toHaveCount(0);
   await click('Amend');
   await inspector.getByRole('form', { name: 'Amend' }).locator('[name=name]').fill('Unsaved draft');
+  const composition = main.getByRole('link', { name: 'Composition', exact: true });
+  await expect(main.getByRole('link', { name: 'Back to records', exact: true })).toHaveCount(0);
   page.once('dialog', dialog => dialog.dismiss());
-  await main.getByRole('link',{name:'Back to records'}).click();
+  await composition.click();
   await expect(inspector.getByRole('form',{name:'Amend'})).toBeVisible();
   page.once('dialog',dialog=>dialog.accept());
-  await main.getByRole('link',{name:'Back to records'}).click();
-  await expect(main.locator('.register-table')).toBeVisible();
-  await main.getByRole('link',{name:'FAC_CREATED',exact:true}).click();
+  await composition.click();
+  await expect(page).toHaveURL(/\/composition$/);
+  await main.getByRole('link', { name: 'Information', exact: true }).click();
+  await expect(inspector).toBeVisible();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const lifecycleDates = inspector.locator('[data-fac-section="lifecycle"] .fac-values > div');
+  await expect(lifecycleDates).toHaveCount(4);
+  const positions = await lifecycleDates.evaluateAll(fields => fields.map(field => {
+    const { top, width } = field.getBoundingClientRect();
+    return { top, width };
+  }));
+  expect(positions.every(field => Math.abs(field.top - positions[0].top) < 1 &&
+    Math.abs(field.width - positions[0].width) < 1)).toBe(true);
   await page.setViewportSize({width:390,height:844});
   await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   locale='fr';await page.locator('.language-picker select').selectOption('fr');
@@ -3252,7 +3264,7 @@ test('Network appointment and independent permissions fail closed without replay
       try {
         await expect.poll(()=>writes).toBe(1);
         await expect(form.getByRole('button',{name:'Submit'})).toBeDisabled();
-        await main.getByRole('link',{name:'Node records',exact:true}).click();
+        await main.getByRole('link',{name:'Facilities',exact:true}).click();
         await expect(page).toHaveURL(new RegExp(detailPath+'$'));
       }finally{releaseWrite();}
     }
@@ -3264,7 +3276,11 @@ test('Network appointment and independent permissions fail closed without replay
   await reopen();
   delayNodes=true;
   const pending=page.waitForRequest(r=>r.url().includes('/topology/systems/1/nodes'));
-  await main.getByRole('link',{name:'Node records',exact:true}).click();await pending;
+  for (const label of ['Node records', 'Connection records', 'Company map']) {
+    await expect(main.getByRole('link', { name: label, exact: true })).toHaveCount(0);
+  }
+  await openOwnerPath(page, '/management/network-records?systemId=1&section=nodes');
+  await pending;
   await main.getByRole('link',{name:'Pipeline Systems',exact:true}).click();
   await expect(main.locator('[data-action=profile]')).toBeVisible();
   releaseNodes();delayNodes=false;
@@ -3476,7 +3492,7 @@ test('Equipment commands retain precision, typed values and placement history @p
     if (action === 'profile') {
       await expect.poll(() => writes.length).toBe(2);
       await expect(area.locator('[data-section=attributes]')).toBeDisabled();
-      await expect(area.getByRole('button', { name: 'Back to records' })).toBeDisabled();
+      await expect(area.getByRole('button', { name: 'Back to records', exact: true })).toHaveCount(0);
       await expect(form.getByRole('button', { name: 'Submit' })).toBeDisabled();
       await expect(area.getByText('Server confirmed the action.', { exact: true })).toHaveCount(0);
       releaseWrite();
@@ -3495,7 +3511,7 @@ test('Equipment commands retain precision, typed values and placement history @p
   await expect(area.locator('.canonical-information')).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await area.getByRole('button',{name:'Back to records'}).click();
+  await openOwnerPath(page, '/network/equipment');
   await expect(page.locator('.register-table')).toBeVisible();
   await page.getByRole('link',{name:'EQ_TEST',exact:true}).click();
   await expect(area.locator('.canonical-information')).toBeVisible();
@@ -3883,7 +3899,8 @@ test('W17-A.1 independent system and pipeline pages, direct admission, search, s
   await expect(main.locator('.pipeline-owner-version')).toHaveAttribute('data-owner-version',system.version);
   expect(requests.some(path=>path.startsWith('/topology/pipelines/'+pipeline.id+'?'))).toBe(true);
   expect(operationalRequests.every(path=>path.endsWith('/geometry'))).toBe(true);
-  await main.getByRole('link',{name:'Back to records',exact:true}).click();
+  await expect(main.getByRole('link',{name:'Back to records',exact:true})).toHaveCount(0);
+  await page.goBack();
   await expect(page).toHaveURL(registerUrl);
   await expect(main.getByRole('link',{name:'P-TEST',exact:true})).toBeVisible();
   wrongId=true;
@@ -4316,7 +4333,8 @@ test('W17-A.1-R2 canonical equipment workspace edits within its section and rest
   await expect(main.getByRole('heading',{level:1,name:'Renamed equipment',exact:true})).toBeVisible();
   await expect(workspace.locator('[data-saved="'+eqId+'"]')).toBeVisible();
   expect(writes).toBe(1);
-  await workspace.getByRole('button',{name:'Back to records',exact:true}).click();
+  await expect(workspace.getByRole('button',{name:'Back to records',exact:true})).toHaveCount(0);
+  await page.goBack();
   await expect(page).toHaveURL(/\/network\/equipment$/);
   await expect(main.getByRole('table')).not.toContainText('Renamed equipment');
 });

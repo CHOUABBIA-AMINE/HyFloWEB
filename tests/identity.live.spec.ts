@@ -82,8 +82,9 @@ async function verifyLiveRegisterDetail(target:Page, registerPath:string, code:s
   expect(response.status()).toBe(200);
   expect(new URL(response.url()).searchParams.get('companyId')).toBe(String(companyId));
   await expect(main.getByRole('heading',{name,level:1,exact:true})).toBeVisible();
-  await main.getByRole('link',{name:'Back to records',exact:true})
-    .or(main.getByRole('button',{name:'Back to records',exact:true})).click();
+  await expect(main.getByRole('link',{name:'Back to records',exact:true})
+    .or(main.getByRole('button',{name:'Back to records',exact:true}))).toHaveCount(0);
+  await target.goBack();
   await expect(target).toHaveURL(original);
   await expect(link).toBeVisible();
 }
@@ -392,10 +393,11 @@ test('@r07 verifies and measures the live GIS handover', async ({ page, browser 
   await expect(page.getByRole('list', { name: 'Network connections' })).not.toContainText('R07_MAIN_EDGE');
   await schematic.getByRole('link', { name: /R07 unlocated node/ }).press('Enter');
   await expect(page.getByRole('heading', { name: 'R07 terminal without location' })).toBeVisible();
-  await page.getByRole('link', { name: 'Back to Network' }).press('Enter');
+  await expect(page.getByRole('link', { name: 'Back to Network', exact: true })).toHaveCount(0);
+  await page.goBack();
   await expect(schematicSelector.locator('option:checked')).toHaveText('R07 branch pipeline');
   const facilityLink = page.getByRole('link', { name: 'R07 terminal without location', exact: true });
-  await expect(facilityLink).toBeFocused();
+  await expect(facilityLink).toBeVisible();
   await expect(page.getByRole('list', { name: 'Network connections' })).toContainText('R07_BRANCH_EDGE');
   await schematicSelector.selectOption('');
   await expect(page.getByRole('list', { name: 'Network connections' })).toContainText('R07_EDGE');
@@ -675,7 +677,8 @@ test('@r07 verifies and measures the live GIS handover', async ({ page, browser 
   const summary = page.getByRole('region', { name: 'Summary', exact: true });
   await expect(summary.getByRole('heading', { name: 'R07_BRANCH · R07 branch pipeline', exact: true })).toHaveCount(0);
   await expect(summary.getByText('R07_BRANCH', { exact: true })).toHaveCount(1);
-  await page.getByRole('link', { name: 'Back to system map' }).click();
+  await expect(page.getByRole('link', { name: 'Back to system map', exact: true })).toHaveCount(0);
+  await page.goBack();
   await expect(pipelineSelector).toHaveValue(branch.pipelineId);
   await informationLink.click();
   await expect(page.getByRole('heading', { name: 'R07 branch pipeline' })).toBeVisible();

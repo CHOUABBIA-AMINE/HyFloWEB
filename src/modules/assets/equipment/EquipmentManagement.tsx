@@ -76,9 +76,7 @@ export function EquipmentManagement({directId,onBack,onRegisterCreated,standalon
   if (directId || standaloneCreate) {
     if (failure || actor.failure || !actor.value || actor.loading || !read || actor.value.userTypeCode !== 'HUMAN' ||
         (origin && String(actor.value.companyId) !== origin.companyId))
-      return <WorkspaceLayout title={t(directId ? 'eqTitle' : 'orgCreate')}><nav className="network-views">
-        <button type="button" className="secondary" disabled={writePending || portDraft} onClick={onBack}>{t('orgBackToRecords')}</button>{refreshButton}
-      </nav>{content}</WorkspaceLayout>;
+      return <WorkspaceLayout title={t(directId ? 'eqTitle' : 'orgCreate')}>{refreshButton}{content}</WorkspaceLayout>;
     return <>{content}</>;
   }
   return <ManagementPage area={t('management')} title={t('eqTitle')} className="equipment-management management-enterprise" hint={t('eqHint')} actions={refreshButton}>{content}</ManagementPage>;
@@ -88,9 +86,7 @@ function Admission({ company, ...props }: Omit<Scope, 'company' | 'writable' | '
   const state = useScopedRead(props.read, String(company), withQuery('/me/permissions', { companyId: company }), decode);
   const admissionStatus = (message: Message, loading = false) => {
     const status = <p role={loading ? 'status' : 'alert'}>{props.t(message)}</p>;
-    return props.directId || props.standaloneCreate ? <WorkspaceLayout title={props.t('eqTitle')}><nav className="network-views">
-      <button type="button" className="secondary" onClick={props.returnFromCreate ? ()=>props.returnFromCreate?.() : props.onBack}>{props.t('orgBackToRecords')}</button>
-    </nav>{status}</WorkspaceLayout> : status;
+    return props.directId || props.standaloneCreate ? <WorkspaceLayout title={props.t('eqTitle')}>{status}</WorkspaceLayout> : status;
   };
   if (state.failure || state.value && !state.value.includes(api.readPermission)) return admissionStatus(state.failure ?? 'workspaceReadDenied');
   if (!state.value || state.loading) return admissionStatus('workspaceReadLoading', true);
@@ -334,11 +330,6 @@ function Directory(scope: Scope) {
   </>;
   if (scope.standaloneCreate) return <WorkspaceLayout title={t('orgCreate') + ' · ' + t('eqTitle')}>
     <div className="equipment-management equipment-canonical-workspace asset-creation-workspace">
-      <nav className="network-views"><button type="button" className="secondary" disabled={writePending} onClick={()=>{
-        if (!edit || window.confirm(t('pipelineDiscard'))) {
-          if(scope.returnFromCreate) scope.returnFromCreate(); else scope.onBack?.();
-        }
-      }}>{t('orgBackToRecords')}</button></nav>
       <section className="canonical-information">{conflict && <p role="alert">{t('facConflict')}</p>}{form ?? (conflict ? <button type="button" onClick={()=>start({action:'create'})}>{t('orgCreate')}</button> : <p role="status">{t('workspaceReadLoading')}</p>)}</section>
     </div>
   </WorkspaceLayout>;
@@ -352,7 +343,6 @@ function Directory(scope: Scope) {
     const choices = [[undefined,'assetInformation'],['attributes','eqAttributes'],['installations','eqInstallations'],['ports','eqPorts']] as const;
     return <WorkspaceLayout title={row?.name ?? t('eqTitle')}>
       <div className="equipment-management equipment-canonical-workspace">
-        <nav className="network-views" aria-label={t('networkViews')}><button type="button" className="secondary" disabled={writePending || portEditing} onClick={()=>navigate()}>{t('orgBackToRecords')}</button></nav>
         {row && <nav className="asset-tabs" aria-label={t('assetViews')}>{choices.map(([key,label])=>
           <button type="button" key={label} data-section={key} aria-current={section===key?'page':undefined} disabled={writePending || portEditing} onClick={()=>{if(section!==key) navigate(selected,key);}}>{t(label)}</button>)}
           <button type="button" disabled>{t('assetTelemetry')}</button><button type="button" disabled>{t('assetAlarms')}</button>

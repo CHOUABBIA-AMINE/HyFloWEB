@@ -1,5 +1,4 @@
 import type { ReactNode } from 'react';
-import { Link } from 'react-router';
 import { WorkspaceLayout } from '../../components/workspace/WorkspaceLayout';
 import { WorkspaceTabs } from '../../components/workspace/WorkspaceTabs';
 import type { Message, Translate } from '../../shared/i18n/i18n';
@@ -15,7 +14,6 @@ const tabs: readonly [FacilityTab, Message][] = [
 type Admission =
   | { kind: 'unavailable'; status: ReactNode }
   | { kind: 'admitted'; assetId: string; name: string; status?: ReactNode };
-type Navigation = { to: string; label: Message; state?: unknown };
 
 export function facilityLink(assetId: string, tab: FacilityTab = 'information') {
   return '/network/assets/' + encodeURIComponent(assetId) +
@@ -26,13 +24,12 @@ export function facilityLink(assetId: string, tab: FacilityTab = 'information') 
  * resolves management identity independently and owns mutation/readback guards.
  * Neither navigation state nor a map marker grants authority. */
 export function FacilityWorkspace({ t, admission, tab, availableTabs, state,
-  navigation, guard, render }: {
+  guard, render }: {
   t: Translate;
   admission: Admission;
   tab: FacilityTab;
   availableTabs: readonly FacilityTab[];
   state?: unknown;
-  navigation: readonly Navigation[];
   guard: () => boolean;
   render: (tab: FacilityTab) => ReactNode;
 }) {
@@ -51,13 +48,6 @@ export function FacilityWorkspace({ t, admission, tab, availableTabs, state,
   }, ...links.slice(3)];
   return <WorkspaceLayout title={admission.name}>
     <div className="facility-workspace">
-      <nav className="network-views" aria-label={t('networkViews')}>
-        {navigation.map(item => <Link key={item.to + ':' + item.label}
-          className="secondary" to={item.to} state={item.state}
-          onClick={event => { if (!guard()) event.preventDefault(); }}>
-          {t(item.label)}
-        </Link>)}
-      </nav>
       <WorkspaceTabs label={t('assetViews')} guard={guard} tabs={orderedTabs} />
       {admission.status}
       {enabled.has(tab) ? render(tab) : <p role="alert">{t('workspaceReadDenied')}</p>}

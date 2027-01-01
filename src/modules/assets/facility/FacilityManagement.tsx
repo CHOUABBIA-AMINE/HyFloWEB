@@ -99,7 +99,6 @@ export function FacilityManagement({ embedded, onOpenFacility, onRegisterCreated
   const refreshButton = <button disabled={writePending} onClick={() => { if (draftGuard.current()) { setFailure(undefined); refresh(v => v + 1); } }}>{t('orgRefresh')}</button>;
   if (standaloneCreate) return <WorkspaceLayout title={t('facNewFacility')}>
     <div className="facility-workspace"><div className="facility-management facility-management-embedded asset-creation-workspace">
-      <nav className="network-views"><button type="button" className="secondary" disabled={writePending} onClick={()=>{if(draftGuard.current()) onCancelCreate?.();}}>{t('orgBackToRecords')}</button></nav>
       {content}{failure && refreshButton}
     </div></div>
   </WorkspaceLayout>;
