@@ -6897,10 +6897,11 @@ test('W15-C creation returns exact equipment without implicit association', asyn
   const ref = { id: '1', code: 'PUMP', label: 'Pump', active: true, countryId: null,
     categoryId: null, categoryCode: null, categoryLabel: null, station: null, markerKind: null, graphicalSymbolRef: null };
   const equipmentId = '9007199254740995', installationId = '9007199254740997';
+  const serialNumber = 'SN-001';
   let version = '0', linked = false, reads = 0, writes = 0;
   let creates = 0, creationReadbacks = 0;
   let effective = '';
-  const equipment = () => ({ equipmentId, version, code: 'PUMP-1', name: 'Synthetic pump', serialNumber: 'SN-001',
+  const equipment = () => ({ equipmentId, version, code: 'PUMP-1', name: 'Synthetic pump', serialNumber,
     batchNumber: null, manufacturingDate: null, decommissioningDate: null, retirementDate: null,
     ownerOrganizationUnitId: '1', equipmentModelId: '1', equipmentTypeId: '1', manufacturerPartyId: '1',
     modelNumber: 'MODEL', assetStatusId: '1', ownerOrganizationUnit: null, equipmentModel: null,
@@ -6961,11 +6962,11 @@ test('W15-C creation returns exact equipment without implicit association', asyn
       const url = new URL(route.request().url());
       if (!url.searchParams.has('candidateFacilityId')) return route.fulfill({json:responsePage(creates?[equipment()]:[])});
       expect(url.searchParams.get('candidateFacilityId')).toBe('31');
-      const content=creates&&!linked?[{id:equipmentId,code:'PUMP-1',name:'Synthetic pump',serialNumber:'SN-001',equipmentType:null,model:null,modelNumber:'MODEL',manufacturer:null,assetStatus:null,ownerOrganizationUnit:null,installationFacility:null,asOf:url.searchParams.get('availableFrom')}]:[];
+      const content=creates&&!linked?[{id:equipmentId,code:'PUMP-1',name:'Synthetic pump',serialNumber,equipmentType:null,model:null,modelNumber:'MODEL',manufacturer:null,assetStatus:null,ownerOrganizationUnit:null,installationFacility:null,asOf:url.searchParams.get('availableFrom')}]:[];
       return route.fulfill({json:{content,page:0,size:25,totalElements:content.length,totalPages:content.length?1:0,first:true,last:true}});
     }
     creates++;
-    expect(route.request().postDataJSON()).toMatchObject({ code: 'PUMP-1', name: 'Synthetic pump', equipmentModelId: '1', ownerOrganizationUnitId: '1', assetStatusId: '1', reason: 'Create synthetic equipment' });
+    expect(route.request().postDataJSON()).toMatchObject({ code: 'PUMP-1', name: 'Synthetic pump', serialNumber, equipmentModelId: '1', ownerOrganizationUnitId: '1', assetStatusId: '1', reason: 'Create synthetic equipment' });
     expect(new URL(route.request().url()).searchParams.get('companyId')).toBe('1');
     return route.fulfill({ status: 201, json: { equipmentId, version, resourceId: equipmentId } });
   });
@@ -7000,6 +7001,7 @@ test('W15-C creation returns exact equipment without implicit association', asyn
   await chooseReference('Equipment type', 'equipmentTypeId');
   await chooseReference('Equipment model', 'equipmentModelId');
   await editor.locator('input[name="name"]').fill('Synthetic pump');
+  await editor.locator('input[name="serialNumber"]').fill(serialNumber);
   await chooseReference('Owner organization unit', 'ownerOrganizationUnitId');
   await chooseReference('Status', 'assetStatusId');
   await editor.locator('textarea[name="reason"]').fill('Create synthetic equipment');
