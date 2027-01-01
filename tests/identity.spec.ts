@@ -3776,7 +3776,7 @@ test('W17-A.1 independent system and pipeline pages, direct admission, search, s
   const requests: string[] = [];
   const system = {...frozenSystem, revisionBlocked:false};
   const row = {id:'1',code:system.code,name:'Recorded system',product:null,systemType:networkRef('1'),operationalStatus:networkRef('1'),ownerOrganizationUnit:networkRef('1')};
-  const pipeline = {id:'9007199254740997',code:'P-TEST',name:'Independent pipeline',pipelineSystem:networkRef('1'),product:null,pipelineType:networkRef('1'),lengthKm:'123.456',nominalDiameter:'DN500',operationalStatus:networkRef('1'),ownerOrganizationUnit:networkRef('1')};
+  const pipeline = {id:'9007199254740997',code:'P-TEST',name:'Independent pipeline',pipelineSystem:{...networkRef('1'),code:system.code,label:row.name},product:null,pipelineType:networkRef('1'),lengthKm:'123.4564',nominalDiameter:'DN500',operationalStatus:networkRef('1'),ownerOrganizationUnit:networkRef('1')};
   const pipelineDetail = {
     systemId:'1',pipelineId:pipeline.id,version:system.version,revisionBlocked:false,code:pipeline.code,name:pipeline.name,
     nominalDiameter:'DN500',nominalThickness:null,lengthKm:'123.456',nominalRoughness:null,nominalConstructionMaterial:null,
@@ -3827,7 +3827,13 @@ test('W17-A.1 independent system and pipeline pages, direct admission, search, s
   await expect(main.getByRole('link',{name:'P-TEST'})).toBeVisible();
   await expect(main.getByRole('link',{name:'Create',exact:true})).toHaveAttribute('href','/network/pipelines/new');
   await expect(main.getByRole('columnheader',{name:'Name',exact:true})).toHaveCount(0);
-  await expect(main.getByRole('row').filter({has:main.getByRole('link',{name:'P-TEST',exact:true})}).getByRole('cell',{name:'REF1',exact:true})).toBeVisible();
+  const pipelineRow = main.getByRole('row').filter({has:page.getByRole('link',{name:'P-TEST',exact:true})});
+  await expect(pipelineRow.locator('td[data-column=system]')).toHaveText(system.code);
+  await expect(pipelineRow.locator('td[data-column=lengthKm]')).toHaveText('123.456');
+  await expect(main.locator('h1')).toHaveClass('sr-only');
+  const actions = await main.locator('.register-quick .register-actions > :is(button,a)').evaluateAll(nodes=>nodes.map(node=>({width:node.getBoundingClientRect().width,height:node.getBoundingClientRect().height})));
+  expect(actions).toHaveLength(3);
+  expect(actions.every(action=>action.width===actions[0].width&&action.height===actions[0].height)).toBe(true);
   await expect(main.getByRole('table')).toContainText('123.456');
   await expect(main.getByRole('table')).toContainText('DN500');
   await expect(main.getByRole('combobox',{name:'Search',exact:true})).toHaveAttribute('placeholder','Search');

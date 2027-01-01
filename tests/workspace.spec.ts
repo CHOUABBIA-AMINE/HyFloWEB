@@ -161,6 +161,10 @@ test('shows authorized inventory blocks and follows an independently read schema
   await expect(overview.locator('.summary-card').last().locator('.station-counts dd')).toHaveText(['2','3']);
   await expect(overview.locator('time')).toHaveCount(0);
   await expect(overview.locator('.product-counts')).toHaveCount(2);
+  await expect(overview.locator('.product-counts dt')).toHaveText(['Gas','Gas']);
+  await expect(overview.locator('.inventory-card-heading')).toHaveCount(3);
+  await expect(overview.locator('h2')).toHaveClass('sr-only');
+  await expect(page.getByRole('main').locator('h1')).toHaveClass('sr-only');
   await expect(overview.locator('.terminal-counts')).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Alpha' }).locator('strong, dd')).toHaveText(['1', '1', '1', '1', '5', '2', '3']);
   await expect(page.getByRole('region', { name: 'Beta' }).locator('strong, dd')).toHaveText(['1', '1', '0', '0', '0', '0']);

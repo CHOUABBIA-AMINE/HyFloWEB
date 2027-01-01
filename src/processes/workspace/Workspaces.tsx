@@ -35,18 +35,19 @@ for (const { product, unit, amount } of scopes.flatMap(scope => scope.volumes)) 
   demoVolumes.set(key, { product, unit, amount: amount + (demoVolumes.get(key)?.amount ?? 0) });
 }
 
-function Page({ title, description, children, wide = false }: {
+function Page({ title, description, children, wide = false, hideTitle = false }: {
   title: string;
   description: string;
   children: ReactNode;
   wide?: boolean;
+  hideTitle?: boolean;
 }) {
   return (
     <div className={wide ? 'page page-wide' : 'page'}>
-      <header className="page-header">
+      {hideTitle ? <h1 className="sr-only">{title}</h1> : <header className="page-header">
         <h1>{title}</h1>
         <p>{description}</p>
-      </header>
+      </header>}
       {children}
     </div>
   );
@@ -125,16 +126,16 @@ export function InventoryRow({ counts, language, t, heading }: {
   ] as const;
   return (
     <section aria-labelledby={id}>
-      <h2 id={id}>{heading ? <bdi>{heading}</bdi> : t('inventory')}</h2>
+      <h2 id={id} className="sr-only">{heading ? <bdi>{heading}</bdi> : t('inventory')}</h2>
 
       <div className="inventory-grid">
         {inventory.map(({ label, icon: Icon, value }) => (
           <div className="panel summary-card" key={label}>
-            <span className="summary-label"><Icon fontSize="small" aria-hidden />{t(label)}</span>
-            <strong>{number.format(value)}</strong>
+            <div className="inventory-card-heading"><span className="summary-label"><Icon fontSize="small" aria-hidden />{t(label)}</span>
+              <strong>{number.format(value)}</strong></div>
             {label !== 'stations' && <dl className="station-counts product-counts">
               {counts.productCounts.filter(row=>row[label]>0).map(row=><div key={row.productId ?? 'unassigned'}>
-                <dt><bdi>{row.productCode ?? (language==='ar'?row.nameAr:language==='fr'?row.nameFr:row.nameEn) ?? t('assetNotRecorded')}</bdi></dt>
+                <dt><bdi>{(language==='ar'?row.nameAr:language==='fr'?row.nameFr:row.nameEn) || row.nameEn || row.nameFr || row.nameAr || t('assetNotRecorded')}</bdi></dt>
                 <dd>{number.format(row[label])}</dd>
               </div>)}
             </dl>}
@@ -156,7 +157,7 @@ export function Overview() {
   const terminals = demoAssets.filter(({ kind }) => kind === 'terminal');
   const pipelineIds = new Set(demoSystems.flatMap(({ pipelineIds }) => pipelineIds));
   return (
-    <Page title={t('overview')} description={t('overviewIntro')}>
+    <Page title={t('overview')} description={t('overviewIntro')} hideTitle>
       <div className="overview-rows">
         <InventoryRow t={t} language={language} counts={{
           pipelineSystems: demoSystems.length,
@@ -164,7 +165,7 @@ export function Overview() {
           stations,
           productCounts: (['naturalGas','liquid'] as const).map(product=>{
             const systems=uniqueById(scopes.filter(scope=>scope.product===product).flatMap(scope=>scope.pipelineSystems));
-            return {productId:product,productCode:t(product),nameAr:null,nameFr:null,nameEn:null,
+            return {productId:product,productCode:product,nameAr:language==='ar'?t(product):null,nameFr:language==='fr'?t(product):null,nameEn:language==='en'?t(product):null,
               pipelineSystems:systems.length,pipelines:new Set(systems.flatMap(system=>system.pipelineIds)).size};
           }),
           inletTerminals: terminals.filter((terminal) => terminal.direction === 'inlet').length,

@@ -183,7 +183,7 @@ export function ApiOverview() {
   const { language, t } = useWorkspace();
   const result = useWorkspacePage('/workspace/overview/inventory', decodeInventoryPage, appendWorkspacePage);
   return (
-    <WorkspacePage title={t('overview')}>
+    <WorkspacePage title={t('overview')} hideTitle>
       <ReadStatus result={result} t={t} />
       {result.value && !result.value.items.length && <p role="status">{t('workspaceNoResources')}</p>}
       <div className="workspace-inventory-blocks">

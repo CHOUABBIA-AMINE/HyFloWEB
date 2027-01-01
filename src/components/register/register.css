@@ -70,3 +70,6 @@
 .register-scroll-top[hidden] {display:none;}
 .register-scroll {scrollbar-width:none;}
 .register-scroll::-webkit-scrollbar {display:none;}
+
+/* Equal border-box dimensions, including the primary link minimum height. */
+.asset-register .register-quick .register-actions > :is(button,a) {box-sizing:border-box;inline-size:2.25rem;min-inline-size:2.25rem;max-inline-size:2.25rem;block-size:2.25rem;min-block-size:2.25rem;max-block-size:2.25rem;padding:0;flex:none;}

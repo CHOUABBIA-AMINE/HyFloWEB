@@ -1846,3 +1846,9 @@ tbody th { font-weight: 600; }
 .system-facility-workspace :is(.segment-position button,button[data-action],.pipeline-inline-actions button):hover:not(:disabled) {border-color:var(--accent);}
 .system-facility-workspace .coordinate-inline-edit-fields {border-inline:0;border-block-start:0;margin:0;padding-inline:0;}
 .system-facility-workspace .pipeline-facility-autocomplete input.MuiAutocomplete-input {inline-size:0;min-inline-size:30px;}
+
+/* R2 inventory headings: equal typography, opposite logical sides. */
+.inventory-card-heading {display:flex;align-items:center;justify-content:space-between;gap:.5rem;min-inline-size:0;}
+.inventory-card-heading .summary-label,.inventory-card-heading strong {font-size:1.25rem;font-weight:700;line-height:1.2;color:var(--ink);}
+.inventory-card-heading .summary-label {min-inline-size:0;overflow-wrap:anywhere;}
+.inventory-card-heading strong {flex:none;}
