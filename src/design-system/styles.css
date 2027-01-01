@@ -1551,26 +1551,25 @@ tbody th { font-weight: 600; }
 .pipeline-segment-workspace .segment-coordinates button[aria-expanded] {
   text-align: start; padding: .55rem 0; border: 0; background: transparent; color: var(--accent-dark); font: inherit; font-weight: 700;
 }
-.pipeline-segment-workspace .coordinate-inline-register { min-inline-size: 0; overflow-x: auto; }
-.pipeline-segment-workspace .coordinate-inline-register > .management-toolbar-line { position: sticky; inset-inline-start: 0; }
-.pipeline-segment-workspace .coordinate-inline-row,
-.pipeline-segment-workspace .pipeline-inline-fields.coordinate-inline-edit-fields {
-  --coordinate-tracks: minmax(4rem, .55fr) repeat(4, minmax(9rem, 1fr));
-  display: grid; grid-template-columns: var(--coordinate-tracks) minmax(12rem, 1.3fr) 5rem;
-  gap: .65rem; align-items: center; min-inline-size: 62rem;
+:is(.pipeline-segment-workspace,.system-facility-workspace) .coordinate-inline-register { min-inline-size: 0; overflow-x: auto; }
+:is(.pipeline-segment-workspace,.system-facility-workspace) .coordinate-inline-register > .management-toolbar-line { position: sticky; inset-inline-start: 0; }
+:is(.pipeline-segment-workspace,.system-facility-workspace) .coordinate-inline-row,
+:is(.pipeline-segment-workspace,.system-facility-workspace) .pipeline-inline-fields.coordinate-inline-edit-fields {
+  display: grid; grid-template-columns: var(--coordinate-tracks,minmax(4rem,.55fr) repeat(4,minmax(9rem,1fr))) minmax(12rem, 1.3fr) 5rem;
+  gap: .65rem; align-items: center; min-inline-size: var(--coordinate-min-width,62rem);
   padding-block: .6rem; border-block-end: 1px solid var(--border); font-variant-numeric: tabular-nums;
 }
-.pipeline-segment-workspace .coordinate-inline-heading { color: var(--muted); font-weight: 400; }
-.pipeline-segment-workspace .coordinate-inline-row:not(.coordinate-inline-heading) > span { font-weight: 650; }
-.pipeline-segment-workspace .coordinate-inline-row > button { grid-column: 7; justify-self: end; }
-.pipeline-segment-workspace .coordinate-inline-row > span { min-inline-size: 0; overflow-wrap: anywhere; }
-.pipeline-segment-workspace .coordinate-inline-edit-fields > .coordinate-inline-row { display: contents; }
-.pipeline-workspace .pipeline-inline-fields.coordinate-inline-edit-fields > label.coordinate-inline-reason:not(:has(input[type="checkbox"])) {
-  display: block; grid-column: 6; min-inline-size: 0; color: inherit;
+:is(.pipeline-segment-workspace,.system-facility-workspace) .coordinate-inline-heading { color: var(--muted); font-weight: 400; }
+:is(.pipeline-segment-workspace,.system-facility-workspace) .coordinate-inline-row:not(.coordinate-inline-heading) > span { font-weight: 650; }
+:is(.pipeline-segment-workspace,.system-facility-workspace) .coordinate-inline-row > button { grid-column: var(--coordinate-action-column,7); justify-self: end; }
+:is(.pipeline-segment-workspace,.system-facility-workspace) .coordinate-inline-row > span { min-inline-size: 0; overflow-wrap: anywhere; }
+:is(.pipeline-segment-workspace,.system-facility-workspace) .coordinate-inline-edit-fields > .coordinate-inline-row { display: contents; }
+:is(.pipeline-workspace,.system-facility-workspace) .pipeline-inline-fields.coordinate-inline-edit-fields > label.coordinate-inline-reason:not(:has(input[type="checkbox"])) {
+  display: block; grid-column: var(--coordinate-reason-column,6); min-inline-size: 0; color: inherit;
 }
-.pipeline-segment-workspace .coordinate-inline-edit-fields > .pipeline-inline-actions { grid-column: 7; margin: 0; padding: 0; flex-wrap: nowrap; }
-.pipeline-segment-workspace .coordinate-inline-row :is(label, input) { display: block; inline-size: 100%; min-inline-size: 0; box-sizing: border-box; }
-.pipeline-segment-workspace :is(.segment-management-detail, .segment-coordinates) button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+:is(.pipeline-segment-workspace,.system-facility-workspace) .coordinate-inline-edit-fields > .pipeline-inline-actions { grid-column: var(--coordinate-action-column,7); margin: 0; padding: 0; flex-wrap: nowrap; }
+:is(.pipeline-segment-workspace,.system-facility-workspace) .coordinate-inline-row :is(label, input) { display: block; inline-size: 100%; min-inline-size: 0; box-sizing: border-box; }
+:is(.pipeline-segment-workspace,.system-facility-workspace) :is(.segment-management-detail, .segment-coordinates) button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media (max-width: 600px) {
   .pipeline-segment-workspace .segment-coordinates { padding: .85rem; }
 }
@@ -1763,7 +1762,7 @@ tbody th { font-weight: 600; }
 .system-physical svg g[role=button]:focus-visible {outline:2px solid var(--accent)}
 .system-physical .physical-scroll {overflow:auto}
 
-.system-facility-list li{display:grid;grid-template-columns:minmax(5rem,.35fr) minmax(0,1fr);align-items:center;gap:.65rem;padding:.35rem;border-block-end:1px solid var(--border)}
+
 
 .system-profile-series { display:flex; align-items:center; gap:.4rem; flex-wrap:wrap; }
 
@@ -1786,15 +1785,6 @@ tbody th { font-weight: 600; }
 :is(.pipeline-information,.asset-creation-workspace) .record-fields.pipeline-summary-fields > div:has(>dd[data-value$="Date"]) { grid-column:span 1; }
 :is(.pipeline-information,.asset-creation-workspace) .record-fields.pipeline-summary-fields > div:has(>dd[data-value="installationDate"]) { grid-column-start:1; }
 :is(.pipeline-information,.asset-creation-workspace) .record-fields.pipeline-summary-fields > div:has(>dd[data-value="ownerOrganizationUnitId"]) { grid-column:span 2; }
-.pipeline-system-workspace .system-facility-list,
-.pipeline-system-workspace .system-facility-heading { margin:0; padding:0; list-style:none; }
-.pipeline-system-workspace :is(.system-facility-list .coordinate-inline-row,.system-facility-heading) {
-  display:grid; grid-template-columns:minmax(5rem,.55fr) minmax(0,1fr); gap:.65rem;
-  align-items:center; padding-block:.6rem; border-block-end:1px solid var(--border);
-  font-variant-numeric:tabular-nums;
-}
-.pipeline-system-workspace .system-facility-heading {color:var(--muted); font-weight:400;}
-.pipeline-system-workspace .system-facility-list .coordinate-inline-row button {text-align:start; font-weight:650; overflow-wrap:anywhere;}
 .asset-creation-workspace .pipeline-inline-fields {display:grid; gap:.75rem; border:0; padding:0; margin:0; min-inline-size:0;}
 .asset-creation-workspace .pipeline-inline-section {min-inline-size:0;}
 .asset-creation-workspace .pipeline-limits table {width:100%; table-layout:fixed;}
@@ -1820,8 +1810,26 @@ tbody th { font-weight: 600; }
 @media(max-width:900px){.asset-creation-workspace .workspace-create-sections .fac-inline-fields {grid-template-columns:repeat(2,minmax(0,1fr));}}
 @media(max-width:680px){.asset-creation-workspace .workspace-create-sections .fac-inline-fields {grid-template-columns:minmax(0,1fr);}}
 
-.pipeline-system-workspace .system-facility-workspace .management-workspace {display:grid; grid-template-columns:minmax(0,1fr); gap:.5rem;}
-.pipeline-system-workspace .system-facility-workspace :is(.management-master,.management-inspector) {border:0; box-shadow:none; padding:0; min-inline-size:0;}
-.pipeline-system-workspace .system-facility-workspace :is(.management-master,.management-inspector):focus {outline:none;}
-.pipeline-system-workspace .system-facility-paging,.pipeline-system-workspace .system-facility-paging .segment-position {display:flex;align-items:center;gap:.45rem;}
-.pipeline-system-workspace .system-facility-paging button {min-inline-size:2.25rem; min-block-size:2.25rem;}
+
+/* R2 #468: system summary uses the same grid in view/edit/create. */
+:is(.pipeline-system-workspace,.asset-creation-workspace) .system-summary-section .record-fields > div:has(>dd[data-value="ownerOrganizationUnitId"]) {grid-column:span 2;}
+@media(max-width:680px){
+  :is(.pipeline-system-workspace,.asset-creation-workspace) .system-summary-section .record-fields > div:has(>dd[data-value="ownerOrganizationUnitId"]) {grid-column:1/-1;}
+}
+/* Facilities use the coordinate row/fieldset styling, only tracks differ. */
+.system-facility-workspace {
+  --coordinate-tracks:minmax(6rem,.65fr) minmax(14rem,1.5fr);
+  --coordinate-min-width:40rem;
+  --coordinate-reason-column:3;
+  --coordinate-action-column:4;
+}
+.system-facility-workspace .management-toolbar-line {display:flex;align-items:center;gap:.65rem;}
+.system-facility-workspace .management-toolbar-line h2 {margin:0;margin-inline-end:auto;}
+.system-facility-workspace .segment-position {display:flex;align-items:center;gap:.75rem;}
+.system-facility-workspace :is(.segment-position button,button[data-action],.pipeline-inline-actions button) {
+  display:inline-grid;place-items:center;inline-size:2.25rem;block-size:2.25rem;min-inline-size:2.25rem;padding:0;
+  border:1px solid var(--border);border-radius:.4rem;background:var(--panel);color:var(--ink);
+}
+.system-facility-workspace :is(.segment-position button,button[data-action],.pipeline-inline-actions button):hover:not(:disabled) {border-color:var(--accent);}
+.system-facility-workspace .coordinate-inline-edit-fields {border-inline:0;border-block-start:0;margin:0;padding-inline:0;}
+.system-facility-workspace .pipeline-facility-autocomplete input.MuiAutocomplete-input {inline-size:0;min-inline-size:30px;}

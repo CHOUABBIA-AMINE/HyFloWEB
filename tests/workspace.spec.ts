@@ -1,4 +1,5 @@
 import { decodePlacementCompany, decodePlacementEnvelope, projectBranches, projectPk, projectGeometryPk, type ReachPlacement } from '../src/modules/topology/elevation/branchPlacement';
+import { systemFacilityOffsets } from '../src/modules/topology/elevation/NetworkElevationProfile';
 import { engineeringDisplay } from '../src/shared/presentation/engineeringDisplay';
 import { translator } from '../src/shared/i18n/i18n';
 import { expect, test, type Locator, type Page } from '@playwright/test';
@@ -7,7 +8,7 @@ import { createHash } from 'node:crypto';
 
 import { parseMapRegion, regionalLinePositions } from '../src/modules/topology/map/regionalMapCamera';
 import { facilityGroups, facilityVisible, layerChoices, pipelineZoomVisible, industrialBand, facilityMinimumBand, facilityZoomVisible, placeMinimumZoom, type FacilityClassification } from '../src/modules/topology/map/companyMapLayerRules';
-import { decodeInventory, decodeMapFocus, decodeMapInventory, decodeMapFacilities, decodeWorkspaceInventory, mapFocusPath, type RouteGeometry } from '../src/processes/workspace/workspaceApi';
+import { decodeInventory, decodeMapFocus, decodeMapInventory, decodeMapFacilities, decodeWorkspaceInventory, decodeWorkspaceGeometry, mapFocusPath, type RouteGeometry } from '../src/processes/workspace/workspaceApi';
 
 const api = '/hyflo/api/v1';
 const alpha = 'pipeline-system:10';
@@ -7114,4 +7115,17 @@ test('R2 combines member profiles and recorded facility connections without infe
   await page.locator('.asset-tabs').getByRole('link',{name:'Elevation profile',exact:true}).click();
   await expect(page.getByRole('alert')).toContainText('This data is unavailable to your account.');
   await expect(page.locator('.system-profiles canvas')).toHaveCount(0);
+});
+
+test('R2 system chainage resolves recorded shared departure ties without ordering or guessing',()=>{
+  const endpoint={assetId:'facility:31',code:'STATION_31',label:'Shared station',graphicalSymbolRef:null,localityLabel:null};
+  const mainRaw=resourceGeometry(alpha,westPipeline,[{...elevationSegment('1','Main',[[10,10],[40,20]]),startChainageKm:10,endChainageKm:40}]);
+  const childRaw=resourceGeometry(alpha,eastPipeline,[elevationSegment('2','Branch',[[0,20],[30,30]])]);
+  const main=decodeWorkspaceGeometry({...mainRaw,segmentDetails:mainRaw.segmentDetails.map(d=>({...d,arrivalFacility:endpoint}))},westPipeline.pipelineId);
+  const child=decodeWorkspaceGeometry({...childRaw,segmentDetails:childRaw.segmentDetails.map(d=>({...d,departureFacility:endpoint}))},eastPipeline.pipelineId);
+  expect(systemFacilityOffsets([child,main]).get(child.pipeline.pipelineId)).toBe(40000000n);
+  expect(systemFacilityOffsets([main,child]).get(main.pipeline.pipelineId)).toBe(0n);
+  // An unrelated route must not be placed at the end of the first route.
+  const independent=decodeWorkspaceGeometry(childRaw,eastPipeline.pipelineId);
+  expect(systemFacilityOffsets([main,independent]).get(independent.pipeline.pipelineId)).toBe(0n);
 });

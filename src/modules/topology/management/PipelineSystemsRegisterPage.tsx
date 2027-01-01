@@ -6,7 +6,7 @@ import type { RegisterColumn } from '../../../components/register/RegisterTable'
 import type { Filter } from '../../../components/register/RegisterToolbar';
 type Row = ReturnType<typeof systemRegisterRow>;
 const filters: Filter[] = [
-  { key:'ownerId',codeOnly:true,label:'netOwnerOrganizationUnitId',kind:'id',searchable:true,lookup:registerLookup('owners',true) },
+  { key:'ownerId',selectionOnly:true,label:'netOwnerOrganizationUnitId',kind:'id',searchable:true,lookup:registerLookup('owners',true) },
   { key:'productId',label:'product',kind:'id',lookup:registerLookup('products') },
 
   { key:'statusId',label:'netOperationalStatusId',kind:'id',lookup:registerLookup('operational-statuses') },

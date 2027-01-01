@@ -309,7 +309,7 @@ function CanonicalSystemDiagram({scopeId,company,facilityReadable}:{scopeId:stri
   const decode=useCallback((value:unknown,scope:string)=>decodeSchematic(value,scope),[]);
   const graph=useScopedRead(read,scopeId,scopedPath('/network/schematic',scopeId),decode);
   if(geometry.denied||page.failure==='workspaceReadDenied'||graph.failure==='workspaceReadDenied')return <p role="alert">{t('workspaceReadDenied')}</p>;
-  const routes=(ids??[]).flatMap(id=>{const route=geometry.routes?.get(id)?.route;return route?.segmentDetails?[{...route,segmentDetails:route.segmentDetails}]:[];});
+  const routes=(ids??[]).flatMap(id=>{const route=geometry.routes?.get(id)?.workspaceRoute;return route?[route]:[];});
   return <><ReadStatus result={page} t={t}/><ReadStatus result={graph} t={t}/>
     {geometry.loading&&<p role="status">{t('workspaceReadLoading')}</p>}
     {ids?.some(id=>geometry.routes?.get(id)?.failure)&&<p role="alert">{t('workspaceReadUnavailable')} <button type="button" onClick={geometry.retry}>{t('retry')}</button></p>}
@@ -339,6 +339,32 @@ function SystemPipelineMembers({ scopeId, canonical = false }: { scopeId: string
 function ApiNetworkRoute({ view, scopeId, canonical = false }: { view: 'map' | 'elevation'; scopeId: string; canonical?: boolean }) {
   const [discovery, setDiscovery] = useState(0);
   return <NetworkRoute key={discovery} scopeId={scopeId} view={view} canonical={canonical} rediscover={() => setDiscovery(value => value + 1)} />;
+}
+
+function CanonicalCombinedProfiles(props: Parameters<typeof CombinedSystemElevationProfiles>[0]) {
+  const {readWorkspace,profile,language}=useWorkspace();
+  const routes=useMemo(()=>props.items.flatMap(item=>{
+    const route=props.geometry.routes?.get(item.pipelineId)?.workspaceRoute;
+    return route?[route]:[];
+  }),[props.items,props.geometry.routes]);
+  const read=useCallback(async (_path:string,signal:AbortSignal)=>{
+    if(!readWorkspace||!profile)throw new Error('Missing admitted session');
+    const placements=new Map<string,MeasuredPlacement>();
+    // Stop on denied read; no placement-dependent content from a stale or partial authorization.
+    for(const route of routes){
+      signal.throwIfAborted();
+      placements.set(route.pipeline.pipelineId,await readMeasuredPlacement(readWorkspace,signal,route,profile.username,language));
+    }
+    return placements;
+  },[routes,readWorkspace,profile,language]);
+  const decode=useCallback((value:unknown)=>value as ReadonlyMap<string,MeasuredPlacement>,[]);
+  const scope=routes[0]?.pipeline.systemScopeId;
+  const result=useScopedRead(readWorkspace&&profile?read:undefined,scope,
+    scope&&!props.geometry.loading&&!props.listIncomplete?workspacePlacementsPath(routes[0].pipeline.pipelineId):undefined,decode);
+  if(result.failure==='workspaceReadDenied')return <p role="alert">{props.t('workspaceReadDenied')}</p>;
+  if(result.loading)return <p role="status">{props.t('workspaceReadLoading')}</p>;
+  if(result.failure)return <div className="scope-actions"><p role="alert">{props.t(result.failure)}</p><button type="button" onClick={result.retry}>{props.t('retry')}</button></div>;
+  return <CombinedSystemElevationProfiles {...props} placements={result.value}/>;
 }
 
 function NetworkRoute({ view, scopeId, rediscover, canonical }: { view: 'map' | 'elevation'; scopeId: string; rediscover: () => void; canonical: boolean }) {
@@ -429,7 +455,7 @@ function NetworkRoute({ view, scopeId, rediscover, canonical }: { view: 'map' | 
   const pending = Math.max(0, items.length - systemRoutes.length - failures.length);
   const partial = !!(page.failure || cursor || failures.length || pending);
 
-  const CombinedProfiles=canonical?CombinedSystemElevationProfiles:SystemElevationProfiles;
+  const CombinedProfiles=canonical?CanonicalCombinedProfiles:SystemElevationProfiles;
   const blocked = listDenied || system.denied || page.failure === 'workspaceReadDenied' ||
     (company && assetPage.failure === 'workspaceReadDenied');
   if (blocked) return <ReadStatus result={{
@@ -443,7 +469,7 @@ function NetworkRoute({ view, scopeId, rediscover, canonical }: { view: 'map' | 
     <>
       <ReadStatus result={page} t={t} />
       {page.value && !items.length && !page.loading && !page.failure && <p role="status">{t('mapNoPipelines')}</p>}
-      {systemElevation && items.length > 0 && <div className="scope-actions" role="group" aria-label={t('networkElevation')}>
+      {systemElevation && !canonical && items.length > 0 && <div className="scope-actions" role="group" aria-label={t('networkElevation')}>
         <button type="button" className="secondary" aria-pressed={systemProfiles} onClick={() => {
           void navigate(contextualLink(scopeId, 'elevation', canonical), {
             replace: true, state: { ...history, scopeId, registerOrigin, pipelineId: selected, profileMode: 'system' },
@@ -455,7 +481,7 @@ function NetworkRoute({ view, scopeId, rediscover, canonical }: { view: 'map' | 
           });
         }}>{t('individualProfile')}</button>
       </div>}
-      {(items.length > 0 || (company && view === 'map' && contexts.length > 0)) && (
+      {(!canonical || !systemProfiles) && (items.length > 0 || (company && view === 'map' && contexts.length > 0)) && (
         <div className="scope-actions map-picker">
           {company && view === 'map' && contexts.length > 0 && <label>{t('companySystemFilter')}
             <select value={systemFilter ?? ''} onChange={event => {

@@ -4,7 +4,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { Language, Translate } from '../../../shared/i18n/i18n';
 import type { useScopedSystemGeometry } from './useScopedSystemGeometry';
 import type { RouteGeometry, WorkspaceSegmentDetail, WorkspaceRouteGeometry, MeasuredPlacement } from '../../../processes/workspace/workspaceApi';
-import { plottingKm, plottingNumber, projectPk, projectGeometryPk, type ProjectedReach } from './branchPlacement';
+import { exactKm, plottingKm, plottingNumber, projectPk, projectGeometryPk, type ProjectedReach } from './branchPlacement';
 type ReadyPlacement = Extract<MeasuredPlacement, {kind:'ready'}>;
 import { FacilitySymbol, SymbolCatalogFeedback } from '../../../features/facility-symbols/FacilitySymbol';
 import { referenceKey, type SymbolReference } from '../../../features/facility-symbols/facilitySymbols';
@@ -226,7 +226,7 @@ function ProfileChart({ plot, language, t, annotations, pipelineDetail, descript
       {hover && <output className="height-tip" style={{ left: fraction(hover.km, horizontal) < .5 ? 'auto' : '4px',
         right: fraction(hover.km, horizontal) < .5 ? '4px' : 'auto' }}>
         {hover.series!==undefined&&seriesLabels?.has(hover.series)&&<><bdi>{seriesLabels.get(hover.series)}</bdi> · </>}{t(hover.recorded ? 'recordedHeight' : 'interpolatedHeight')} · {derived?'PK ':''}{measure(hover.rawKm??(hover.recorded || pipelineDetail ? hover.km : +hover.km.toFixed(3)), 'km')}
-        {derived&&<> · {t('branchDerivedAxis')} {measure(hover.km,'km')} · <bdi>{hover.connectionId}</bdi></>}
+        {derived&&<> · {t('branchDerivedAxis')} {measure(hover.km,'km')}{hover.connectionId&&<> · <bdi>{hover.connectionId}</bdi></>}</>}
         {' · '}{measure(hover.recorded || pipelineDetail ? hover.m : +hover.m.toFixed(2), 'm')}
       </output>}
     </div>
@@ -399,7 +399,64 @@ export function NetworkElevationProfile({ route, language, t, system = false, pi
 }
 
 
-export function CombinedSystemElevationProfiles({ items, geometry, listIncomplete, language, t }: {
+/**
+ * With no measured placement, a unique recorded departure facility shared with
+ * another pipeline supplies a translation only (never a guessed distance).
+ * Roots retain their recorded PK. Conflicting, cyclic, or ambiguous ties are
+ * not assigned an origin. No proximity or product-based ordering is used.
+ */
+export function systemFacilityOffsets(routes:readonly WorkspaceRouteGeometry[]) {
+  const locations=new Map<string,Map<string,Set<bigint>>>();
+  const starts=new Map<string,{pk:bigint;facilities:Set<string>}>();
+  for(const route of routes){
+    const id=route.pipeline.pipelineId;
+    const details=route.segmentDetails;
+    if(!details.length)continue;
+    const first=details.reduce((pk,d)=>exactKm(d.startChainageKm)<pk?exactKm(d.startChainageKm):pk,exactKm(details[0].startChainageKm));
+    const facilities=new Set<string>();
+    for(const d of details){
+      for(const [ref,pk] of [[d.departureFacility,exactKm(d.startChainageKm)],[d.arrivalFacility,exactKm(d.endChainageKm)]] as const){
+        if(!ref)continue;
+        const perPipeline=locations.get(ref.assetId)??new Map<string,Set<bigint>>();
+        const values=perPipeline.get(id)??new Set<bigint>();values.add(pk);perPipeline.set(id,values);locations.set(ref.assetId,perPipeline);
+      }
+      if(exactKm(d.startChainageKm)===first&&d.departureFacility)facilities.add(d.departureFacility.assetId);
+    }
+    starts.set(id,{pk:first,facilities});
+  }
+  const offsets=new Map<string,bigint>();
+  const unresolved=new Set<string>();
+  function resolve(id:string,active:Set<string>):bigint|undefined{
+    if(offsets.has(id))return offsets.get(id);
+    if(active.has(id)||unresolved.has(id))return undefined;
+    const start=starts.get(id);if(!start)return undefined;
+    active.add(id);
+    const candidates:{parent:string;pk:bigint}[]=[];
+    for(const facility of start.facilities){
+      for(const [parent,pks] of locations.get(facility)??[]){
+        if(parent===id)continue;
+        if(pks.size!==1){unresolved.add(id);continue;}
+        // Two pipelines departing the same facility are siblings, not parent/child.
+        if(starts.get(parent)?.facilities.has(facility))continue;
+        candidates.push({parent,pk:[...pks][0]});
+      }
+    }
+    let offset:bigint|undefined=0n;
+    if(unresolved.has(id)||start.facilities.size>1)offset=undefined;
+    else if(candidates.length){
+      const unique=new Map(candidates.map(c=>[c.parent+':'+c.pk,c]));
+      if(unique.size!==1)offset=undefined;
+      else {const tie=[...unique.values()][0];const prior=resolve(tie.parent,active);offset=prior===undefined?undefined:prior+tie.pk-start.pk;}
+    }
+    active.delete(id);
+    if(offset===undefined)unresolved.add(id);else offsets.set(id,offset);
+    return offset;
+  }
+  for(const id of starts.keys())resolve(id,new Set());
+  return offsets;
+}
+
+export function CombinedSystemElevationProfiles({ items, geometry, listIncomplete, language, t, placements }: {
   items: RouteGeometry['pipeline'][];
   geometry: ReturnType<typeof useScopedSystemGeometry>;
   discovered: number;
@@ -407,53 +464,80 @@ export function CombinedSystemElevationProfiles({ items, geometry, listIncomplet
   onSelect: (id: string) => void;
   language: Language;
   t: Translate;
+  placements?: ReadonlyMap<string,MeasuredPlacement>;
 }) {
   const [hidden, setHidden] = useState<string[]>([]);
   const failures = items.filter(item=>geometry.routes?.get(item.pipelineId)?.failure);
   const loaded = items.flatMap((item,series)=>{
-    const route=geometry.routes?.get(item.pipelineId)?.route;
+    const route=geometry.routes?.get(item.pipelineId)?.workspaceRoute;
     return route ? [{route,series}] : [];
   });
-  // Independent local chainage: never join across pipelines or absent observations.
-  const pieces = loaded.filter(({route})=>!hidden.includes(route.pipeline.pipelineId)).flatMap(({route,series})=>
-    route.segments.flatMap(segment=>profileSegment(segment).runs.flatMap(run=>{
-      const runs:Sample[][]=[];
+  const offsets=systemFacilityOffsets(loaded.map(({route})=>route));
+  // A measured root may be translated by a cumulative constraint on any
+  // admitted member. Reconcile its origin across independently read placements.
+  const roots=new Map<string,{origin:bigint;absolute:boolean;conflict:boolean}>();
+  for(const placement of placements?.values()??[]){
+    if(placement.kind!=='ready')continue;
+    const reaches=[...placement.projection.reaches,...placement.projection.ancestors];
+    for(const root of reaches.filter(reach=>reach.row.root)){
+      const absolute=reaches.some(reach=>reach.rootConnectionId===root.rootConnectionId&&reach.row.chainageBasis==='CUMULATIVE');
+      const origin=absolute?root.entry:exactKm(root.row.entryKm);
+      const prior=roots.get(root.rootConnectionId);
+      if(prior?.absolute&&absolute&&prior.origin!==origin){prior.conflict=true;continue;}
+      if(!prior||(absolute&&!prior.absolute))roots.set(root.rootConnectionId,{origin,absolute,conflict:false});
+    }
+  }
+  const visible=loaded.filter(({route})=>!hidden.includes(route.pipeline.pipelineId));
+  const pieces=visible.flatMap(({route,series})=>{
+    const placement=placements?.get(route.pipeline.pipelineId);
+    if(placement?.kind==='ready'&&placement.projection.reaches.length){
+      return placement.projection.reaches.flatMap(reach=>{
+        const origin=roots.get(reach.rootConnectionId);
+        const root=[...placement.projection.reaches,...placement.projection.ancestors].find(item=>item.row.connectionId===reach.rootConnectionId);
+        if(!origin||origin.conflict||!root)return [];
+        const shift=origin.origin-root.entry;
+        const piece=measuredProfile(route,{...reach,entry:reach.entry+shift,exit:reach.exit+shift,parentTie:reach.parentTie===null?null:reach.parentTie+shift});
+        return [{runs:piece.runs.map(run=>run.map(point=>({...point,series}))),annotations:piece.annotations}];
+      });
+    }
+    // Empty/no explicit measured reach: only translate using admitted facility IDs.
+    // An unresolved origin retains visibly local PK rather than guessing a tie.
+    const offset=placement?.kind==='malformed'?0:plottingNumber(offsets.get(route.pipeline.pipelineId)??0n)??0;
+    const runs=route.segments.flatMap(segment=>profileSegment(segment).runs.flatMap(run=>{
+      const pieces:Sample[][]=[];
       for(const point of run){
-        if(!runs.length||point.bridge)runs.push([]);
-        runs.at(-1)!.push({...point,series,bridge:false});
+        if(!pieces.length||point.bridge)pieces.push([]);
+        pieces.at(-1)!.push({...point,series,bridge:false});
       }
-      return runs;
-    })));
-  const curves=pieces.flatMap(piece=>smooth(piece,true));
-  const samples=pieces.flat();
-  const isolated=pieces.filter(piece=>piece.length===1).flat();
+      return pieces;
+    }));
+    const localCurves=runs.flatMap(run=>smooth(run,true));
+    const localSamples=runs.flat();
+    const localPlot:Plot|null=localSamples.length?{samples:localSamples,curves:localCurves,
+      horizontal:axis(localSamples.map(p=>p.km),true),vertical:axis(localSamples.map(p=>p.m)),interpolated:false}:null;
+    return [{runs:runs.map(run=>run.map(point=>({...point,rawKm:point.km,km:point.km+offset}))),
+      annotations:profileAnnotations(route,localPlot,true).map(point=>({...point,rawKm:point.km,km:point.km+offset,key:route.pipeline.pipelineId+':'+point.key}))}];
+  });
+  const runs=pieces.flatMap(piece=>piece.runs);
+  const curves=runs.flatMap(run=>smooth(run,true));
+  const samples=runs.flat();
+  const isolated=runs.filter(run=>run.length===1).flat();
   const plot:Plot|null=samples.length?{samples,curves,isolated,horizontal:axis(samples.map(p=>p.km),true),
     vertical:axis(samples.map(p=>p.m)),interpolated:false}:null;
   const labels=new Map(loaded.map(({route,series})=>[series,route.pipeline.code]));
-  const annotations=loaded.filter(({route})=>!hidden.includes(route.pipeline.pipelineId)).flatMap(({route})=>{
-    const routeCurves=curves.filter(curve=>curve.a.series===loaded.find(item=>item.route===route)?.series);
-    if(!routeCurves.length)return [];
-    const localPlot:Plot={samples:routeCurves.flatMap(curve=>[curve.a,curve.b]),curves:routeCurves,
-      horizontal:axis(routeCurves.flatMap(curve=>[curve.a.km,curve.b.km]),true),
-      vertical:axis(routeCurves.flatMap(curve=>[curve.a.m,curve.b.m])),interpolated:false};
-    return profileAnnotations(route,localPlot,true).map(a=>({...a,key:route.pipeline.pipelineId+':'+a.key}));
-  });
-  const shown=loaded.filter(({route})=>!hidden.includes(route.pipeline.pipelineId));
-  const incomparable=shown.length>1&&(shown.some(({route})=>!route.elevationReference)||new Set(shown.map(({route})=>route.elevationReference)).size>1);
+  const annotations=pieces.flatMap(piece=>piece.annotations);
   return <section className="panel elevation-profile system-profiles" aria-label={t('systemProfiles')}>
-    {incomparable&&<p role="note">{t('systemCombinedAxes')}</p>}
-    {(geometry.loading||listIncomplete)&&<p role="status">{t('gisSystemPartial')}</p>}
+    {(geometry.loading||listIncomplete)&&<p role="status">{t('workspaceReadLoading')}</p>}
     {failures.length>0&&<div className="scope-actions"><p role="alert">{t('workspaceReadUnavailable')}</p>
       <button type="button" onClick={geometry.retry}>{t('retryScopes')}</button></div>}
     <div className="physical-layers">
-      {loaded.map(({route,series})=><div className="system-profile-series" key={route.pipeline.pipelineId}><label>
+      {loaded.map(({route,series})=><div className="system-profile-series" key={route.pipeline.pipelineId}><label
+        title={(route.elevationReference??t('elevationUnknownReference'))+' · '+t('systemCombinedAxes')+(placements?.get(route.pipeline.pipelineId)?.kind==='malformed'?' · '+t('branchMalformed'):!offsets.has(route.pipeline.pipelineId)?' · '+t('branchPartial'):'')}>
         <input type="checkbox" checked={!hidden.includes(route.pipeline.pipelineId)} onChange={e=>setHidden(prev=>e.target.checked?prev.filter(id=>id!==route.pipeline.pipelineId):[...prev,route.pipeline.pipelineId])}/>
         <span style={{color:['#007463','#355369','#7a5195','#a94f27','#3266a8'][series%5]}}><bdi>{route.pipeline.code}</bdi></span>
-        </label>
-
-      </div>)}
+        </label></div>)}
     </div>
-    {plot?<ProfileChart plot={plot} language={language} t={t} annotations={annotations} seriesLabels={labels} pipelineDetail/>:
+    {plot?<ProfileChart plot={plot} language={language} t={t} annotations={annotations} seriesLabels={labels} pipelineDetail derived/>:
       !geometry.loading&&!listIncomplete&&<p role="status">{t('elevationEmpty')}</p>}
   </section>;
 }

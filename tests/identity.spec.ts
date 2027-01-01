@@ -3223,6 +3223,12 @@ test('Network appointment and independent permissions fail closed without replay
   expect(networkReads).toBe(0);
   permissions=['topology.read'];await reopen();
   await expect(main.locator('.system-summary-section')).toBeVisible();
+  const summary=main.locator('.system-summary-section .record-fields');
+  await expect(summary.locator('dd[data-value]')).toHaveCount(8);
+  expect(await summary.locator('dd[data-value]').evaluateAll(nodes=>nodes.map(node=>node.getAttribute('data-value')))).toEqual([
+    'code','ownerOrganizationUnitId','nameEn','nameFr','nameAr','pipelineSystemTypeId','operationalStatusId','productId'
+  ]);
+  await expect(summary.locator('div:has(>dd[data-value="ownerOrganizationUnitId"])')).toHaveCSS('grid-column-start','span 2');
   await expect(main.locator('[data-action=profile]')).toHaveCount(0);
   permissions.push('topology.manage');
   for(const [index,status] of [409,503,200,403].entries()){
@@ -4492,10 +4498,10 @@ test('W17-A.1-R2 retired asset management URLs redirect and fail closed', async 
   expect(calls).toEqual([]);
 });
 
-test('W17-A.1-R2 restored owner code survives an empty system register',async({page})=>{
+test('W17-A.1-R2 restored owner name survives an empty system register',async({page})=>{
   await mockManagementIdentity(page);
   await page.route(api+'/me/permissions**',route=>route.fulfill({json:{companyId:1,permissionCodes:['topology.read']}}));
-  const cursors:string[]=[];
+  const cursors:string[]=[],terms:string[]=[];
   await page.route(api+'/topology/systems?*',route=>{
     const params=new URL(route.request().url()).searchParams;
     expect(params.get('companyId')).toBe('1');
@@ -4505,13 +4511,25 @@ test('W17-A.1-R2 restored owner code survives an empty system register',async({p
   await page.route(api+'/topology/lookups/owners?*',route=>{
     const params=new URL(route.request().url()).searchParams;
     expect(params.get('companyId')).toBe('1');
-    const after=params.get('afterId')??'0';cursors.push(after);
+    const after=params.get('afterId')??'0';const search=params.get('search');
+    if(search){terms.push(search);return route.fulfill({json:{items:[{id:'7',code:'OPS_N',label:'Northern Operations'}],nextAfterId:null}});}
+    cursors.push(after);
     return route.fulfill({json:after==='0'?{items:[{id:'3',code:'EARLY',label:'Earlier'}],nextAfterId:'3'}:{items:[{id:'7',code:'OPS_N',label:'Northern Operations'}],nextAfterId:null}});
   });
   await page.goto('/network/pipeline-systems?ownerId=7');await signIn(page);
   const main=page.getByRole('main');
-  await expect(main.locator('.register-active')).toContainText('OPS_N');
-  await expect(main.locator('.register-active')).not.toContainText('Northern Operations');
+  await expect(main.locator('.register-active')).toContainText('Northern Operations');
+  await expect(main.locator('.register-active')).not.toContainText('OPS_N');
   await expect(main.locator('.register-advanced')).toHaveCount(0);
   expect(cursors).toEqual(['0','3']);
+  await main.locator('.register-quick button[aria-expanded]').click();
+  const owner=main.locator('.register-advanced').getByRole('combobox',{name:'Owner',exact:true});
+  await owner.fill('OPS_N');
+  await expect.poll(()=>terms).toContain('OPS_N');
+  await expect(page.getByRole('option',{name:'Northern Operations',exact:true})).toBeVisible();
+  await expect(page.getByRole('option',{name:/OPS_N/})).toHaveCount(0);
+  await owner.fill('Northern');
+  await expect.poll(()=>terms).toContain('Northern');
+  await page.getByRole('option',{name:'Northern Operations',exact:true}).click();
+  await expect(owner).toHaveValue('Northern Operations');
 });

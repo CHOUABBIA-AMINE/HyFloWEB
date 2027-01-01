@@ -54,7 +54,7 @@ function Choice({ scope, view, system, name, field, value, change, required, inl
   useLayoutEffect(() => { if (result.failure) stop(result.failure); }, [result.failure, stop]);
   const items = result.value?.items ?? [];
   const [chosen, setChosen] = useState<api.Ref>();
-  if ((inline || view.kind === 'segments') && (field === 'departureFacilityId' || field === 'arrivalFacilityId' || field === 'managerOrganizationUnitId' || (inline && field === 'ownerOrganizationUnitId') || (inline && view.kind === 'suppliers' && Boolean(view.segmentId) && field === 'partyId'))) {
+  if ((inline || view.kind === 'segments') && ((inline && view.kind === 'facilities' && field === 'facilityId') || field === 'departureFacilityId' || field === 'arrivalFacilityId' || field === 'managerOrganizationUnitId' || (inline && field === 'ownerOrganizationUnitId') || (inline && view.kind === 'suppliers' && Boolean(view.segmentId) && field === 'partyId'))) {
     const selected = items.find(r => r.id === value) ?? (chosen?.id === value ? chosen : undefined) ?? (currentRef?.id === value ? currentRef : undefined);
     const options = selected && !items.some(r => r.id === selected.id) ? [selected, ...items] : items;
     return <div className="pipeline-facility-autocomplete" aria-busy={result.loading}>
@@ -91,7 +91,7 @@ export function Editor({ scope, view, system, edit, done, stale, close, onDirty,
 }) {
   const { t, company, send, language, stop, setWritePending } = scope;
   const { kind, row, action } = edit;
-  const coordinateInline = inline && (kind === 'coordinates' || (kind === 'suppliers' && Boolean(view.segmentId))) && Boolean(renderInline);
+  const coordinateInline = inline && (kind === 'coordinates' || kind === 'facilities' || (kind === 'suppliers' && Boolean(view.segmentId))) && Boolean(renderInline);
   const [draft, update] = useState<api.Draft>(() => {
     const values = { ...row?.values };
     if (row && kind === 'connections') for (const side of ['from', 'to']) {

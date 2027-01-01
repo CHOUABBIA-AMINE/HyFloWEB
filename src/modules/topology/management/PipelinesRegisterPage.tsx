@@ -6,7 +6,7 @@ import type { Filter } from '../../../components/register/RegisterToolbar';
 import { pipelineRegisterRow, registerLookup } from './topologyManagementApi';
 type Row = ReturnType<typeof pipelineRegisterRow>;
 const filters: Filter[] = [
-  {key:'ownerId',codeOnly:true,label:'netOwnerOrganizationUnitId',kind:'id',searchable:true,lookup:registerLookup('owners',true)},
+  {key:'ownerId',selectionOnly:true,label:'netOwnerOrganizationUnitId',kind:'id',searchable:true,lookup:registerLookup('owners',true)},
   {key:'systemId',label:'systemScope',kind:'id',pageMode:true,searchable:true,lookup:(company,cursor,_values,search)=>'/topology/systems?'+new URLSearchParams({companyId:company,page:cursor,size:'25',sort:'code,asc',...(search.trim()?{search:search.trim()}:{})})},
   {key:'productId',label:'product',kind:'id',lookup:registerLookup('products')},
 

@@ -40,7 +40,7 @@ export function RegisterLayout<T extends { id: string }>({ config }: { config: C
   const { query, change, result } = useRegisterQuery(read, scope, company, config.root, config.sort, filterTypes, config.decode, allowed);
   const page = result.failure || result.loading ? undefined : result.value;
   const ownerRow=page?.content.map(row=>(row as {ownerOrganizationUnit?:{id:string;code:string|null;label:string|null}}).ownerOrganizationUnit).find(ref=>ref?.id===query.filters.ownerId);
-  const ownerChoice=ownerRow?.code?{id:ownerRow.id,code:ownerRow.code,label:ownerRow.label??ownerRow.code}:undefined;
+  const ownerChoice=ownerRow?.label?{id:ownerRow.id,code:ownerRow.code??undefined,label:ownerRow.label}:undefined;
   const writable = allowed && Boolean(page) && Boolean(commandWorkspace && permissions.value?.includes(config.permission.replace('.read', '.manage')));
   return <section className="page page-wide asset-register"><header className="page-header register-heading"><h1>{t(config.title)}</h1>
     <div className="register-actions">{writable && config.create?.(origin,t("orgCreate"))}</div></header>

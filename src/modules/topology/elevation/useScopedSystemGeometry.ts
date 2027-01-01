@@ -1,11 +1,11 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 
 import { IdentityApiError } from '../../../api/client/identityApi';
-import { decodeRouteGeometry, decodeWorkspaceGeometry, workspaceGeometryPath, scopedPath, type RouteGeometry, type WorkspaceSegmentDetail } from '../../../processes/workspace/workspaceApi';
+import { decodeRouteGeometry, decodeWorkspaceGeometry, workspaceGeometryPath, scopedPath, type RouteGeometry, type WorkspaceSegmentDetail, type WorkspaceRouteGeometry } from '../../../processes/workspace/workspaceApi';
 
 type Read = (path: string, signal: AbortSignal) => Promise<unknown>;
 type Failure = 'workspaceReadDenied' | 'workspaceReadUnavailable';
-type Result = { route: RouteGeometry & {segmentDetails?:WorkspaceSegmentDetail[]}; failure?: never } | { route?: never; failure: Failure };
+type Result = { route: RouteGeometry & {segmentDetails?:WorkspaceSegmentDetail[]}; workspaceRoute?:WorkspaceRouteGeometry; failure?: never } | { route?: never; workspaceRoute?:never; failure: Failure };
 type Batch = { key: string; scope: string; read: Read; detailLanguage?: 'en'|'fr'|'ar'; routes: Map<string, Result>; loading: boolean };
 
 export function useScopedSystemGeometry(read: Read | undefined, scopeId: string | undefined, ids: string[] | undefined, membership?: Record<string, string>, protectBatch = false, detailLanguage?: 'en'|'fr'|'ar') {
@@ -57,10 +57,11 @@ export function useScopedSystemGeometry(read: Read | undefined, scopeId: string 
         try {
           const raw = await fetchGeometry(path, request.signal);
           if (request.signal.aborted) return;
-          const route = detailLanguage ? decodeWorkspaceGeometry(raw,id) : decodeRouteGeometry(raw, scope, id);
+          const workspaceRoute = detailLanguage ? decodeWorkspaceGeometry(raw,id) : undefined;
+          const route = workspaceRoute ?? decodeRouteGeometry(raw, scope, id);
           if(detailLanguage && route.pipeline.systemScopeId !== scope) throw new Error('Changed pipeline membership');
           if (scope.startsWith('company:') && route.pipeline.systemScopeId !== expected.get(id)) throw new Error('Changed pipeline membership');
-          routes.set(id, { route });
+          routes.set(id, { route, workspaceRoute });
         } catch (error) {
           if (request.signal.aborted || (error instanceof DOMException && error.name === 'AbortError')) return;
           const denied = error instanceof IdentityApiError && [401, 403].includes(error.status);

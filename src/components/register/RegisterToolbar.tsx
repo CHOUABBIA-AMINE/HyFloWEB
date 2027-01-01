@@ -9,12 +9,12 @@ import TextField from '@mui/material/TextField';
 import RestartAltIcon from '@mui/icons-material/RestartAlt';
 import CloseIcon from '@mui/icons-material/Close';
 type Choice = { id: string; label: string; code?: string };
-export type Filter = { key: string; label: Message; kind: RegisterFilterValue; lookup?: (company: string, cursor: string, values: Record<string, string>, search: string) => string | undefined; pageMode?: boolean; requires?: string; placement?: boolean; searchable?: boolean; codeOnly?: boolean };
+export type Filter = { key: string; label: Message; kind: RegisterFilterValue; lookup?: (company: string, cursor: string, values: Record<string, string>, search: string) => string | undefined; pageMode?: boolean; requires?: string; placement?: boolean; searchable?: boolean; selectionOnly?: boolean };
 type Read = (path: string, signal: AbortSignal) => Promise<unknown>;
 function decodeChoices(raw: unknown, pageMode: boolean, cursor: string) {
   const row = registerObject(raw), list = pageMode ? row.content : row.items;
   if (!Array.isArray(list)) throw new Error('Invalid lookup');
-  const decode = (raw:unknown):Choice=>{const object=registerObject(raw);return {id:registerId(object.id),label:registerText(pageMode?object.name:object.label??object.code),code:typeof object.code==='string'?object.code:undefined};};
+  const decode = (raw:unknown):Choice=>{const object=registerObject(raw);return {id:registerId(object.id),label:pageMode?registerText(object.name):object.label==null?'':registerText(object.label),code:typeof object.code==='string'?object.code:undefined};};
   const items = pageMode ? decodeRegisterPage(raw,{page:Number(cursor),size:25},decode).content : list.map(decode);
   if(!pageMode && items.some((item,index)=>BigInt(item.id)<=BigInt(index?items[index-1].id:cursor)))throw new Error('Invalid lookup order');
   const next = pageMode ? row.last === true ? null : String(Number(row.page) + 1) : row.nextAfterId === null ? null : registerId(row.nextAfterId);
@@ -39,17 +39,17 @@ function FilterInput({ filter, value, values, change, company, read, scope, t, r
   const items = choices.failure ? [] : choices.value?.items ?? [];
   const labelFallback = t(filter.label);
   const resolved=items.find(item=>item.id===value);
-  const selected = useMemo(()=>value ? (remembered?.id===value ? remembered : chosen?.id === value ? chosen : resolved ?? {id:value,label:filter.codeOnly ? labelFallback : value}) : null,[value,chosen,remembered,resolved,filter.codeOnly,labelFallback]);
+  const selected = useMemo(()=>value ? (remembered?.id===value ? remembered : chosen?.id === value ? chosen : resolved ?? {id:value,label:filter.selectionOnly ? labelFallback : value}) : null,[value,chosen,remembered,resolved,filter.selectionOnly,labelFallback]);
   const options = selected && !items.some(item => item.id === selected.id) ? [selected, ...items] : items;
   const label = t(filter.label);
   return <div className="register-filter">
     {filter.kind === 'installation' ? <select aria-label={label} value={value} onChange={e => change(e.target.value)}><option value="">{label}</option><option value="INSTALLED">{t('registerInstalled')}</option><option value="UNINSTALLED">{t('registerUninstalled')}</option></select> : filter.kind === 'date' ? <input aria-label={label} title={label} type="date" value={value} onChange={e => change(e.target.value)} /> : <>
       <Autocomplete<Choice, false, false, true> className="register-autocomplete" fullWidth freeSolo forcePopupIcon openOnFocus open={open} onOpen={()=>setOpen(true)} onClose={()=>setOpen(false)}
-        options={options} value={selected} loading={choices.loading || settled !== term} getOptionLabel={item=>typeof item === 'string' ? item : filter.codeOnly ? item.code ?? labelFallback : item.label}
-        renderOption={(props,item)=>{const {key,...rest}=props;return <li key={key} {...rest}>{item.code && item.code!==item.label ? item.code+' — '+item.label : item.label}</li>;}}
-        isOptionEqualToValue={(a,b)=>typeof b !== 'string' && a.id===b.id} filterOptions={rows=>filter.searchable ? rows : rows.filter(row=>row.label.toLocaleLowerCase().includes(term.toLocaleLowerCase()))}
+        options={options} value={selected} loading={choices.loading || settled !== term} getOptionLabel={item=>typeof item === 'string' ? item : item.label || t('netUnknown')}
+        renderOption={(props,item)=>{const {key,...rest}=props;return <li key={key} {...rest}>{item.label || t('netUnknown')}</li>;}}
+        isOptionEqualToValue={(a,b)=>typeof b !== 'string' && a.id===b.id} filterOptions={rows=>filter.searchable ? rows : rows.filter(row=>[row.label,row.code??''].some(text=>text.toLocaleLowerCase().includes(term.toLocaleLowerCase())))}
         onInputChange={(_,text,reason)=>{if(reason==='input'){setTerm(text.slice(0,160));setCursor('0');setOpen(true);}}}
-        onChange={(_,item)=>{if(filter.codeOnly && typeof item==='string')return;const id=typeof item==='string'?item:item?.id??'';if(id && !validFilter(id,'id'))return;setChosen(typeof item==='object'&&item?item:undefined);setTerm('');setCursor('0');change(id,typeof item==='object'&&item?item:undefined);}}
+        onChange={(_,item)=>{if(filter.selectionOnly && typeof item==='string')return;const id=typeof item==='string'?item:item?.id??'';if(id && !validFilter(id,'id'))return;setChosen(typeof item==='object'&&item?item:undefined);setTerm('');setCursor('0');change(id,typeof item==='object'&&item?item:undefined);}}
         renderInput={params=><TextField {...params} fullWidth size="small" placeholder={label} slotProps={{...params.slotProps,htmlInput:{...params.slotProps.htmlInput,'aria-label':label,maxLength:160}}}/>}/>
       {filter.requires && !values[filter.requires] && <input aria-label={t('registerLookupType')} placeholder={t('registerLookupType')} value={contextId} inputMode="numeric" maxLength={19} onChange={e=>{setContextId(e.target.value);setCursor('0');}}/>}
       {open && choices.failure && <p role="alert">{t(choices.failure)} <button type="button" onClick={choices.retry}>{t('retry')}</button></p>}
@@ -119,6 +119,6 @@ export function RegisterToolbar({ query, filters, company, scope, read, change, 
     </div>
     {expanded && <div className="register-advanced">{filters.map(filter=><FilterInput key={filter.key} {...{filter,company,scope,read,t}} remembered={displayChoices[filter.key]} values={query.filters} value={query.filters[filter.key]??''} change={(v,choice)=>updateFilter(filter,v,choice)}/>)}</div>}
     {needRestore && restore?.failure && <p role="status">{t(restore.failure)}</p>}
-    {Object.keys(query.filters).length>0 && <div className="register-active">{filters.filter(f=>query.filters[f.key]).map(f=>{const choice=displayChoices[f.key];return <button type="button" key={f.key} title={t('registerRemove')+': '+t(f.label)} aria-label={t('registerRemove')+': '+t(f.label)} onClick={()=>updateFilter(f,'')}>{t(f.label)}{choice && choice.id===query.filters[f.key] ? ': '+(f.codeOnly ? choice.code ?? t(f.label) : choice.label) : ''} <CloseIcon fontSize="inherit"/></button>;})}</div>}
+    {Object.keys(query.filters).length>0 && <div className="register-active">{filters.filter(f=>query.filters[f.key]).map(f=>{const choice=displayChoices[f.key];return <button type="button" key={f.key} title={t('registerRemove')+': '+t(f.label)} aria-label={t('registerRemove')+': '+t(f.label)} onClick={()=>updateFilter(f,'')}>{t(f.label)}{choice && choice.id===query.filters[f.key] ? ': '+(choice.label||t('netUnknown')) : ''} <CloseIcon fontSize="inherit"/></button>;})}</div>}
   </div>;
 }
