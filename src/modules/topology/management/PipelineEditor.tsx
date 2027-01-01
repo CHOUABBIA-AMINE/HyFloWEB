@@ -58,6 +58,7 @@ function Choice({ scope, view, system, name, field, value, change, required, inl
     const selected = items.find(r => r.id === value) ?? (chosen?.id === value ? chosen : undefined) ?? (currentRef?.id === value ? currentRef : undefined);
     const options = selected && !items.some(r => r.id === selected.id) ? [selected, ...items] : items;
     return <div className="pipeline-facility-autocomplete" aria-busy={result.loading}>
+      <input type="hidden" name={name} value={value} />
       <Autocomplete<api.Ref> fullWidth options={options} value={selected ?? null} loading={result.loading}
         filterOptions={rows => rows} getOptionLabel={r => r.label || t('netUnknown')}
         isOptionEqualToValue={(a,b) => a.id === b.id} getOptionDisabled={r => r.active === false}

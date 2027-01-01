@@ -3758,15 +3758,16 @@ test('W17-A.1 independent system and pipeline pages, direct admission, search, s
   await expect(main.getByRole('combobox',{name:'Search',exact:true})).toHaveAttribute('placeholder','Search');
   await expect(main.getByRole('columnheader',{name:'Code',exact:true})).toHaveAttribute('aria-sort','ascending');
   await main.getByRole('combobox',{name:'Search',exact:true}).fill('Independent');
-  await expect(main.getByLabel('Pipeline system',{exact:true})).toHaveCount(0);
+  const systemFilter=main.locator('.register-toolbar').getByRole('combobox',{name:'Pipeline system',exact:true});
+  await expect(systemFilter).toHaveCount(0);
   await main.getByRole('button',{name:'Advanced filters'}).click();
-  await expect(main.getByLabel('Pipeline system',{exact:true})).toHaveAttribute('placeholder','Pipeline system');
+  await expect(systemFilter).toHaveAttribute('placeholder','Pipeline system');
   const searched = page.waitForResponse(response => {
     const url = new URL(response.url());
     return url.pathname.endsWith('/topology/pipelines') && url.searchParams.get('search') === 'Independent' && url.searchParams.get('systemId') === '1' && response.status() === 200;
   });
-  await main.getByLabel('Pipeline system',{exact:true}).fill('1');
-  await main.getByLabel('Pipeline system',{exact:true}).press('Enter');
+  await systemFilter.fill('Recorded system');
+  await page.getByRole('option',{name:'FROZEN — Recorded system',exact:true}).click();
   await searched;
   await expect(main.getByRole('button',{name:'Apply filters'})).toHaveCount(0);
   await expect(page).toHaveURL(/search=Independent/);
@@ -3775,7 +3776,7 @@ test('W17-A.1 independent system and pipeline pages, direct admission, search, s
     const url = new URL(response.url());
     return url.pathname.endsWith('/topology/pipelines') && url.searchParams.get('sort') === 'pipelineSystem,asc' && url.searchParams.get('systemId') === '1' && response.status() === 200;
   });
-  await main.getByRole('button',{name:'Pipeline system',exact:true}).click();
+  await main.getByRole('columnheader',{name:'Pipeline system',exact:true}).getByRole('button',{name:'Pipeline system',exact:true}).click();
   await sorted;
   await expect(page).toHaveURL(/sort=pipelineSystem%2Casc/);
   await expect(main.getByRole('link',{name:'P-TEST'})).toBeVisible();
@@ -4101,6 +4102,13 @@ for (const mode of ['write', 'read-only', 'denied', 'stale', 'readback-mismatch'
       await expect(area.getByText('Server confirmed the action.', { exact: true })).toBeVisible();
       expect(reads).toContain(second);
       await expect(form).toHaveCount(0);
+    } else if (mode === 'readback-mismatch') {
+      const main = page.getByRole('main');
+      await expect(main.getByRole('alert')).toContainText('The outcome is unknown. Refresh access and verify the current records before submitting again.');
+      expect(reads).toContain(second);
+      await expect(area).toHaveCount(0);
+      await expect(main.getByText('Server confirmed the action.', { exact: true })).toHaveCount(0);
+      await expect(main.locator('[data-action=port-create]')).toHaveCount(0);
     } else {
       await expect(area.getByRole('alert')).toBeVisible();
       await expect(area.getByText('Server confirmed the action.', { exact: true })).toHaveCount(0);

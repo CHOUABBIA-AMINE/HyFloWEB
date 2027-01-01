@@ -158,7 +158,12 @@ test('renders uploaded branding and the three multi-corridor Overview rows', asy
   await expect(inventory).toContainText('Pipeline systems3');
   await expect(inventory).toContainText('Pipelines4');
   await expect(inventory).toContainText('Stations2');
-  await expect(inventory).toContainText('In2Out2');
+  await expect(inventory.locator('.summary-card')).toHaveCount(3);
+  const systems = inventory.locator('.summary-card').filter({ hasText: 'Pipeline systems' });
+  const pipelines = inventory.locator('.summary-card').filter({ hasText: /^Pipelines/ });
+  await expect(systems.locator('.product-counts div')).toHaveText(['Natural gas1', 'Liquid product2']);
+  await expect(pipelines.locator('.product-counts div')).toHaveText(['Natural gas2', 'Liquid product2']);
+  await expect(inventory.locator('.summary-card').filter({ hasText: /terminal/i })).toHaveCount(0);
   await expect(rows.nth(1)).toContainText('1,284,000 Sm³');
   await expect(rows.nth(2)).toContainText('Alarms1');
   await expect(rows.nth(2)).toContainText('Tasks3');

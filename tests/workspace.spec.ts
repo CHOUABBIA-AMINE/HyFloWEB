@@ -7078,7 +7078,8 @@ test('R2 combines member profiles and recorded facility connections without infe
   });
   const peer=(id:string,code:string)=>({facilityId:id,code,name:code,version:'1',
     facilityType:{...ref,countryId:null,categoryId:null,categoryCode:null,categoryLabel:null,station:true,markerKind:'station',graphicalSymbolRef:null},
-    assetStatus:ref,locationId:null,decommissioningDate:null,retirementDate:null});
+    assetStatus:{...ref,countryId:null,categoryId:null,categoryCode:null,categoryLabel:null,station:null,markerKind:null,graphicalSymbolRef:null},
+    locationId:null,decommissioningDate:null,retirementDate:null});
   await page.route('**'+api+'/facilities/*/connections?*',route=>{
     const params=new URL(route.request().url()).searchParams;
     expect(params.get('companyId')).toBe('1');
