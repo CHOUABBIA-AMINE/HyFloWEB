@@ -4,10 +4,11 @@ import { WorkspaceLayout } from '../../components/workspace/WorkspaceLayout';
 import { WorkspaceTabs } from '../../components/workspace/WorkspaceTabs';
 import type { Message, Translate } from '../../shared/i18n/i18n';
 
-export type FacilityTab = 'information' | 'composition' | 'alarms';
+export type FacilityTab = 'information' | 'composition' | 'schematic' | 'alarms';
 const tabs: readonly [FacilityTab, Message][] = [
   ['information', 'assetInformation'],
   ['composition', 'assetComposition'],
+  ['schematic', 'assetSchematic'],
   ['alarms', 'assetAlarms'],
 ];
 
@@ -44,10 +45,10 @@ export function FacilityWorkspace({ t, admission, tab, availableTabs, state,
     active: key === tab && enabled.has(key), disabled: !enabled.has(key),
   }));
   // Follow the accepted Pipeline Workspace order: disabled telemetry before alarms.
-  const orderedTabs = [...links.slice(0, 2), {
+  const orderedTabs = [...links.slice(0, 3), {
     label: t('assetTelemetry'), to: facilityLink(admission.assetId) + '/telemetry',
     active: false, disabled: true,
-  }, ...links.slice(2)];
+  }, ...links.slice(3)];
   return <WorkspaceLayout title={admission.name}>
     <div className="facility-workspace">
       <nav className="network-views" aria-label={t('networkViews')}>

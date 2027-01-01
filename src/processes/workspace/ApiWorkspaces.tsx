@@ -5,6 +5,7 @@ import * as topologyOwner from '../../modules/topology/management/topologyManage
 import * as facilityOwner from '../../modules/assets/facility/facilityManagementApi';
 import { companyPermissions, managementProfile } from '../../modules/organization/organizationApi';
 import { FacilityWorkspace, type FacilityTab } from './FacilityWorkspace';
+import { FacilityPhysicalDiagram } from '../../modules/assets/facility/FacilityPhysicalDiagram';
 import { FacilityComposition } from '../../modules/assets/facility/FacilityComposition';
 import { FacilityManagement } from '../../modules/assets/facility/FacilityManagement';
 import { PipelineSystemWorkspace, pipelineSystemLink, type PipelineSystemTab } from './PipelineSystemWorkspace';
@@ -1183,7 +1184,7 @@ export function ApiAssetDetail({ tab = 'information' }: { tab?: FacilityTab }) {
     availableTabs={[]} navigation={[]} guard={() => true} render={() => null}/>;
   // Owner-only admission does not mount operational alarm/composition projections.
   return <FacilityWorkspace t={t} tab={tab} admission={{ kind: 'admitted', assetId: id, name: asset?.label ?? independent!.name, status }}
-    availableTabs={asset ? ['information', 'composition', 'alarms'] : ['information', 'composition']} state={registerOrigin ? location.state : returnContext}
+    availableTabs={asset ? ['information', 'composition', ...(ownerId ? ['schematic' as const] : []), 'alarms'] : ['information', 'composition', 'schematic']} state={registerOrigin ? location.state : returnContext}
     navigation={[{ to: returnPath, state: returnContext, label: registerOrigin || independent ? 'orgBackToRecords' : 'backNetwork' }]}
     guard={() => draftGuard.current()} render={active => <>
       {active === 'information' && <div className="facility-information">
@@ -1211,6 +1212,7 @@ export function ApiAssetDetail({ tab = 'information' }: { tab?: FacilityTab }) {
             onAcknowledged: refreshOwner, onAssociationChanged: refreshAssociation }} />}
       </div>}
       {active === 'alarms' && detail && <AssetAlarmTab key={id + language} id={id} facility onDenied={onDenied} />}
+      {active === 'schematic' && ownerId && <FacilityPhysicalDiagram facilityId={ownerId} onOpenEquipment={equipmentId => { if (pipelineIdentifier.test(equipmentId)) void navigate(assetWorkspaceRoute('equipment', equipmentId), {state:{facilityOrigin:ownerId,facilityReturnState:registerOrigin ? {registerOrigin} : returnContext}}); }} />}
       {active === 'composition' && <>
         {ownerId && <FacilityComposition key={ownerId + ':' + language}
           facilityId={ownerId} draftGuard={draftGuard} onOperationalFallback={detail ? onOperationalFallback : undefined} onEquipmentFallback={detail ? onEquipmentFallback : undefined}

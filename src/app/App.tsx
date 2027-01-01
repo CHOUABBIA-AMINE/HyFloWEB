@@ -213,6 +213,7 @@ export function App() {
             <Route path="network/pipelines/:pipelineId/schematic/evidence" element={<ApiPipelineInformation tab="schematic" evidence />} />
             <Route path="network/assets/:id/alarms" element={<ApiAssetDetail tab="alarms" />} />
             <Route path="network/assets/:id/composition" element={<ApiAssetDetail tab="composition" />} />
+            <Route path="network/assets/:id/schematic" element={<ApiAssetDetail tab="schematic" />} />
           </>}
           <Route path="network/assets" element={demoMode ? <Network assetsOnly /> : <ApiAssetRegister />} />
           <Route path="network/assets/:id" element={demoMode ? <AssetRecord /> : <ApiAssetDetail />} />

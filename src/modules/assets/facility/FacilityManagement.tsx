@@ -683,7 +683,7 @@ function Editor({ scope, edit, row, close, done, stale, unchanged, editorId, set
     </button>
   </div>;
   return <ManagementCommand id={editorId} aria-label={t(labels[action])} onSubmit={submit} onChange={markDirty} autoComplete="off">
-    <fieldset disabled={busy} className={scope.embedded ? "org-fields pipeline-inline-fields fac-inline-fields" + (summarySection ? " fac-summary-inline-fields" : action === 'location' ? " fac-location-inline-fields" : action === 'product' || action === 'party' ? " fac-association-inline-fields" : "") : scope.standaloneCreate ? "workspace-create-sections" : "org-fields"}>
+    <fieldset disabled={busy} className={scope.embedded ? "org-fields pipeline-inline-fields fac-inline-fields" + (summarySection ? " fac-summary-inline-fields" : lifecycleSection ? " fac-lifecycle-fields" : action === 'location' ? " fac-location-inline-fields" : action === 'product' || action === 'party' ? " fac-association-inline-fields" : "") : scope.standaloneCreate ? "workspace-create-sections" : "org-fields"}>
 
       {scope.standaloneCreate && action==='create' ? <>
         {controls}
@@ -701,7 +701,7 @@ function Editor({ scope, edit, row, close, done, stale, unchanged, editorId, set
           </div>
         </FacilityInformationSection>
         <FacilityInformationSection sectionKey="lifecycle" heading={t('facWorkspaceLifecycle')}>
-          <div className="org-fields pipeline-inline-fields fac-inline-fields">
+          <div className="org-fields pipeline-inline-fields fac-inline-fields fac-lifecycle-fields">
             {field('installationDate','facInstalled',null,false,10,'date')}
             {field('commissioningDate','facCommissioned',null,false,10,'date')}
             <label>{t('facDecommissioned')}<input readOnly value={t('netUnknown')}/></label>

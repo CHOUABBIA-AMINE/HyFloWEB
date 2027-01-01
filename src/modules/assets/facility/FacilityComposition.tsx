@@ -1,4 +1,4 @@
-import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useOutletContext, useLocation, useNavigate } from 'react-router';
 import type { WorkspaceContext } from '../../../shell/Shell';
 import type { Message } from '../../../shared/i18n/i18n';
@@ -9,6 +9,8 @@ import { FacilityReferenceAutocomplete, type FacilityReference } from './Facilit
 import * as api from './facilityManagementApi';
 import * as eq from '../equipment/equipmentManagementApi';
 import { Autocomplete, TextField } from '@mui/material';
+import { admitCandidate, appendCandidates, candidatePage, candidatePath, type Candidate } from './FacilityEquipmentCandidates';
+import { referenceLabel, validFilter } from '../../../shared/presentation/registerPage';
 import { FacilityPhysicalConfiguration } from './FacilityPhysicalConfiguration';
 import './facilityManagement.css';
 
@@ -133,18 +135,31 @@ function EquipmentPanel({ facilityId, company, context, read, draftGuard, otherG
   const location = useLocation(), navigate = useNavigate();
   const [date] = useState(() => new Date().toISOString().slice(0,10));
   const [open, setOpen] = useState(false), [editing, edit] = useState(false), [search, setSearch] = useState('');
-  const [selected, select] = useState<eq.Detail | null>(null), [returned, setReturned] = useState<string>();
+  const [selected, select] = useState<Candidate | null>(null), [returned, setReturned] = useState<string>();
+  const [effectiveDate, setEffectiveDate] = useState(date), [debounced, setDebounced] = useState('');
+  const validDate = validFilter(effectiveDate, 'date');
+  useEffect(() => { const timer = window.setTimeout(() => setDebounced(search), 300); return () => window.clearTimeout(timer); }, [search]);
   const [after, move] = useState('0'), [revision, refresh] = useState(0), [failure, fail] = useState<Message>();
   const [removing, setRemoving] = useState<api.EquipmentCompositionEntry>();
   const [pending, setPending] = useState(false), [uncertain, setUncertain] = useState(false);
   const request = useRef<AbortController | null>(null);
   const listDecode = useCallback((raw: unknown) => api.equipmentCompositionPage(raw,date,after), [date,after]);
   const list = useScopedRead(read, company+':'+revision, open ? api.equipmentCompositionPath(facilityId,company,date,after) : undefined,listDecode);
-  const optionsDecode = useCallback((raw: unknown) => eq.page(raw,eq.detail,r=>r.equipmentId,'0'),[]);
-  const options = useScopedRead(read,company,editing && canInstall ? eq.scoped(eq.root,company,{afterId:'0',search:search || undefined}) : undefined,optionsDecode);
-  const targetId = selected?.equipmentId ?? returned;
+  const optionsRead = useCallback(async (path: string, signal: AbortSignal) =>
+    candidatePage(await read(path, signal), effectiveDate, Number(new URLSearchParams(path.split('?')[1]).get('page'))), [read,effectiveDate]);
+  const optionsDecode = useCallback((raw: unknown) => raw as ReturnType<typeof candidatePage>, []);
+  const options = useScopedRead(optionsRead, company+':'+facilityId+':'+revision, editing && canInstall && validDate && search === debounced ? candidatePath(company,facilityId,validDate,debounced) : undefined, optionsDecode, appendCandidates);
+  const targetId = selected?.id ?? returned;
   const targetDecode = useCallback((raw: unknown) => eq.detail(raw,targetId),[targetId]);
-  const target = useScopedRead(read,company+':'+revision,editing && canInstall && targetId ? eq.scoped(eq.path(targetId),company) : undefined,targetDecode);
+  const target = useScopedRead(read,company+':'+revision+':'+effectiveDate,editing && canInstall && targetId ? eq.scoped(eq.path(targetId),company) : undefined,targetDecode);
+  const targetDetail = target.value;
+  const admissionRead = useCallback((_path: string, signal: AbortSignal) => {
+    if (!targetDetail || !validDate) return Promise.resolve(null);
+    return admitCandidate(read,company,facilityId,validDate,targetDetail,signal);
+  }, [read,company,facilityId,validDate,targetDetail]);
+  const decodeAdmission = useCallback((raw: unknown) => raw as Candidate | null, []);
+  const eligibility = useScopedRead(admissionRead, company+':'+revision, editing && canInstall && targetDetail && !target.loading && validDate ? targetDetail.equipmentId+':'+targetDetail.version+':'+validDate : undefined, decodeAdmission);
+  const eligible = Boolean(eligibility.value && !eligibility.loading && !eligibility.failure && eligibility.value.id === targetId);
   useLayoutEffect(() => {
     const state = location.state?.facilityEquipmentReturn;
     if (!state) return;
@@ -154,12 +169,14 @@ function EquipmentPanel({ facilityId, company, context, read, draftGuard, otherG
   },[location.state,location.pathname,location.search,navigate,company,facilityId,canInstall]);
   useLayoutEffect(() => { draftGuard.current = () => !pending && !uncertain && (!(editing || removing) || window.confirm(t('orgCancel'))); return () => { draftGuard.current = () => true; }; },[draftGuard,pending,uncertain,editing,removing,t]);
   useLayoutEffect(() => () => request.current?.abort(),[]);
-  const close = () => { edit(false); setRemoving(undefined); select(null); setReturned(undefined); setSearch(''); fail(undefined); };
+  const close = () => { edit(false); setRemoving(undefined); select(null); setReturned(undefined); setSearch(''); setEffectiveDate(date); fail(undefined); };
+  const readFailure = list.failure ?? options.failure ?? target.failure ?? eligibility.failure;
+  useLayoutEffect(() => { if (readFailure === 'workspaceReadDenied') { edit(false); setRemoving(undefined); select(null); setReturned(undefined); setSearch(''); fail(readFailure); } }, [readFailure]);
   useLayoutEffect(() => { onActive(editing || Boolean(removing) || pending || uncertain); return () => onActive(false); }, [onActive, editing, removing, pending, uncertain]);
-  const blocked = otherActive || pending || uncertain || list.loading || !list.value || Boolean(list.failure || options.failure || target.failure);
+  const blocked = otherActive || pending || uncertain || list.loading || !list.value || Boolean(readFailure) || failure === 'workspaceReadDenied';
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (blocked || !canInstall || !send || !target.value || target.loading || request.current || !otherGuard.current()) return;
+    if (blocked || !canInstall || !send || !target.value || target.loading || !eligible || request.current || !otherGuard.current()) return;
     const data = new FormData(event.currentTarget), row = target.value;
     const controller = new AbortController(); request.current = controller; setPending(true); fail(undefined);
     let dispatched = false, acknowledged = false;
@@ -178,7 +195,7 @@ function EquipmentPanel({ facilityId, company, context, read, draftGuard, otherG
       if (controller.signal.aborted) return;
       const status = error instanceof IdentityApiError ? error.status : 0;
       if (status===401 || status===403) { close(); fail('workspaceReadDenied'); setUncertain(true); }
-      else if (status===409 && !acknowledged) { close(); refresh(v=>v+1); fail('facConflict'); }
+      else if (status===409 && !acknowledged) { refresh(v=>v+1); fail('facConflict'); }
       else { fail('orgCommandUnknown'); if (dispatched) setUncertain(true); }
     } finally { request.current=null; if (!controller.signal.aborted) setPending(false); }
   }
@@ -212,8 +229,8 @@ function EquipmentPanel({ facilityId, company, context, read, draftGuard, otherG
   const icon = (d: string) => <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d={d}/></svg>;
   return <section className="facility-management facility-management-embedded"><section className="fac-section fac-associations fac-system-associations fac-composition-associations">
     <div className="fac-section-heading fac-association-section-heading"><h2><button type="button" aria-expanded={open} disabled={editing || Boolean(removing) || pending || uncertain} onClick={()=>setOpen(v=>!v)}>{open?'▾':'▸'} {t('facCompositionEquipment')}</button></h2>{open && canInstall && !editing && !removing && <div className="org-actions"><button type="button" className="fac-edit-button" disabled={blocked} aria-label={t('facLinkEquipment')} title={t('facLinkEquipment')} onClick={()=>{if(otherGuard.current()) edit(true);}}>{icon('M10 13a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-2 2M14 11a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l2-2')}</button>{canCreate && <button type="button" className="fac-edit-button" disabled={blocked} aria-label={t('facCreateEquipment')} title={t('facCreateEquipment')} onClick={()=>{if(otherGuard.current()) void navigate('/network/equipment/new',{state:{facilityEquipmentCreate:{companyId:company,facilityId}}});}}>{icon('M12 5v14M5 12h14')}</button>}</div>}</div>
-    {open && <>{(failure || list.failure || options.failure || target.failure) && <p role="alert">{t(failure ?? list.failure ?? options.failure ?? target.failure ?? 'workspaceReadUnavailable')}</p>}{uncertain && <button type="button" onClick={()=>{close();setUncertain(false);refresh(v=>v+1);}}>{t('orgRefresh')}</button>}
-    {editing && canInstall && <form className="fac-system-association-row fac-system-association-create" onSubmit={submit}><Autocomplete<eq.Detail> options={options.value?.items ?? []} value={target.value ?? selected} loading={options.loading || target.loading} filterOptions={rows=>rows} getOptionLabel={r=>r.name} isOptionEqualToValue={(a,b)=>a.equipmentId===b.equipmentId} onInputChange={(_,value,reason)=>{if(reason==='input'||reason==='clear') setSearch(value);}} onChange={(_,value)=>{setReturned(undefined);select(value);}} disabled={pending || uncertain} renderInput={params=><TextField {...params} size="small" label={t('facCompositionEquipment')}/>}/><input type="date" name="installationDate" aria-label={t('facEquipmentInstallationDate')} required defaultValue={date} disabled={pending || uncertain}/><input name="reason" required maxLength={255} placeholder={t('orgReason')} aria-label={t('orgReason')} disabled={pending || uncertain}/><div className="org-actions pipeline-inline-actions"><button type="submit" disabled={blocked || target.loading || !target.value} aria-label={t('orgSubmit')}>{icon('m5 12 4 4L19 6')}</button><button type="button" disabled={pending || uncertain} onClick={close} aria-label={t('orgCancel')}>{icon('m6 6 12 12M18 6 6 18')}</button></div></form>}
+    {open && <>{(failure || readFailure) && <p role="alert">{t(failure ?? readFailure ?? 'workspaceReadUnavailable')}</p>}{(uncertain || failure === 'workspaceReadDenied') && <button type="button" onClick={()=>{close();setUncertain(false);refresh(v=>v+1);}}>{t('orgRefresh')}</button>}
+    {editing && canInstall && <form className="fac-system-association-row fac-system-association-create" onSubmit={submit}><Autocomplete<Candidate> options={options.value?.content ?? []} value={selected ?? eligibility.value ?? null} loading={options.loading || target.loading || eligibility.loading || search !== debounced} filterOptions={rows=>rows} getOptionLabel={r=>r.name} getOptionKey={r=>r.id} isOptionEqualToValue={(a,b)=>a.id===b.id} onInputChange={(_,value,reason)=>{if(reason==='input'||reason==='clear') setSearch(value);}} onChange={(_,value)=>{setReturned(undefined);select(value);}} disabled={pending || uncertain} slotProps={{listbox:{onScroll: event => { const listbox=event.currentTarget; const result=options.value; if(result && !result.last && listbox.scrollTop+listbox.clientHeight>=listbox.scrollHeight-24 && validDate) options.more(candidatePath(company,facilityId,validDate,debounced,result.page+1)); }}}} renderOption={(props,row)=>{const {key,...rest}=props;return <li key={key} {...rest}><div className="fac-equipment-option"><bdi>{row.name}</bdi><small><bdi>{referenceLabel(row.equipmentType) ?? t('netUnknown')}</bdi><bdi>{referenceLabel(row.model) ?? row.modelNumber ?? t('netUnknown')}</bdi><bdi>{row.serialNumber ?? t('netUnknown')}</bdi></small></div></li>;}} renderInput={params=><TextField {...params} size="small" label={t('facCompositionEquipment')}/>}/><input type="date" name="installationDate" aria-label={t('facEquipmentInstallationDate')} required value={effectiveDate} onChange={e=>setEffectiveDate(e.target.value)} disabled={pending || uncertain}/>{targetId && !eligible && !target.loading && !eligibility.loading && !readFailure && <span role="status">{t('facCandidateUnavailable')}</span>}<input name="reason" required maxLength={255} placeholder={t('orgReason')} aria-label={t('orgReason')} disabled={pending || uncertain}/><div className="org-actions pipeline-inline-actions"><button type="submit" disabled={blocked || target.loading || !target.value || !eligible} aria-label={t('orgSubmit')}>{icon('m5 12 4 4L19 6')}</button><button type="button" disabled={pending || uncertain} onClick={close} aria-label={t('orgCancel')}>{icon('m6 6 12 12M18 6 6 18')}</button></div></form>}
     {removing && canInstall && <form className="fac-system-association-row fac-system-association-create" onSubmit={remove}><span>{removing.name}</span><input type="date" name="removalDate" aria-label={t('eqRemoved')} required min={removing.commissioningDate ?? removing.installationDate} defaultValue={date} disabled={pending || uncertain}/><input name="reason" required maxLength={255} placeholder={t('orgReason')} aria-label={t('orgReason')} disabled={pending || uncertain}/><div className="org-actions pipeline-inline-actions"><button type="submit" disabled={blocked} aria-label={t('orgSubmit')}>{icon('m5 12 4 4L19 6')}</button><button type="button" disabled={pending || uncertain} onClick={close} aria-label={t('orgCancel')}>{icon('m6 6 12 12M18 6 6 18')}</button></div></form>}
     {list.loading && <p role="status">{t('workspaceReadLoading')}</p>}{list.value && !list.failure && <div className="fac-system-association-register coordinate-inline-register">{list.value.items.map(row=><div className="fac-system-association-row" key={row.installationId}><button type="button" className="fac-composition-navigation" onDoubleClick={()=>{if(draftGuard.current() && otherGuard.current()) onOpenEquipment?.(row.equipmentId);}} onClick={event=>{if(event.detail===0 && draftGuard.current() && otherGuard.current()) onOpenEquipment?.(row.equipmentId);}}>{row.name}</button><span>{row.installationDate}</span><span>{row.equipmentType.label}</span>{canInstall && !row.removalDate && <button type="button" className="fac-edit-button" disabled={blocked || editing || Boolean(removing)} aria-label={t('eqRemove')} title={t('eqRemove')} onClick={()=>{if(otherGuard.current()) setRemoving(row);}}>{icon('M5 12h14')}</button>}</div>)}{!list.value.items.length && <p>{t('orgEmpty')}</p>}<div className="org-actions">{after!=='0' && <button disabled={editing||Boolean(removing)||pending||uncertain} onClick={()=>move('0')}>{t('orgFirst')}</button>}{list.value.nextAfterId && <button disabled={editing||Boolean(removing)||pending||uncertain} onClick={()=>move(list.value!.nextAfterId!)}>{t('orgNext')}</button>}</div></div>}</>}
   </section></section>;

@@ -188,7 +188,7 @@ test('shows authorized inventory blocks and follows an independently read schema
   await expect(page.getByRole('region', { name: 'Summary' })).not.toContainText(facility.code);
   await expect(page.getByRole('region', { name: 'Summary' })).toContainText('Station');
   const views = page.getByRole('navigation', { name: 'Views', exact: true });
-  await expect(views.locator('a, button')).toHaveText(['Information', 'Composition', 'Telemetry', 'Alarms']);
+  await expect(views.locator('a, button')).toHaveText(['Information', 'Composition', 'Physical Diagram', 'Telemetry', 'Alarms']);
   await expect(views.getByRole('link', { name: 'Information', exact: true })).toHaveCSS('text-decoration-line', 'none');
   await expect(facilityInformation.getByText('Latest published system revision', { exact: false })).toHaveCount(0);
   await openResource(page, beta, '/network?view=schematic');
@@ -6812,9 +6812,9 @@ test('W15-C facility equipment association and removal require explicit save', a
   const ref = { id: '1', code: 'PUMP', label: 'Pump', active: true, countryId: null,
     categoryId: null, categoryCode: null, categoryLabel: null, station: null, markerKind: null, graphicalSymbolRef: null };
   const equipmentId = '9007199254740995', installationId = '9007199254740997';
-  let version = '8', linked = false, reads = 0, writes = 0;
+  let version = '8', linked = false, reads = 0, writes = 0, conflict = true;
   let effective = '';
-  const equipment = () => ({ equipmentId, version, code: 'PUMP-1', name: 'Synthetic pump', serialNumber: null,
+  const equipment = () => ({ equipmentId, version, code: 'PUMP-1', name: 'Synthetic pump', serialNumber: 'SN-001',
     batchNumber: null, manufacturingDate: null, decommissioningDate: null, retirementDate: null,
     ownerOrganizationUnitId: '1', equipmentModelId: '1', equipmentTypeId: '1', manufacturerPartyId: '1',
     modelNumber: 'MODEL', assetStatusId: '1', ownerOrganizationUnit: null, equipmentModel: null,
@@ -6836,7 +6836,15 @@ test('W15-C facility equipment association and removal require explicit save', a
       equipmentVersion: version, code: 'PUMP-1', name: 'Synthetic pump', equipmentType: ref,
       installationDate: effective, commissioningDate: null, removalDate: null }] : []) });
   });
-  await page.route('**' + api + '/equipment?*', route => route.fulfill({ json: responsePage([equipment()]) }));
+  await page.route('**' + api + '/equipment?*', route => {
+    const url = new URL(route.request().url());
+    if (!url.searchParams.has('candidateFacilityId')) return route.fulfill({ json: responsePage([equipment()]) });
+    expect(url.searchParams.get('candidateFacilityId')).toBe('31');
+    expect(url.searchParams.get('companyId')).toBe('1');
+    const asOf = url.searchParams.get('availableFrom');
+    const content = linked ? [] : [{ id: equipmentId, code:'PUMP-1', name:'Synthetic pump', serialNumber:'SN-001', equipmentType:{id:'1',code:'PUMP',label:'Pump',active:true}, model:{id:'1',code:'MODEL',label:'Model',active:true}, modelNumber:'MODEL', manufacturer:null,assetStatus:null,ownerOrganizationUnit:null,installationFacility:null,asOf }];
+    return route.fulfill({json:{content,page:0,size:25,totalElements:content.length,totalPages:content.length?1:0,first:true,last:true}});
+  });
   await page.route('**' + api + '/equipment/' + equipmentId + '**', route => {
     const req = route.request();
     if (req.method() === 'GET') return route.fulfill({ json: equipment() });
@@ -6845,12 +6853,13 @@ test('W15-C facility equipment association and removal require explicit save', a
     expect(body.expectedVersion).toBe(version);
     if (req.method() === 'POST') {
       expect(body.facilityId).toBe('31'); expect(body.reason).toBe('Explicit association');
-      effective = body.installationDate; linked = true; version = '9';
+      if (conflict) { conflict=false; version='9'; return route.fulfill({status:409,json:{message:'Conflict'}}); }
+      effective = body.installationDate; linked = true; version = '10';
       return route.fulfill({ status: 201, json: { equipmentId, version, resourceId: installationId } });
     }
     expect(req.method()).toBe('PUT'); expect(body.reason).toBe('Explicit removal');
     expect(new URL(req.url()).pathname).toBe(api + '/equipment/' + equipmentId + '/installations/' + installationId + '/remove');
-    linked = false; version = '10';
+    linked = false; version = '11';
     return route.fulfill({ json: { equipmentId, version, resourceId: installationId } });
   });
   await signIn(page, '/network/assets/facility%3A31/composition');
@@ -6865,16 +6874,22 @@ test('W15-C facility equipment association and removal require explicit save', a
   await section.getByRole('button', { name: 'Cancel', exact: true }).click(); expect(writes).toBe(0);
   await link.click();
   await section.getByRole('combobox', { name: 'Equipment', exact: true }).fill('Synthetic pump');
-  await page.getByRole('option', { name: 'Synthetic pump', exact: true }).click();
+  const candidate=page.getByRole('option').filter({hasText:'Synthetic pump'});
+  await expect(candidate).toContainText('SN-001'); await expect(candidate).toContainText('Pump'); await expect(candidate).toContainText('Model');
+  await candidate.click();
   await section.getByRole('textbox', { name: 'Reason', exact: true }).fill('Explicit association');
   await section.getByRole('button', { name: 'Submit', exact: true }).click();
-  await expect(section.getByRole('button', { name: 'Synthetic pump', exact: true })).toBeVisible(); expect(writes).toBe(1);
+  await expect(section.getByRole('alert')).toBeVisible();
+  await expect(section.getByRole('textbox',{name:'Reason',exact:true})).toHaveValue('Explicit association');
+  await expect(section.getByRole('combobox',{name:'Equipment',exact:true})).toHaveValue('Synthetic pump');
+  await section.getByRole('button',{name:'Submit',exact:true}).click();
+  await expect(section.getByRole('button', { name: 'Synthetic pump', exact: true })).toBeVisible(); expect(writes).toBe(2);
   await section.getByRole('button', { name: 'Record removal', exact: true }).click();
-  await section.getByRole('button', { name: 'Cancel', exact: true }).click(); expect(writes).toBe(1);
+  await section.getByRole('button', { name: 'Cancel', exact: true }).click(); expect(writes).toBe(2);
   await section.getByRole('button', { name: 'Record removal', exact: true }).click();
   await section.getByRole('textbox', { name: 'Reason', exact: true }).fill('Explicit removal');
   await section.getByRole('button', { name: 'Submit', exact: true }).click();
-  await expect(section.getByRole('button', { name: 'Synthetic pump', exact: true })).toHaveCount(0); expect(writes).toBe(2);
+  await expect(section.getByRole('button', { name: 'Synthetic pump', exact: true })).toHaveCount(0); expect(writes).toBe(3);
 });
 
 test('W15-C creation returns exact equipment without implicit association', async ({ page }) => {
@@ -6885,7 +6900,7 @@ test('W15-C creation returns exact equipment without implicit association', asyn
   let version = '0', linked = false, reads = 0, writes = 0;
   let creates = 0, creationReadbacks = 0;
   let effective = '';
-  const equipment = () => ({ equipmentId, version, code: 'PUMP-1', name: 'Synthetic pump', serialNumber: null,
+  const equipment = () => ({ equipmentId, version, code: 'PUMP-1', name: 'Synthetic pump', serialNumber: 'SN-001',
     batchNumber: null, manufacturingDate: null, decommissioningDate: null, retirementDate: null,
     ownerOrganizationUnitId: '1', equipmentModelId: '1', equipmentTypeId: '1', manufacturerPartyId: '1',
     modelNumber: 'MODEL', assetStatusId: '1', ownerOrganizationUnit: null, equipmentModel: null,
@@ -6942,7 +6957,13 @@ test('W15-C creation returns exact equipment without implicit association', asyn
     ]) });
   });
   await page.route('**' + api + '/equipment?*', route => {
-    if (route.request().method() === 'GET') return route.fulfill({ json: responsePage(creates ? [equipment()] : []) });
+    if (route.request().method() === 'GET') {
+      const url = new URL(route.request().url());
+      if (!url.searchParams.has('candidateFacilityId')) return route.fulfill({json:responsePage(creates?[equipment()]:[])});
+      expect(url.searchParams.get('candidateFacilityId')).toBe('31');
+      const content=creates&&!linked?[{id:equipmentId,code:'PUMP-1',name:'Synthetic pump',serialNumber:'SN-001',equipmentType:null,model:null,modelNumber:'MODEL',manufacturer:null,assetStatus:null,ownerOrganizationUnit:null,installationFacility:null,asOf:url.searchParams.get('availableFrom')}]:[];
+      return route.fulfill({json:{content,page:0,size:25,totalElements:content.length,totalPages:content.length?1:0,first:true,last:true}});
+    }
     creates++;
     expect(route.request().postDataJSON()).toMatchObject({ code: 'PUMP-1', name: 'Synthetic pump', equipmentModelId: '1', ownerOrganizationUnitId: '1', assetStatusId: '1', reason: 'Create synthetic equipment' });
     expect(new URL(route.request().url()).searchParams.get('companyId')).toBe('1');
@@ -7008,6 +7029,12 @@ for (const mode of ['series', 'parallel', 'mixed', 'cancel', 'stale', 'readonly'
     await page.route('**'+api+'/facilities/31?*', route=>route.fulfill({json:{facilityId:'31',code:'STATION_31',name:'Alpha station',version:'8',facilityType:ref,assetStatus:ref,locationId:null,decommissioningDate:null,retirementDate:null,nominalCapacity:null,capacityUnitCode:null,installationDate:null,commissioningDate:null,ownerOrganizationUnitId:'1',ownerLabel:'Owner',managerOrganizationUnitId:null,managerLabel:null,supplierPartyId:null,supplierLabel:null,parentFacilityId:null,parentLabel:null,location:null}}));
     await page.route('**'+api+'/facilities/31/children?*', route=>route.fulfill({json:responsePage([])}));
     await page.route('**'+api+'/facilities/31/equipment?*', route=>route.fulfill({json:responsePage(members.map((m,i)=>({installationId:m.installationId,equipmentId:m.equipmentId,equipmentVersion:'0',code:`P${i}`,name:`Pump ${i}`,equipmentType:ref,installationDate:'2020-01-01',commissioningDate:null,removalDate:null})))}));
+    await page.route('**'+api+'/equipment/*?*', route=>{
+      const m=members.find(x=>new URL(route.request().url()).pathname.endsWith('/'+x.equipmentId));
+      if(!m)return route.fallback();
+      const i=members.indexOf(m);
+      return route.fulfill({json:{equipmentId:m.equipmentId,version:'0',code:`P${i}`,name:`Pump ${i}`,serialNumber:null,batchNumber:null,manufacturingDate:null,decommissioningDate:null,retirementDate:null,ownerOrganizationUnitId:'1',equipmentModelId:'1',equipmentTypeId:'1',manufacturerPartyId:'1',modelNumber:'MODEL',assetStatusId:'1',ownerOrganizationUnit:null,equipmentModel:null,equipmentType:null,manufacturer:null,assetStatus:null}});
+    });
     await page.route('**'+api+'/equipment/*/ports?*', route=>{
       const m=members.find(x=>new URL(route.request().url()).pathname.endsWith(`/${x.equipmentId}/ports`))!;
       return route.fulfill({json:{equipmentId:m.equipmentId,version:'0',items:m.ports.map(p=>({...p,equipmentId:m.equipmentId})),nextAfterId:null}});
@@ -7051,6 +7078,13 @@ for (const mode of ['series', 'parallel', 'mixed', 'cancel', 'stale', 'readonly'
     if(mode==='stale'){const refresh=panel.getByRole('button',{name:'Refresh access and records',exact:true});await expect(refresh).toBeVisible();expect(writes).toBe(1);await refresh.click();await expect(panel.getByText(/Revision: 0/)).toBeVisible();await expect(edit).toBeEnabled();expect(writes).toBe(1);expect(reads).toBeGreaterThanOrEqual(2);return;}
     await expect(panel.getByText(/Revision: 1/)).toBeVisible();expect(writes).toBe(1);expect(reads).toBeGreaterThanOrEqual(2);
     await panel.getByRole('button',{name:'Revision history'}).click();if(mode==='denied-history'){await expect(panel.getByRole('alert')).toBeVisible();await expect(panel.getByText(/Revision: 1/)).toHaveCount(0);return;}await panel.getByRole('button',{name:/1 · 2026-12-26/}).click();await expect(panel.getByText(/Synthetic configuration/)).toBeVisible();await expect(edit).toHaveCount(0);
+    await page.getByRole('link',{name:'Physical Diagram',exact:true}).click();
+    const diagram=page.locator('.fac-physical-diagram');
+    await expect(diagram).toContainText('Revision: 1');
+    await expect(diagram.locator('[data-equipment-node]')).toHaveCount(3);
+    await expect(diagram.locator('[data-edge-kind=hydraulic]')).toHaveCount(mode==='mixed'?3:2);
+    await expect(diagram.locator('[data-edge-kind=mechanical]')).toHaveCount(1);
+    await diagram.getByRole('button',{name:'Fit diagram'}).click();
   });
 }
 
@@ -7147,4 +7181,21 @@ test('R2 system chainage resolves recorded shared departure ties without orderin
   // An unrelated route must not be placed at the end of the first route.
   const independent=decodeWorkspaceGeometry(childRaw,eastPipeline.pipelineId);
   expect(systemFacilityOffsets([main,independent]).get(independent.pipeline.pipelineId)).toBe(0n);
+});
+
+
+test('W15-D rejects a foreign hydraulic endpoint and W15 candidate pagination rejects stale dates',async()=>{
+  const cfg=await import('../src/modules/assets/facility/facilityPhysicalConfigurationApi');
+  const c=await import('../src/modules/assets/facility/FacilityEquipmentCandidates');
+  const members=[{installationId:'101',equipmentId:'201',ports:[{portId:'301',code:'OUT',direction:'OUTLET' as const,compatibilityKey:'GAS',required:true}]},{installationId:'102',equipmentId:'202',ports:[{portId:'302',code:'IN',direction:'INLET' as const,compatibilityKey:'GAS',required:true}]}];
+  expect(()=>cfg.validateGraph({members,hydraulic:[{source:{installationId:'101',portId:'301'},target:{installationId:'999',portId:'302'}}],mechanical:[]})).toThrow();
+  const path=new URL(c.candidatePath('1','31','2026-12-26','SN-001',1),'https://example.invalid');
+  expect(path.searchParams.get('candidateFacilityId')).toBe('31');
+  expect(path.searchParams.get('availableFrom')).toBe('2026-12-26');
+  expect(path.searchParams.get('search')).toBe('SN-001');
+  expect(path.searchParams.get('page')).toBe('1');
+  const row={id:'201',code:'P1',name:'Pump',serialNumber:'SN-001',equipmentType:null,model:null,modelNumber:null,manufacturer:null,assetStatus:null,ownerOrganizationUnit:null,installationFacility:null,asOf:'2026-12-25'};
+  const page={content:[row],page:0,size:25,totalElements:1,totalPages:1,first:true,last:true};
+  expect(()=>c.candidatePage(page,'2026-12-26',0)).toThrow();
+  expect(c.candidatePage(page,'2026-12-25',0).content[0].id).toBe('201');
 });
