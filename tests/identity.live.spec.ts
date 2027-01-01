@@ -2574,7 +2574,7 @@ test('Core facility management with independent grants and recorded map readback
     const association = await save(row + '/parties', 201, 'POST');
     const linkedParty = (await call(scoped(row + '/parties'), 200, undefined, bearer)).items.find((item: { associationId: string }) => item.associationId === association.associationId);
     expect(linkedParty.party).toMatchObject({ id: supplier, code: 'P10605_SAMPLE' });
-    await expect(inspector.locator('.org-records')).toContainText(linkedParty.party.label);
+    await expect(inspector.locator('[data-fac-section="parties"] [data-record="' + association.associationId + '"]')).toContainText(linkedParty.party.label);
     await click('Unlink');
     await save(row + '/parties/' + association.associationId + '/unlink', 200, 'POST');
     expect((await call(scoped(row), 200, undefined, bearer)).supplierPartyId).toBe(supplier);
@@ -2663,7 +2663,7 @@ test('Core facility management with independent grants and recorded map readback
     const linked = await save(stationPath + '/products', 201, 'POST');
     const linkedProduct = (await call(scoped(stationPath + '/products'), 200, undefined, bearer)).items.find((item: { associationId: string }) => item.associationId === linked.associationId);
     expect(linkedProduct.product).toMatchObject({ id: product, code: 'P10606_PRODUCT' });
-    await expect(inspector.locator('.org-records')).toContainText(linkedProduct.product.label);
+    await expect(inspector.locator('[data-fac-section="products"] [data-record="' + linked.associationId + '"]')).toContainText(linkedProduct.product.label);
     async function companyMapFacilities() {
       const items = [];
       let cursor: string | null = null;
@@ -2718,7 +2718,7 @@ test('Core facility management with independent grants and recorded map readback
       await call(permissionPath + '/remove', 204, { reason }, curator);
       await call(writer + '/platform-role-grants/' + catalogGrant.id + '/revoke', 204, { reason });
     }
-    await inspector.locator('.org-records').getByRole('button', { name: 'Unlink', exact: true }).click();
+    await inspector.locator('[data-fac-section="products"] [data-record="' + linked.associationId + '"]').getByRole('button', { name: 'Unlink', exact: true }).click();
     await save(stationPath + '/products/' + linked.associationId + '/unlink', 200, 'POST');
     await click('Record lifecycle dates');
     await fill('decommissioningDate', '2025-01-01');

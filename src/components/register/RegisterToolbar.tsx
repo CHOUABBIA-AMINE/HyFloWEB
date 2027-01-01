@@ -93,7 +93,7 @@ export function RegisterToolbar({ query, filters, company, scope, read, change, 
     void resolveOwner();
     return ()=>controller.abort();
   },[needRestore,ownerId,ownerLookup,company,scope,read]);
-  const displayChoices={...selectedChoices,...(knownOwner||restore?.choice?{ownerId:(knownOwner||restore?.choice)!}:{})};
+  const displayChoices: Readonly<Record<string, Choice | undefined>> = {...selectedChoices,...(knownOwner||restore?.choice?{ownerId:(knownOwner||restore?.choice)!}:{})};
   const timer=useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const latest=useRef(change); latest.current=change;
   const pending=useRef(false);
@@ -119,6 +119,6 @@ export function RegisterToolbar({ query, filters, company, scope, read, change, 
     </div>
     {expanded && <div className="register-advanced">{filters.map(filter=><FilterInput key={filter.key} {...{filter,company,scope,read,t}} remembered={displayChoices[filter.key]} values={query.filters} value={query.filters[filter.key]??''} change={(v,choice)=>updateFilter(filter,v,choice)}/>)}</div>}
     {needRestore && restore?.failure && <p role="status">{t(restore.failure)}</p>}
-    {Object.keys(query.filters).length>0 && <div className="register-active">{filters.filter(f=>query.filters[f.key]).map(f=><button type="button" key={f.key} title={t('registerRemove')+': '+t(f.label)} aria-label={t('registerRemove')+': '+t(f.label)} onClick={()=>updateFilter(f,'')}>{t(f.label)}{displayChoices[f.key]?.id===query.filters[f.key] ? ': '+(f.codeOnly ? displayChoices[f.key].code ?? t(f.label) : displayChoices[f.key].label) : ''} <CloseIcon fontSize="inherit"/></button>)}</div>}
+    {Object.keys(query.filters).length>0 && <div className="register-active">{filters.filter(f=>query.filters[f.key]).map(f=>{const choice=displayChoices[f.key];return <button type="button" key={f.key} title={t('registerRemove')+': '+t(f.label)} aria-label={t('registerRemove')+': '+t(f.label)} onClick={()=>updateFilter(f,'')}>{t(f.label)}{choice && choice.id===query.filters[f.key] ? ': '+(f.codeOnly ? choice.code ?? t(f.label) : choice.label) : ''} <CloseIcon fontSize="inherit"/></button>;})}</div>}
   </div>;
 }
