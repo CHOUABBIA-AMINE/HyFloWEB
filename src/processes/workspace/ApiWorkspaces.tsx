@@ -11,6 +11,7 @@ import { FacilityManagement } from '../../modules/assets/facility/FacilityManage
 import { PipelineSystemWorkspace, pipelineSystemLink, type PipelineSystemTab } from './PipelineSystemWorkspace';
 import { PipelineWorkspace } from './PipelineWorkspace';
 import { WorkspaceLayout as WorkspacePage } from '../../components/workspace/WorkspaceLayout';
+import { WorkspaceTabs } from '../../components/workspace/WorkspaceTabs';
 import { InformationFields, InformationSection, InformationLimitsTable } from '../../components/workspace/InformationFields';
 import { engineeringDisplay } from '../../shared/presentation/engineeringDisplay';
 import { SystemPhysicalDiagram } from '../../modules/topology/diagram/SystemPhysicalDiagram';
@@ -203,25 +204,21 @@ export function ApiNetwork() {
   const scopeId = contextFromQuery(location.search);
   if (!scopeId) return <WorkspacePage title={t('topology')}>
     {scopeId === null ? <p role="alert">{t('workspaceReadDenied')}</p> : <ResourceDirectory path="/network" />}
-    <p><Link to="/network/map">{t('sharedMapTitle')}</Link></p>
   </WorkspacePage>;
   const view = new URLSearchParams(location.search).get('view');
   const history = networkHistory(location.state);
   const context = history?.scopeId === scopeId ? history : undefined;
   const company = scopeId.startsWith('company:');
   if (!company) return <AdmittedPipelineSystem key={scopeId} scopeId={scopeId} view={view} state={context} />;
-  const routeView = view === 'elevation' ? 'elevation' : view === 'map' || company ? 'map' : undefined;
+  const routeView = view === 'elevation' ? 'elevation' : 'map';
   return (
     <WorkspacePage title={t('topology')} mapFirst={routeView === 'map'}>
-      <nav className="network-views" aria-label={t('networkViews')}>
-        {!company && <Link className="secondary" to={networkLink(scopeId, 'schematic')} state={context} aria-current={!routeView ? 'page' : undefined}>{t('networkSchematic')}</Link>}
-        <Link className="secondary" to={networkLink(scopeId, 'map')} state={context} aria-current={routeView === 'map' ? 'page' : undefined}>{t('networkMap')}</Link>
-        {(!company || context?.pipelineId) && <Link className="secondary" to={networkLink(scopeId, 'elevation')} state={context} aria-current={view === 'elevation' ? 'page' : undefined}>{t('networkElevation')}</Link>}
-        <Link className="secondary" to={resourceLink('/network/assets', scopeId)}>{t('table')}</Link>
-        <Link className="secondary" to="/network">{t('workspaceResources')}</Link>
-      </nav>
-      {company && routeView === 'elevation' && !context?.pipelineId ? <p>{t('companyChoosePipeline')} <Link to={networkLink(scopeId, 'map')}>{t('networkMap')}</Link></p> :
-        routeView ? <ApiNetworkRoute key={scopeId} scopeId={scopeId} view={routeView} /> : <ApiNetworkSchematic key={scopeId} scopeId={scopeId} />}
+      <WorkspaceTabs label={t('assetViews')} tabs={[
+        { label: t('networkMap'), to: networkLink(scopeId, 'map'), state: context, active: routeView === 'map' },
+        ...(context?.pipelineId ? [{ label: t('networkElevation'), to: networkLink(scopeId, 'elevation'), state: context, active: routeView === 'elevation' }] : []),
+      ]} />
+      {routeView === 'elevation' && !context?.pipelineId ? <p>{t('companyChoosePipeline')} <Link to={networkLink(scopeId, 'map')}>{t('networkMap')}</Link></p> :
+        <ApiNetworkRoute key={scopeId} scopeId={scopeId} view={routeView} />}
     </WorkspacePage>
   );
 }
@@ -246,12 +243,9 @@ function AdmittedPipelineSystem({ scopeId, view, state }: {
       <ReadStatus result={directory} t={t} />
       {!directory.failure && (directory.loading || cursor) && <p role="status">{t('workspaceReadLoading')}</p>}
       {!directory.loading && !directory.failure && !cursor && <p role="alert">{t('workspaceReadDenied')}</p>}
-      <Link to="/network">{t('workspaceResources')}</Link>
     </> }} tab={tab} availableTabs={[]} guard={() => true} />;
   return <PipelineSystemWorkspace legacy t={t} admission={{ kind: 'admitted', scopeId, name: admitted.label }}
     tab={tab} availableTabs={['information', 'pipelines', 'elevation', 'schematic', 'map']} state={state}
-    navigation={[{ to: '/network', label: 'workspaceResources' },
-      { to: resourceLink('/network/assets', scopeId), label: 'table' }]}
     guard={() => true}>
     {tab === 'information' && <section className="panel asset-detail" aria-label={t('factSummary')}>
       <h2>{t('factSummary')}</h2>
@@ -874,7 +868,6 @@ export function ApiPipelineInformation({ tab = 'information', evidence = false }
 
   return <PipelineWorkspace title={pipelineTitle} independentMode={independentMode} independentAdmission={Boolean(independent)} key={pipelineId + ':' + language} context={context} pipelineId={pipelineId}
     system={system} state={location.state} mapState={returnContext}
-    elevationLink={info && system && history?.pipelineId === pipelineId ? contextualLink(system, 'elevation', returnContext?.systemWorkspace) : undefined}
     tab={tab} infoPresent={Boolean(info && pipelineId)} loading={result.loading || owner.loading} failed={Boolean(result.failure || blocked)}
     retry={refresh} readStatus={<>{!path && <p role="alert">{t('workspaceReadDenied')}</p>}
       {owner.loading && !independent ? <p role="status">{t('workspaceReadLoading')}</p> :

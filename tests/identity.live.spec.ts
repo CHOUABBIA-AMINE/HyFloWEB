@@ -867,8 +867,10 @@ test('@giscompany real company GIS, multi-page membership and revocation', async
   await expect(page.getByRole('heading', { name: 'R0745 pipeline 1' })).toBeVisible();
   const evidence = page.locator('.pipeline-information .engineering-evidence');
   await expect(evidence).toHaveCount(0);
-  await page.getByRole('link', { name: 'Elevation', exact: true }).click();
-  await expect(pipeline).toHaveValue(selectedPipelineId);
+  const profileTab = page.locator('.pipeline-workspace .asset-tabs').getByRole('link', { name: 'Elevation profile', exact: true });
+  await profileTab.click();
+  await expect(page).toHaveURL(url => url.pathname === '/network/pipelines/' + selectedPipelineId + '/elevation');
+  await expect(profileTab).toHaveAttribute('aria-current', 'page');
   await expect(page.getByRole('region', { name: 'Longitudinal elevation profile', exact: true }).getByRole('heading', { name: 'R0745 pipeline 1', exact: true })).toBeVisible();
   await page.goBack();
   await page.goBack();

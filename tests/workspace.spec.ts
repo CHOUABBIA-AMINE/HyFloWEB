@@ -1151,7 +1151,11 @@ test('fits the system and selects a route from the geographic layer or keyboard'
   await page.goBack();
   await expect(choosePipeline(page)).toHaveValue(eastPipeline.pipelineId);
   await information.click();
-  await page.getByRole('link', { name: 'Elevation', exact: true }).click();
+  await expect(page.locator('.pipeline-workspace > .network-views')).toHaveCount(0);
+  await page.goBack();
+  const systemTabs = page.locator('.pipeline-system-workspace .asset-tabs');
+  await expect(page.locator('.pipeline-system-workspace .network-views')).toHaveCount(0);
+  await systemTabs.getByRole('link', { name: 'Elevation profile', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Longitudinal elevation profile' })).toContainText('East reach');
   await page.locator('#workspace').getByRole('link', { name: 'Map', exact: true }).click();
   await expect(choosePipeline(page)).toHaveValue(eastPipeline.pipelineId);
@@ -2507,8 +2511,10 @@ test('company GIS traverses 102 routes and 53 facilities, filters membership and
   await expect(page.getByRole('heading', { name: 'Company route 2' })).toBeVisible();
   const evidence = page.locator('.pipeline-information .engineering-evidence');
   await expect(evidence).toHaveCount(0);
-  await page.getByRole('link', { name: 'Elevation', exact: true }).click();
-  await expect(page.getByRole('combobox', { name: 'Pipeline', exact: true })).toHaveValue('2');
+  const profileTab = page.locator('.pipeline-workspace .asset-tabs').getByRole('link', { name: 'Elevation profile', exact: true });
+  await profileTab.click();
+  await expect(page).toHaveURL(/\/network\/pipelines\/2\/elevation$/);
+  await expect(profileTab).toHaveAttribute('aria-current', 'page');
   await page.goBack();
   await page.goBack();
   await expect(map.getByRole('link', { name: 'Station: Company facility 1', exact: true })).toHaveCount(1);

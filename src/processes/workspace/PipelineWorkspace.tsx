@@ -25,10 +25,10 @@ function registerOrigin(state: unknown, pipelineId?: string): Origin | undefined
 }
 type Editors = Readonly<Record<string, ReactNode>>;
 export type PipelineControls = (actions: Action[], content: (editors: Editors, parent?: ReactNode, ownerValue?: ReactNode) => ReactNode, sectionId?: string) => ReactNode;
-export function PipelineWorkspace({ context, pipelineId, system, state, mapState, elevationLink, tab,
+export function PipelineWorkspace({ context, pipelineId, system, state, mapState, tab,
   infoPresent, loading, failed, retry, readStatus, render, title, independentMode = false, independentAdmission = false }: {
   context: WorkspaceContext; pipelineId?: string; system?: string; state: unknown; mapState: unknown;
-  elevationLink?: string; tab: 'information' | 'alarms' | 'elevation' | 'schematic' | 'segments' | 'coordinates' | 'facilities' | 'suppliers';
+  tab: 'information' | 'alarms' | 'elevation' | 'schematic' | 'segments' | 'coordinates' | 'facilities' | 'suppliers';
   title?: string; independentMode?: boolean; independentAdmission?: boolean;
   infoPresent: boolean; loading: boolean; failed: boolean; retry: () => void; readStatus: ReactNode;
   render: (section: PipelineControls, guard: () => boolean, endpoints: ReactNode) => ReactNode;
@@ -101,13 +101,6 @@ export function PipelineWorkspace({ context, pipelineId, system, state, mapState
   </section>;
   return <WorkspaceLayout title={title ?? (independentlyAdmitted ? row?.values.name : undefined) ?? t('pipelineInformation')}>
     <div className={engineeringTab === 'segments' ? 'pipeline-workspace pipeline-segment-workspace' : 'pipeline-workspace'}>
-      {(elevationLink || engineeringTab === 'suppliers' || (engineeringTab === 'segments' && row)) && <nav className="network-views" aria-label={t('networkViews')}>
-        {engineeringTab==='segments' && row && <Link className="secondary" to={base+'/suppliers'} state={stateForTabs} onClick={event=>{if(!guard())event.preventDefault();}}>{t('netSuppliers')}</Link>}
-        {engineeringTab==='suppliers' && <Link className="secondary" to={base+'/segments'} state={stateForTabs} onClick={event=>{if(!guard())event.preventDefault();}}>{t('netSegments')}</Link>}
-        {elevationLink && <Link className="secondary" to={elevationLink} state={mapState ?? { scopeId: system, pipelineId }}
-          onClick={e => { if (!guard()) e.preventDefault(); }}>{t('networkElevation')}</Link>}
-
-      </nav>}
       {readStatus}
       {acknowledged && (owner.loading || loading ? <p role="status">{t('workspaceReadLoading')}</p> :
         owner.verified && (infoPresent && !failed || independentlyAdmitted) ? <p role="status" data-saved={owner.receipt?.resourceId}>{t('orgSaved')}</p> :
