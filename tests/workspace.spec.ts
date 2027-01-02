@@ -7371,7 +7371,25 @@ for (const writable of [false, true]) test('system Facilities uses canonical coo
     const form=register.locator('.pipeline-inline-editor');
     const fieldset=form.locator('.coordinate-inline-edit-fields');
     await expect(form.getByRole('combobox')).toBeVisible();
-    await expect(fieldset).toHaveCSS('grid-template-columns',await header.evaluate(el=>getComputedStyle(el).gridTemplateColumns));
+    await expect(fieldset).toHaveCSS('display','grid');
+    // A fieldset's anonymous grid content box serializes grid tracks differently
+    // from a normal div. Measure the actual column boxes instead.
+    const bounds = async (selector:string) => panel.locator(selector).evaluate(el=>{
+      const {left,right}=el.getBoundingClientRect();
+      return {left,right};
+    });
+    const editorColumns = [
+      '.coordinate-inline-edit-fields [data-value="code"]',
+      '.coordinate-inline-edit-fields [data-value="facilityId"]',
+      '.coordinate-inline-edit-fields > .coordinate-inline-reason',
+      '.coordinate-inline-edit-fields > .pipeline-inline-actions',
+    ];
+    for (const [i,selector] of editorColumns.entries()) {
+      const expected=await bounds('.coordinate-inline-heading > span:nth-child('+(i+1)+')');
+      const actual=await bounds(selector);
+      expect(Math.abs(actual.left-expected.left), 'column '+(i+1)+' left').toBeLessThan(2);
+      expect(Math.abs(actual.right-expected.right), 'column '+(i+1)+' right').toBeLessThan(2);
+    }
     await expect(form.getByRole('combobox')).toHaveCSS('border-top-width','0px');
     await expect(form.locator('input[name="reason"]')).toBeVisible();
     await expect(next).toBeDisabled();
