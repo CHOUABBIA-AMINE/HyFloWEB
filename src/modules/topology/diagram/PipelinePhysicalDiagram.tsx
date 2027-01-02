@@ -4,6 +4,7 @@ import { useNavigate, useLocation } from 'react-router';
 import { FacilitySymbol, SymbolCatalogFeedback } from '../../../features/facility-symbols/FacilitySymbol';
 import { referenceKey, type SymbolReference } from '../../../features/facility-symbols/facilitySymbols';
 import { intervals } from './PipelineSegmentInspector';
+import { groupByFacility, systemFacilityChainage } from '../systemFacilityChainage';
 import type { Language, Translate } from '../../../shared/i18n/i18n';
 import type { WorkspaceRouteGeometry, decodeSchematic, MeasuredPlacement } from '../../../processes/workspace/workspaceApi';
 import { plottingKm, projectPk, type ProjectedReach } from '../elevation/branchPlacement';
@@ -160,14 +161,23 @@ export function PipelinePhysicalDiagram(props: Props) {
   };
   const openAsset = (id: string) => { if (!props.guard || props.guard()) void navigate(assetLink(id), props.navigationState ? {state:{...props.navigationState,facility:id,fromSchematic:true}} : undefined); };
   const measured = !!placement?.projection.reaches.length;
-  const { rows, first, span, ratio, lanes, gaps, overlap, laneLabels } = useMemo(() => {
+  const { rows, first, span, ratio, lanes, gaps, overlap, laneLabels, localLanes } = useMemo(() => {
     const laneLabels = new Map<number,string>();
+    const localLanes = new Set<number>();
     if(systemRoutes) {
+      const { aligned } = systemFacilityChainage(systemRoutes);
       const layouts = systemRoutes.map(item => ({item, layout:intervals(item)}));
       let lanes=0;
       const rows=layouts.flatMap(({item,layout})=>{
         laneLabels.set(lanes,item.pipeline.code);
-        const result=layout.rows.map(row=>({...row,lane:row.lane+lanes}));
+        const offset = aligned.get(item.pipeline.pipelineId);
+        if (offset === undefined) {
+          for (const row of layout.rows) localLanes.add(row.lane + lanes);
+        }
+        const shift = offset ?? 0n;
+        const result = layout.rows.map(row => ({
+          ...row, lane: row.lane + lanes, start: row.start + shift, end: row.end + shift,
+        }));
         lanes+=Math.max(1,layout.lanes)+1;
         return result;
       });
@@ -175,14 +185,14 @@ export function PipelinePhysicalDiagram(props: Props) {
       const last=rows.reduce((a,row)=>row.end>a?row.end:a,first);
       const span=last-first;
       const ratio=(delta:bigint)=>span?Number(delta*1000000000n/span)/1e9:0;
-      return {rows,first,span,ratio,lanes,gaps:new Map(layouts.flatMap(({layout})=>[...layout.gaps])),overlap:layouts.some(({layout})=>layout.overlap),laneLabels};
+      return {rows,first,span,ratio,lanes,gaps:new Map(layouts.flatMap(({layout})=>[...layout.gaps])),overlap:layouts.some(({layout})=>layout.overlap),laneLabels,localLanes};
     }
     const missing = new Set([...placement?.projection.unplacedSegmentIds ?? [], ...placement?.projection.partialSegmentIds ?? []]);
     const raw = measured ? { segments: route.segments.filter(row=>missing.has(row.segmentId)),
       segmentDetails: route.segmentDetails.filter(row=>missing.has(row.segmentId)) } : route;
     const layout=intervals(raw);
     // Raw intervals never imply connectivity, even when two PK endpoints are equal.
-    return {...layout,laneLabels};
+    return {...layout,laneLabels,localLanes};
   }, [route, placement, measured, systemRoutes]);
   const [hidden, setHidden] = useState<Layer[]>([]);
   const [zoom, setZoom] = useState(1);
@@ -221,7 +231,7 @@ export function PipelinePhysicalDiagram(props: Props) {
       [start, detail.startChainageKm, detail.departureFacility, 'segmentDeparture'],
       [end, detail.endChainageKm, detail.arrivalFacility, 'segmentArrival'],
     ] as const) {
-      const label = engineeringDisplay(value, language, t);
+      const label = engineeringDisplay(systemRoutes ? plottingKm(pk) : value, language, t);
       ticks.set(pk, label);
       if (!ref) continue;
       const entry = site(ref, t(role) + ' · PK ' + engineeringDisplay(value, language, t, 'km'));
@@ -262,10 +272,13 @@ export function PipelinePhysicalDiagram(props: Props) {
   const y = (lane: number) => top + lane * 72;
   const height = top + Math.max(1, lanes) * 72 + 10;
   const diagramWidth = length + inset * 2;
-  const placed = new Map<string, typeof symbols>();
-  for(const pin of symbols) placed.set(pin.entry.assetId,[...(placed.get(pin.entry.assetId)??[]),pin]);
-  const line = (a:typeof symbols[number],b:typeof symbols[number]) =>
-    'M'+(x(a.pk)+a.offset)+' '+y(a.lane)+'L'+(x(b.pk)+b.offset)+' '+y(b.lane);
+  const placed = groupByFacility(symbols, pin => pin.entry.assetId);
+  const renderedSymbols = systemRoutes ? [...placed.values()].map(([anchor]) => anchor) : symbols;
+  const point = (pin: typeof symbols[number]) => ({ x: x(pin.pk) + pin.offset, y: y(pin.lane) });
+  const hubShift = (id: string) => (placed.get(id)?.length ?? 0) > 1 ? 34 : 0;
+  const hub = (pin: typeof symbols[number]) => ({ ...point(pin), y: y(pin.lane) + hubShift(pin.entry.assetId) });
+  const line = (a: { x: number; y: number }, b: { x: number; y: number }) =>
+    'M' + a.x + ' ' + a.y + 'L' + b.x + ' ' + b.y;
   const selectAsset = (id: string) => { setFocus(id); };
   function fit() {
     setZoom(1);
@@ -304,27 +317,37 @@ export function PipelinePhysicalDiagram(props: Props) {
             <path d={'M' + x(pk) + ' 20V' + (height - 18)} stroke="#c9dad7" strokeDasharray="3 5" />
             {active('physicalPK') && <text x={x(pk)} y="21" textAnchor="middle">{ticks.get(pk)}</text>}
           </g>)}
-          {systemRoutes && [...laneLabels].map(([lane,code])=><text key={lane} x="8" y={y(lane)-34}>{code}</text>)}
-          {systemRoutes && [...placed].flatMap(([id,points])=>points.slice(1).map((point,i)=><path key={id+':'+i} d={line(points[0],point)} stroke="#007463" strokeDasharray="4 4" fill="none" data-shared-facility={id}/>))}
+          {systemRoutes && [...laneLabels].map(([lane, code]) => <text key={lane} x="8" y={y(lane)-34}>
+            {code}{localLanes.has(lane) ? ' · ' + t('systemLocalChainage') : ''}
+          </text>)}
+          {systemRoutes && [...placed].flatMap(([id,points])=>(points.length > 1 ? points : []).map((pin,i)=><path key={id+':'+i} d={line(hub(points[0]),point(pin))} stroke="#007463" strokeDasharray="4 4" fill="none" data-shared-facility={id}/>))}
           {systemRoutes && props.systemConnections?.flatMap(pair=>{
             const a=placed.get(pair.from)?.[0], b=placed.get(pair.to)?.[0];
-            return a&&b?[<path key={pair.id} d={line(a,b)} stroke="#007463" strokeWidth="2" fill="none" data-facility-connection={pair.id}/>]:[];
+            return a&&b?[<path key={pair.id} d={line(hub(a),hub(b))} stroke="#007463" strokeWidth="2" fill="none" data-facility-connection={pair.id}/>]:[];
           })}
-          {rows.map(({ start, end, lane, detail }) => <g key={detail.segmentId} data-span={detail.segmentId}>
+          {rows.map(({ start, end, lane, detail }) => <g key={detail.segmentId} data-span={detail.segmentId} data-system-segment-start={systemRoutes ? plottingKm(start) : undefined}>
             <path d={'M' + x(start) + ' ' + y(lane) + 'H' + x(end)} stroke={detail.segmentId === selected ? '#008878' : '#355369'} strokeWidth="10" />
             {[x(start), x(end)].map((at, i) => <rect key={i} x={at - 3} y={y(lane) - 11} width="6" height="22" rx="2" fill="#173a45" />)}
           </g>)}
+          {systemRoutes && symbols.map(pin => <circle key={pin.entry.assetId + ':' + pin.pk + ':' + pin.lane}
+            data-system-facility-attachment={pin.entry.assetId} data-chainage={plottingKm(pin.pk)}
+            cx={x(pin.pk) + pin.offset} cy={y(pin.lane)} r={5} fill="white" stroke="#007463" strokeWidth={2} />)}
         </svg>
-        {rows.map(({ segment, start, end, lane }) =>
+        {rows.map(({ segment, start, end, lane, detail }) =>
           <button className="physical-span" key={segment.segmentId} aria-pressed={selected === segment.segmentId}
             aria-label={systemRoutes ? segment.code : segment.label} title={segment.label} onClick={() => selectSegment(segment.segmentId)} onDoubleClick={() => openSegment(segment.segmentId)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); openSegment(segment.segmentId); } }}
             style={{ left: x(start) - (start === end ? 20 : 0), width: Math.max(40, x(end) - x(start)), top: y(lane) - 18 }}>
             {active('physicalLabels') && <bdi>{segment.code}</bdi>}
+            {systemRoutes && active('physicalPK') && localLanes.has(lane) && <small className="physical-local-pk">
+              {engineeringDisplay(detail.startChainageKm, language, t)} – {engineeringDisplay(detail.endChainageKm, language, t)}
+            </small>}
           </button>)}
-        {symbols.map(({entry, pk, lane, offset, reference}) => <button key={entry.assetId + ':' + pk + ':' + lane} className="physical-pin"
+        {renderedSymbols.map(({entry, pk, lane, offset, reference}) => <button
+          key={systemRoutes ? entry.assetId : entry.assetId + ':' + pk + ':' + lane} className="physical-pin"
+          data-system-facility={systemRoutes ? entry.assetId : undefined}
           title={entry.label} aria-pressed={focus === entry.assetId} data-kind={entry.kind}
-          onClick={() => selectAsset(entry.assetId)} onDoubleClick={() => openAsset(entry.assetId)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); openAsset(entry.assetId); } }} style={{ left: x(pk) + offset, top: y(lane) - 22 }}>
-          <span className="physical-pin-circle"><FacilitySymbol reference={reference} className="physical-symbol" fallback={<SymbolShape kind={entry.kind} />} /></span><bdi>{entry.code}</bdi>
+          onClick={() => selectAsset(entry.assetId)} onDoubleClick={() => openAsset(entry.assetId)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); openAsset(entry.assetId); } }} style={{ left: x(pk) + offset, top: y(lane) - 22 + (systemRoutes ? hubShift(entry.assetId) : 0) }}>
+          <span className="physical-pin-circle"><FacilitySymbol reference={systemRoutes ? entry.reference : reference} className="physical-symbol" fallback={<SymbolShape kind={entry.kind} />} /></span><bdi>{entry.code}</bdi>
         </button>)}
       </div>}
     </div></>}

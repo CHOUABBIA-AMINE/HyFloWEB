@@ -1764,6 +1764,30 @@ tbody th { font-weight: 600; }
 
 
 
+.system-profile-attachment,
+.system-profile-facility-label {
+  position: absolute;
+  z-index: 2;
+}
+.system-profile-attachment {
+  width: .6rem;
+  height: .6rem;
+  border: 2px solid;
+  border-radius: 50%;
+  background: white;
+  transform: translate(-50%, 50%);
+}
+.system-profile-attachment:is(:hover, :focus-visible) { z-index: 4; }
+.system-profile-facility-label {
+  transform: translate(-50%, -110%);
+  padding: 0 .2rem;
+  color: var(--ink);
+  background: var(--panel);
+  font-size: .75rem;
+  pointer-events: none;
+  white-space: nowrap;
+}
+.physical-local-pk { display: block; font-size: .66rem; }
 .system-profile-series { display:flex; align-items:center; gap:.4rem; flex-wrap:wrap; }
 
 

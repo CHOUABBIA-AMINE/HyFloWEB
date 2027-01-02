@@ -1,5 +1,5 @@
 import { decodePlacementCompany, decodePlacementEnvelope, projectBranches, projectPk, projectGeometryPk, type ReachPlacement } from '../src/modules/topology/elevation/branchPlacement';
-import { systemFacilityOffsets } from '../src/modules/topology/elevation/NetworkElevationProfile';
+import { groupByFacility, systemFacilityChainage, systemFacilityOffsets } from '../src/modules/topology/systemFacilityChainage';
 import { engineeringDisplay } from '../src/shared/presentation/engineeringDisplay';
 import { translator } from '../src/shared/i18n/i18n';
 import { expect, test, type Locator, type Page } from '@playwright/test';
@@ -7131,12 +7131,17 @@ test('R2 combines member profiles and recorded facility connections without infe
   await page.route('**'+api+'/topology/systems/10?*',route=>route.fulfill({json:system}));
   const second={assetId:'facility:32',code:'END32',label:'Second station',facilityTypeCode:'STATION',markerKind:'station'};
   const endpoint=(site:{assetId:string;code:string;label:string})=>({assetId:site.assetId,code:site.code,label:site.label,graphicalSymbolRef:null,localityLabel:null});
-  const geometry=(pipeline:typeof westPipeline,segmentId:string,site:typeof facility,pairs:[number|null,number|null][])=>{
-    const raw=resourceGeometry(alpha,pipeline,[elevationSegment(segmentId,'Recorded reach',pairs)]);
-    return {...raw,elevationReference:'MSL',segmentDetails:raw.segmentDetails.map(d=>({...d,departureFacility:endpoint(site)}))};
-  };
-  const west=geometry(westPipeline,'1',facility,[[0,10],[10,20],[20,null],[30,40]]);
-  const east=geometry(eastPipeline,'2',second,[[0,20],[30,30]]);
+  const westRaw = resourceGeometry(alpha, westPipeline, [elevationSegment('1', 'Main reach', [[0, 10], [30, 40]])]);
+  const west = { ...westRaw, elevationReference: 'MSL', segmentDetails: westRaw.segmentDetails.map(detail => ({
+    ...detail, departureFacility: endpoint(second), arrivalFacility: endpoint(facility),
+  })) };
+  const eastRaw = resourceGeometry(alpha, eastPipeline, [
+    { ...elevationSegment('2', 'Before station', [[0, 18], [5, 20]]), endChainageKm: 5 },
+    { ...elevationSegment('3', 'After station', [[5, 20], [35, 30]]), startChainageKm: 5, endChainageKm: 35 },
+  ]);
+  const east = { ...eastRaw, elevationReference: 'MSL', segmentDetails: eastRaw.segmentDetails.map(detail => ({
+    ...detail, departureFacility: detail.segmentId === '3' ? endpoint(facility) : null,
+  })) };
   let denied=false;
   const reads:string[]=[];
   await page.route('**'+api+'/network/pipelines?*',route=>{
@@ -7170,20 +7175,34 @@ test('R2 combines member profiles and recorded facility connections without infe
   await expect(page.locator('.system-profiles .profile-counts')).toHaveCount(0);
   await expect(series.getByRole('button')).toHaveCount(0);
   await expect(series).toContainText([westPipeline.code,eastPipeline.code]);
+  const station = page.locator('[data-system-profile-facility="facility:31"]');
+  await expect(station.locator('.system-profile-facility-label')).toHaveText(facility.code);
+  const stationMarkers = station.locator('[data-system-profile-attachment]');
+  await expect(stationMarkers).toHaveCount(2);
+  await expect(stationMarkers.first()).toHaveAttribute('data-chainage', '30');
+  await expect(stationMarkers.last()).toHaveAttribute('data-chainage', '30');
+  await expect(stationMarkers.first()).toHaveAttribute('aria-label', new RegExp(westPipeline.code));
+  await expect(stationMarkers.last()).toHaveAttribute('aria-label', new RegExp(eastPipeline.code));
   await series.first().getByRole('checkbox').uncheck();
+  await expect(stationMarkers).toHaveCount(1);
   await expect(page.locator('.system-profiles canvas')).toHaveCount(1);
   expect(new Set(reads)).toEqual(new Set([westPipeline.pipelineId,eastPipeline.pipelineId]));
   await page.locator('.asset-tabs').getByRole('link',{name:'Physical Diagram',exact:true}).click();
   const diagram=page.locator('.system-physical');
   await expect(diagram.locator('.physical-toolbar')).toHaveCount(1);
   await expect(diagram.locator('.physical-scroll > div > svg')).toHaveCount(1);
-  await expect(diagram.locator('.physical-span')).toHaveCount(2);
+  await expect(diagram.locator('.physical-span')).toHaveCount(3);
+  await expect(diagram.locator('[data-span="2"]')).toHaveAttribute('data-system-segment-start', '25.000000');
+  await expect(diagram.locator('[data-system-facility="facility:31"]')).toHaveCount(1);
+  await expect(diagram.locator('[data-system-facility-attachment="facility:31"][data-chainage="30.000000"]')).toHaveCount(2);
   await expect(diagram.getByRole('button',{name:'SEG_1',exact:true})).toBeVisible();
   await expect(diagram.getByRole('button',{name:'SEG_2',exact:true})).toBeVisible();
   await expect(diagram.locator('[data-facility-connection="51"]')).toHaveCount(1);
-  await expect(diagram.locator('[data-shared-facility]')).toHaveCount(0);
+  await expect(diagram.locator('[data-shared-facility="facility:31"]')).toHaveCount(2);
   await diagram.getByRole('checkbox',{name:'Facilities',exact:true}).uncheck();
   await expect(diagram.locator('[data-facility-connection="51"]')).toHaveCount(0);
+  await expect(diagram.locator('[data-system-facility="facility:31"]')).toHaveCount(0);
+  await expect(diagram.locator('[data-system-facility-attachment="facility:31"]')).toHaveCount(0);
   await diagram.getByRole('checkbox',{name:'Facilities',exact:true}).check();
   await expect(diagram.locator('[data-facility-connection="51"]')).toHaveCount(1);
   denied=true;
@@ -7203,6 +7222,22 @@ test('R2 system chainage resolves recorded shared departure ties without orderin
   // An unrelated route must not be placed at the end of the first route.
   const independent=decodeWorkspaceGeometry(childRaw,eastPipeline.pipelineId);
   expect(systemFacilityOffsets([main,independent]).get(independent.pipeline.pipelineId)).toBe(0n);
+  expect(systemFacilityChainage([main, independent]).aligned.has(independent.pipeline.pipelineId)).toBe(false);
+
+  const siblingRaw = resourceGeometry(alpha, westPipeline, [
+    { ...elevationSegment('1', 'Parallel line', [[10, 25], [50, 35]]), startChainageKm: 10, endChainageKm: 50 },
+  ]);
+  const sibling = decodeWorkspaceGeometry({ ...siblingRaw, segmentDetails: siblingRaw.segmentDetails.map(detail => ({
+    ...detail, departureFacility: endpoint,
+  })) }, westPipeline.pipelineId);
+  const siblingFrame = systemFacilityChainage([sibling, child]).aligned;
+  expect(siblingFrame.get(sibling.pipeline.pipelineId)).toBe(-10000000n);
+  expect(siblingFrame.get(child.pipeline.pipelineId)).toBe(0n);
+
+  const sameCode = { ...endpoint, assetId: 'facility:32' };
+  const distinct = groupByFacility([endpoint, sameCode, endpoint], row => row.assetId);
+  expect([...distinct.keys()]).toEqual(['facility:31', 'facility:32']);
+  expect(distinct.get(endpoint.assetId)).toHaveLength(2);
 });
 
 
