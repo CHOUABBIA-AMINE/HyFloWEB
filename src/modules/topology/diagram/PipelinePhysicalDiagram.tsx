@@ -259,7 +259,7 @@ export function PipelinePhysicalDiagram(props: Props) {
   const x = (pk: bigint) => positions.get(pk)!;
   const pinGroups = new Map<string, { entry: Site; pk: bigint; lane: number; reference: SymbolReference }[]>();
   for (const pin of pins.values()) {
-    if (!visible()) continue;
+    if (!systemRoutes && !visible()) continue;
     const key = `${pin.pk}:${pin.lane}`;
     const group = pinGroups.get(key) ?? [];
     group.push(pin);
@@ -273,10 +273,25 @@ export function PipelinePhysicalDiagram(props: Props) {
   const height = top + Math.max(1, lanes) * 72 + 10;
   const diagramWidth = length + inset * 2;
   const placed = groupByFacility(symbols, pin => pin.entry.assetId);
-  const renderedSymbols = systemRoutes ? [...placed.values()].map(([anchor]) => anchor) : symbols;
-  const point = (pin: typeof symbols[number]) => ({ x: x(pin.pk) + pin.offset, y: y(pin.lane) });
-  const hubShift = (id: string) => (placed.get(id)?.length ?? 0) > 1 ? 34 : 0;
-  const hub = (pin: typeof symbols[number]) => ({ ...point(pin), y: y(pin.lane) + hubShift(pin.entry.assetId) });
+  const conflicts = systemRoutes ? systemFacilityChainage(systemRoutes).conflicts : new Set<string>();
+  const renderedSymbols = !visible() ? [] : systemRoutes ? [...placed.values()].map(([anchor]) => anchor) : symbols;
+  const hub = (pin: typeof symbols[number]) => {
+    const group = placed.get(pin.entry.assetId) ?? [pin];
+    const consistent = group.every(p=>p.pk===group[0].pk && !localLanes.has(p.lane));
+    const anchor = group[0];
+    return { x: x(anchor.pk), y: consistent ? (Math.min(...group.map(p=>y(p.lane))) + Math.max(...group.map(p=>y(p.lane))))/2 : y(anchor.lane) };
+  };
+  const endpoint = (ref: {assetId:string}|null|undefined, pk:bigint, lane:number) => {
+    const candidates = symbols.filter(pin=>pin.pk===pk && pin.lane===lane);
+    const group = ref ? placed.get(ref.assetId) : candidates.length===1 ? placed.get(candidates[0].entry.assetId) : undefined;
+    if (systemRoutes && group && group.length && group.every(p=>p.pk===pk && !localLanes.has(p.lane))) return hub(group[0]);
+    return {x:x(pk),y:y(lane)};
+  };
+  const segmentPath = (start:bigint,end:bigint,lane:number,detail:typeof rows[number]['detail']) => {
+    const a=endpoint(detail.departureFacility,start,lane), b=endpoint(detail.arrivalFacility,end,lane);
+    const bend=Math.min(44,Math.max(0,(b.x-a.x)/3));
+    return `M${a.x} ${a.y} L${a.x+bend} ${y(lane)} H${b.x-bend} L${b.x} ${b.y}`;
+  };
   const line = (a: { x: number; y: number }, b: { x: number; y: number }) =>
     'M' + a.x + ' ' + a.y + 'L' + b.x + ' ' + b.y;
   const selectAsset = (id: string) => { setFocus(id); };
@@ -286,6 +301,7 @@ export function PipelinePhysicalDiagram(props: Props) {
   }
   return <section className={"panel physical"+(systemRoutes?" system-physical":"")} aria-label={t('physicalView')}>
     {props.status}
+    {conflicts.size>0 && <p role="status">{t('systemChainageConflict')}</p>}
     <header className="physical-toolbar">
       <div className="physical-layers" role="group" aria-label={t('mapFilters')}>
       {layers.map(key => <label key={key}><input type="checkbox" checked={active(key)} onChange={() => {
@@ -320,18 +336,18 @@ export function PipelinePhysicalDiagram(props: Props) {
           {systemRoutes && [...laneLabels].map(([lane, code]) => <text key={lane} x="8" y={y(lane)-34}>
             {code}{localLanes.has(lane) ? ' · ' + t('systemLocalChainage') : ''}
           </text>)}
-          {systemRoutes && [...placed].flatMap(([id,points])=>(points.length > 1 ? points : []).map((pin,i)=><path key={id+':'+i} d={line(hub(points[0]),point(pin))} stroke="#007463" strokeDasharray="4 4" fill="none" data-shared-facility={id}/>))}
-          {systemRoutes && props.systemConnections?.flatMap(pair=>{
+
+          {systemRoutes && visible() && props.systemConnections?.flatMap(pair=>{
             const a=placed.get(pair.from)?.[0], b=placed.get(pair.to)?.[0];
             return a&&b?[<path key={pair.id} d={line(hub(a),hub(b))} stroke="#007463" strokeWidth="2" fill="none" data-facility-connection={pair.id}/>]:[];
           })}
           {rows.map(({ start, end, lane, detail }) => <g key={detail.segmentId} data-span={detail.segmentId} data-system-segment-start={systemRoutes ? plottingKm(start) : undefined}>
-            <path d={'M' + x(start) + ' ' + y(lane) + 'H' + x(end)} stroke={detail.segmentId === selected ? '#008878' : '#355369'} strokeWidth="10" />
-            {[x(start), x(end)].map((at, i) => <rect key={i} x={at - 3} y={y(lane) - 11} width="6" height="22" rx="2" fill="#173a45" />)}
+            <path d={systemRoutes ? segmentPath(start,end,lane,detail) : 'M' + x(start) + ' ' + y(lane) + 'H' + x(end)} stroke={detail.segmentId === selected ? '#008878' : '#355369'} strokeWidth="10" />
+            {[endpoint(detail.departureFacility,start,lane), endpoint(detail.arrivalFacility,end,lane)].map((at, i) => <rect key={i} x={at.x - 3} y={at.y - 11} width="6" height="22" rx="2" fill="#173a45" />)}
           </g>)}
-          {systemRoutes && symbols.map(pin => <circle key={pin.entry.assetId + ':' + pin.pk + ':' + pin.lane}
+          {systemRoutes && visible() && symbols.map(pin => <circle key={pin.entry.assetId + ':' + pin.pk + ':' + pin.lane}
             data-system-facility-attachment={pin.entry.assetId} data-chainage={plottingKm(pin.pk)}
-            cx={x(pin.pk) + pin.offset} cy={y(pin.lane)} r={5} fill="white" stroke="#007463" strokeWidth={2} />)}
+            cx={endpoint(pin.entry,pin.pk,pin.lane).x} cy={endpoint(pin.entry,pin.pk,pin.lane).y} r={5} fill="white" stroke="#007463" strokeWidth={2} />)}
         </svg>
         {rows.map(({ segment, start, end, lane, detail }) =>
           <button className="physical-span" key={segment.segmentId} aria-pressed={selected === segment.segmentId}
@@ -346,7 +362,7 @@ export function PipelinePhysicalDiagram(props: Props) {
           key={systemRoutes ? entry.assetId : entry.assetId + ':' + pk + ':' + lane} className="physical-pin"
           data-system-facility={systemRoutes ? entry.assetId : undefined}
           title={entry.label} aria-pressed={focus === entry.assetId} data-kind={entry.kind}
-          onClick={() => selectAsset(entry.assetId)} onDoubleClick={() => openAsset(entry.assetId)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); openAsset(entry.assetId); } }} style={{ left: x(pk) + offset, top: y(lane) - 22 + (systemRoutes ? hubShift(entry.assetId) : 0) }}>
+          onClick={() => selectAsset(entry.assetId)} onDoubleClick={() => openAsset(entry.assetId)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); openAsset(entry.assetId); } }} style={{ left: systemRoutes ? hub(placed.get(entry.assetId)![0]).x : x(pk) + offset, top: (systemRoutes ? hub(placed.get(entry.assetId)![0]).y : y(lane)) - 22 }}>
           <span className="physical-pin-circle"><FacilitySymbol reference={systemRoutes ? entry.reference : reference} className="physical-symbol" fallback={<SymbolShape kind={entry.kind} />} /></span><bdi>{entry.code}</bdi>
         </button>)}
       </div>}

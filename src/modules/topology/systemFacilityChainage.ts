@@ -2,7 +2,6 @@ import type { WorkspaceRouteGeometry } from '../../processes/workspace/workspace
 import { exactKm } from './elevation/branchPlacement';
 
 type Route = Pick<WorkspaceRouteGeometry, 'pipeline' | 'segmentDetails'>;
-type Tie = { parent: string; parentPk: bigint; localPk: bigint };
 
 export function groupByFacility<T>(items: readonly T[], assetId: (item: T) => string) {
   const groups = new Map<string, T[]>();
@@ -15,9 +14,9 @@ export function groupByFacility<T>(items: readonly T[], assetId: (item: T) => st
   return groups;
 }
 
-/** Derive a translation from recorded facility attachments, without changing
- * route length or direction. Prefer the earliest supported departure tie.
- * Later shared stations may be reached at different distances on parallel paths. */
+/** Derive relative system offsets from recorded facility attachments without
+ * changing route length or direction. Validate redundant constraints after
+ * propagation; unequal parallel distances remain explicit conflicts. */
 export function systemFacilityChainage(routes: readonly Route[]) {
   const locations = new Map<string, Map<string, Set<bigint>>>();
   const departures = new Map<string, { assetId: string; pk: bigint }[]>();
@@ -46,81 +45,51 @@ export function systemFacilityChainage(routes: readonly Route[]) {
     departures.set(id, starts);
   }
 
-  const ties = new Map<string, Tie[]>();
-  const ambiguous = new Set<string>();
-  for (const [id, starts] of departures) {
-    let firstTie: bigint | undefined;
-    let candidates: Tie[] = [];
-    let conflict = false;
-    for (const { assetId, pk } of starts) {
-      if (firstTie !== undefined && pk > firstTie) continue;
-      const peers = [...(locations.get(assetId) ?? [])].filter(([peer, points]) => {
-        if (peer === id) return false;
-        // Sibling pipelines leaving the same starting facility do not establish a parent.
-        return ![...points].every(point => point === earliest.get(peer) &&
-          departures.get(peer)?.some(start => start.assetId === assetId && start.pk === point));
-      });
-      if (!peers.length) continue;
-      if (firstTie === undefined || pk < firstTie) {
-        firstTie = pk;
-        candidates = [];
-        conflict = false;
-      }
-      if (locations.get(assetId)?.get(id)?.size !== 1) conflict = true;
-      for (const [parent, points] of peers) {
-        if (points.size !== 1) conflict = true;
-        else candidates.push({ parent, parentPk: [...points][0], localPk: pk });
+  // Treat attachments as undirected constraints: parallel routes can share
+  // both endpoints, so recursive parent selection can create a false cycle.
+  const edges = new Map<string, { peer: string; here: bigint; there: bigint; facility: string }[]>();
+  for (const id of earliest.keys()) edges.set(id, []);
+  for (const [facility, members] of locations) {
+    const unique = [...members].filter(([, points]) => points.size === 1);
+    for (const [id, points] of unique) for (const [peer, other] of unique) {
+      if (id !== peer) edges.get(id)!.push({ peer, here: [...points][0], there: [...other][0], facility });
+    }
+  }
+  const ids = [...earliest.keys()].sort((a,b) => {
+    const independentStart = (id: string) => {
+      const starts = departures.get(id)?.filter(start=>start.pk===earliest.get(id)) ?? [];
+      return starts.some(start=>locations.get(start.assetId)?.size===1) ? 0 : starts.length ? 2 : 1;
+    };
+    const rank = independentStart(a) - independentStart(b);
+    if (rank) return rank;
+    const pa = earliest.get(a)!, pb = earliest.get(b)!;
+    return pa < pb ? -1 : pa > pb ? 1 : a.localeCompare(b);
+  });
+  const offsets = new Map<string,bigint>();
+  const components: string[][] = [];
+  const conflicts = new Set<string>();
+  for (const root of ids) {
+    if (offsets.has(root)) continue;
+    offsets.set(root, 0n);
+    const queue = [root];
+    for (let i=0;i<queue.length;i++) {
+      const id = queue[i];
+      const ties = [...edges.get(id)!].sort((a,b) => a.there < b.there ? -1 : a.there > b.there ? 1 :
+        a.here < b.here ? -1 : a.here > b.here ? 1 : a.facility.localeCompare(b.facility) || a.peer.localeCompare(b.peer));
+      for (const tie of ties) {
+        const proposed = offsets.get(id)! + tie.here - tie.there;
+        if (!offsets.has(tie.peer)) { offsets.set(tie.peer, proposed); queue.push(tie.peer); }
+        else if (offsets.get(tie.peer) !== proposed) conflicts.add(tie.facility);
       }
     }
-    if (conflict) ambiguous.add(id);
-    ties.set(id, candidates);
+    components.push(queue);
   }
+  for (const [facility,members] of locations) if (members.size > 1 && [...members.values()].some(points=>points.size!==1)) conflicts.add(facility);
+  const connected = components.filter(component=>component.length>1);
+  const aligned = new Map<string,bigint>();
+  if (connected.length===1) for (const id of connected[0]) aligned.set(id,offsets.get(id)!);
+  return { aligned, offsets, conflicts };
 
-  // A single common starting facility anchors sibling departures. Use its
-  // recorded PK when they agree, otherwise give that station a relative zero.
-  const rootStarts = new Map<string, { id: string; pk: bigint }[]>();
-  for (const [id, starts] of departures) {
-    const pk = earliest.get(id)!;
-    const ids = new Set(starts.filter(start => start.pk === pk).map(start => start.assetId));
-    if (ambiguous.has(id) || ties.get(id)?.length || ids.size !== 1) continue;
-    const facility = [...ids][0];
-    if (locations.get(facility)?.get(id)?.size !== 1) continue;
-    const members = rootStarts.get(facility) ?? [];
-    members.push({ id, pk });
-    rootStarts.set(facility, members);
-  }
-  const siblingOrigins = new Map<string, { offset: bigint; root: string }>();
-  for (const [root, members] of rootStarts) {
-    if (members.length < 2) continue;
-    const common = members.every(member => member.pk === members[0].pk) ? members[0].pk : 0n;
-    for (const { id, pk } of members) siblingOrigins.set(id, { root, offset: common - pk });
-  }
-
-  const resolved = new Map<string, { offset: bigint; root: string }>();
-  function resolve(id: string, active: Set<string>): { offset: bigint; root: string } | undefined {
-    if (active.has(id) || ambiguous.has(id) || !ties.has(id)) return undefined;
-    const previous = resolved.get(id);
-    if (previous) return previous;
-    active.add(id);
-    const parents = ties.get(id)!;
-    const options = parents.map(({ parent, parentPk, localPk }) => {
-      const position = resolve(parent, active);
-      return position && { root: position.root, offset: position.offset + parentPk - localPk };
-    });
-    active.delete(id);
-    const first = options[0];
-    const result = !options.length ? siblingOrigins.get(id) ?? { root: id, offset: 0n } : first &&
-      options.every(option => option !== undefined && option.root === first.root && option.offset === first.offset) ? first : undefined;
-    if (result) resolved.set(id, result);
-    return result;
-  }
-  for (const id of ties.keys()) resolve(id, new Set());
-  const sharedRoots = new Set([...resolved].filter(([id, value]) => id !== value.root).map(([, value]) => value.root));
-  // Without a designated reference, multiple independent origins remain local.
-  const sharedRoot = sharedRoots.size === 1 ? [...sharedRoots][0] : undefined;
-  const aligned = new Map([...resolved].filter(([, position]) => position.root === sharedRoot)
-    .map(([id, position]) => [id, position.offset]));
-  return { aligned, offsets: new Map([...resolved].map(([id, position]) => [id, position.offset])) };
 }
 
 export function systemFacilityOffsets(routes: readonly Route[]) {

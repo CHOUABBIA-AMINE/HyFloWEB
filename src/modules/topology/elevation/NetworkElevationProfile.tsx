@@ -238,6 +238,9 @@ function ProfileChart({ plot, language, t, annotations, pipelineDetail, descript
               data-system-profile-attachment={id} data-chainage={point.km} title={label} aria-label={label}
               style={{ ...annotationPosition(point), borderColor: profileColors[(point.series ?? 0) % profileColors.length] }} />;
           })}
+          <span className="profile-facility-symbol" style={annotationPosition(anchor)} title={anchor.label}>
+            <FacilitySymbol reference={anchor.reference} kind={facilityKinds?.get(anchor.assetId)}/>
+          </span>
           <span className="system-profile-facility-label" style={annotationPosition(anchor)}><bdi>{anchor.code ?? anchor.label}</bdi></span>
         </div>;
       }) : annotations.map(a=>
@@ -439,7 +442,7 @@ export function CombinedSystemElevationProfiles({ items, geometry, listIncomplet
     const route=geometry.routes?.get(item.pipelineId)?.workspaceRoute;
     return route ? [{route,series}] : [];
   });
-  const { aligned } = systemFacilityChainage(loaded.map(({ route }) => route));
+  const { aligned, conflicts } = systemFacilityChainage(loaded.map(({ route }) => route));
   // A measured root may be translated by a cumulative constraint on any
   // admitted member. Reconcile its origin across independently read placements.
   const roots=new Map<string,{origin:bigint;absolute:boolean;conflict:boolean}>();
@@ -500,6 +503,7 @@ export function CombinedSystemElevationProfiles({ items, geometry, listIncomplet
     return placement?.kind === 'malformed' || offset === undefined || plottingNumber(offset) === null;
   };
   return <section className="panel elevation-profile system-profiles" aria-label={t('systemProfiles')}>
+    {conflicts.size>0 && <p role="status">{t('systemChainageConflict')}</p>}
     {(geometry.loading||listIncomplete)&&<p role="status">{t('workspaceReadLoading')}</p>}
     {failures.length>0&&<div className="scope-actions"><p role="alert">{t('workspaceReadUnavailable')}</p>
       <button type="button" onClick={geometry.retry}>{t('retryScopes')}</button></div>}

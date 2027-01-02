@@ -687,6 +687,7 @@ const messages = {
   systemNodeRecords: ['Node records','Registre des nœuds','سجل العقد'],
   systemConnectionRecords: ['Connection records','Registre des connexions','سجل الوصلات'],
   equipmentReferences: ['Equipment references','Référentiels des équipements','مراجع المعدات'],
+  systemChainageConflict: ['Shared facility chainages disagree; recorded distances are preserved.', 'Les chaînages des installations communes divergent ; les distances enregistrées sont conservées.', 'تختلف المسافات الطولية للمنشآت المشتركة؛ تم الحفاظ على المسافات المسجلة.'],
   systemLocalChainage: ['Local chainage', 'Chaînage local', 'المسافة الطولية المحلية'],
   systemCombinedAxes: ['Pipeline-local chainage; compare elevations only when the vertical reference is shared.', 'Chaînage propre à chaque pipeline ; comparer les altitudes uniquement si le référentiel vertical est commun.', 'المسافة الطولية خاصة بكل خط؛ لا تقارن الارتفاعات إلا عند تطابق المرجع الرأسي.'],
   profileIndependentAxes: ['Each profile has its own chainage origin and scale. Compare absolute elevations only where the reference is known and shared.', 'Chaque profil a sa propre origine de chaînage et sa propre échelle. Comparez les altitudes absolues uniquement si le référentiel est connu et commun.', 'لكل مقطع نقطة بداية ومقياس خاصان به. قارن الارتفاعات المطلقة فقط إذا كان المرجع معروفًا ومشتركًا.'],

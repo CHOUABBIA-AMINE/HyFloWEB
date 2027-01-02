@@ -7177,6 +7177,7 @@ test('R2 combines member profiles and recorded facility connections without infe
   await expect(series).toContainText([westPipeline.code,eastPipeline.code]);
   const station = page.locator('[data-system-profile-facility="facility:31"]');
   await expect(station.locator('.system-profile-facility-label')).toHaveText(facility.code);
+  await expect(station.locator('.profile-facility-symbol')).toHaveCount(1);
   const stationMarkers = station.locator('[data-system-profile-attachment]');
   await expect(stationMarkers).toHaveCount(2);
   await expect(stationMarkers.first()).toHaveAttribute('data-chainage', '30');
@@ -7198,7 +7199,8 @@ test('R2 combines member profiles and recorded facility connections without infe
   await expect(diagram.getByRole('button',{name:'SEG_1',exact:true})).toBeVisible();
   await expect(diagram.getByRole('button',{name:'SEG_2',exact:true})).toBeVisible();
   await expect(diagram.locator('[data-facility-connection="51"]')).toHaveCount(1);
-  await expect(diagram.locator('[data-shared-facility="facility:31"]')).toHaveCount(2);
+  await expect(diagram.locator('[data-shared-facility="facility:31"]')).toHaveCount(0);
+  await expect(diagram.locator('[data-span="2"] > path')).toHaveAttribute('d', /L.*H.*L/);
   await diagram.getByRole('checkbox',{name:'Facilities',exact:true}).uncheck();
   await expect(diagram.locator('[data-facility-connection="51"]')).toHaveCount(0);
   await expect(diagram.locator('[data-system-facility="facility:31"]')).toHaveCount(0);
@@ -7233,6 +7235,21 @@ test('R2 system chainage resolves recorded shared departure ties without orderin
   const siblingFrame = systemFacilityChainage([sibling, child]).aligned;
   expect(siblingFrame.get(sibling.pipeline.pipelineId)).toBe(-10000000n);
   expect(siblingFrame.get(child.pipeline.pipelineId)).toBe(0n);
+
+  // Two shared endpoints are a cycle, not a reason to reset both routes to zero.
+  const otherEnd = { ...endpoint, assetId: 'facility:99' };
+  const parallelMain = decodeWorkspaceGeometry({ ...mainRaw, segmentDetails: mainRaw.segmentDetails.map(detail=>({
+    ...detail, departureFacility: endpoint, arrivalFacility: otherEnd,
+  })) }, westPipeline.pipelineId);
+  const parallelChild = decodeWorkspaceGeometry({ ...childRaw, segmentDetails: childRaw.segmentDetails.map(detail=>({
+    ...detail, departureFacility: endpoint, arrivalFacility: otherEnd,
+  })) }, eastPipeline.pipelineId);
+  const parallel = systemFacilityChainage([parallelMain, parallelChild]);
+  expect(parallel.aligned.get(westPipeline.pipelineId)).toBe(-10000000n);
+  expect(parallel.aligned.get(eastPipeline.pipelineId)).toBe(0n);
+  expect(parallel.conflicts.size).toBe(0);
+  const longer = { ...parallelChild, segmentDetails: parallelChild.segmentDetails.map(detail=>({...detail,endChainageKm:'35'})) };
+  expect(systemFacilityChainage([parallelMain,longer]).conflicts.has(otherEnd.assetId)).toBe(true);
 
   const sameCode = { ...endpoint, assetId: 'facility:32' };
   const distinct = groupByFacility([endpoint, sameCode, endpoint], row => row.assetId);
