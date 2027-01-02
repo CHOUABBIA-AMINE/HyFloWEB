@@ -1880,3 +1880,5 @@ tbody th { font-weight: 600; }
 /* Keep the shared facility code above the restored graphical symbol. */
 .system-profile-facility-label { transform: translate(-50%, calc(-100% - 13px)); }
 .system-profile-facility > .profile-facility-symbol { pointer-events: none; }
+
+.system-profile-attachment-label { position:absolute; left:50%; top:100%; transform:translateX(-50%); white-space:nowrap; font-size:.7rem; background:var(--panel); color:var(--ink); padding:0 .2rem; }

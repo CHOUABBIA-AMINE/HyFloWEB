@@ -7184,6 +7184,7 @@ test('R2 combines member profiles and recorded facility connections without infe
   await expect(stationMarkers.last()).toHaveAttribute('data-chainage', '30');
   await expect(stationMarkers.first()).toHaveAttribute('aria-label', new RegExp(westPipeline.code));
   await expect(stationMarkers.last()).toHaveAttribute('aria-label', new RegExp(eastPipeline.code));
+  await expect(station.locator('.system-profile-attachment-label')).toHaveText(facility.code);
   await series.first().getByRole('checkbox').uncheck();
   await expect(stationMarkers).toHaveCount(1);
   await expect(page.locator('.system-profiles canvas')).toHaveCount(1);
@@ -7199,8 +7200,12 @@ test('R2 combines member profiles and recorded facility connections without infe
   await expect(diagram.getByRole('button',{name:'SEG_1',exact:true})).toBeVisible();
   await expect(diagram.getByRole('button',{name:'SEG_2',exact:true})).toBeVisible();
   await expect(diagram.locator('[data-facility-connection="51"]')).toHaveCount(1);
-  await expect(diagram.locator('[data-shared-facility="facility:31"]')).toHaveCount(0);
-  await expect(diagram.locator('[data-span="2"] > path')).toHaveAttribute('d', /L.*H.*L/);
+  await expect(diagram.locator('[data-shared-facility="facility:31"]')).toHaveCount(2);
+  for (const link of await diagram.locator('[data-shared-facility="facility:31"]').all()) {
+    await expect(link).toHaveAttribute('d', /^M[^LVH]+V[^LVH]+$/);
+  }
+  await expect(diagram.locator('[data-span="2"] > path')).toHaveAttribute('d', /^M[^LVH]+H[^LVH]+$/);
+  await expect(diagram.locator('[data-span="2"] > path')).toHaveAttribute('fill', 'none');
   await diagram.getByRole('checkbox',{name:'Facilities',exact:true}).uncheck();
   await expect(diagram.locator('[data-facility-connection="51"]')).toHaveCount(0);
   await expect(diagram.locator('[data-system-facility="facility:31"]')).toHaveCount(0);

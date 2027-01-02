@@ -236,7 +236,10 @@ function ProfileChart({ plot, language, t, annotations, pipelineDetail, descript
               t(point.interpolated ? 'interpolatedHeight' : 'recordedHeight')].filter(Boolean).join(' · ');
             return <span key={key} tabIndex={0} role="img" className="system-profile-attachment"
               data-system-profile-attachment={id} data-chainage={point.km} title={label} aria-label={label}
-              style={{ ...annotationPosition(point), borderColor: profileColors[(point.series ?? 0) % profileColors.length] }} />;
+              style={{ ...annotationPosition(point), borderColor: profileColors[(point.series ?? 0) % profileColors.length] }}>
+              {(Math.abs(point.km-anchor.km)>1e-8 || Math.abs(point.m-anchor.m)>1e-8) &&
+                <bdi className="system-profile-attachment-label">{point.code ?? point.label}</bdi>}
+            </span>;
           })}
           <span className="profile-facility-symbol" style={annotationPosition(anchor)} title={anchor.label}>
             <FacilitySymbol reference={anchor.reference} kind={facilityKinds?.get(anchor.assetId)}/>

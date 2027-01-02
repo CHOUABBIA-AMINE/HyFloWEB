@@ -281,17 +281,6 @@ export function PipelinePhysicalDiagram(props: Props) {
     const anchor = group[0];
     return { x: x(anchor.pk), y: consistent ? (Math.min(...group.map(p=>y(p.lane))) + Math.max(...group.map(p=>y(p.lane))))/2 : y(anchor.lane) };
   };
-  const endpoint = (ref: {assetId:string}|null|undefined, pk:bigint, lane:number) => {
-    const candidates = symbols.filter(pin=>pin.pk===pk && pin.lane===lane);
-    const group = ref ? placed.get(ref.assetId) : candidates.length===1 ? placed.get(candidates[0].entry.assetId) : undefined;
-    if (systemRoutes && group && group.length && group.every(p=>p.pk===pk && !localLanes.has(p.lane))) return hub(group[0]);
-    return {x:x(pk),y:y(lane)};
-  };
-  const segmentPath = (start:bigint,end:bigint,lane:number,detail:typeof rows[number]['detail']) => {
-    const a=endpoint(detail.departureFacility,start,lane), b=endpoint(detail.arrivalFacility,end,lane);
-    const bend=Math.min(44,Math.max(0,(b.x-a.x)/3));
-    return `M${a.x} ${a.y} L${a.x+bend} ${y(lane)} H${b.x-bend} L${b.x} ${b.y}`;
-  };
   const line = (a: { x: number; y: number }, b: { x: number; y: number }) =>
     'M' + a.x + ' ' + a.y + 'L' + b.x + ' ' + b.y;
   const selectAsset = (id: string) => { setFocus(id); };
@@ -342,12 +331,21 @@ export function PipelinePhysicalDiagram(props: Props) {
             return a&&b?[<path key={pair.id} d={line(hub(a),hub(b))} stroke="#007463" strokeWidth="2" fill="none" data-facility-connection={pair.id}/>]:[];
           })}
           {rows.map(({ start, end, lane, detail }) => <g key={detail.segmentId} data-span={detail.segmentId} data-system-segment-start={systemRoutes ? plottingKm(start) : undefined}>
-            <path d={systemRoutes ? segmentPath(start,end,lane,detail) : 'M' + x(start) + ' ' + y(lane) + 'H' + x(end)} stroke={detail.segmentId === selected ? '#008878' : '#355369'} strokeWidth="10" />
-            {[endpoint(detail.departureFacility,start,lane), endpoint(detail.arrivalFacility,end,lane)].map((at, i) => <rect key={i} x={at.x - 3} y={at.y - 11} width="6" height="22" rx="2" fill="#173a45" />)}
+            <path d={'M' + x(start) + ' ' + y(lane) + 'H' + x(end)} fill="none" stroke={detail.segmentId === selected ? '#008878' : '#355369'} strokeWidth="10" />
+            {[{x:x(start),y:y(lane)}, {x:x(end),y:y(lane)}].map((at, i) => <rect key={i} x={at.x - 3} y={at.y - 11} width="6" height="22" rx="2" fill="#173a45" />)}
           </g>)}
-          {systemRoutes && visible() && symbols.map(pin => <circle key={pin.entry.assetId + ':' + pin.pk + ':' + pin.lane}
-            data-system-facility-attachment={pin.entry.assetId} data-chainage={plottingKm(pin.pk)}
-            cx={endpoint(pin.entry,pin.pk,pin.lane).x} cy={endpoint(pin.entry,pin.pk,pin.lane).y} r={5} fill="white" stroke="#007463" strokeWidth={2} />)}
+          {systemRoutes && visible() && symbols.map(pin => {
+            const at = hub(pin);
+            const px = x(pin.pk), py = y(pin.lane);
+            const key = pin.entry.assetId + ':' + pin.pk + ':' + pin.lane;
+            return <g key={key}>
+              {px === at.x && py !== at.y && <path data-shared-facility={pin.entry.assetId}
+                d={`M${px} ${py}V${at.y}`} fill="none" stroke="#007463" strokeWidth="2" strokeDasharray="4 3" />}
+              <circle data-system-facility-attachment={pin.entry.assetId} data-chainage={plottingKm(pin.pk)}
+                cx={px} cy={py} r={5} fill="white" stroke="#007463" strokeWidth={2} />
+              {px !== at.x && <text x={px} y={py-15} textAnchor="middle">{pin.entry.code}</text>}
+            </g>;
+          })}
         </svg>
         {rows.map(({ segment, start, end, lane, detail }) =>
           <button className="physical-span" key={segment.segmentId} aria-pressed={selected === segment.segmentId}
