@@ -8,7 +8,7 @@ import { exactKm, plottingKm, plottingNumber, projectPk, projectGeometryPk, type
 type ReadyPlacement = Extract<MeasuredPlacement, {kind:'ready'}>;
 import { FacilitySymbol, SymbolCatalogFeedback } from '../../../features/facility-symbols/FacilitySymbol';
 import { referenceKey, type SymbolReference } from '../../../features/facility-symbols/facilitySymbols';
-import { groupByFacility, systemFacilityChainage } from '../systemFacilityChainage';
+import { groupByFacility, systemFacilityChainage, systemFacilityLayout } from '../systemFacilityChainage';
 export { systemFacilityOffsets } from '../systemFacilityChainage';
 
 type Segment = RouteGeometry['segments'][number];
@@ -165,7 +165,9 @@ function profileAnnotations(route:RouteGeometry & {segmentDetails?:WorkspaceSegm
   return [...result.values()].filter(item=>!ambiguous.has(item.key));
 }
 
-function ProfileChart({ plot, language, t, annotations, pipelineDetail, description, derived = false, facilityKinds, seriesLabels, systemFacilities = false }: { plot: Plot; language: Language; t: Translate; annotations:Annotation[]; pipelineDetail: boolean; description?: string; derived?: boolean; facilityKinds?: ReadonlyMap<string, string>; seriesLabels?: ReadonlyMap<number,string>; systemFacilities?: boolean }) {
+type ProfileAxis = { series: number; code: string; ticks: { raw: number; position: number }[] };
+
+function ProfileChart({ plot, language, t, annotations, pipelineDetail, description, derived = false, facilityKinds, seriesLabels, systemFacilities = false, systemAxes }: { plot: Plot; language: Language; t: Translate; annotations:Annotation[]; pipelineDetail: boolean; description?: string; derived?: boolean; facilityKinds?: ReadonlyMap<string, string>; seriesLabels?: ReadonlyMap<number,string>; systemFacilities?: boolean; systemAxes?: ProfileAxis[] }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [hover, setHover] = useState<{ km: number; m: number; recorded: boolean; rawKm?: number; connectionId?: string; series?: number }>();
   const index = useRef(0);
@@ -194,7 +196,7 @@ function ProfileChart({ plot, language, t, annotations, pipelineDetail, descript
     </div>
     <div className="profile-plot">
       {vertical.ticks.map(n => <i key={n} style={{ bottom: fraction(n, vertical) * 100 + '%' }} />)}
-      <canvas ref={canvas} role="img" tabIndex={0} aria-label={t('elevationAxis') + ' · ' + t(derived ? 'branchDerivedAxis' : 'chainageAxis')} aria-describedby={description}
+      <canvas ref={canvas} role="img" tabIndex={0} aria-label={t('elevationAxis') + ' · ' + t(systemAxes ? 'systemTopologyAxis' : derived ? 'branchDerivedAxis' : 'chainageAxis')} aria-describedby={description}
         onPointerLeave={() => setHover(undefined)} onBlur={() => setHover(undefined)}
         onKeyDown={event => {
           if (event.key === 'Escape') return setHover(undefined);
@@ -235,10 +237,10 @@ function ProfileChart({ plot, language, t, annotations, pipelineDetail, descript
             const label = [point.label, pipeline, measure(point.rawKm ?? point.km, 'km'), measure(point.m, 'm'),
               t(point.interpolated ? 'interpolatedHeight' : 'recordedHeight')].filter(Boolean).join(' · ');
             return <span key={key} tabIndex={0} role="img" className="system-profile-attachment"
-              data-system-profile-attachment={id} data-chainage={point.km} title={label} aria-label={label}
+              data-system-profile-attachment={id} data-chainage={point.km} data-recorded-pk={point.rawKm ?? point.km} title={label} aria-label={label}
               style={{ ...annotationPosition(point), borderColor: profileColors[(point.series ?? 0) % profileColors.length] }}>
               {(Math.abs(point.km-anchor.km)>1e-8 || Math.abs(point.m-anchor.m)>1e-8) &&
-                <bdi className="system-profile-attachment-label">{point.code ?? point.label}</bdi>}
+                <bdi className="system-profile-attachment-label">{systemAxes && Math.abs(point.km-anchor.km)<1e-8 ? measure(point.rawKm??point.km,'km') : point.code ?? point.label}</bdi>}
             </span>;
           })}
           <span className="profile-facility-symbol" style={annotationPosition(anchor)} title={anchor.label}>
@@ -255,15 +257,24 @@ function ProfileChart({ plot, language, t, annotations, pipelineDetail, descript
       {!pipelineDetail && plot.interpolated && <span className="profile-key">{t('interpolatedHeight')}</span>}
       {hover && <output className="height-tip" style={{ left: fraction(hover.km, horizontal) < .5 ? 'auto' : '4px',
         right: fraction(hover.km, horizontal) < .5 ? '4px' : 'auto' }}>
-        {hover.series!==undefined&&seriesLabels?.has(hover.series)&&<><bdi>{seriesLabels.get(hover.series)}</bdi> · </>}{t(hover.recorded ? 'recordedHeight' : 'interpolatedHeight')} · {derived?'PK ':''}{measure(hover.rawKm??(hover.recorded || pipelineDetail ? hover.km : +hover.km.toFixed(3)), 'km')}
-        {derived&&<> · {t('branchDerivedAxis')} {measure(hover.km,'km')}{hover.connectionId&&<> · <bdi>{hover.connectionId}</bdi></>}</>}
+        {hover.series!==undefined&&seriesLabels?.has(hover.series)&&<><bdi>{seriesLabels.get(hover.series)}</bdi> · </>}{t(hover.recorded ? 'recordedHeight' : 'interpolatedHeight')} · {derived||systemAxes?'PK ':''}{measure(hover.rawKm??(hover.recorded || pipelineDetail ? hover.km : +hover.km.toFixed(3)), 'km')}
+        {derived&&!systemAxes&&<> · {t('branchDerivedAxis')} {measure(hover.km,'km')}{hover.connectionId&&<> · <bdi>{hover.connectionId}</bdi></>}</>}
         {' · '}{measure(hover.recorded || pipelineDetail ? hover.m : +hover.m.toFixed(2), 'm')}
       </output>}
     </div>
-    <div className="elevation-x-ticks" aria-hidden="true">
+    {systemAxes ? systemAxes.map(({series,code,ticks}, i) =>
+      <div key={series} className="system-profile-axis" data-pipeline-axis={code}>
+        <bdi className="system-profile-axis-name" style={{gridRow:i+2,color:profileColors[series%profileColors.length]}}>{code}</bdi>
+        <div className="system-profile-axis-ticks" style={{gridRow:i+2,color:profileColors[series%profileColors.length]}} aria-label={code+' · '+t('systemRecordedPk')}>
+          {ticks.map(({raw,position})=><bdi key={raw} data-recorded-pk={raw} title={measure(raw,'km')}
+            style={{left:fraction(position,horizontal)*100+'%'}}>{tick(raw)}</bdi>)}
+        </div>
+      </div>) : <div className="elevation-x-ticks" aria-hidden="true">
       {horizontal.ticks.map(n => <bdi key={n} style={{ left: fraction(n, horizontal) * 100 + '%' }}>{tick(n)}</bdi>)}
-    </div>
-    <span className="elevation-x-label" dir="auto">{t(derived?'branchDerivedAxis':'chainageAxis')}</span>
+    </div>}
+    <span className="elevation-x-label" dir="auto" style={systemAxes?{gridRow:systemAxes.length+2}:undefined}>
+      {systemAxes ? t('systemRecordedPk')+' · '+t('systemTopologyAxis') : t(derived?'branchDerivedAxis':'chainageAxis')}
+    </span>
   </div>;
 }
 
@@ -440,12 +451,30 @@ export function CombinedSystemElevationProfiles({ items, geometry, listIncomplet
   placements?: ReadonlyMap<string,MeasuredPlacement>;
 }) {
   const [hidden, setHidden] = useState<string[]>([]);
+  const [measuredDistance, setMeasuredDistance] = useState(false);
   const failures = items.filter(item=>geometry.routes?.get(item.pipelineId)?.failure);
   const loaded = items.flatMap((item,series)=>{
     const route=geometry.routes?.get(item.pipelineId)?.workspaceRoute;
     return route ? [{route,series}] : [];
   });
-  const { aligned, conflicts } = systemFacilityChainage(loaded.map(({ route }) => route));
+  const systemRoutes = loaded.map(({ route }) => route);
+  const layout = systemFacilityLayout(systemRoutes);
+  // An unresolved order is not a license to reverse a route or invent a tie.
+  // The measured mode retains the original translated/recorded reach geometry.
+  const topology = !measuredDistance;
+  const { aligned, conflicts } = topology ? layout : systemFacilityChainage(systemRoutes);
+  const topologyPk = (id:string, raw:number) => {
+    const scaled=raw*1_000_000;
+    const rounded=Math.round(scaled);
+    if(!Number.isSafeInteger(rounded))return raw;
+    const exact=plottingNumber(layout.project(id,BigInt(rounded)));
+    if(exact===null)return raw;
+    if(Math.abs(scaled-rounded)<1e-6)return exact;
+    const lower=Math.floor(scaled);
+    const a=plottingNumber(layout.project(id,BigInt(lower)));
+    const b=plottingNumber(layout.project(id,BigInt(lower+1)));
+    return a===null||b===null ? raw : a+(b-a)*(scaled-lower);
+  };
   // A measured root may be translated by a cumulative constraint on any
   // admitted member. Reconcile its origin across independently read placements.
   const roots=new Map<string,{origin:bigint;absolute:boolean;conflict:boolean}>();
@@ -463,7 +492,7 @@ export function CombinedSystemElevationProfiles({ items, geometry, listIncomplet
   const visible=loaded.filter(({route})=>!hidden.includes(route.pipeline.pipelineId));
   const pieces=visible.flatMap<{runs:Sample[][];annotations:Annotation[]}>(({route,series})=>{
     const placement=placements?.get(route.pipeline.pipelineId);
-    if(placement?.kind==='ready'&&placement.projection.reaches.length){
+    if(!topology&&placement?.kind==='ready'&&placement.projection.reaches.length){
       return placement.projection.reaches.flatMap(reach=>{
         const origin=roots.get(reach.rootConnectionId);
         const root=[...placement.projection.reaches,...placement.projection.ancestors].find(item=>item.row.connectionId===reach.rootConnectionId);
@@ -488,8 +517,9 @@ export function CombinedSystemElevationProfiles({ items, geometry, listIncomplet
     const localSamples=runs.flat();
     const localPlot:Plot|null=localSamples.length?{samples:localSamples,curves:localCurves,
       horizontal:axis(localSamples.map(p=>p.km),true),vertical:axis(localSamples.map(p=>p.m)),interpolated:false}:null;
-    return [{runs:runs.map(run=>run.map(point=>({...point,rawKm:point.km,km:point.km+offset}))),
-      annotations:profileAnnotations(route,localPlot,true).map(point=>({...point,rawKm:point.km,km:point.km+offset,series,key:route.pipeline.pipelineId+':'+point.key}))}];
+    const position = (pk:number) => topology ? topologyPk(route.pipeline.pipelineId,pk) : pk+offset;
+    return [{runs:runs.map(run=>run.map(point=>({...point,rawKm:point.km,km:position(point.km)}))),
+      annotations:profileAnnotations(route,localPlot,true).map(point=>({...point,rawKm:point.km,km:position(point.km),series,key:route.pipeline.pipelineId+':'+point.key}))}];
   });
   const runs=pieces.flatMap(piece=>piece.runs);
   const curves=runs.flatMap(run=>smooth(run,true));
@@ -499,18 +529,37 @@ export function CombinedSystemElevationProfiles({ items, geometry, listIncomplet
     vertical:axis(samples.map(p=>p.m)),interpolated:false}:null;
   const labels=new Map(loaded.map(({route,series})=>[series,route.pipeline.code]));
   const annotations=pieces.flatMap(piece=>piece.annotations);
+  const systemAxes: ProfileAxis[] | undefined = topology && plot ? visible.flatMap(({route,series})=>{
+    const raw = samples.filter(point=>point.series===series).map(point=>point.rawKm??point.km);
+    if(!raw.length)return [];
+    const low=raw.reduce((a,b)=>Math.min(a,b)), high=raw.reduce((a,b)=>Math.max(a,b));
+    const at=(value:number)=>topologyPk(route.pipeline.pipelineId,value);
+    const sharedPk=annotations.filter(point=>point.series===series && annotations.some(other=>other.assetId===point.assetId && other.series!==series))
+      .map(point=>point.rawKm??point.km);
+    const candidates=[...new Set([...axis([low,high],true).ticks, ...sharedPk])]
+      .filter(value=>value>low&&value<high&&Number.isFinite(value)).sort((a,b)=>a-b);
+    const ticks=[{raw:low,position:at(low)}];
+    for(const value of candidates){
+      const position=at(value);
+      if(fraction(position,plot.horizontal)-fraction(ticks[ticks.length-1].position,plot.horizontal)>=.13
+        && fraction(at(high),plot.horizontal)-fraction(position,plot.horizontal)>=.13)ticks.push({raw:value,position});
+    }
+    if(high!==low)ticks.push({raw:high,position:at(high)});
+    return [{series,code:route.pipeline.code,ticks}];
+  }) : undefined;
   const isLocal = (route: WorkspaceRouteGeometry) => {
     const placement = placements?.get(route.pipeline.pipelineId);
-    if (placement?.kind === 'ready' && placement.projection.reaches.length) return false;
+    if (!topology && placement?.kind === 'ready' && placement.projection.reaches.length) return false;
     const offset = aligned.get(route.pipeline.pipelineId);
-    return placement?.kind === 'malformed' || offset === undefined || plottingNumber(offset) === null;
+    return (!topology && placement?.kind === 'malformed') || offset === undefined || plottingNumber(offset) === null;
   };
   return <section className="panel elevation-profile system-profiles" aria-label={t('systemProfiles')}>
     {conflicts.size>0 && <p role="status">{t('systemChainageConflict')}</p>}
     {(geometry.loading||listIncomplete)&&<p role="status">{t('workspaceReadLoading')}</p>}
     {failures.length>0&&<div className="scope-actions"><p role="alert">{t('workspaceReadUnavailable')}</p>
       <button type="button" onClick={geometry.retry}>{t('retryScopes')}</button></div>}
-    <div className="physical-layers">
+    <div className="physical-layers system-profile-toolbar">
+      <label className="system-profile-mode"><input type="checkbox" checked={measuredDistance} onChange={e=>setMeasuredDistance(e.target.checked)}/>{t('systemMeasuredDistance')}</label>
       {loaded.map(({route,series})=><div className="system-profile-series" key={route.pipeline.pipelineId}><label
         title={(route.elevationReference??t('elevationUnknownReference'))+' · '+t('systemCombinedAxes')+(placements?.get(route.pipeline.pipelineId)?.kind==='malformed'?' · '+t('branchMalformed'):isLocal(route)?' · '+t('systemLocalChainage'):'')}>
         <input type="checkbox" checked={!hidden.includes(route.pipeline.pipelineId)} onChange={e=>setHidden(prev=>e.target.checked?prev.filter(id=>id!==route.pipeline.pipelineId):[...prev,route.pipeline.pipelineId])}/>
@@ -518,7 +567,7 @@ export function CombinedSystemElevationProfiles({ items, geometry, listIncomplet
         {isLocal(route) && <small>{t('systemLocalChainage')}</small>}
         </label></div>)}
     </div>
-    {plot?<ProfileChart plot={plot} language={language} t={t} annotations={annotations} seriesLabels={labels} pipelineDetail derived systemFacilities/>:
+    {plot?<ProfileChart plot={plot} language={language} t={t} annotations={annotations} seriesLabels={labels} pipelineDetail derived={!topology} systemFacilities systemAxes={systemAxes}/>:
       !geometry.loading&&!listIncomplete&&<p role="status">{t('elevationEmpty')}</p>}
   </section>;
 }

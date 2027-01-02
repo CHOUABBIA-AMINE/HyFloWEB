@@ -95,3 +95,83 @@ export function systemFacilityChainage(routes: readonly Route[]) {
 export function systemFacilityOffsets(routes: readonly Route[]) {
   return systemFacilityChainage(routes).offsets;
 }
+
+/**
+ * A topology coordinate is not a distance. Preserve the old translation where
+ * possible, and resolve unequal parallel lengths with monotone shared anchors.
+ * Never reverse a route or collapse distinct PKs to make an invalid graph fit.
+ */
+export function systemFacilityLayout(routes: readonly Route[]) {
+  const base = systemFacilityChainage(routes);
+  const translated = (id: string, pk: bigint) => pk + (base.aligned.get(id) ?? 0n);
+  const fallback = { ...base, project: translated, warped: false };
+  if (!base.conflicts.size || !base.aligned.size) return fallback;
+
+  const sites = new Map<string, Map<string, Set<bigint>>>();
+  for (const route of routes) {
+    const id = route.pipeline.pipelineId;
+    if (!base.aligned.has(id)) continue;
+    for (const detail of route.segmentDetails) {
+      for (const [ref, value] of [[detail.departureFacility, detail.startChainageKm],
+        [detail.arrivalFacility, detail.endChainageKm]] as const) {
+        if (!ref) continue;
+        const members = sites.get(ref.assetId) ?? new Map<string, Set<bigint>>();
+        const pks = members.get(id) ?? new Set<bigint>();
+        pks.add(exactKm(value)); members.set(id, pks); sites.set(ref.assetId, members);
+      }
+    }
+  }
+  const shared = [...sites].filter(([, members]) => members.size > 1);
+  if (shared.some(([, members]) => [...members.values()].some(pks => pks.size !== 1))) return fallback;
+  const anchors = new Map<string, { facility: string; pk: bigint }[]>();
+  const positions = new Map<string, bigint>();
+  const edges = new Map<string, Map<string, bigint>>();
+  const indegree = new Map<string, number>();
+  for (const [facility, members] of shared) {
+    let position: bigint | undefined;
+    for (const [id, pks] of members) {
+      const pk = [...pks][0];
+      const list = anchors.get(id) ?? [];
+      list.push({ facility, pk }); anchors.set(id, list);
+      const candidate = translated(id, pk);
+      if (position === undefined || candidate < position) position = candidate;
+    }
+    positions.set(facility, position!); edges.set(facility, new Map()); indegree.set(facility, 0);
+  }
+  for (const list of anchors.values()) {
+    list.sort((a,b) => a.pk < b.pk ? -1 : a.pk > b.pk ? 1 : a.facility.localeCompare(b.facility));
+    for (let i=1; i<list.length; i++) {
+      const a=list[i-1], b=list[i], delta=b.pk-a.pk;
+      // Multiple shared IDs at one PK are not unambiguous ordered anchors.
+      if (delta <= 0n) return fallback;
+      const outgoing=edges.get(a.facility)!;
+      const previous=outgoing.get(b.facility);
+      if (previous === undefined) indegree.set(b.facility, indegree.get(b.facility)!+1);
+      if (previous === undefined || delta>previous) outgoing.set(b.facility,delta);
+    }
+  }
+  const queue=[...indegree].filter(([, n])=>n===0).map(([id])=>id).sort();
+  for(let i=0;i<queue.length;i++){
+    const id=queue[i];
+    for(const [next, distance] of edges.get(id)!){
+      const candidate=positions.get(id)!+distance;
+      if(candidate>positions.get(next)!) positions.set(next,candidate);
+      const remaining=indegree.get(next)!-1;
+      indegree.set(next,remaining);
+      if(remaining===0)queue.push(next);
+    }
+  }
+  if(queue.length!==shared.length || [...base.conflicts].some(id=>!positions.has(id)))return fallback;
+  function project(id: string, pk: bigint): bigint {
+    const list=anchors.get(id);
+    if(!list?.length)return translated(id,pk);
+    const first=list[0], last=list[list.length-1];
+    if(pk<=first.pk)return positions.get(first.facility)!+pk-first.pk;
+    if(pk>=last.pk)return positions.get(last.facility)!+pk-last.pk;
+    const i=list.findIndex(anchor=>anchor.pk>=pk);
+    const a=list[i-1], b=list[i];
+    const start=positions.get(a.facility)!, end=positions.get(b.facility)!;
+    return start+(pk-a.pk)*(end-start)/(b.pk-a.pk);
+  }
+  return {...base, project, conflicts:new Set<string>(), warped:true};
+}

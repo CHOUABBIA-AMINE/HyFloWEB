@@ -1,5 +1,5 @@
 import { decodePlacementCompany, decodePlacementEnvelope, projectBranches, projectPk, projectGeometryPk, type ReachPlacement } from '../src/modules/topology/elevation/branchPlacement';
-import { groupByFacility, systemFacilityChainage, systemFacilityOffsets } from '../src/modules/topology/systemFacilityChainage';
+import { groupByFacility, systemFacilityChainage, systemFacilityLayout, systemFacilityOffsets } from '../src/modules/topology/systemFacilityChainage';
 import { engineeringDisplay } from '../src/shared/presentation/engineeringDisplay';
 import { translator } from '../src/shared/i18n/i18n';
 import { expect, test, type Locator, type Page } from '@playwright/test';
@@ -7121,7 +7121,7 @@ test('R2 inventory product count contract rejects duplicates and mismatched tota
 });
 
 // R2: one admitted system, two member pipelines, one chart and one physical diagram.
-test('R2 combines member profiles and recorded facility connections without inferring continuity',async({page})=>{
+for (const unequal of [false,true]) test('R2 combines member profiles and recorded facility connections without inferring continuity '+(unequal?'with unequal parallel lengths':'with a single tie'),async({page})=>{
   await r09Admission(page,()=>['topology.read','facility.read']);
   const ref={id:'1',code:'GAS',label:'Gas',active:true};
   const system={systemId:'10',version:'1',revisionBlocked:false,code:'ALPHA',
@@ -7140,7 +7140,8 @@ test('R2 combines member profiles and recorded facility connections without infe
     { ...elevationSegment('3', 'After station', [[5, 20], [35, 30]]), startChainageKm: 5, endChainageKm: 35 },
   ]);
   const east = { ...eastRaw, elevationReference: 'MSL', segmentDetails: eastRaw.segmentDetails.map(detail => ({
-    ...detail, departureFacility: detail.segmentId === '3' ? endpoint(facility) : null,
+    ...detail, departureFacility: unequal ? (detail.segmentId === '2' ? endpoint(second) : null) : (detail.segmentId === '3' ? endpoint(facility) : null),
+    arrivalFacility: unequal && detail.segmentId === '3' ? endpoint(facility) : null,
   })) };
   let denied=false;
   const reads:string[]=[];
@@ -7180,11 +7181,24 @@ test('R2 combines member profiles and recorded facility connections without infe
   await expect(station.locator('.profile-facility-symbol')).toHaveCount(1);
   const stationMarkers = station.locator('[data-system-profile-attachment]');
   await expect(stationMarkers).toHaveCount(2);
-  await expect(stationMarkers.first()).toHaveAttribute('data-chainage', '30');
-  await expect(stationMarkers.last()).toHaveAttribute('data-chainage', '30');
+  await expect(stationMarkers.first()).toHaveAttribute('data-chainage', unequal?'35':'30');
+  await expect(stationMarkers.last()).toHaveAttribute('data-chainage', unequal?'35':'30');
+  await expect(stationMarkers.first()).toHaveAttribute('data-recorded-pk', '30');
+  await expect(stationMarkers.last()).toHaveAttribute('data-recorded-pk', unequal?'35':'5');
+  await expect(page.locator('[data-pipeline-axis]')).toHaveCount(2);
+  if(unequal){
+    await expect(page.locator('[data-pipeline-axis="'+westPipeline.code+'"] [data-recorded-pk="30"]')).toHaveCount(1);
+    await expect(page.locator('[data-pipeline-axis="'+eastPipeline.code+'"] [data-recorded-pk="35"]')).toHaveCount(1);
+    await page.getByRole('checkbox',{name:'Measured distance'}).check();
+    await expect(page.locator('[data-pipeline-axis]')).toHaveCount(0);
+    await expect(stationMarkers.first()).toHaveAttribute('data-chainage','30');
+    await expect(stationMarkers.last()).toHaveAttribute('data-chainage','35');
+    await page.getByRole('checkbox',{name:'Measured distance'}).uncheck();
+    await expect(stationMarkers.first()).toHaveAttribute('data-chainage','35');
+  }
   await expect(stationMarkers.first()).toHaveAttribute('aria-label', new RegExp(westPipeline.code));
   await expect(stationMarkers.last()).toHaveAttribute('aria-label', new RegExp(eastPipeline.code));
-  await expect(station.locator('.system-profile-attachment-label')).toHaveText(facility.code);
+  await expect(station.locator('.system-profile-attachment-label')).toContainText('km');
   await series.first().getByRole('checkbox').uncheck();
   await expect(stationMarkers).toHaveCount(1);
   await expect(page.locator('.system-profiles canvas')).toHaveCount(1);
@@ -7194,9 +7208,16 @@ test('R2 combines member profiles and recorded facility connections without infe
   await expect(diagram.locator('.physical-toolbar')).toHaveCount(1);
   await expect(diagram.locator('.physical-scroll > div > svg')).toHaveCount(1);
   await expect(diagram.locator('.physical-span')).toHaveCount(3);
-  await expect(diagram.locator('[data-span="2"]')).toHaveAttribute('data-system-segment-start', '25.000000');
+  await expect(diagram.locator('[data-span="2"]')).toHaveAttribute('data-system-segment-start', unequal?'0.000000':'25.000000');
   await expect(diagram.locator('[data-system-facility="facility:31"]')).toHaveCount(1);
-  await expect(diagram.locator('[data-system-facility-attachment="facility:31"][data-chainage="30.000000"]')).toHaveCount(2);
+  await expect(diagram.locator('[data-system-facility-attachment="facility:31"][data-chainage="'+(unequal?'35.000000':'30.000000')+'"]')).toHaveCount(2);
+  if(unequal){
+    await expect(diagram.locator('[data-system-facility="facility:32"]')).toHaveCount(1);
+    await expect(diagram.locator('[data-system-facility-attachment="facility:31"][data-recorded-pk="30"]')).toHaveCount(1);
+    await expect(diagram.locator('[data-system-facility-attachment="facility:31"][data-recorded-pk="35"]')).toHaveCount(1);
+    await expect(diagram.locator('[data-span="1"]')).toHaveAttribute('data-recorded-end','30');
+    await expect(diagram.locator('[data-span="3"]')).toHaveAttribute('data-recorded-end','35');
+  }
   await expect(diagram.getByRole('button',{name:'SEG_1',exact:true})).toBeVisible();
   await expect(diagram.getByRole('button',{name:'SEG_2',exact:true})).toBeVisible();
   await expect(diagram.locator('[data-facility-connection="51"]')).toHaveCount(1);
@@ -7255,6 +7276,23 @@ test('R2 system chainage resolves recorded shared departure ties without orderin
   expect(parallel.conflicts.size).toBe(0);
   const longer = { ...parallelChild, segmentDetails: parallelChild.segmentDetails.map(detail=>({...detail,endChainageKm:'35'})) };
   expect(systemFacilityChainage([parallelMain,longer]).conflicts.has(otherEnd.assetId)).toBe(true);
+  const layout=systemFacilityLayout([parallelMain,longer]);
+  const mainId=parallelMain.pipeline.pipelineId, childId=longer.pipeline.pipelineId;
+  expect(layout.warped).toBe(true);
+  expect(layout.conflicts.size).toBe(0);
+  expect(layout.project(mainId,10000000n)).toBe(layout.project(childId,0n));
+  expect(layout.project(mainId,40000000n)).toBe(layout.project(childId,35000000n));
+  expect(layout.project(mainId,25000000n)).toBe(17500000n);
+  expect(systemFacilityLayout([longer,parallelMain]).project(mainId,40000000n)).toBe(layout.project(mainId,40000000n));
+  expect(longer.segmentDetails[0].endChainageKm).toBe('35');
+  const reversed={...longer,segmentDetails:longer.segmentDetails.map(detail=>({...detail,departureFacility:otherEnd,arrivalFacility:endpoint}))};
+  expect(systemFacilityLayout([parallelMain,reversed]).warped).toBe(false);
+  expect(systemFacilityLayout([parallelMain,reversed]).conflicts.size).toBeGreaterThan(0);
+  const repeated={...longer,segmentDetails:[...longer.segmentDetails,{...longer.segmentDetails[0],startChainageKm:'5',departureFacility:endpoint,arrivalFacility:null}]};
+  expect(systemFacilityLayout([parallelMain,repeated]).warped).toBe(false);
+  expect(systemFacilityLayout([parallelMain,repeated]).conflicts.size).toBeGreaterThan(0);
+
+
 
   const sameCode = { ...endpoint, assetId: 'facility:32' };
   const distinct = groupByFacility([endpoint, sameCode, endpoint], row => row.assetId);

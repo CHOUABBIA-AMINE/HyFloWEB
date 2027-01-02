@@ -1882,3 +1882,15 @@ tbody th { font-weight: 600; }
 .system-profile-facility > .profile-facility-symbol { pointer-events: none; }
 
 .system-profile-attachment-label { position:absolute; left:50%; top:100%; transform:translateX(-50%); white-space:nowrap; font-size:.7rem; background:var(--panel); color:var(--ink); padding:0 .2rem; }
+
+/* System topology positions are schematic; each pipeline owns its PK scale. */
+.system-physical-pk { font-size: .72rem; font-variant-numeric: tabular-nums; fill: var(--ink); }
+.system-profile-toolbar { align-items:center; flex-wrap:wrap; }
+.system-profile-mode { margin-inline-end:.75rem; }
+.system-profile-axis { display:contents; }
+.system-profile-axis-name { grid-column:2; align-self:center; justify-self:end; font-weight:650; font-size:.72rem; max-inline-size:9rem; overflow-wrap:anywhere; }
+.system-profile-axis-ticks { grid-column:3; position:relative; border-top:1px solid currentColor; height:1.15rem; font-variant-numeric:tabular-nums; font-size:.72rem; }
+.system-profile-axis-ticks bdi { position:absolute; top:0; transform:translateX(-50%); white-space:nowrap; }
+.system-profile-axis-ticks bdi:first-child { transform:translateX(0); }
+.system-profile-axis-ticks bdi:last-child { transform:translateX(-100%); }
+@media(max-width:600px) { .system-profile-axis-ticks bdi:not(:first-child):not(:last-child) {display:none;} }
