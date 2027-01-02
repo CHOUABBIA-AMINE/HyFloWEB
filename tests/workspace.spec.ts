@@ -7316,3 +7316,76 @@ test('W15-D rejects a foreign hydraulic endpoint and W15 candidate pagination re
   expect(()=>c.candidatePage(page,'2026-12-26',0)).toThrow();
   expect(c.candidatePage(page,'2026-12-25',0).content[0].id).toBe('201');
 });
+
+
+// The system facility association register shares the actual coordinate layout.
+for (const writable of [false, true]) test('system Facilities uses canonical coordinate register '+(writable?'with inline commands':'read only'), async ({page}) => {
+  await page.setViewportSize({width:1520,height:900});
+  await r09Admission(page,()=>['topology.read', ...(writable?['topology.manage']:[])]);
+  const ref={id:'1',code:'GAS',label:'Gas',active:true};
+  const system={systemId:'10',version:'1',revisionBlocked:false,code:'ALPHA',
+    nameEn:'Canonical Alpha',nameFr:null,nameAr:null,commissioningDate:null,retirementDate:null,
+    productId:'1',product:ref,ownerOrganizationUnitId:'1',ownerOrganizationUnit:ref,
+    pipelineSystemTypeId:'1',pipelineSystemType:ref,operationalStatusId:'1',operationalStatus:ref};
+  const stamp={systemId:'10',version:'1',revisionBlocked:false};
+  const first={...stamp,associationId:'51',facilityId:'31',facility:{id:'31',code:'STATION_31',label:'Alpha station',active:true}};
+  const second={...stamp,associationId:'52',facilityId:'32',facility:{id:'32',code:'STATION_32',label:'Beta station',active:true}};
+  let writes=0;
+  const cursors:string[]=[];
+  await page.route('**'+api+'/topology/systems/10?*',route=>route.fulfill({json:system}));
+  await page.route('**'+api+'/topology/systems/10/facilities**',route=>{
+    const url=new URL(route.request().url());
+    expect(url.searchParams.get('companyId')).toBe('1');
+    if(route.request().method()!=='GET'){writes++;return route.fulfill({status:400});}
+    const cursor=url.searchParams.get('afterId')??'0'; cursors.push(cursor);
+    return route.fulfill({json:{...stamp,items:cursor==='0'?[first]:[second],nextAfterId:cursor==='0'?'51':null}});
+  });
+  await page.route('**'+api+'/topology/lookups/facilities?*',route=>route.fulfill({json:responsePage([second.facility])}));
+  await signIn(page,'/network/pipeline-systems/pipeline-system%3A10?view=facilities');
+  const panel=page.locator('.system-facility-workspace.segment-coordinates');
+  const register=panel.locator('.coordinate-inline-register');
+  const header=register.locator('.coordinate-inline-heading');
+  const pager=register.locator('.segment-position');
+  const prev=pager.locator('button').first(), next=pager.locator('button').last();
+  const row=register.locator('[data-record="51"] > .coordinate-inline-row');
+  await expect(header).toBeVisible();
+  await expect(header.locator('span').nth(0)).toHaveText('Code');
+  await expect(header.locator('span').nth(1)).toHaveText('Name');
+  await expect(row.getByRole('link',{name:'STATION_31'})).toHaveAttribute('href','/network/assets/facility%3A31');
+  await expect(row.locator('[data-value="facilityId"]')).toHaveText('Alpha station');
+  await expect(panel).toHaveCSS('border-style','solid');
+  expect(await panel.evaluate(el=>parseFloat(getComputedStyle(el).paddingInlineStart))).toBeGreaterThan(0);
+  await expect(row).toHaveCSS('display','grid');
+  await expect(row).toHaveCSS('grid-template-columns',await header.evaluate(el=>getComputedStyle(el).gridTemplateColumns));
+  await expect(prev).toBeDisabled();
+  await expect(next).toBeEnabled();
+  await next.click();
+  await expect(register.locator('[data-record="52"]')).toBeVisible();
+  await expect(pager.locator('bdi')).toHaveText('2');
+  await expect(next).toBeDisabled();
+  await prev.click();
+  await expect(row).toBeVisible();
+  expect(cursors).toEqual(['0','51','0']);
+  if(writable){
+    await register.locator('button[data-action="create"]').click();
+    const form=register.locator('.pipeline-inline-editor');
+    const fieldset=form.locator('.coordinate-inline-edit-fields');
+    await expect(form.getByRole('combobox')).toBeVisible();
+    await expect(fieldset).toHaveCSS('grid-template-columns',await header.evaluate(el=>getComputedStyle(el).gridTemplateColumns));
+    await expect(form.getByRole('combobox')).toHaveCSS('border-top-width','0px');
+    await expect(form.locator('input[name="reason"]')).toBeVisible();
+    await expect(next).toBeDisabled();
+    await form.getByRole('button',{name:'Cancel',exact:true}).click();
+    await expect(form).toHaveCount(0);
+    await row.locator('button[data-action="unlink"]').click();
+    await expect(form.locator('input[name="reason"]')).toBeVisible();
+    await expect(form.getByRole('combobox')).toHaveCount(0);
+    await form.getByRole('button',{name:'Cancel',exact:true}).click();
+    await expect(row).toBeVisible();
+  } else {
+    await expect(register.locator('button[data-action]')).toHaveCount(0);
+  }
+  await page.setViewportSize({width:480,height:850});
+  expect(await register.evaluate(el=>el.scrollWidth>el.clientWidth && getComputedStyle(el).overflowX==='auto')).toBe(true);
+  expect(writes).toBe(0);
+});

@@ -569,63 +569,35 @@ export function Directory(scope: Scope & Creation & { markDirty?: (dirty:boolean
       </>}
     </div>;
   }
-  if (scope.embedded && kind === 'facilities') {
-    const name = (row?:api.Row) => row?.refs.facilityId?.label ?? t('netUnknown');
-    const code = (row?:api.Row) => row?.refs.facilityId?.code ?? t('netUnknown');
-    const cells = (row?:api.Row, fields:Readonly<Record<string,ReactNode>>={}) => <>
-      <span data-value="code">{row ? code(row) : '—'}</span>
-      <span data-value="facilityId">{fields.facilityId ?? name(row)}</span>
-    </>;
-    const editor = (current:api.Edit) => <Editor key={current.row?.id??'create'} {...{scope,view,system,done}} edit={current} inline
-      onDirty={scope.embedded?.onDirty} close={()=>{scope.embedded?.onDirty(false);setEdit(undefined);}}
-      stale={()=>navigate({...view,stamp:undefined,after:undefined,seen:undefined,selectedId:undefined},undefined,true)}
-      renderInline={fields=><div className="coordinate-inline-row">{cells(current.row,fields)}</div>}/>;
-    return <section className="panel system-facility-workspace" aria-label={t('navFacilities')}>
-      <div className="coordinate-inline-register">
-        {route.conflict&&<p role="alert">{t('facConflict')}</p>}
-        {system?.revisionBlocked&&<p role="note">{t('netFrozen')}</p>}
-        {receipt&&screen&&<p role="status" data-saved={receipt.resourceId}>{t('orgSaved')}</p>}
-        <div className="management-toolbar-line">
-          <h2>{t('navFacilities')}</h2>
-          <nav className="segment-position" aria-label={t('navFacilities')}>
-            <button type="button" aria-label={t('segmentPrevious')} disabled={!screen||locked||Boolean(edit)||!coordinatePages.length} onClick={()=>{
-              const previous=coordinatePages.at(-1);if(!previous||locked||edit)return;
-              setCoordinatePages(history=>history.slice(0,-1));navigate({...listView(view),after:previous.after,seen:previous.seen,stamp:system});
-            }}>‹</button><bdi>{coordinatePages.length+1}</bdi>
-            <button type="button" aria-label={t('orgNext')} disabled={!screen||locked||Boolean(edit)||!page?.next} onClick={()=>{
-              if(!screen||!page?.next||locked||edit)return;
-              setCoordinatePages(history=>[...history,{after:screen.after,seen:view.seen??[]}]);choosePage(page.next);
-            }}>›</button>
-          </nav>{createIcon}
-        </div>
-        {!screen?<p role="status">{t('workspaceReadLoading')}</p>:<>
-          <div className="coordinate-inline-row coordinate-inline-heading"><span>{t('netCode')}</span><span>{t('netName')}</span><span/><span/></div>
-          {edit?.action==='create'&&editor(edit)}
-          {page?.items.map(row=><div key={row.id} data-record={row.id}>
-            {edit?.row?.id===row.id?editor(edit):<div className="coordinate-inline-row">
-              <span data-value="code"><Link to={'/network/assets/'+encodeURIComponent('facility:'+row.values.facilityId)} onClick={event=>{if(!scope.embedded?.guard())event.preventDefault();}}>{code(row)}</Link></span>
-              <span data-value="facilityId">{name(row)}</span><span/>
-              {editable&&<button type="button" data-action="unlink" title={actionLabel(t,kind,'unlink')} aria-label={actionLabel(t,kind,'unlink')} disabled={locked||Boolean(edit)}
-                onClick={()=>setEdit({kind,action:'unlink',row})}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13M10 10v7m4-7v7"/></svg></button>}
-            </div>}
-          </div>)}
-        </>}
-      </div>
-    </section>;
-  }
-  if (coordinateWorkspace) {
-    const keys = ['sequence', 'chainageKm', 'latitudeDeg', 'longitudeDeg', 'elevationM'];
-    const cells = (row?: api.Row, fields: Readonly<Record<string, ReactNode>> = {}) => keys.map(key => <span key={key} data-value={key}>{fields[key] ?? (row ? displayValue(row, key, t, language) : '—')}</span>);
+  // Facilities and Coordinates are the same subordinate register presentation.
+  // Only the admitted columns and operations differ.
+  const facilityWorkspace = Boolean(scope.embedded && kind === 'facilities');
+  if (facilityWorkspace || coordinateWorkspace) {
+    const heading = t(facilityWorkspace ? 'navFacilities' : 'netCoordinates');
+    const keys = facilityWorkspace ? ['code', 'facilityId'] : ['sequence', 'chainageKm', 'latitudeDeg', 'longitudeDeg', 'elevationM'];
+    const name = (row?: api.Row) => row?.refs.facilityId?.label ?? t('netUnknown');
+    const code = (row?: api.Row) => row?.refs.facilityId?.code ?? t('netUnknown');
+    const cells = (row?: api.Row, fields: Readonly<Record<string, ReactNode>> = {}, linked = false) =>
+      keys.map(key => <span key={key} data-value={key}>{
+        fields[key] ?? (facilityWorkspace ? key === 'code' ?
+          row && linked ? <Link to={'/network/assets/' + encodeURIComponent('facility:' + row.values.facilityId)}
+            onClick={event => { if (!scope.embedded?.guard()) event.preventDefault(); }}><bdi>{code(row)}</bdi></Link> :
+            <bdi>{row ? code(row) : '—'}</bdi> : <bdi>{name(row)}</bdi> :
+          row ? displayValue(row, key, t, language) : '—')
+      }</span>);
     const editor = (current: api.Edit) => <Editor key={current.row?.id ?? 'create'} {...{ scope, view, system, done }} edit={current} inline
       onDirty={scope.embedded?.onDirty} close={() => { scope.embedded?.onDirty(false); setEdit(undefined); }}
       stale={() => navigate({ ...view, after: undefined, stamp: undefined, seen: undefined, selectedId: undefined }, undefined, true)}
       renderInline={fields => <div className="coordinate-inline-row">{cells(current.row, fields)}</div>} />;
-    return <div className="coordinate-inline-register">
+    const rowAction = facilityWorkspace ? 'unlink' : 'correct';
+    const content = <div className="coordinate-inline-register">
       {route.conflict && <p role="alert">{t('facConflict')}</p>}
+      {facilityWorkspace && system?.revisionBlocked && <p role="note">{t('netFrozen')}</p>}
       {receipt && screen && <p role="status" data-saved={receipt.resourceId}>{t('orgSaved')}</p>}
       <div className="management-toolbar-line">
-        <button type="button" aria-expanded={true} disabled={locked || Boolean(edit)} onClick={scope.embedded?.onCollapse}>▾ {t('netCoordinates')}</button>
-        <nav className="segment-position" aria-label={t('netCoordinates')}>
+        {facilityWorkspace ? <h2 className="coordinate-register-title">{heading}</h2> :
+          <button className="coordinate-register-title" type="button" aria-expanded={true} disabled={locked || Boolean(edit)} onClick={scope.embedded?.onCollapse}>▾ {heading}</button>}
+        <nav className="segment-position" aria-label={heading}>
           <button type="button" aria-label={t('segmentPrevious')} disabled={!screen || locked || Boolean(edit) || !coordinatePages.length} onClick={() => {
             const previous = coordinatePages[coordinatePages.length - 1];
             if (!previous || locked || edit) return;
@@ -641,15 +613,24 @@ export function Directory(scope: Scope & Creation & { markDirty?: (dirty:boolean
         </nav>{createIcon}
       </div>
       {!screen ? <p role="status">{t('workspaceReadLoading')}</p> : <>
-        <div className="coordinate-inline-row coordinate-inline-heading">{keys.map(key => <span key={key}>{label(t, key)}</span>)}<span /></div>
+        <div className="coordinate-inline-row coordinate-inline-heading">
+          {keys.map(key => <span key={key}>{facilityWorkspace ? t(key === 'code' ? 'netCode' : 'netName') : label(t, key)}</span>)}
+          {facilityWorkspace && <span />}<span />
+        </div>
         {edit?.action === 'create' && editor(edit)}
+        {facilityWorkspace && !page?.items.length && !edit && <p>{t('netEmpty')}</p>}
         {page?.items.map(row => <div key={row.id} data-record={row.id}>
-          {edit?.row?.id === row.id ? editor(edit) : <div className="coordinate-inline-row">{cells(row)}
-            {editable && <button type="button" data-action="correct" aria-label={actionLabel(t, kind, 'correct')} disabled={locked || Boolean(edit)} onClick={() => setEdit({ kind, action: 'correct', row })}>✎</button>}
+          {edit?.row?.id === row.id ? editor(edit) : <div className="coordinate-inline-row">{cells(row, {}, facilityWorkspace)}
+            {facilityWorkspace && <span />}
+            {editable && <button type="button" data-action={rowAction} aria-label={actionLabel(t, kind, rowAction)}
+              title={actionLabel(t, kind, rowAction)} disabled={locked || Boolean(edit)} onClick={() => setEdit({ kind, action: rowAction, row })}>
+              {facilityWorkspace ? <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13M10 10v7m4-7v7"/></svg> : '✎'}
+            </button>}
           </div>}
         </div>)}
       </>}
     </div>;
+    return facilityWorkspace ? <section className="segment-coordinates system-facility-workspace" aria-label={heading}>{content}</section> : content;
   }
   if (scope.createKind) return <section className={kind==='systems'&&scope.createKind==='pipelines'?"panel asset-detail":"canonical-information"}>
     {route.conflict && <p role="alert">{t('facConflict')}</p>}

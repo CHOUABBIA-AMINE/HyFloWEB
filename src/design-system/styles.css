@@ -1428,7 +1428,7 @@ tbody th { font-weight: 600; }
 .pipeline-workspace .pipeline-endpoints:has(> .pipeline-inline-editor) > h2 { padding-inline-end: 6rem; }
 .pipeline-workspace .pipeline-endpoints > .pipeline-edit-actions,
 .pipeline-workspace .pipeline-endpoints > .pipeline-inline-editor > .pipeline-inline-fields > .pipeline-inline-actions { position: absolute; inset-block-start: .85rem; inset-inline-end: 1rem; margin: 0; padding: 0; }
-.pipeline-workspace .pipeline-facility-autocomplete { min-inline-size: 0; width: 100%; }
+:is(.pipeline-workspace,.system-facility-workspace) .pipeline-facility-autocomplete { min-inline-size: 0; width: 100%; }
 
 /* W13 refinement: use the pipeline section presentation for embedded segment editors. */
 :is(.pipeline-workspace, .facility-workspace) .asset-tabs a:is(:link, :visited, :hover, :focus-visible, :active) { text-decoration: none; }
@@ -1438,26 +1438,26 @@ tbody th { font-weight: 600; }
 .pipeline-workspace .pipeline-endpoints .record-fields > div { grid-column-start: auto; }
 .pipeline-workspace .pipeline-inline-reason > span { font: inherit; font-weight: 400; color: var(--ink); text-align: start; }
 /* MUI owns the autocomplete outline; generic native input borders must not create a second outline. */
-.pipeline-workspace .pipeline-inline-editor .pipeline-facility-autocomplete input.MuiAutocomplete-input {
+:is(.pipeline-workspace,.system-facility-workspace) .pipeline-inline-editor .pipeline-facility-autocomplete input.MuiAutocomplete-input {
   border: 0; border-radius: 0; background: transparent; box-shadow: none;
   min-block-size: 0; inline-size: 0; min-inline-size: 30px; padding: 0; outline: none;
 }
 /* Record row styles must not leak into MUI's nested control containers. */
-.pipeline-workspace .pipeline-facility-autocomplete,
-.pipeline-workspace .pipeline-facility-autocomplete div {
+:is(.pipeline-workspace,.system-facility-workspace) .pipeline-facility-autocomplete,
+:is(.pipeline-workspace,.system-facility-workspace) .pipeline-facility-autocomplete div {
   border-block-end: 0; padding-block: 0; gap: 0; justify-content: initial;
 }
-.pipeline-workspace .pipeline-facility-autocomplete { display: block; }
-.pipeline-workspace .pipeline-facility-autocomplete .MuiAutocomplete-root { display: block; }
-.pipeline-workspace .pipeline-facility-autocomplete .MuiOutlinedInput-root {
+:is(.pipeline-workspace,.system-facility-workspace) .pipeline-facility-autocomplete { display: block; }
+:is(.pipeline-workspace,.system-facility-workspace) .pipeline-facility-autocomplete .MuiAutocomplete-root { display: block; }
+:is(.pipeline-workspace,.system-facility-workspace) .pipeline-facility-autocomplete .MuiOutlinedInput-root {
   background: var(--panel); display: flex; flex-wrap: nowrap;
   padding-inline-start: .5rem; padding-inline-end: 65px; min-block-size: 2rem;
 }
-.pipeline-workspace .pipeline-facility-autocomplete .MuiAutocomplete-endAdornment {
+:is(.pipeline-workspace,.system-facility-workspace) .pipeline-facility-autocomplete .MuiAutocomplete-endAdornment {
   display: flex; align-items: center; padding: 0; gap: 0;
 }
-.pipeline-workspace .pipeline-facility-autocomplete .MuiOutlinedInput-notchedOutline { border-color: var(--border); }
-.pipeline-workspace .pipeline-facility-autocomplete .Mui-focused .MuiOutlinedInput-notchedOutline { border-color: var(--accent); }
+:is(.pipeline-workspace,.system-facility-workspace) .pipeline-facility-autocomplete .MuiOutlinedInput-notchedOutline { border-color: var(--border); }
+:is(.pipeline-workspace,.system-facility-workspace) .pipeline-facility-autocomplete .Mui-focused .MuiOutlinedInput-notchedOutline { border-color: var(--accent); }
 .pipeline-workspace .pipeline-inline-section { position: relative; padding: 1.2rem; margin-block: .75rem; border: 1px solid var(--border); border-radius: .85rem; background: var(--panel); min-inline-size: 0; }
 .pipeline-workspace .pipeline-inline-section > h3 { padding-inline-end: 6rem; }
 .pipeline-workspace .pipeline-inline-section > button[data-action],
@@ -1504,33 +1504,33 @@ tbody th { font-weight: 600; }
 }
 
 /* W13-B: segment navigation and nested coordinate management. */
-.pipeline-workspace .segment-position {
+:is(.pipeline-workspace,.system-facility-workspace) .segment-position {
   display: flex; align-items: center; justify-content: center; gap: .75rem;
   margin-block: .75rem; font-variant-numeric: tabular-nums;
 }
-.pipeline-workspace .segment-position > button {
+:is(.pipeline-workspace,.system-facility-workspace) .segment-position > button {
   display: inline-grid; place-items: center; inline-size: 2.25rem;
   block-size: 2.25rem; padding: 0; border: 1px solid var(--border);
   border-radius: .4rem; background: var(--panel); color: var(--ink); font-size: 1.4rem;
 }
-.pipeline-workspace .segment-position > button:disabled { opacity: .45; cursor: default; }
-.pipeline-workspace .segment-position > button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.pipeline-workspace .segment-position > bdi { min-inline-size: 4rem; text-align: center; }
-.pipeline-workspace .segment-position:dir(rtl) > button { transform: scaleX(-1); }
+:is(.pipeline-workspace,.system-facility-workspace) .segment-position > button:disabled { opacity: .45; cursor: default; }
+:is(.pipeline-workspace,.system-facility-workspace) .segment-position > button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+:is(.pipeline-workspace,.system-facility-workspace) .segment-position > bdi { min-inline-size: 4rem; text-align: center; }
+:is(.pipeline-workspace,.system-facility-workspace) .segment-position:dir(rtl) > button { transform: scaleX(-1); }
 .pipeline-workspace .pipeline-inline-section .net-values > div > dd :is(input, select, textarea) {
   box-sizing: border-box; inline-size: 100%; min-inline-size: 0; max-inline-size: 100%;
 }
-.pipeline-workspace .segment-coordinates {
+:is(.pipeline-workspace,.pipeline-system-workspace) .segment-coordinates {
   min-inline-size: 0; margin-block-start: .75rem; padding: 1rem;
   border: 1px solid var(--border); border-radius: .85rem; background: var(--panel);
 }
-.pipeline-workspace .segment-coordinates > h3 { margin-block: 0 .75rem; }
-.pipeline-workspace .segment-coordinates > .panel { padding: 0; border: 0; box-shadow: none; min-inline-size: 0; }
-.pipeline-workspace .segment-coordinates .management-workspace { grid-template-columns: minmax(0, 1fr); gap: .75rem; }
-.pipeline-workspace .segment-coordinates .net-register { max-block-size: 18rem; overflow-y: auto; }
-.pipeline-workspace .segment-coordinates .net-values { font-variant-numeric: tabular-nums; }
+:is(.pipeline-workspace,.pipeline-system-workspace) .segment-coordinates > h3 { margin-block: 0 .75rem; }
+:is(.pipeline-workspace,.pipeline-system-workspace) .segment-coordinates > .panel { padding: 0; border: 0; box-shadow: none; min-inline-size: 0; }
+:is(.pipeline-workspace,.pipeline-system-workspace) .segment-coordinates .management-workspace { grid-template-columns: minmax(0, 1fr); gap: .75rem; }
+:is(.pipeline-workspace,.pipeline-system-workspace) .segment-coordinates .net-register { max-block-size: 18rem; overflow-y: auto; }
+:is(.pipeline-workspace,.pipeline-system-workspace) .segment-coordinates .net-values { font-variant-numeric: tabular-nums; }
 @media (max-width: 600px) {
-  .pipeline-workspace .segment-coordinates { padding: .65rem; }
+  :is(.pipeline-workspace,.pipeline-system-workspace) .segment-coordinates { padding: .65rem; }
   .pipeline-workspace .pipeline-inline-section { padding: .85rem; }
 }
 
@@ -1538,16 +1538,17 @@ tbody th { font-weight: 600; }
 .pipeline-segment-workspace > .panel { padding: clamp(.75rem, 2vw, 1.4rem); min-inline-size: 0; }
 .pipeline-segment-workspace .segment-management-detail { padding: 0; border: 0; min-inline-size: 0; }
 .pipeline-segment-workspace .segment-management-detail > .pipeline-inline-section { margin-block: .75rem; }
-.pipeline-segment-workspace :is(.segment-management-detail, .coordinate-inline-register) > .management-toolbar-line { justify-content: flex-start; }
-.pipeline-segment-workspace :is(.segment-management-detail, .coordinate-inline-register) > .management-toolbar-line > .segment-position { margin-block: 0; margin-inline-start: auto; }
+:is(.pipeline-segment-workspace,.system-facility-workspace) :is(.segment-management-detail, .coordinate-inline-register) > .management-toolbar-line { justify-content: flex-start; }
+:is(.pipeline-segment-workspace,.system-facility-workspace) :is(.segment-management-detail, .coordinate-inline-register) > .management-toolbar-line > .segment-position { margin-block: 0; margin-inline-start: auto; }
 .pipeline-segment-workspace .segment-management-detail .management-toolbar-line > h2 { margin: 0; }
 .pipeline-segment-workspace .segment-management-detail .pipeline-inline-section:has(> .pipeline-inline-editor) > .management-toolbar-line { padding-inline-end: 6rem; }
-.pipeline-segment-workspace :is(.segment-management-detail, .coordinate-inline-register) button[data-action] {
+:is(.pipeline-segment-workspace,.system-facility-workspace) :is(.segment-management-detail, .coordinate-inline-register) button[data-action] {
   display: inline-grid; place-items: center; inline-size: 2.25rem; block-size: 2.25rem;
   min-inline-size: 2.25rem; padding: 0; border: 1px solid var(--border); border-radius: .4rem; background: var(--panel); color: var(--ink);
 }
-.pipeline-segment-workspace :is(.segment-management-detail, .coordinate-inline-register) button[data-action]:hover:not(:disabled) { border-color: var(--accent); }
-.pipeline-segment-workspace .segment-coordinates { padding: 1.2rem; }
+:is(.pipeline-segment-workspace,.system-facility-workspace) :is(.segment-management-detail, .coordinate-inline-register) button[data-action]:hover:not(:disabled) { border-color: var(--accent); }
+:is(.pipeline-segment-workspace,.pipeline-system-workspace) .segment-coordinates { padding: 1.2rem; }
+:is(.pipeline-segment-workspace,.system-facility-workspace) .coordinate-register-title,
 .pipeline-segment-workspace .segment-coordinates button[aria-expanded] {
   text-align: start; padding: .55rem 0; border: 0; background: transparent; color: var(--accent-dark); font: inherit; font-weight: 700;
 }
@@ -1571,7 +1572,7 @@ tbody th { font-weight: 600; }
 :is(.pipeline-segment-workspace,.system-facility-workspace) .coordinate-inline-row :is(label, input) { display: block; inline-size: 100%; min-inline-size: 0; box-sizing: border-box; }
 :is(.pipeline-segment-workspace,.system-facility-workspace) :is(.segment-management-detail, .segment-coordinates) button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media (max-width: 600px) {
-  .pipeline-segment-workspace .segment-coordinates { padding: .85rem; }
+  :is(.pipeline-segment-workspace,.pipeline-system-workspace) .segment-coordinates { padding: .85rem; }
 }
 
 /* W13-D: endpoint and owner alignment; segment-scoped supplier register. */
@@ -1853,23 +1854,16 @@ tbody th { font-weight: 600; }
 @media(max-width:680px){
   :is(.pipeline-system-workspace,.asset-creation-workspace) .system-summary-section .record-fields > div:has(>dd[data-value="ownerOrganizationUnitId"]) {grid-column:1/-1;}
 }
-/* Facilities use the coordinate row/fieldset styling, only tracks differ. */
+/* Facilities reuse the Coordinates register. Only the column tracks differ. */
 .system-facility-workspace {
   --coordinate-tracks:minmax(6rem,.65fr) minmax(14rem,1.5fr);
   --coordinate-min-width:40rem;
   --coordinate-reason-column:3;
   --coordinate-action-column:4;
 }
-.system-facility-workspace .management-toolbar-line {display:flex;align-items:center;gap:.65rem;}
-.system-facility-workspace .management-toolbar-line h2 {margin:0;margin-inline-end:auto;}
-.system-facility-workspace .segment-position {display:flex;align-items:center;gap:.75rem;}
-.system-facility-workspace :is(.segment-position button,button[data-action],.pipeline-inline-actions button) {
-  display:inline-grid;place-items:center;inline-size:2.25rem;block-size:2.25rem;min-inline-size:2.25rem;padding:0;
-  border:1px solid var(--border);border-radius:.4rem;background:var(--panel);color:var(--ink);
-}
-.system-facility-workspace :is(.segment-position button,button[data-action],.pipeline-inline-actions button):hover:not(:disabled) {border-color:var(--accent);}
-.system-facility-workspace .coordinate-inline-edit-fields {border-inline:0;border-block-start:0;margin:0;padding-inline:0;}
-.system-facility-workspace .pipeline-facility-autocomplete input.MuiAutocomplete-input {inline-size:0;min-inline-size:30px;}
+.system-facility-workspace .coordinate-register-title { margin:0; }
+.system-facility-workspace .coordinate-inline-edit-fields { border-block-start:0; border-inline:0; }
+.system-facility-workspace .coordinate-inline-register button:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 
 /* R2 inventory headings: equal typography, opposite logical sides. */
 .inventory-card-heading {display:flex;align-items:center;justify-content:space-between;gap:.5rem;min-inline-size:0;}
