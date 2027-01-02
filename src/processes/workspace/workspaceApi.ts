@@ -716,16 +716,16 @@ export function workspaceSchematicPath(id: string) {
 }
 
 function page<T>(value: unknown, cursor: string | null, decode: (row: RecordValue) => T,
-  id: (item: T) => string, prefix = '') {
+  id: (item: T) => string, prefix = '', limit=50) {
   const row = object(value);
-  const items = array(row.items, 50).map(raw => decode(object(raw)));
+  const items = array(row.items, limit).map(raw => decode(object(raw)));
   const nextAfterId = nullable(row.nextAfterId, value => longId(value));
   ordered(items.map(id), nextAfterId, prefix, cursor);
-  if (nextAfterId && items.length !== 50) invalid();
+  if (nextAfterId && items.length !== limit) invalid();
   return { items, nextAfterId };
 }
 
-export function decodeWorkspaceComposition(value: unknown, id: string, child: string | null, equipment: string | null) {
+export function decodeWorkspaceComposition(value: unknown, id: string, child: string | null, equipment: string | null, childLimit=50, equipmentLimit=50) {
   const row = object(value);
   if (longId(row.assetId, 'facility:') !== id) invalid();
   const asOfDate = workspaceDate(row.asOfDate);
@@ -734,7 +734,7 @@ export function decodeWorkspaceComposition(value: unknown, id: string, child: st
     children: page(row.children, child, item => ({
       assetId: longId(item.assetId, 'facility:'), code: text(item.code), label: text(item.label),
       facilityType: catalog(item.facilityType), assetStatus: catalog(item.assetStatus), graphicalSymbolRef: visualReference(item.graphicalSymbolRef),
-    }), item => item.assetId, 'facility:'),
+    }), item => item.assetId, 'facility:', childLimit),
     equipment: page(row.equipment, equipment, item => {
       const installationDate = workspaceDate(item.installationDate);
       const commissioningDate = nullable(item.commissioningDate, workspaceDate);
@@ -743,7 +743,7 @@ export function decodeWorkspaceComposition(value: unknown, id: string, child: st
         code: text(item.code), label: text(item.label), equipmentType: catalog(item.equipmentType),
         assetStatus: catalog(item.assetStatus), modelCode: text(item.modelCode), modelLabel: text(item.modelLabel),
         installationDate, commissioningDate };
-    }, item => item.installationId),
+    }, item => item.installationId, "", equipmentLimit),
   };
 }
 
@@ -761,7 +761,7 @@ function alarmTime(value: unknown) {
   return utc;
 }
 
-export function decodeWorkspaceAlarms(value: unknown, id: string, facility: boolean, cursor: string | null) {
+export function decodeWorkspaceAlarms(value: unknown, id: string, facility: boolean, cursor: string | null, limit=50) {
   const row = object(value);
   if (row.subjectTypeCode !== (facility ? 'FACILITY' : 'PIPELINE') ||
       longId(row.subjectId) !== (facility ? longId(id, 'facility:').slice(9) : longId(id))) invalid();
@@ -773,7 +773,7 @@ export function decodeWorkspaceAlarms(value: unknown, id: string, facility: bool
     return { alarmId: longId(item.alarmId), alarmNumber: text(item.alarmNumber), title: text(item.title),
       raisedAt, firstDetectedAt, type: catalog(item.type), severity: catalog(item.severity),
       status: nullable(item.status, catalog), topologyRevisionId: longId(item.topologyRevisionId) };
-  }, item => item.alarmId);
+  }, item => item.alarmId, "", limit);
 }
 
 export function workspaceAlarmsPath(id: string, language: AssetLanguage, facility: boolean, cursor: string | null) {

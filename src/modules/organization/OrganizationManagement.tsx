@@ -1,3 +1,4 @@
+import { PageSizeSelector, usePageSize, sizedPath, type PageSizeControl } from '../../components/register/PageSizeSelector';
 import * as topology from '../topology/management/topologyManagementApi';
 import * as equipment from '../assets/equipment/equipmentManagementApi';
 import * as facility from '../assets/facility/facilityManagementApi';
@@ -33,23 +34,26 @@ function Status({ state, t }: { state: { loading: boolean; failure?: Message }; 
 }
 
 function usePage<T extends { id: number }>(read: Read, path: string | undefined, decode: api.Decoder<T>, query: Query, array = false, resetKey = '') {
+  const paging = usePageSize();
   const [cursor, setCursor] = useState({ key: resetKey, after: 0 });
   const after = cursor.key === resetKey ? cursor.after : 0;
   useLayoutEffect(() => {
     if (cursor.key !== resetKey) setCursor({ key: resetKey, after: 0 });
   }, [cursor.key, resetKey]);
   const setAfter = (value: number) => setCursor({ key: resetKey, after: value });
-  const decodePage = useCallback((value: unknown) => api.page(value, decode, after, array), [decode, after, array]);
-  const result = useScopedRead(read, 'organization-page', path && api.withQuery(path, { ...query, afterId: after }), decodePage);
+  const decodePage = useCallback((value: unknown) => api.page(value, decode, after, array, paging.size), [decode, after, array, paging.size]);
+  const result = useScopedRead(read, 'organization-page', sizedPath(path && api.withQuery(path, { ...query, afterId: after }), paging.size), decodePage);
   return {
     ...result,
+    size: paging.size, resize: (size: number) => { paging.resize(size); setAfter(0); },
     next: result.value?.nextAfterId ? () => setAfter(result.value!.nextAfterId!) : undefined,
     first: after > 0 ? () => setAfter(0) : undefined,
   };
 }
 
-function Paging({ data, t }: { data: { first?: () => void; next?: () => void }; t: Translate }) {
+function Paging({ data, t }: { data: PageSizeControl & { first?: () => void; next?: () => void }; t: Translate }) {
   return <div className="org-actions">
+    <PageSizeSelector {...data} t={t} />
     {data.first && <button type="button" onClick={data.first}>{t('orgFirst')}</button>}
     {data.next && <button type="button" onClick={data.next}>{t('orgNext')}</button>}
   </div>;

@@ -1,3 +1,4 @@
+import { PageSizeSelector, usePageSize, sizedPath, type PageSizeControl } from '../../components/register/PageSizeSelector';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useOutletContext } from 'react-router';
 import type { WorkspaceContext } from '../../shell/Shell';
@@ -75,22 +76,23 @@ function SystemAdmission(props:Admission) {
     {system&&!systems.error&&<SystemWorkspace key={system} {...props} system={system} setLocked={setLocked}/>}
   </>;
 }
-function Pager({after,next,move,t,disabled=false}:{after:string;next:string|null;move:(v:string)=>void;t:Translate;disabled?:boolean}) {
-  return <div className="tel-actions">{after!=='0'&&<button disabled={disabled} onClick={()=>move('0')}>{t('orgFirst')}</button>}
+function Pager({after,next,move,t,paging,disabled=false}:{paging:PageSizeControl;after:string;next:string|null;move:(v:string)=>void;t:Translate;disabled?:boolean}) {
+  return <div className="tel-actions"><PageSizeSelector {...paging} t={t} disabled={disabled}/>{after!=='0'&&<button disabled={disabled} onClick={()=>move('0')}>{t('orgFirst')}</button>}
     {next&&<button disabled={disabled} onClick={()=>move(next)}>{t('orgNext')}</button>}</div>;
 }
 function SystemWorkspace(props:Admission&{system:string;setLocked:(v:boolean)=>void}) {
   const {company,system,actor,read,readAllowed,captureAllowed,language,t,stop,setLocked,commandWorkspace,readScopes}=props;
   const scope=useMemo(()=>({company:String(company),system}),[company,system]);
+  const pointPaging=usePageSize(50), historyPaging=usePageSize(50);
   const [pointAfter,setPointAfter]=useState('0'),[after,setAfter]=useState('0'),[selection,select]=useState('');
   const [filter,setFilter]=useState<string>(),[detailId,setDetail]=useState<string>(),[revision,revise]=useState(0);
   const [draft,setDraft]=useState(api.emptyDraft),[pending,setPending]=useState(false),[uncertain,setUncertain]=useState(false);
   const [notice,setNotice]=useState<Message>(),[ack,setAck]=useState<api.Observation>();
   const frozen=useRef<{point:api.Point;body:api.Capture}|undefined>(undefined),running=useRef<AbortController|null>(null);
-  const decodePoints=useCallback((raw:unknown)=>api.pointPage(raw,scope,pointAfter),[scope,pointAfter]);
-  const points=useScopedRead(read,system,api.pointsPath(scope,pointAfter,language),decodePoints);
-  const decodePage=useCallback((raw:unknown)=>api.observationPage(raw,scope,after,filter),[scope,after,filter]);
-  const history=useScopedRead(read,system+':'+revision,readAllowed?api.observationsPath(scope,after,filter):undefined,decodePage);
+  const decodePoints=useCallback((raw:unknown)=>api.pointPage(raw,scope,pointAfter,pointPaging.size),[scope,pointAfter,pointPaging.size]);
+  const points=useScopedRead(read,system,sizedPath(api.pointsPath(scope,pointAfter,language),pointPaging.size,50),decodePoints);
+  const decodePage=useCallback((raw:unknown)=>api.observationPage(raw,scope,after,filter,historyPaging.size),[scope,after,filter,historyPaging.size]);
+  const history=useScopedRead(read,system+':'+revision,readAllowed?sizedPath(api.observationsPath(scope,after,filter),historyPaging.size,50):undefined,decodePage);
   const decodeDetail=useCallback((raw:unknown)=>api.observation(raw,scope,detailId),[scope,detailId]);
   const detail=useScopedRead(read,system+':'+revision,readAllowed&&detailId?api.detailPath(scope,detailId):undefined,decodeDetail);
   useDenial(points,stop);useDenial(history,stop);useDenial(detail,stop);
@@ -147,7 +149,7 @@ function SystemWorkspace(props:Admission&{system:string;setLocked:(v:boolean)=>v
         {readAllowed&&<label>{t('telFilter')}<select aria-label={t('telFilter')} disabled={locked||points.loading} value={filter??''} onChange={e=>{setFilter(e.target.value||undefined);setAfter('0');setDetail(undefined);}}>
           <option value="">{t('telAll')}</option>{points.value.items.map(p=><option key={p.pointId} value={p.pointId}>{p.label}</option>)}
         </select></label>}
-        <Pager after={pointAfter} next={points.value.nextAfterId} move={v=>{movePoints(v);setFilter(undefined);setAfter('0');setDetail(undefined);}} t={t} disabled={locked||points.loading}/>
+        <Pager paging={{size:pointPaging.size,resize:size=>{movePoints("0");setFilter(undefined);setAfter("0");setDetail(undefined);pointPaging.resize(size);}}} after={pointAfter} next={points.value.nextAfterId} move={v=>{movePoints(v);setFilter(undefined);setAfter('0');setDetail(undefined);}} t={t} disabled={locked||points.loading}/>
       </>}
     </section>
     {captureAllowed&&selected&&commandWorkspace&&<section className="panel tel-entry"><h2>{t('telEntry')}</h2>
@@ -183,7 +185,7 @@ function SystemWorkspace(props:Admission&{system:string;setLocked:(v:boolean)=>v
           <td><bdi>{o.assessment?.qualityFlagCode??'—'}</bdi></td><td>{t(stateLabel(o))}</td>
           <td><button type="button" disabled={locked} onClick={()=>setDetail(o.id)} aria-pressed={detailId===o.id}>{t('telDetail')} <bdi>#{o.id}</bdi></button></td>
         </tr>;})}</tbody></table></div>}
-        <Pager after={after} next={history.value.nextAfterId} move={v=>{setAfter(v);setDetail(undefined);}} t={t} disabled={history.loading||locked}/></>}
+        <Pager paging={{size:historyPaging.size,resize:size=>{setAfter("0");setDetail(undefined);historyPaging.resize(size);}}} after={after} next={history.value.nextAfterId} move={v=>{setAfter(v);setDetail(undefined);}} t={t} disabled={history.loading||locked}/></>}
       {detailId&&<section className="tel-detail"><h3>{t('telDetail')}</h3><Status result={detail} t={t}/>{detail.value&&<ObservationDetail record={detail.value} t={t}/>}</section>}
     </section>}
   </>;

@@ -1,3 +1,4 @@
+import { PageSizeSelector, usePageSize, sizedPath, type PageSizeControl } from '../../../components/register/PageSizeSelector';
 import Autocomplete from '@mui/material/Autocomplete';
 import TextField from '@mui/material/TextField';
 import { WorkspaceLayout } from '../../../components/workspace/WorkspaceLayout';
@@ -35,8 +36,8 @@ function EquipmentInformationSection({heading,actions,children}:{heading:string;
 function Values({ values, t }: { values: [Message, string | boolean | null][]; t: Translate }) {
   return <dl className="org-values">{values.map(([key, value]) => <div key={key}><dt>{t(key)}</dt><dd>{value === null ? t('netUnknown') : typeof value === 'boolean' ? t(value ? 'eqTrue' : 'eqFalse') : value}</dd></div>)}</dl>;
 }
-function Pager({ after, next, move, t, disabled = false }: { after: string; next: string | null; move: (value: string) => void; t: Translate; disabled?: boolean }) {
-  return <div className="org-actions">{after !== '0' && <button type="button" disabled={disabled} onClick={() => move('0')}>{t('orgFirst')}</button>}
+function Pager({ after, next, move, t, paging, disabled = false }: { paging: PageSizeControl; after: string; next: string | null; move: (value: string) => void; t: Translate; disabled?: boolean }) {
+  return <div className="org-actions"><PageSizeSelector {...paging} t={t} disabled={disabled}/>{after !== '0' && <button type="button" disabled={disabled} onClick={() => move('0')}>{t('orgFirst')}</button>}
     {next && <button type="button" disabled={disabled} onClick={() => move(next)}>{t('orgNext')}</button>}</div>;
 }
 function useFailure(scope: Scope, failure?: 'workspaceReadDenied' | 'workspaceReadUnavailable') {
@@ -133,24 +134,25 @@ function EquipmentTabs(scope: Scope) {
   </>;
 }
 
-function useCatalogPage(scope: Scope, catalog: api.Catalog, after: string, query: api.Query = {}, domain?: string | null) {
+function useCatalogPage(scope: Scope, catalog: api.Catalog, after: string, query: api.Query = {}, domain?: string | null, limit = 100) {
   const { read, company } = scope;
   const { equipmentTypeId, equipmentAttributeDefinitionId } = query;
   const decode = useCallback((raw: unknown) => api.page(raw,
     item => api.lookupRow(item, catalog, { equipmentTypeId, equipmentAttributeDefinitionId }, domain), lookupKey, after),
     [catalog, equipmentTypeId, equipmentAttributeDefinitionId, domain, after]);
-  const state = useScopedRead(read, company + ':' + catalog, api.lookupPath(catalog, company, after, query), decode);
+  const state = useScopedRead(read, company + ':' + catalog, sizedPath(api.lookupPath(catalog, company, after, query), limit), decode);
   useFailure(scope, state.failure);
   return state;
 }
 function CatalogRows({ scope, catalog, parent }: { scope: Scope; catalog: 'models' | 'definitions' | 'units'; parent: api.Lookup }) {
   const { t } = scope;
   const [after, move] = useState('0');
+  const paging = usePageSize();
   const [search, setSearch] = useState('');
   const [definition, setDefinition] = useState<api.Lookup>();
   const query: api.Query = catalog === 'units' ? { equipmentAttributeDefinitionId: parent.id }
     : { equipmentTypeId: parent.id, ...(catalog === 'models' ? { search: search || undefined } : {}) };
-  const state = useCatalogPage(scope, catalog, after, query, catalog === 'units' ? parent.measurementDomainId : undefined);
+  const state = useCatalogPage(scope, catalog, after, query, catalog === 'units' ? parent.measurementDomainId : undefined, paging.size);
   const title = catalog === 'models' ? 'eqModels' : catalog === 'definitions' ? 'eqDefinitions' : 'eqUnits';
   return <section className="eq-catalog-rows" aria-label={t(title)}>
     <ManagementToolbar title={t(title)}>
@@ -171,7 +173,7 @@ function CatalogRows({ scope, catalog, parent }: { scope: Scope; catalog: 'model
           aria-pressed={definition?.id === item.id} onClick={() => setDefinition(definition?.id === item.id ? undefined : item)}>{t('eqUnits')}</button>}
       </li>)}</ManagementRegister>
       {!state.value.items.length && <p>{t('orgEmpty')}</p>}
-      <Pager {...{ after, t }} next={state.value.nextAfterId} move={value => { setDefinition(undefined); move(value); }} />
+      <Pager paging={{size:paging.size,resize:size=>{setDefinition(undefined);move("0");paging.resize(size);}}} {...{ after, t }} next={state.value.nextAfterId} move={value => { setDefinition(undefined); move(value); }} />
       {definition && catalog === 'definitions' && <CatalogRows key={definition.id} scope={scope} catalog="units" parent={definition} />}
     </> : <p role="status">{t('workspaceReadLoading')}</p>}
   </section>;
@@ -179,9 +181,10 @@ function CatalogRows({ scope, catalog, parent }: { scope: Scope; catalog: 'model
 function Types(scope: Scope) {
   const { t } = scope;
   const [after, move] = useState('0');
+  const paging = usePageSize();
   const [selected, select] = useState<api.Lookup>();
   const [section, open] = useState<'models' | 'definitions'>();
-  const state = useCatalogPage(scope, 'equipment-types', after);
+  const state = useCatalogPage(scope, 'equipment-types', after, {}, undefined, paging.size);
   const master = useRef<HTMLElement>(null), inspector = useRef<HTMLElement>(null);
   const focusPane = useRef<'register' | 'detail' | undefined>(undefined);
   useLayoutEffect(() => {
@@ -201,7 +204,7 @@ function Types(scope: Scope) {
             <button type="button" aria-pressed={selected?.id === item.id} onClick={() => choose(item)}>{item.code} · {item.label}</button>
           </li>)}</ManagementRegister>
           {!state.value.items.length && <p>{t('orgEmpty')}</p>}
-          <Pager {...{ after, t }} next={state.value.nextAfterId} move={value => { choose(); move(value); }} />
+          <Pager paging={{size:paging.size,resize:size=>{choose();move("0");paging.resize(size);}}} {...{ after, t }} next={state.value.nextAfterId} move={value => { choose(); move(value); }} />
         </> : <p role="status">{t('workspaceReadLoading')}</p>}
       </>}
       detail={selected ? <>
@@ -223,6 +226,7 @@ function Directory(scope: Scope) {
   const { read, company, t, writable, stop, writePending } = scope;
   const [search, setSearch] = useState('');
   const [after, move] = useState('0');
+  const paging = usePageSize();
   const [childAfter, moveChild] = useState('0');
   const [selected, select] = useState<string | undefined>(() => {
     if (scope.directId) return scope.directId;
@@ -239,7 +243,7 @@ function Directory(scope: Scope) {
   const master = useRef<HTMLElement>(null), inspector = useRef<HTMLElement>(null);
   const focusPane = useRef<'register' | 'detail' | undefined>(undefined);
   const listDecode = useCallback((raw: unknown) => api.page(raw, api.detail, detailKey, after), [after]);
-  const list = useScopedRead(read, company + ':' + revision, scope.directId || scope.standaloneCreate ? undefined : api.scoped(api.root, company, { afterId: after, search: search || undefined }), listDecode);
+  const list = useScopedRead(read, company + ':' + revision, scope.directId || scope.standaloneCreate ? undefined : sizedPath(api.scoped(api.root, company, { afterId: after, search: search || undefined }), paging.size), listDecode);
   const detailDecode = useCallback((raw: unknown) => api.detail(raw, selected), [selected]);
   const detail = useScopedRead(read, company + ':' + revision, selected && api.scoped(api.path(selected), company), detailDecode);
   useFailure(scope, list.failure); useFailure(scope, detail.failure);
@@ -267,8 +271,8 @@ function Directory(scope: Scope) {
     navigate(); move(value);
   }
   function turnChild(value: string) {
-    if (writePending || (scope.directId && edit && !window.confirm(t('pipelineDiscard')))) return;
-    setEdit(undefined); setSaved(undefined); moveChild(value);
+    if (writePending || (scope.directId && edit && !window.confirm(t('pipelineDiscard')))) return false;
+    setEdit(undefined); setSaved(undefined); moveChild(value); return true;
   }
   function done(ack: api.Ack) {
     if (edit?.action === 'create' && scope.returnFromCreate) { scope.returnFromCreate(ack.equipmentId); return; }
@@ -300,7 +304,7 @@ function Directory(scope: Scope) {
         <span>{display(item.equipmentType, item.equipmentTypeId, t)} · {display(item.assetStatus, item.assetStatusId, t)}</span>
       </li>)}</ManagementRegister>
       {!list.value.items.length && <p>{t('orgEmpty')}</p>}
-      <Pager {...{ after, t }} move={turnPage} next={list.value.nextAfterId} disabled={writePending || portEditing} />
+      <Pager paging={{size:paging.size,resize:size=>{turnPage("0");paging.resize(size);}}} {...{ after, t }} move={turnPage} next={list.value.nextAfterId} disabled={writePending || portEditing} />
     </> : <p role="status">{t('workspaceReadLoading')}</p>}
   </>;
   const content = !selected ? (form || (conflict ? <p role="alert">{t('facConflict')}</p> : <p>{t('orgSelectRecord')}</p>)) : <>
@@ -371,12 +375,13 @@ function Directory(scope: Scope) {
   </div>;
 }
 function Ports({ scope, row, after, move, editing, setEditing, done, stale }: {
-  scope: Scope; row: api.Detail; after: string; move: (value: string) => void;
+  scope: Scope; row: api.Detail; after: string; move: (value: string) => boolean;
   editing: boolean; setEditing: (value: boolean) => void; done: (ack: api.Ack) => void; stale: () => void;
 }) {
   const { t, read, company, send, language, stop, writePending, setWritePending } = scope;
+  const paging = usePageSize();
   const decode = useCallback((raw: unknown) => api.portPage(raw, row.equipmentId, after, row.version), [row.equipmentId, row.version, after]);
-  const state = useScopedRead(read, company + ':' + row.version, api.portsPath(row.equipmentId, company, after), decode);
+  const state = useScopedRead(read, company + ':' + row.version, sizedPath(api.portsPath(row.equipmentId, company, after), paging.size), decode);
   useFailure(scope, state.failure);
   const [error, setError] = useState<Message>();
   const pending = useRef<AbortController | null>(null);
@@ -437,15 +442,16 @@ function Ports({ scope, row, after, move, editing, setEditing, done, stale }: {
     {state.loading && <p role="status">{t('workspaceReadLoading')}</p>}
     {state.value && !state.failure && <><ManagementRegister className="eq-history">{state.value.items.map(port => <li key={port.portId} data-port-record={port.portId}>
       <strong>{port.code}</strong><Values t={t} values={[[ 'eqPortDirection', t(port.direction === 'INLET' ? 'eqPortInlet' : 'eqPortOutlet') ], ['eqPortCompatibility', port.compatibilityKey], ['eqRequired', port.required]]}/>
-    </li>)}</ManagementRegister>{!state.value.items.length && <p>{t('orgEmpty')}</p>}<Pager {...{ after, move, t }} next={state.value.nextAfterId} disabled={editing || writePending || state.loading}/></>}
+    </li>)}</ManagementRegister>{!state.value.items.length && <p>{t('orgEmpty')}</p>}<Pager paging={{size:paging.size,resize:size=>{if(move("0"))paging.resize(size);}}} {...{ after, move, t }} next={state.value.nextAfterId} disabled={editing || writePending || state.loading}/></>}
   </section>;
 }
 function History({ scope, section, row, after, move, start, form }: {
-  scope: Scope; section: api.Section; row: api.Detail; after: string; move: (value: string) => void; start: (edit: api.Edit) => void; form: React.ReactNode;
+  scope: Scope; section: api.Section; row: api.Detail; after: string; move: (value: string) => boolean; start: (edit: api.Edit) => void; form: React.ReactNode;
 }) {
   const { t, writable, read, company, writePending } = scope;
+  const paging = usePageSize();
   const decode = useCallback((raw: unknown) => api.childPage(raw, section, row, after), [section, row, after]);
-  const result = useScopedRead(read, company + ':' + row.version, api.scoped(api.path(row.equipmentId) + '/' + section, company, { afterId: after }), decode);
+  const result = useScopedRead(read, company + ':' + row.version, sizedPath(api.scoped(api.path(row.equipmentId) + '/' + section, company, { afterId: after }), paging.size), decode);
   useFailure(scope, result.failure);
   if (!result.value) return <p role="status">{t('workspaceReadLoading')}</p>;
   const action = section === 'installations' ? 'install' : 'attribute';
@@ -479,7 +485,7 @@ function History({ scope, section, row, after, move, start, form }: {
         </div>}
       </>}
     </li>)}</ManagementRegister>
-    {!result.value.items.length && <p>{t('orgEmpty')}</p>}<Pager {...{ after, move, t }} next={result.value.nextAfterId} disabled={writePending} />
+    {!result.value.items.length && <p>{t('orgEmpty')}</p>}<Pager paging={{size:paging.size,resize:size=>{if(move("0"))paging.resize(size);}}} {...{ after, move, t }} next={result.value.nextAfterId} disabled={writePending} />
   </section>;
 }
 function Choice({ scope, catalog, name, label, query = {}, domain, optional = false, initial, filter, change }: {
@@ -488,12 +494,13 @@ function Choice({ scope, catalog, name, label, query = {}, domain, optional = fa
 }) {
   const { t, company, read } = scope;
   const [after, move] = useState('0');
+  const paging = usePageSize();
   const [search, setSearch] = useState('');
   const [selected, select] = useState<{ id: string; label: string } | undefined>(initial);
   const { equipmentTypeId, equipmentAttributeDefinitionId, systemId, pipelineId } = query;
   const decode = useCallback((raw: unknown) => api.page(raw, item => api.lookupRow(item, catalog, { equipmentTypeId, equipmentAttributeDefinitionId, systemId, pipelineId }, domain), lookupKey, after),
     [catalog, equipmentTypeId, equipmentAttributeDefinitionId, systemId, pipelineId, domain, after]);
-  const data = useScopedRead(read, company, api.lookupPath(catalog, company, after, { ...query, search: api.searchable(catalog) ? search || undefined : undefined }), decode);
+  const data = useScopedRead(read, company, sizedPath(api.lookupPath(catalog, company, after, { ...query, search: api.searchable(catalog) ? search || undefined : undefined }), paging.size), decode);
   useFailure(scope, data.failure);
   const options = data.value?.items.filter(item => !filter || filter(item)) ?? [];
   const describe = (item: api.Lookup) => [item.code, item.label, item.modelNumber, item.manufacturerPartyId && '#' + item.manufacturerPartyId, item.valueType, item.required && t('eqRequired'), item.measurementUnitSymbol, item.revisionBlocked && t('eqFrozen')].filter(Boolean).join(' · ');
@@ -509,7 +516,7 @@ function Choice({ scope, catalog, name, label, query = {}, domain, optional = fa
         onInputChange={(_,value,reason)=>{if(reason==='input'||reason==='clear'){setSearch(value.slice(0,160));move('0');}}}
         onChange={(_,item)=>{const option=options.find(row=>row.id===item?.id); if(item&&!option)return;select(item??undefined);change?.(option);setSearch('');move('0');}}
         renderInput={params=><TextField {...params} fullWidth size="small" placeholder={t('orgChoose')} required={!optional&&!selected} slotProps={{...params.slotProps,htmlInput:{...params.slotProps.htmlInput,'aria-label':t(label),maxLength:160}}}/>}/>
-      {(after!=='0'||data.value?.nextAfterId) && <Pager {...{after,move,t}} next={data.value?.nextAfterId??null}/>}
+      {data.value && <Pager paging={{size:paging.size,resize:size=>{move("0");paging.resize(size);}}} {...{after,move,t}} next={data.value?.nextAfterId??null}/>}
     </div>;
   }
   return <fieldset className="org-selector"><legend>{t(label)}</legend>
@@ -522,7 +529,7 @@ function Choice({ scope, catalog, name, label, query = {}, domain, optional = fa
       {selected && !options.some(row => row.id === selected.id) && <option value={selected.id}>{selected.label}</option>}
       {options.map(item => <option key={item.id} value={item.id}>{describe(item)}</option>)}
     </select></label>
-    {data.value ? <Pager {...{ after, move, t }} next={data.value.nextAfterId} /> : <span role="status" aria-busy="true">{t('workspaceReadLoading')}</span>}
+    {data.value ? <Pager paging={{size:paging.size,resize:size=>{move("0");paging.resize(size);}}} {...{ after, move, t }} next={data.value.nextAfterId} /> : <span role="status" aria-busy="true">{t('workspaceReadLoading')}</span>}
   </fieldset>;
 }
 const recorded = (id: string, ref: api.Reference | null, t: Translate) => ({ id, label: display(ref, id, t)! });

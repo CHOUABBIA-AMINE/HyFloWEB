@@ -1,4 +1,18 @@
 import { expect, test, type Page, type Locator } from '@playwright/test';
+import { sizedPath } from '../src/components/register/PageSizeSelector';
+import { page as organizationPage } from '../src/modules/organization/organizationApi';
+
+test('page size preserves request scope and legacy-array continuation', () => {
+  const path = '/identity/roles?companyId=7&afterId=10';
+  expect(sizedPath(path, 100)).toBe(path);
+  expect(sizedPath(path, 25)).toBe(path + '&limit=25');
+  expect(sizedPath('/topology/systems?page=0&size=25', 50, 25, 'size')).toBe('/topology/systems?page=0&size=50');
+  const rows = Array.from({length: 10}, (_, i) => ({id: i + 11}));
+  const decode = (value: unknown) => value as {id:number};
+  expect(organizationPage(rows, decode, 10, true, 10).nextAfterId).toBe(20);
+  expect(organizationPage(rows.slice(0, 9), decode, 10, true, 10).nextAfterId).toBeNull();
+  expect(() => organizationPage([...rows, {id:21}], decode, 10, true, 10)).toThrow();
+});
 
 // Drive the actual canonical reference control; the hidden ID is asserted, never assigned.
 async function chooseOwnerField(page: Page, field: Locator, value: string) {
@@ -559,6 +573,19 @@ test('organization management uses admitted company records and named commands @
   await page.getByRole('button', { name: 'Next page' }).click();
   const register = page.getByRole('region', { name: 'Record register', exact: true });
   const detail = page.getByRole('region', { name: 'Record details', exact: true });
+  const pageSize = register.getByRole('combobox', { name: 'Page size', exact: true });
+  await expect(pageSize).toHaveValue('100');
+  const resizedRead = page.waitForRequest(request => {
+    const url = new URL(request.url());
+    return url.pathname.endsWith('/organization/units') && url.searchParams.get('limit') === '25' &&
+      (!url.searchParams.get('afterId') || url.searchParams.get('afterId') === '0');
+  });
+  await pageSize.selectOption('25');
+  await resizedRead;
+  await expect(pageSize).toHaveValue('25');
+  await pageSize.selectOption('100');
+  await expect(register.getByRole('button', { name: 'Next page', exact: true })).toBeVisible();
+  await register.getByRole('button', { name: 'Next page', exact: true }).click();
   const rootBranch = register.getByRole('button', { name: 'Expand branch: Synthetic company', exact: true });
   await expect(rootBranch).toHaveAttribute('aria-expanded', 'false');
   await expect(register.getByRole('button', { name: 'Operations', exact: true })).toHaveCount(0);

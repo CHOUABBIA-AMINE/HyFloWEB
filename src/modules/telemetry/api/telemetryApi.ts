@@ -85,19 +85,19 @@ export function observation(raw: unknown, scope: Scope, expectedId?: string) {
 }
 export type Observation=ReturnType<typeof observation>;
 export type Page<T>={items:T[];nextAfterId:string|null};
-function page<T>(raw:unknown,after:string,decode:(raw:unknown)=>T,key:(value:T)=>string):Page<T>{
+function page<T>(raw:unknown,after:string,decode:(raw:unknown)=>T,key:(value:T)=>string,limit=50):Page<T>{
   const r=record(raw);
-  if(!Array.isArray(r.items)||r.items.length>50)return invalid();
+  if(!Array.isArray(r.items)||r.items.length>limit)return invalid();
   let previous=BigInt(after);
   const items=r.items.map(value=>{const item=decode(value),current=BigInt(key(item));if(current<=previous)return invalid();previous=current;return item;});
   const next=optional(r.nextAfterId,id);
-  if(next!==null&&(items.length!==50||next!==key(items[items.length-1])))return invalid();
+  if(next!==null&&(items.length!==limit||next!==key(items[items.length-1])))return invalid();
   return {items,nextAfterId:next};
 }
-export const pointPage=(raw:unknown,scope:Scope,after:string)=>page(raw,after,v=>point(v,scope),v=>v.pointId);
-export const observationPage=(raw:unknown,scope:Scope,after:string,filter?:string)=>page(raw,after,v=>{
+export const pointPage=(raw:unknown,scope:Scope,after:string,limit=50)=>page(raw,after,v=>point(v,scope),v=>v.pointId,limit);
+export const observationPage=(raw:unknown,scope:Scope,after:string,filter?:string,limit=50)=>page(raw,after,v=>{
   const o=observation(v,scope);if(filter&&o.pointId!==filter)return invalid();return o;
-},v=>v.id);
+},v=>v.id,limit);
 export function path(scope:Scope,suffix:string,query:Record<string,string|undefined>={}){
   const params=new URLSearchParams({companyId:id(scope.company)});
   for(const [key,value] of Object.entries(query))if(value!==undefined&&value!=='0')params.set(key,value);

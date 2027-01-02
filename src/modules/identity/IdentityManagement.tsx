@@ -1,3 +1,4 @@
+import { PageSizeSelector, usePageSize, sizedPath } from '../../components/register/PageSizeSelector';
 import { useCallback, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { ManagementCommand, ManagementDetail, ManagementPage, ManagementRegister } from '../../shell/ManagementLayout';
 import { useOutletContext } from 'react-router';
@@ -194,19 +195,20 @@ function TargetAccounts({ w, access }: { w: Workspace; access: CompanyAccess }) 
   </>;
 }
 
-function useRows(w: Workspace, kind: Kind, path: string, query: Query, context: Context, after: number) {
-  const url = withQuery(path, { ...query, afterId: kind === 'statuses' ? undefined : after });
+function useRows(w: Workspace, kind: Kind, path: string, query: Query, context: Context, after: number, limit = 100) {
+  const url = sizedPath(withQuery(path, { ...query, afterId: kind === 'statuses' ? undefined : after }), limit);
   const { company, group, user, system } = context;
-  const parse = useCallback((raw: unknown) => list(kind, raw, { company, group, user, system }, after),
-    [kind, company, group, user, system, after]);
+  const parse = useCallback((raw: unknown) => list(kind, raw, { company, group, user, system }, after, limit),
+    [kind, company, group, user, system, after, limit]);
   return useScopedRead(w.readWorkspace, kind, url, parse);
 }
 function Records({ w, kind, path, query = {}, context = {}, render, after = 0, change, children }: {
   w: Workspace; kind: Kind; path: string; query?: Query; context?: Context;
   children?: React.ReactNode; render: (row: Row) => React.ReactNode; after?: number; change?: (after: number) => void;
 }) {
+  const paging = usePageSize();
   const [cursor, setCursor] = useState(after);
-  const data = useRows(w, kind, path, query, context, cursor);
+  const data = useRows(w, kind, path, query, context, change ? after : cursor, paging.size);
   const move = change ?? setCursor;
   return <>
     <State {...data} t={w.t} />
@@ -215,7 +217,8 @@ function Records({ w, kind, path, query = {}, context = {}, render, after = 0, c
       {!data.value.items.length && <p>{w.t('orgEmpty')}</p>}
       <ManagementRegister>{data.value.items.map(row => <li key={row.id}>{render(row)}</li>)}</ManagementRegister>
       <div className="org-actions">
-        {cursor > 0 && <button type="button" onClick={() => move(0)}>{w.t('orgFirst')}</button>}
+        <PageSizeSelector size={paging.size} resize={size=>{paging.resize(size);move(0);}} t={w.t} />
+        {(change ? after : cursor) > 0 && <button type="button" onClick={() => move(0)}>{w.t('orgFirst')}</button>}
         {data.value.nextAfterId && <button type="button" onClick={() => move(data.value!.nextAfterId!)}>{w.t('orgNext')}</button>}
       </div>
     </>}
@@ -273,7 +276,7 @@ function Directory(w: Workspace & { kind: keyof typeof paths }) {
     kind === 'groups' ? 'createGroup' : kind === 'platformRoles' ? 'createRole' : undefined;
   return <>
     {kind === 'users' && <Filters w={w} statuses={statuses} />}
-    {!(kind === 'users' && userStatusCode && statuses.loading) && <Records w={w} kind={kind} path={base} query={query} context={{ company }} after={screen.after}
+    {!(kind === 'users' && userStatusCode && statuses.loading) && <Records key={kind+":"+company} w={w} kind={kind} path={base} query={query} context={{ company }} after={screen.after}
       change={after => go({ after, id: undefined, section: undefined })}
       render={row => selectable ? <>
         <button aria-pressed={screen.id === row.id} onClick={() => go({ id: row.id, section: undefined, system: undefined })}>{title(row)}</button>
@@ -413,16 +416,18 @@ function Grants(w: Workspace & { kind: 'direct' | 'memberships' | 'platformGrant
 function EmployeeChoice({ w }: { w: Workspace }) {
   const [search, setSearch] = useState('');
   const [after, setAfter] = useState(0);
-  const data = useScopedRead(w.readWorkspace, 'employee', withQuery('/organization/employees', {
+  const paging = usePageSize();
+  const data = useScopedRead(w.readWorkspace, 'employee', sizedPath(withQuery('/organization/employees', {
     companyId: w.screen.company, search: search.trim(), afterId: after,
-  }), useCallback((raw: unknown) => employees(raw, after), [after]));
+  }), paging.size), useCallback((raw: unknown) => employees(raw, after), [after]));
   return <>
     <label>{w.t('orgSearch')}<input maxLength={120} value={search} onChange={e => { setAfter(0); setSearch(e.target.value); }} /></label>
     <State {...data} t={w.t} />
-    <label>{w.label('employeeId')}<select required name="employeeId" key={search + ':' + after} defaultValue="">
+    <label>{w.label('employeeId')}<select required name="employeeId" key={search + ':' + after + ":" + paging.size} defaultValue="">
       <option value="">—</option>
       {data.value?.items.map(item => <option key={item.id} value={item.id}>{item.employeeNumber} · {item.firstNameLt ?? item.firstNameAr} {item.lastNameLt ?? item.lastNameAr}</option>)}
     </select></label>
+    <PageSizeSelector size={paging.size} resize={size=>{paging.resize(size);setAfter(0);}} t={w.t} />
     {after > 0 && <button type="button" onClick={() => setAfter(0)}>{w.t('orgFirst')}</button>}
     {data.value?.nextAfterId && <button type="button" onClick={() => setAfter(data.value!.nextAfterId!)}>{w.t('orgNext')}</button>}
   </>;
@@ -430,15 +435,17 @@ function EmployeeChoice({ w }: { w: Workspace }) {
 
 function RoleChoice({ w, platform }: { w: Workspace; platform: boolean }) {
   const [after, setAfter] = useState(0);
+  const paging = usePageSize();
   const kind = platform ? 'platformRoles' : 'roles';
-  const data = useRows(w, kind, paths[kind], { companyId: platform ? undefined : w.screen.company }, {}, after);
+  const data = useRows(w, kind, paths[kind], { companyId: platform ? undefined : w.screen.company }, {}, after, paging.size);
   return <>
     <State {...data} t={w.t} />
-    <label>{w.label('roleId')}<select key={after} required defaultValue="" name="roleId">
+    <label>{w.label('roleId')}<select key={after+":"+paging.size} required defaultValue="" name="roleId">
       <option value="">—</option>
       {data.value?.items.filter(item => item.enabled && (!platform || item.platformRole)).map(item =>
         <option value={item.id} key={item.id}>{title(item)} · {item.displayName}</option>)}
     </select></label>
+    <PageSizeSelector size={paging.size} resize={size=>{paging.resize(size);setAfter(0);}} t={w.t} />
     {after > 0 && <button type="button" onClick={() => setAfter(0)}>{w.t('orgFirst')}</button>}
     {data.value?.nextAfterId && <button type="button" onClick={() => setAfter(data.value!.nextAfterId!)}>{w.t('orgNext')}</button>}
   </>;
@@ -446,13 +453,14 @@ function RoleChoice({ w, platform }: { w: Workspace; platform: boolean }) {
 function UserChoice({ w, membership, initial }: { w: Workspace; membership?: boolean; initial?: number }) {
   const [prefix, setPrefix] = useState('');
   const [after, setAfter] = useState(0);
+  const paging = usePageSize();
   const valid = !prefix || /^[A-Za-z0-9._-]{1,20}$/.test(prefix);
   const company = w.screen.company;
   const query = { companyId: company, usernamePrefix: prefix || undefined,
     userTypeCode: membership ? 'HUMAN' : undefined, userStatusCode: membership ? 'ACTIVE' : undefined };
-  const parse = useCallback((raw: unknown) => list('users', raw, { company }, after), [company, after]);
+  const parse = useCallback((raw: unknown) => list('users', raw, { company }, after, paging.size), [company, after, paging.size]);
   const data = useScopedRead(w.readWorkspace, 'identity-target', valid
-    ? withQuery(paths.users, { ...query, afterId: after }) : undefined, parse);
+    ? sizedPath(withQuery(paths.users, { ...query, afterId: after }), paging.size) : undefined, parse);
   const items = data.value?.items.filter(row => !membership || (row.userTypeCode === 'HUMAN' && row.userStatusCode === 'ACTIVE'));
   return <>
     <label>{w.label('usernamePrefix')}<input type="search" maxLength={20} value={prefix}
@@ -464,6 +472,7 @@ function UserChoice({ w, membership, initial }: { w: Workspace; membership?: boo
       <option value="">—</option>
       {items?.map(row => <option key={row.id} value={row.id}>{title(row)}</option>)}
     </select></label>
+    <PageSizeSelector size={paging.size} resize={size=>{paging.resize(size);setAfter(0);}} t={w.t} />
     {after > 0 && <button type="button" onClick={() => setAfter(0)}>{w.t('orgFirst')}</button>}
     {data.value?.nextAfterId && <button type="button" onClick={() => setAfter(data.value!.nextAfterId!)}>{w.t('orgNext')}</button>}
   </>;

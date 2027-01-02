@@ -6086,3 +6086,41 @@ Owner reported Fail and requested page-size selectors throughout WEB. Repair fai
 #### Pending owner request — consistent page-size selection
 
 Owner explicitly requested selectors everywhere pagination selectors exist. Reconcile after Build #487 correction passes. Use one consolidated API/WEB change, not independent UI-only tasks. Current WEB asset registers and Pipeline Segment Inspector already expose size selection; remaining explicit cursor paging is present in topology directories and lookups (including Coordinates/Facilities), organization/identity/party management, equipment/facility management and association/composition/configuration history, operational telemetry, and paged lookup controls. Do not confuse segment record navigation or automatic map/geometry continuation with page-size selection. Existing API source at the pin exposes `size` for offset asset registers and `limit` for selected facility list/composition/configuration endpoints, but many cursor controllers have fixed limits; some explicitly reject unrecognized query parameters. A uniform server-side size therefore requires backward-compatible API contracts with bounded values, preserving authoritative continuation, company isolation, authorization, revision/admission, active search and dirty-draft safeguards. No cosmetic selectors, no guessed continuation IDs or blanket unsupported query parameters. Freeze the exact API and WEB manifests, retain default existing limits for omitted parameters, and test each contract before WEB integration. This records the owner request; no new pagination implementation or W15 acceptance is claimed in the failure correction.
+
+
+#### Global pagination — consolidated WEB integration
+
+Owner selected the WEB stage after API correction. Exact WEB baseline `5359487e894a1654a5379f0f217f3514cbd7f7c6`, parent `5a9901da8de12f4b092c74f4d4677be7062915ff`, tree `566d4ced9d71eaed474c9ac0e98d232bf35cdc18`; [Build #488](https://github.com/CHOUABBIA-AMINE/HyFloWEB/actions/runs/53306821582) SUCCESS. Exact API baseline `8e70012b38cfba8fe262de117b606d5267924be6`, parent `30e1e199d99f7d4b8d5a3fe8301209b0f78a4fb9`, tree `cc8d232c0bbc484f85df3fc1fc37e6e83d16edaf`; [Build #471](https://github.com/CHOUABBIA-AMINE/HyFloAPI/actions/runs/53340511210) SUCCESS. Pin the four existing live lanes to this API SHA, without changing lane admission.
+
+Use 10/25/50/100 selections for newly covered explicit pagers. Preserve existing register and segment-inspector selectors and admitted default limits. For cursor reads pass the selected bounded API limit (omit parameter at existing default); for offset lookup pass size; changing size resets the cursor and applicable history. Legacy identity array continuation and 50-row response validators use the chosen size. Preserve company scope, revision, permissions, explicit draft/write guards and query filters; automatic map/geometry and readback traversal, segment record navigation and infinite scroll are not page selectors. Embedded segment suppliers retain exhaustive authorized pipeline-scoped retrieval followed by segment filtering; their previously inert controls now paginate those admitted rows locally, without truncating the authoritative readback. No API source, dependency, schema or permission change in this WEB envelope. Existing default values and published translation keys are retained.
+
+Exact executable manifest (one new component, remaining paths UPDATE):
+- `.github/workflows/build.yml`
+- `docs/WEB_Roadmap_Details.md`
+- `src/components/register/PageSizeSelector.tsx`
+- `src/components/register/RegisterPagination.tsx`
+- `src/components/register/RegisterToolbar.tsx`
+- `src/components/register/register.css`
+- `src/features/facility-symbols/GraphicalSymbolManagement.tsx`
+- `src/features/facility-symbols/graphicalSymbolApi.ts`
+- `src/modules/assets/equipment/EquipmentManagement.tsx`
+- `src/modules/assets/facility/FacilityComposition.tsx`
+- `src/modules/assets/facility/FacilityManagement.tsx`
+- `src/modules/assets/facility/FacilityPhysicalConfiguration.tsx`
+- `src/modules/assets/facility/FacilityReferenceAutocomplete.tsx`
+- `src/modules/assets/facility/FacilitySystemAssociations.tsx`
+- `src/modules/identity/IdentityManagement.tsx`
+- `src/modules/identity/identityManagementApi.ts`
+- `src/modules/organization/OrganizationManagement.tsx`
+- `src/modules/organization/organizationApi.ts`
+- `src/modules/party/PartyManagement.tsx`
+- `src/modules/telemetry/api/telemetryApi.ts`
+- `src/modules/topology/management/PipelineEditor.tsx`
+- `src/modules/topology/management/TopologyManagement.tsx`
+- `src/processes/operations/ApiOperations.tsx`
+- `src/processes/workspace/ApiWorkspaces.tsx`
+- `src/processes/workspace/workspaceApi.ts`
+- `tests/identity.spec.ts`
+
+
+Commit message: `feat(workspace): add page-size selection to paginated views`. Local TypeScript no-emit check completed without diagnostics; diff whitespace check passed. Controlled tests for request-size/cursor reset and legacy array continuation added, not executed locally. No browser/live test or exact-SHA WEB CI evidence for this candidate. Owner ZIP publication, full CI at resulting exact SHA, and owner visual/functional acceptance remain required. No automatic advance or W15 reopening.

@@ -1,3 +1,4 @@
+import { PageSizeSelector, usePageSize, sizedPath } from '../../components/register/PageSizeSelector';
 import { assetWorkspaceRoute, registerReturn } from './assetWorkspaceRoutes';
 import { TopologyManagement } from '../../modules/topology/management/TopologyManagement';
 import { registerId } from '../../shared/presentation/registerPage';
@@ -631,8 +632,9 @@ function AssetTabStatus({ result, onDenied }: {
 function AssetAlarmTab({ id, facility, onDenied }: { id: string; facility: boolean; onDenied: () => void }) {
   const { readWorkspace, language, t } = useWorkspace();
   const [cursor, setCursor] = useState<string | null>(null);
-  const decode = useCallback((value: unknown) => decodeWorkspaceAlarms(value, id, facility, cursor), [id, facility, cursor]);
-  const result = useScopedRead(readWorkspace, id, workspaceAlarmsPath(id, language, facility, cursor), decode);
+  const paging = usePageSize(50);
+  const decode = useCallback((value: unknown) => decodeWorkspaceAlarms(value, id, facility, cursor, paging.size), [id, facility, cursor, paging.size]);
+  const result = useScopedRead(readWorkspace, id, sizedPath(workspaceAlarmsPath(id, language, facility, cursor),paging.size,50), decode);
   const dateFormat = new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'medium', timeZone: 'UTC' });
   return <section className="panel asset-tab-content" aria-label={t('assetAlarms')}>
     <AssetTabStatus result={result} onDenied={onDenied} />
@@ -648,7 +650,7 @@ function AssetAlarmTab({ id, facility, onDenied }: { id: string; facility: boole
           ['assetAlarmRevision', item.topologyRevisionId],
         ]} />
       </li>)}</ul>
-      {result.value.nextAfterId && <button type="button" className="secondary" onClick={() => setCursor(result.value?.nextAfterId ?? null)}>{t('assetNextAlarms')}</button>}
+      <PageSizeSelector size={paging.size} resize={size=>{setCursor(null);paging.resize(size);}} t={t}/>{result.value.nextAfterId && <button type="button" className="secondary" onClick={() => setCursor(result.value?.nextAfterId ?? null)}>{t('assetNextAlarms')}</button>}
     </>}
     {cursor && result.failure !== 'workspaceReadDenied' && <button type="button" className="secondary" onClick={() => setCursor(null)}>{t('assetFirstPage')}</button>}
   </section>;
@@ -656,10 +658,11 @@ function AssetAlarmTab({ id, facility, onDenied }: { id: string; facility: boole
 
 function AssetCompositionTab({ id, onDenied, facilitiesManaged = false, equipmentManaged = false }: { id: string; onDenied: () => void; facilitiesManaged?: boolean; equipmentManaged?: boolean }) {
   const { readWorkspace, language, t } = useWorkspace();
+  const childPaging=usePageSize(50), equipmentPaging=usePageSize(50);
   const [child, setChild] = useState<string | null>(null);
   const [equipment, setEquipment] = useState<string | null>(null);
-  const decode = useCallback((value: unknown) => decodeWorkspaceComposition(value, id, child, equipment), [id, child, equipment]);
-  const result = useScopedRead(readWorkspace, id, workspaceCompositionPath(id, language, child, equipment), decode);
+  const decode = useCallback((value: unknown) => decodeWorkspaceComposition(value, id, child, equipment,childPaging.size,equipmentPaging.size), [id, child, equipment,childPaging.size,equipmentPaging.size]);
+  const result = useScopedRead(readWorkspace, id, sizedPath(sizedPath(workspaceCompositionPath(id, language, child, equipment),childPaging.size,50,"childLimit"),equipmentPaging.size,50,"equipmentLimit"), decode);
   const contents = result.value;
   return <section className="asset-tab-content" aria-label={t('assetComposition')}>
     <AssetTabStatus result={result} onDenied={onDenied} />
@@ -670,7 +673,7 @@ function AssetCompositionTab({ id, onDenied, facilitiesManaged = false, equipmen
           <Link to={assetLink(item.assetId)}><FacilitySymbol reference={item.graphicalSymbolRef}/><bdi>{item.label} · {item.code}</bdi></Link>
           <AssetFields language={language} t={t} fields={[[ 'kind', catalogText(item.facilityType)], ['assetStatus', catalogText(item.assetStatus)]]} />
         </li>)}</ul>
-        {contents.children.nextAfterId && <button type="button" className="secondary" onClick={() => setChild(contents.children.nextAfterId)}>{t('assetNextChildren')}</button>}
+        <PageSizeSelector size={childPaging.size} resize={size=>{setChild(null);childPaging.resize(size);}} t={t}/>{contents.children.nextAfterId && <button type="button" className="secondary" onClick={() => setChild(contents.children.nextAfterId)}>{t('assetNextChildren')}</button>}
         {child && <button type="button" className="secondary" onClick={() => setChild(null)}>{t('assetFirstPage')}</button>}
       </section>}
       {!equipmentManaged && <section className="panel"><h2>{t('assetEquipment')}</h2>
@@ -683,7 +686,7 @@ function AssetCompositionTab({ id, onDenied, facilitiesManaged = false, equipmen
             ['assetCommissioned', item.commissioningDate],
           ]} />
         </li>)}</ul>
-        {contents.equipment.nextAfterId && <button type="button" className="secondary" onClick={() => setEquipment(contents.equipment.nextAfterId)}>{t('assetNextEquipment')}</button>}
+        <PageSizeSelector size={equipmentPaging.size} resize={size=>{setEquipment(null);equipmentPaging.resize(size);}} t={t}/>{contents.equipment.nextAfterId && <button type="button" className="secondary" onClick={() => setEquipment(contents.equipment.nextAfterId)}>{t('assetNextEquipment')}</button>}
         {equipment && <button type="button" className="secondary" onClick={() => setEquipment(null)}>{t('assetFirstPage')}</button>}
       </section>}
     </>}

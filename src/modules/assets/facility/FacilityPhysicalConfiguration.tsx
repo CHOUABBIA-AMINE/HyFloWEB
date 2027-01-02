@@ -1,3 +1,4 @@
+import { PageSizeSelector, usePageSize, sizedPath } from '../../../components/register/PageSizeSelector';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { WorkspaceContext } from '../../../shell/Shell';
 import { IdentityApiError } from '../../../api/client/identityApi';
@@ -21,6 +22,7 @@ export function FacilityPhysicalConfiguration({ facilityId, company, context, re
   const [options, setOptions] = useState<fac.EquipmentCompositionEntry[]>([]);
   const [choice, choose] = useState(''), [source, setSource] = useState(''), [target, setTarget] = useState('');
   const [driver, setDriver] = useState(''), [driven, setDriven] = useState('');
+  const paging = usePageSize();
   const [history, setHistory] = useState<cfg.RevisionPage>(), [after, setAfter] = useState('0');
   const [historical, setHistorical] = useState<cfg.Snapshot>(), [showHistory, setShowHistory] = useState(false);
   const request = useRef<AbortController | null>(null);
@@ -43,11 +45,11 @@ export function FacilityPhysicalConfiguration({ facilityId, company, context, re
   useEffect(() => {
     if (!open || !showHistory || !current) return;
     const c = new AbortController(); historyRequest.current?.abort(); setHistory(undefined); setHistorical(undefined);
-    void read(cfg.historyPath(facilityId, company, after), c.signal).then(raw => {
+    void read(sizedPath(cfg.historyPath(facilityId, company, after), paging.size), c.signal).then(raw => {
       if (!c.signal.aborted) setHistory(cfg.historyPage(raw, facilityId, after));
     }).catch(error => { if (!c.signal.aborted) { setHistory(undefined); setHistorical(undefined); if (denied(error)) { setCurrent(undefined); setLabels([]); setOptions([]); } fail(denied(error) ? 'workspaceReadDenied' : 'workspaceReadUnavailable'); } });
     return () => c.abort();
-  }, [open, showHistory, current, facilityId, company, after, read]);
+  }, [open, showHistory, current, facilityId, company, after, read, paging.size]);
   useEffect(() => {
     if (!open || !current) return;
     const c = new AbortController();
@@ -136,7 +138,7 @@ export function FacilityPhysicalConfiguration({ facilityId, company, context, re
       {draft && <div className="fac-config-row">{(['OUTLET','INLET'] as const).map((direction,i)=><select key={direction} aria-label={t(i?'facConfigTarget':'facConfigSource')} disabled={disabled} value={i?target:source} onChange={e=>i?setTarget(e.target.value):setSource(e.target.value)}><option value="">—</option>{g.members.flatMap(m=>m.ports.filter(p=>p.direction===direction).map(p=>{const e={installationId:m.installationId,portId:p.portId};return <option key={cfg.endpointKey(e)} value={cfg.endpointKey(e)}>{label(e)}</option>;}))}</select>)}<button type="button" disabled={disabled||!source||!target} onClick={()=>change({...g,hydraulic:[...g.hydraulic,{source:endpoint(source),target:endpoint(target)}]})}>+</button></div>}
       <h3>{t('facConfigMechanical')}</h3>{g.mechanical.map(m=><div className="fac-config-row" key={cfg.mechanicalKey(m)}><span>{name(m.driverInstallationId)} → {name(m.drivenInstallationId)}</span>{draft && <button type="button" disabled={disabled} onClick={()=>change({...g,mechanical:g.mechanical.filter(x=>cfg.mechanicalKey(x)!==cfg.mechanicalKey(m))})}>{t('facUnlink')}</button>}</div>)}
       {draft && <><div className="fac-config-row">{[driver,driven].map((v,i)=><select key={i} aria-label={t(i?'facConfigDriven':'facConfigDriver')} value={v} disabled={disabled} onChange={e=>i?setDriven(e.target.value):setDriver(e.target.value)}><option value="">—</option>{g.members.map(m=><option key={m.installationId} value={m.installationId}>{name(m.installationId)}</option>)}</select>)}<button type="button" disabled={disabled||!driver||!driven} onClick={()=>change({...g,mechanical:[...g.mechanical,{driverInstallationId:driver,drivenInstallationId:driven}]})}>+</button></div><textarea aria-label={t('orgReason')} placeholder={t('orgReason')} maxLength={255} value={reason} disabled={disabled} onChange={e=>setReason(e.target.value)}/></>}
-      {!draft && <><button type="button" disabled={disabled} aria-expanded={showHistory} onClick={()=>{historyRequest.current?.abort();setShowHistory(v=>!v);setHistorical(undefined);setAfter('0');}}>{t('facConfigHistory')}</button>{showHistory && <>{historical && <p>{historical.createdAt} · {historical.actorId} · {historical.reason}</p>}{history?.items.map(r=><button type="button" key={r.revisionId} onClick={()=>void inspect(r.revisionId!)}>{r.revisionNumber} · {r.createdAt}</button>)}{after!=='0' && <button type="button" onClick={()=>{historyRequest.current?.abort();setAfter('0');}}>{t('orgFirst')}</button>}{history?.nextAfterId && <button type="button" onClick={()=>{historyRequest.current?.abort();setAfter(history.nextAfterId!);}}>{t('orgNext')}</button>}</>}</>}
+      {!draft && <><button type="button" disabled={disabled} aria-expanded={showHistory} onClick={()=>{historyRequest.current?.abort();setShowHistory(v=>!v);setHistorical(undefined);setAfter('0');}}>{t('facConfigHistory')}</button>{showHistory && <><PageSizeSelector size={paging.size} resize={size=>{historyRequest.current?.abort();setAfter("0");paging.resize(size);}} t={t} disabled={disabled}/>{historical && <p>{historical.createdAt} · {historical.actorId} · {historical.reason}</p>}{history?.items.map(r=><button type="button" key={r.revisionId} onClick={()=>void inspect(r.revisionId!)}>{r.revisionNumber} · {r.createdAt}</button>)}{after!=='0' && <button type="button" onClick={()=>{historyRequest.current?.abort();setAfter('0');}}>{t('orgFirst')}</button>}{history?.nextAfterId && <button type="button" onClick={()=>{historyRequest.current?.abort();setAfter(history.nextAfterId!);}}>{t('orgNext')}</button>}</>}</>}
     </>}</>}
   </section></section>;
 }

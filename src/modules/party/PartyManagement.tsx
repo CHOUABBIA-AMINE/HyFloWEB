@@ -1,3 +1,4 @@
+import { PageSizeSelector, usePageSize, sizedPath, type PageSizeControl } from '../../components/register/PageSizeSelector';
 import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { ManagementCommand, ManagementDetail, ManagementPage, ManagementRegister, ManagementToolbar, ManagementWorkspace } from '../../shell/ManagementLayout';
 import { useOutletContext } from 'react-router';
@@ -16,18 +17,19 @@ const sections: Record<api.Section, Message> = {
 };
 const today = () => new Date().toISOString().slice(0, 10);
 
-function useRows<T extends { id: number }>(scope: Scope, url: string | undefined, decode: Decoder<T>, after: number, search?: string, countryId?: number, version = 0) {
+function useRows<T extends { id: number }>(scope: Scope, url: string | undefined, decode: Decoder<T>, after: number, search?: string, countryId?: number, version = 0, limit = 100) {
   const parse = useCallback((raw: unknown) => page(raw, decode, after), [decode, after]);
-  const state = useScopedRead(scope.read, 'parties-' + version, url && withQuery(url, { afterId: after, search, countryId }), parse);
+  const state = useScopedRead(scope.read, 'parties-' + version, url && sizedPath(withQuery(url, { afterId: after, search, countryId }), limit), parse);
   const { stop } = scope;
   useLayoutEffect(() => { if (state.failure) stop(state.failure); }, [state.failure, stop]);
   return state.value;
 }
 
-function Pager({ after, next, move, t }: {
-  after: number; next: number | null; move: (after: number) => void; t: Translate;
+function Pager({ after, next, move, t, paging }: {
+  paging: PageSizeControl; after: number; next: number | null; move: (after: number) => void; t: Translate;
 }) {
   return <div className="org-actions">
+    <PageSizeSelector {...paging} t={t} />
     {after > 0 && <button type="button" onClick={() => move(0)}>{t('orgFirst')}</button>}
     {next && <button type="button" onClick={() => move(next)}>{t('orgNext')}</button>}
   </div>;
@@ -59,6 +61,7 @@ function Directory(scope: Scope) {
   const { language } = useOutletContext<WorkspaceContext>();
   const [search, setSearch] = useState('');
   const [after, setAfter] = useState(0);
+  const paging = usePageSize();
   const [id, select] = useState<number>();
   const [tab, setTab] = useState<Tab>('partyTab');
   const [addresses, showAddresses] = useState(false);
@@ -74,7 +77,7 @@ function Directory(scope: Scope) {
   const [focusedTab, setFocusedTab] = useState<number>();
   const activeIndex = tabs.indexOf(tab);
   const decode = useMemo(() => id ? selected(api.party, id) : api.party, [id]);
-  const list = useRows(scope, api.root, api.party, after, search, undefined, version);
+  const list = useRows(scope, api.root, api.party, after, search, undefined, version, paging.size);
   const detail = useScopedRead(read, 'party-' + version, id ? api.path(id) : undefined, decode);
   const party = detail.value;
   const section: api.Section | undefined = tab === 'partyContacts' ? 'contact-points'
@@ -150,7 +153,7 @@ function Directory(scope: Scope) {
         <span>{row.partyTypeLabel} · {row.partyStatusLabel}</span>
       </li>)}</ManagementRegister>
       {!list.items.length && <p>{t('orgEmpty')}</p>}
-      <Pager {...{ after, t }} next={list.nextAfterId} move={cursor => navigate(undefined, cursor)} />
+      <Pager paging={{size:paging.size,resize:size=>{navigate(undefined,0); paging.resize(size);}}} {...{ after, t }} next={list.nextAfterId} move={cursor => navigate(undefined, cursor)} />
     </>}
   </>;
   const childEdit = edit && (edit.action === section || (section === 'role-assignments' && edit.action === 'end'));
@@ -209,7 +212,8 @@ function Children({ scope, section, id, after, move, edit, form, saved }: {
 }) {
   const { t } = scope;
   const decode = useMemo(() => api.child(section, id), [section, id]);
-  const result = useRows(scope, api.path(id) + '/' + section, decode, after);
+  const paging = usePageSize();
+  const result = useRows(scope, api.path(id) + '/' + section, decode, after, undefined, undefined, 0, paging.size);
   if (!result) return <p role="status">{t('workspaceReadLoading')}</p>;
   return <section aria-label={t(sections[section])}>
     <h3>{t(sections[section])}</h3>
@@ -230,7 +234,7 @@ function Children({ scope, section, id, after, move, edit, form, saved }: {
       </>}
     </li>)}</ManagementRegister>
     {!result.items.length && <p>{t('orgEmpty')}</p>}
-    <Pager {...{ after, move, t }} next={result.nextAfterId} />
+    <Pager paging={{size:paging.size,resize:size=>{paging.resize(size);move(0);}}} {...{ after, move, t }} next={result.nextAfterId} />
   </section>;
 }
 
@@ -240,6 +244,7 @@ function Choice({ scope, catalog, name, label, initial, recorded, exclude, count
 }) {
   const { t } = scope;
   const [after, move] = useState(0);
+  const paging = usePageSize();
   const [value, set] = useState(initial ?? undefined);
   const [chosen, keep] = useState<api.Entry>();
   const decode = useCallback((raw: unknown) => {
@@ -249,7 +254,7 @@ function Choice({ scope, catalog, name, label, initial, recorded, exclude, count
     return entry;
   }, [catalog, country]);
   const url = api.root + '/lookups/' + catalog;
-  const data = useRows(scope, url, decode, after, undefined, country);
+  const data = useRows(scope, url, decode, after, undefined, country, 0, paging.size);
   const optional = catalog === 'countries' || catalog === 'localities';
   const choices = data?.items.filter(row => row.id !== exclude) ?? [];
   return <div>
@@ -266,7 +271,7 @@ function Choice({ scope, catalog, name, label, initial, recorded, exclude, count
         {choices.map(row => <option key={row.id} value={row.id}>{row.label} · {row.code}</option>)}
       </select>
     </label>
-    {data ? <Pager {...{ after, move, t }} next={data.nextAfterId} />
+    {data ? <Pager paging={{size:paging.size,resize:size=>{paging.resize(size);move(0);}}} {...{ after, move, t }} next={data.nextAfterId} />
       : <span aria-busy="true" role="status">{t('workspaceReadLoading')}</span>}
   </div>;
 }

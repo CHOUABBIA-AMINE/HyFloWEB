@@ -44,9 +44,9 @@ export function facilityType(raw:unknown){
     markerKind:label(row.markerKind),version:decimal(row.version,true),graphicalSymbolRef:strictReference(row.graphicalSymbolRef)};
 }
 export type FacilityType=ReturnType<typeof facilityType>;
-export function page<T>(raw:unknown,after:string|null,decode:(raw:unknown)=>T,key:(value:T)=>string){
+export function page<T>(raw:unknown,after:string|null,decode:(raw:unknown)=>T,key:(value:T)=>string,limit=50){
   const row=object(raw);exact(row,['items','nextAfterId']);
-  if(!Array.isArray(row.items)||row.items.length>50) invalidSymbol();
+  if(!Array.isArray(row.items)||row.items.length>limit) invalidSymbol();
   let last=BigInt(after??'0');
   const items=row.items.map(item=>{
     const decoded=decode(item),next=BigInt(key(decoded));

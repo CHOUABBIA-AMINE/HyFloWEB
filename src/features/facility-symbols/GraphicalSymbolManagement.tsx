@@ -1,3 +1,4 @@
+import { PageSizeSelector, usePageSize, sizedPath } from '../../components/register/PageSizeSelector';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useOutletContext } from 'react-router';
 import { FacilitySymbol, GeometryIcon, useFacilityCatalog } from './FacilitySymbol';
@@ -50,6 +51,7 @@ const rowId=(row:Row)=>'symbolId' in row?row.symbolId:row.typeId;
 function Panel({tab,...session}:Session&{tab:Tab}){
   const {readWorkspace,commandWorkspace,language,t}=session;
   const catalog=useFacilityCatalog();
+  const paging=usePageSize(50);
   const [cursor,setCursor]=useState<string|null>(null);
   const [revision,setRevision]=useState(0);
   const [selected,setSelected]=useState<string>();
@@ -60,9 +62,9 @@ function Panel({tab,...session}:Session&{tab:Tab}){
   const pending=useRef<AbortController | undefined>(undefined);
   const read=useMemo(()=> (path:string,signal:AbortSignal)=>readWorkspace(path,signal,language),[readWorkspace,language]);
   const decode=useCallback((raw:unknown)=>tab==='symbols'?
-    api.page<api.AdminSymbol>(raw,cursor,api.adminSymbol,row=>row.symbolId):
-    api.page<api.FacilityType>(raw,cursor,api.facilityType,row=>row.typeId),[tab,cursor]);
-  const result=useScopedRead(read,tab+':'+revision,api.pagePath(tab==='symbols'?api.symbolsPath:api.typesPath,cursor),decode);
+    api.page<api.AdminSymbol>(raw,cursor,api.adminSymbol,row=>row.symbolId,paging.size):
+    api.page<api.FacilityType>(raw,cursor,api.facilityType,row=>row.typeId,paging.size),[tab,cursor,paging.size]);
+  const result=useScopedRead(read,tab+':'+revision,sizedPath(api.pagePath(tab==='symbols'?api.symbolsPath:api.typesPath,cursor),paging.size,50),decode);
   const rows:readonly Row[]=result.value?.items??[];
   const row=rows.find(item=>rowId(item)===selected);
   const {refresh,clear}=catalog;
@@ -132,7 +134,7 @@ function Panel({tab,...session}:Session&{tab:Tab}){
           <span>{t(item.active?'symbolActive':'symbolInactive')} · {t('facVersion')} <bdi>{item.version}</bdi></span>
         </li>)}</ManagementRegister>}
         {result.value&&!rows.length&&<p>{t('orgEmpty')}</p>}
-        {cursor&&<button type="button" disabled={busy} onClick={()=>{setSelected(undefined);setMode(undefined);setAck(undefined);setCursor(null);}}>{t('assetFirstPage')}</button>}
+        {result.value&&<PageSizeSelector size={paging.size} resize={size=>{setSelected(undefined);setMode(undefined);setAck(undefined);setCursor(null);paging.resize(size);}} t={t} disabled={busy||Boolean(mode)}/>}{cursor&&<button type="button" disabled={busy} onClick={()=>{setSelected(undefined);setMode(undefined);setAck(undefined);setCursor(null);}}>{t('assetFirstPage')}</button>}
         {next&&<button type="button" disabled={busy} onClick={()=>{setSelected(undefined);setMode(undefined);setAck(undefined);setCursor(next);}}>{t('symbolNext')}</button>}
       </>}
       detail={<>

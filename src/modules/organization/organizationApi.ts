@@ -156,9 +156,9 @@ export function selected<T extends { id: number }>(decode: Decoder<T>, id: numbe
 
 export type Page<T> = { items: T[]; nextAfterId: number | null };
 
-export function page<T extends { id: number }>(value: unknown, decode: Decoder<T>, after: number, array = false): Page<T> {
+export function page<T extends { id: number }>(value: unknown, decode: Decoder<T>, after: number, array = false, limit = 100): Page<T> {
   const raw = array ? value : record(value).items;
-  if (!Array.isArray(raw) || raw.length > 100) return invalid();
+  if (!Array.isArray(raw) || raw.length > limit) return invalid();
   let last = after;
   const items = raw.map(item => {
     const row = decode(item);
@@ -166,7 +166,7 @@ export function page<T extends { id: number }>(value: unknown, decode: Decoder<T
     last = row.id;
     return row;
   });
-  const nextAfterId = array ? (items.length === 100 ? last : null) : optionalId(record(value).nextAfterId);
+  const nextAfterId = array ? (items.length === limit ? last : null) : optionalId(record(value).nextAfterId);
   if (nextAfterId !== null && (!items.length || nextAfterId !== last)) return invalid();
   return { items, nextAfterId };
 }

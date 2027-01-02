@@ -81,12 +81,12 @@ export function decode(kind: Kind, value: unknown, context: Context = {}): Row {
   return row;
 }
 
-export function list(kind: Kind, raw: unknown, context: Context, after: number) {
+export function list(kind: Kind, raw: unknown, context: Context, after: number, limit = 100) {
   if (kind === 'statuses') {
     if (!Array.isArray(raw)) return invalid();
     return { items: raw.map(item => decode(kind, item)), nextAfterId: null };
   }
-  return page(raw, item => decode(kind, item, context), after, true);
+  return page(raw, item => decode(kind, item, context), after, true, limit);
 }
 export function employees(raw: unknown, after: number) {
   return page(raw, employee, after);

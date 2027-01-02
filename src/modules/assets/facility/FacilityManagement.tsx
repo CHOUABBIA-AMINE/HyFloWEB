@@ -1,3 +1,4 @@
+import { PageSizeSelector, usePageSize, sizedPath, type PageSizeControl } from '../../../components/register/PageSizeSelector';
 import { WorkspaceLayout } from '../../../components/workspace/WorkspaceLayout';
 import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { ManagementCommand, ManagementDetail, ManagementPage, ManagementRegister, ManagementWorkspace } from '../../../shell/ManagementLayout';
@@ -63,16 +64,17 @@ function EditButton({ label, disabled, onClick }: { label: string; disabled: boo
 const profileDecode = (value: unknown) => managementProfile(value);
 
 function useRows<T>(scope: Scope, url: string | undefined, decode: Decoder<T>, key: (row: T) => string, after: string,
-  args: Record<string, string | undefined> = {}, revision = 0) {
+  args: Record<string, string | undefined> = {}, revision = 0, limit = 100) {
   const parse = useCallback((raw: unknown) => api.page(raw, decode, key, after), [decode, key, after]);
-  const state = useScopedRead(scope.read, scope.company + ':' + revision, url && api.scoped(url, scope.company, { ...args, afterId: after }), parse);
+  const state = useScopedRead(scope.read, scope.company + ':' + revision, url && sizedPath(api.scoped(url, scope.company, { ...args, afterId: after }), limit), parse);
   const { stop } = scope;
   useLayoutEffect(() => { if (state.failure) stop(state.failure); }, [state.failure, stop]);
   return state.value;
 }
 
-function Pager({ after, next, move, t, disabled = false, previous }: { after: string; next: string | null; move: (cursor: string) => void; t: Translate; disabled?: boolean; previous?: string }) {
+function Pager({ after, next, move, t, disabled = false, previous, paging }: { paging: PageSizeControl; after: string; next: string | null; move: (cursor: string) => void; t: Translate; disabled?: boolean; previous?: string }) {
   return <div className="org-actions">
+    <PageSizeSelector {...paging} t={t} disabled={disabled}/>
     {after !== '0' && <button type="button" disabled={disabled} onClick={() => move(previous ?? '0')}>{t(previous === undefined ? 'orgFirst' : 'facPreviousPage')}</button>}
     {next && <button type="button" disabled={disabled} onClick={() => move(next)}>{t('orgNext')}</button>}
   </div>;
@@ -134,6 +136,7 @@ function categoryText(ref: api.Lookup, t: Translate) {
 function Classification({ scope, tab }: { scope: Scope; tab: 'facCategories' | 'facTypes' }) {
   const { t, read, company, stop } = scope;
   const [after, move] = useState('0');
+  const paging = usePageSize();
   const decode = useCallback((raw: unknown) => {
     const page = api.page(raw, api.lookup, lookupKey, after);
     const categories = new Map<string, api.Lookup>();
@@ -148,7 +151,7 @@ function Classification({ scope, tab }: { scope: Scope; tab: 'facCategories' | '
     return { ...page, categories: [...categories.values()] };
   }, [after]);
   const state = useScopedRead(read, company + ':' + tab,
-    api.scoped(api.root + '/lookups/facility-types', company, { afterId: after }), decode);
+    sizedPath(api.scoped(api.root + '/lookups/facility-types', company, { afterId: after }), paging.size), decode);
   useLayoutEffect(() => { if (state.failure) stop(state.failure); }, [state.failure, stop]);
   const page = state.value;
   return <section className="facility-catalog" aria-label={t(tab)}>
@@ -168,7 +171,7 @@ function Classification({ scope, tab }: { scope: Scope; tab: 'facCategories' | '
         </li>)}</ManagementRegister>
         {!page.items.length && <p>{t('orgEmpty')}</p>}
       </>}
-      <Pager {...{ after, move, t }} next={page.nextAfterId} />
+      <Pager paging={{size:paging.size,resize:size=>{move("0");paging.resize(size);}}} {...{ after, move, t }} next={page.nextAfterId} />
     </>}
   </section>;
 }
@@ -177,8 +180,10 @@ function Directory(scope: Scope) {
   const { read, company, t, stop, writable, language, setWritePending } = scope;
   const [search, setSearch] = useState('');
   const [after, move] = useState('0');
+  const paging = usePageSize();
   const [history, setHistory] = useState<string[]>([]);
   const [childAfter, moveChild] = useState('0');
+  const childPaging = usePageSize();
   const [childHistory, setChildHistory] = useState<string[]>([]);
   const childPositions = useRef<Record<api.Section, { after: string; history: string[] }>>({ products: { after: '0', history: [] }, parties: { after: '0', history: [] } });
   const dirty = useRef(false);
@@ -205,7 +210,7 @@ function Directory(scope: Scope) {
   const focusPane = useRef<'register' | 'detail' | undefined>(undefined);
   const [focusedTab, setFocusedTab] = useState<number>();
   const activeIndex = tabs.indexOf(tab);
-  const list = useRows(scope, !scope.embedded && !scope.standaloneCreate && tab === 'facTab' ? api.root : undefined, api.summary, facilityKey, after, { search }, revision);
+  const list = useRows(scope, !scope.embedded && !scope.standaloneCreate && tab === 'facTab' ? api.root : undefined, api.summary, facilityKey, after, { search }, revision, paging.size);
   const decode = useCallback((raw: unknown) => api.detail(raw, selected!), [selected]);
   const detail = useScopedRead(read, company + ':' + revision, tab === 'facTab' && selected ? api.scoped(api.path(selected), company) : undefined, decode);
   useLayoutEffect(() => { if (detail.failure) stop(detail.failure); }, [detail.failure, stop]);
@@ -220,7 +225,7 @@ function Directory(scope: Scope) {
   }, [onAdmittedRead, ownerAdmitted]);
   const decodeChild = useMemo(() => api.child(section ?? 'products', selected ?? ''), [section, selected]);
   const children = useRows(scope, row && section ? api.path(row.facilityId) + '/' + section : undefined,
-    decodeChild, associationKey, childAfter, {}, revision);
+    decodeChild, associationKey, childAfter, {}, revision, childPaging.size);
   const matches = Boolean(ack && row && ack.facilityId === row.facilityId && BigInt(row.version) >= BigInt(ack.version) && (!ack.code || ack.code === row.code));
   const contradictoryChild = Boolean(ack?.action.startsWith('unlink-') && children?.items.some(item => item.associationId === ack.associationId));
   const saved = matches && (!ack?.associationId || Boolean(children && !contradictoryChild));
@@ -324,7 +329,7 @@ function Directory(scope: Scope) {
         {list.items.filter(other => other.name === item.name).length > 1 && <small className="fac-disambiguator">{t('orgCode')}: {item.code}</small>}
       </li>)}</ManagementRegister>
       {!list.items.length && <p>{t('orgEmpty')}</p>}
-      <Pager {...{ after, t }} disabled={busy} next={list.nextAfterId} previous={history.at(-1)} move={pageMove} />
+      <Pager paging={{size:paging.size,resize:size=>{if(navigate(undefined,"0")){setHistory([]);paging.resize(size);}}}} {...{ after, t }} disabled={busy} next={list.nextAfterId} previous={history.at(-1)} move={pageMove} />
     </> : <p role="status">{t('workspaceReadLoading')}</p>}
   </>;
   type EmbeddedFields = [Message, string | number | null | undefined][];
@@ -348,7 +353,7 @@ function Directory(scope: Scope) {
             <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 5v14M5 12h14"/></svg>
           </button>)}
       </div>
-      {section === child && <Children {...{ scope, section: child, form }} activeEdit={edit} after={childAfter} result={children}
+      {section === child && <Children paging={{size:childPaging.size,resize:size=>{if(mayDiscard()){setEdit(undefined);setAck(undefined);moveChild("0");setChildHistory([]);childPositions.current={products:{after:"0",history:[]},parties:{after:"0",history:[]}};childPaging.resize(size);}}}} {...{ scope, section: child, form }} activeEdit={edit} after={childAfter} result={children}
         blocked={busy || Boolean(ack && !saved)} previous={childHistory.at(-1)}
         move={cursor => { if (!mayDiscard()) return; setEdit(undefined); setAck(undefined);
           setChildHistory(items => cursor === items.at(-1) ? items.slice(0, -1) : [...items, childAfter]); moveChild(cursor); }} edit={begin} />}
@@ -443,7 +448,7 @@ function Directory(scope: Scope) {
         <button type="button" key={child} disabled={busy || Boolean(ack && !saved)} aria-pressed={section === child} onClick={() => {
           activateChild(child);
         }}>{t(child === 'products' ? 'mapProducts' : 'partyParties')}</button>)}</div>
-      {section && <Children {...{ scope, section, form }} after={childAfter} result={children}
+      {section && <Children paging={{size:childPaging.size,resize:size=>{if(mayDiscard()){setEdit(undefined);setAck(undefined);moveChild("0");setChildHistory([]);childPositions.current={products:{after:"0",history:[]},parties:{after:"0",history:[]}};childPaging.resize(size);}}}} {...{ scope, section, form }} after={childAfter} result={children}
         blocked={busy || Boolean(ack && !saved)} previous={childHistory.at(-1)} move={cursor => { if (!mayDiscard()) return; setEdit(undefined); setAck(undefined); setChildHistory(items => cursor === items.at(-1) ? items.slice(0, -1) : [...items, childAfter]); moveChild(cursor); }} edit={begin} />}
       </>}
     </> : <p role="status">{t('workspaceReadLoading')}</p>}
@@ -495,8 +500,8 @@ function LocationValues({ scope, row }: { scope: Scope; row: api.Detail }) {
   ]}/>;
 }
 
-function Children({ scope, section, after, result, move, edit, form, blocked, previous, activeEdit }: {
-  scope: Scope; section: api.Section; after: string;
+function Children({ scope, section, after, result, move, edit, form, blocked, previous, activeEdit, paging }: {
+  scope: Scope; section: api.Section; after: string; paging: PageSizeControl;
   result?: { items: api.Association[]; nextAfterId: string | null };
   move: (cursor: string) => void; edit: (value: Edit) => void; form: React.ReactNode; blocked: boolean; previous?: string; activeEdit?: Edit;
 }) {
@@ -512,7 +517,7 @@ function Children({ scope, section, after, result, move, edit, form, blocked, pr
       {writable && <button type="button" disabled={blocked} onClick={() => edit({ action: 'product' in item ? 'unlink-product' : 'unlink-party', association: item })}>{t('facUnlink')}</button>}
     </li>)}</ManagementRegister>
     {!result.items.length && <p>{t('orgEmpty')}</p>}
-    <Pager {...{ after, move, t }} disabled={blocked} next={result.nextAfterId} previous={previous} />
+    <Pager paging={paging} {...{ after, move, t }} disabled={blocked} next={result.nextAfterId} previous={previous} />
   </section>;
   return <div className="coordinate-inline-register fac-association-register">
     <div className={'coordinate-inline-row coordinate-inline-heading fac-association-row' + (section === 'parties' ? ' fac-party-row' : '')}>
@@ -539,7 +544,7 @@ function Children({ scope, section, after, result, move, edit, form, blocked, pr
       </div>;
     })}
     {!result.items.length && <p>{t('orgEmpty')}</p>}
-    <Pager {...{ after, move, t }} disabled={blocked} next={result.nextAfterId} previous={previous} />
+    <Pager paging={paging} {...{ after, move, t }} disabled={blocked} next={result.nextAfterId} previous={previous} />
   </div>;
 }
 
@@ -550,6 +555,7 @@ function LegacyChoice({ scope, catalog, name, label, optional = false, initial, 
 }) {
   const { t } = scope;
   const [after, move] = useState('0');
+  const paging = usePageSize();
   const [search, setSearch] = useState('');
   const [chosen, setChosen] = useState(initial);
   const searchable = ['facilities', 'owners', 'parties'].includes(catalog);
@@ -565,7 +571,7 @@ function LegacyChoice({ scope, catalog, name, label, optional = false, initial, 
   }, [catalog, country, t]);
   const key = useCallback((row: Option) => row.id, []);
   const data = useRows(scope, catalog === 'facilities' ? api.root : api.root + '/lookups/' + catalog, decode, key, after,
-    { search: searchable ? search : undefined, countryId: country });
+    { search: searchable ? search : undefined, countryId: country }, 0, paging.size);
   const options = data?.items.filter(item => item.id !== exclude) ?? [];
   const selectId = useId();
   return <fieldset className="org-selector fac-choice">
@@ -580,7 +586,7 @@ function LegacyChoice({ scope, catalog, name, label, optional = false, initial, 
       {chosen && !options.some(item => item.id === chosen.id) && <option value={chosen.id}>{chosen.label}</option>}
       {options.map(item => <option key={item.id} value={item.id}>{item.label}{options.filter(other => other.label === item.label).length > 1 ? ' (' + t('orgId') + ': ' + item.id + ')' : ''}</option>)}
     </select>
-    {data ? <Pager {...{ after, move, t }} next={data.nextAfterId} /> : <span aria-busy="true" role="status">{t('workspaceReadLoading')}</span>}
+    {data ? <Pager paging={{size:paging.size,resize:size=>{move("0");paging.resize(size);}}} {...{ after, move, t }} next={data.nextAfterId} /> : <span aria-busy="true" role="status">{t('workspaceReadLoading')}</span>}
     </div>
   </fieldset>;
 }
@@ -797,6 +803,7 @@ function ConnectedFacilities({ scope, row, disabled, setPending, onEditingChange
   const formId = useId();
   const [open, setOpen] = useState(false);
   const [after, move] = useState('0');
+  const paging = usePageSize();
   const [history, setHistory] = useState<string[]>([]);
   const [revision, refresh] = useState(0);
   const [editing, setEditing] = useState<{ action: api.ConnectionAction; selected?: api.Connection }>();
@@ -807,7 +814,7 @@ function ConnectedFacilities({ scope, row, disabled, setPending, onEditingChange
   const request = useRef<AbortController | null>(null);
   const origin = row.facilityId;
   const decode = useCallback((raw: unknown) => api.connectionPage(raw, origin, after), [origin, after]);
-  const list = useScopedRead(read, company + ':' + origin + ':' + revision, open ? api.connectionsPath(origin, company, after) : undefined, decode);
+  const list = useScopedRead(read, company + ':' + origin + ':' + revision, open ? sizedPath(api.connectionsPath(origin, company, after), paging.size) : undefined, decode);
   useLayoutEffect(() => { onEditingChange(Boolean(editing) || uncertain); return () => onEditingChange(false); }, [Boolean(editing), uncertain, onEditingChange]);
   useLayoutEffect(() => { if (list.failure) stop(list.failure); }, [list.failure, stop]);
   useLayoutEffect(() => () => { request.current?.abort(); setPending(false); }, [setPending]);
@@ -869,7 +876,7 @@ function ConnectedFacilities({ scope, row, disabled, setPending, onEditingChange
           <form key={item.connectionId} className="fac-system-association-row" data-record={item.connectionId} onSubmit={submit}><span>{item.peer.name}</span>{reason}{controls()}</form> :
           <div key={item.connectionId} className="fac-system-association-row" data-record={item.connectionId}><span>{item.peer.name}</span><span/>{writable ? <button type="button" className="fac-edit-button" disabled={locked || Boolean(editing)} aria-label={t('facUnlink')} title={t('facUnlink')} onClick={() => start('unlink-connection', item)}>{icon('m4 7 16 0M10 7V5h4v2M7 7l1 13h8l1-13')}</button> : <span/>}</div>)}
         {!list.value.items.length && <p>{t('orgEmpty')}</p>}
-        <Pager after={after} next={list.value.nextAfterId} previous={history.at(-1)} t={t} disabled={locked || Boolean(editing)} move={next => { setHistory(h => next === h.at(-1) ? h.slice(0,-1) : [...h,after]); move(next); }}/>
+        <Pager paging={{size:paging.size,resize:size=>{move("0");setHistory([]);paging.resize(size);}}} after={after} next={list.value.nextAfterId} previous={history.at(-1)} t={t} disabled={locked || Boolean(editing)} move={next => { setHistory(h => next === h.at(-1) ? h.slice(0,-1) : [...h,after]); move(next); }}/>
       </div>}
     </>}
   </section>;

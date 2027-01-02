@@ -1,3 +1,4 @@
+import { PageSizeSelector, usePageSize, sizedPath } from '../../../components/register/PageSizeSelector';
 import Autocomplete from '@mui/material/Autocomplete';
 import TextField from '@mui/material/TextField';
 import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
@@ -80,6 +81,7 @@ export function FacilitySystemAssociations({ facilityId, company, language, t, r
   const formId = useId();
   const [open, setOpen] = useState(false);
   const [after, setAfter] = useState('0');
+  const paging = usePageSize();
   const [history, setHistory] = useState<string[]>([]);
   const [revision, refresh] = useState(0);
   const [editing, setEditing] = useState<{ kind: 'add'; system: System | null } | { kind: 'unlink'; row: Link }>();
@@ -93,7 +95,7 @@ export function FacilitySystemAssociations({ facilityId, company, language, t, r
   useLayoutEffect(() => { onEditingChange?.(Boolean(editing)); return () => onEditingChange?.(false); }, [Boolean(editing), onEditingChange]);
   const listUrl = readable && open ? facility.scoped('/topology/facilities/' + facility.id(facilityId) + '/systems', company, { afterId: after }) : undefined;
   const decode = useCallback((raw: unknown) => membership(raw, facilityId, language, after), [facilityId, language, after]);
-  const list = useScopedRead(readable ? read : undefined, company + ':' + facilityId + ':' + revision + ':' + language, listUrl, decode);
+  const list = useScopedRead(readable ? read : undefined, company + ':' + facilityId + ':' + revision + ':' + language, sizedPath(listUrl, paging.size), decode);
   const catalogUrl = readable && editing?.kind === 'add' ? facility.scoped('/topology/systems', company, { afterId: '0', search }) : undefined;
   const decodeSystems = useCallback((raw: unknown) => systems(raw, language), [language]);
   const catalog = useScopedRead(readable ? read : undefined, company + ':facility-systems:' + revision, catalogUrl, decodeSystems);
@@ -192,7 +194,7 @@ export function FacilitySystemAssociations({ facilityId, company, language, t, r
           </div>)}
         {list.value && !list.value.items.length && <p>{t('orgEmpty')}</p>}
       </div>
-      {list.value && <div className="org-actions">
+      {list.value && <div className="org-actions"><PageSizeSelector size={paging.size} resize={size=>{setAfter("0");setHistory([]);paging.resize(size);}} t={t} disabled={inactive || Boolean(editing)}/>
         {after !== '0' && <button type="button" disabled={inactive || Boolean(editing)} onClick={() => { setAfter(history.at(-1) ?? '0'); setHistory(a=>a.slice(0,-1)); }}>{t('facPreviousPage')}</button>}
         {list.value.nextAfterId && <button type="button" disabled={inactive || Boolean(editing)} onClick={() => { setHistory(a => [...a,after]); setAfter(list.value!.nextAfterId!); }}>{t('orgNext')}</button>}
       </div>}

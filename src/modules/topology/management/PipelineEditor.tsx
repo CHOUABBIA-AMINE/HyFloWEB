@@ -1,3 +1,4 @@
+import { PageSizeSelector, usePageSize, sizedPath, type PageSizeControl } from '../../../components/register/PageSizeSelector';
 import Autocomplete from "@mui/material/Autocomplete";
 import TextField from "@mui/material/TextField";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
@@ -11,12 +12,13 @@ import { companyPermissions, managementProfile, withQuery } from '../../organiza
 type Read = NonNullable<WorkspaceContext['readWorkspace']>;
 type Send = NonNullable<WorkspaceContext['commandWorkspace']>;
 export type Scope = { read: Read; send?: Send; company: string; t: Translate; language: WorkspaceContext['language']; stop: (message: Message) => void; writable: boolean; writePending: boolean; setWritePending: (value: boolean) => void };
-export type View = api.Parent & { kind: api.Kind; detail?: boolean; selectedId?: string; after?: string; search?: string; seen?: string[]; stamp?: api.Stamp };
+export type View = api.Parent & { kind: api.Kind; detail?: boolean; selectedId?: string; after?: string; search?: string; seen?: string[]; size?: number; stamp?: api.Stamp };
 export type Receipt = ReturnType<typeof api.acknowledge> & { edit: api.Edit; code?: string };
-export function Pager({ after, next, move, t }: { after: string; next: string | null; move: (cursor: string) => void; t: Translate }) {
+export function Pager({ after, next, move, t, paging, disabled = false }: { disabled?: boolean; paging: PageSizeControl; after: string; next: string | null; move: (cursor: string) => void; t: Translate }) {
   return <div className="org-actions">
-    {after !== '0' && <button type="button" onClick={() => move('0')}>{t('orgFirst')}</button>}
-    {next && <button type="button" onClick={() => move(next)}>{t('orgNext')}</button>}
+    <PageSizeSelector {...paging} t={t} disabled={disabled} />
+    {after !== '0' && <button type="button" disabled={disabled} onClick={() => move('0')}>{t('orgFirst')}</button>}
+    {next && <button type="button" disabled={disabled} onClick={() => move(next)}>{t('orgNext')}</button>}
   </div>;
 }
 
@@ -39,6 +41,7 @@ type Selection = {
 function Choice({ scope, view, system, name, field, value, change, required, inline, currentRef }: Selection) {
   const { company, read, stop, t } = scope;
   const [after, move] = useState('0');
+  const paging = usePageSize();
   const [search, filter] = useState('');
   const catalog = api.catalogs[field];
   const nested = field === 'pipelineId' ? 'pipelines' : field === 'pipelineSegmentId' ? 'segments' : 'nodes';
@@ -50,7 +53,7 @@ function Choice({ scope, view, system, name, field, value, change, required, inl
       id: row.id, code: row.values.code, label: row.values.name, active: null,
     })) };
   }, [catalog, after, nested, view, system]);
-  const result = useScopedRead(read, company, api.scoped(url, company, { afterId: after, search }), decode);
+  const result = useScopedRead(read, company, sizedPath(api.scoped(url, company, { afterId: after, search }), paging.size), decode);
   useLayoutEffect(() => { if (result.failure) stop(result.failure); }, [result.failure, stop]);
   const items = result.value?.items ?? [];
   const [chosen, setChosen] = useState<api.Ref>();
@@ -79,7 +82,7 @@ function Choice({ scope, view, system, name, field, value, change, required, inl
         {items.map(r => <option key={r.id} value={r.id} disabled={r.active === false}>{inline ? r.label || r.code || t('netUnknown') : caption(r, t)}</option>)}
       </select>
     </label>
-    {(after !== '0' || result.value?.next) && <Pager after={after} next={result.value?.next ?? null} move={move} t={t} />}
+    {result.value && <Pager paging={{size:paging.size,resize:size=>{move('0');paging.resize(size);}}} after={after} next={result.value?.next ?? null} move={move} t={t} />}
   </div>;
 }
 

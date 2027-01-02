@@ -1,3 +1,4 @@
+import { PageSizeSelector, usePageSize } from '../../../components/register/PageSizeSelector';
 import Autocomplete from '@mui/material/Autocomplete';
 import TextField from '@mui/material/TextField';
 import { useCallback, useLayoutEffect, useState } from 'react';
@@ -28,6 +29,7 @@ export function FacilityReferenceAutocomplete({ read, company, t, stop, catalog,
   value, onChange, country, exclude, inputId, required = false, disabled = false }: Props) {
   const [search, setSearch] = useState('');
   const [after, setAfter] = useState('0');
+  const paging = usePageSize();
   const pageable = catalog === 'facility-types' || catalog === 'asset-statuses';
   const decode = useCallback((raw: unknown) => api.page(raw, (item): FacilityReference => {
     if (catalog === 'facilities') {
@@ -42,7 +44,7 @@ export function FacilityReferenceAutocomplete({ read, company, t, stop, catalog,
   }, row => row.id, pageable ? after : '0'), [catalog, country, pageable, after]);
   const url = catalog === 'facilities' ? api.root : api.root + '/lookups/' + catalog;
   const result = useScopedRead(read, company, api.scoped(url, company, {
-    afterId: pageable ? after : '0', search: ['owners', 'parties', 'facilities'].includes(catalog) ? search.trim() : undefined, countryId: catalog === 'localities' ? country : undefined,
+    afterId: pageable ? after : '0', limit: pageable && paging.size !== 100 ? String(paging.size) : undefined, search: ['owners', 'parties', 'facilities'].includes(catalog) ? search.trim() : undefined, countryId: catalog === 'localities' ? country : undefined,
   }), decode);
   useLayoutEffect(() => { if (result.failure) stop(result.failure); }, [result.failure, stop]);
   const items = (result.value?.items ?? []).filter(row => row.id !== exclude);
@@ -65,7 +67,7 @@ export function FacilityReferenceAutocomplete({ read, company, t, stop, catalog,
         slotProps={{ ...params.slotProps, htmlInput: { ...params.slotProps.htmlInput,
           'aria-label': t(label), maxLength: 160 } }} />}
     />
-    {pageable && (after !== '0' || result.value?.nextAfterId) && <div className="org-actions">
+    {pageable && result.value && <div className="org-actions"><PageSizeSelector size={paging.size} resize={size=>{setAfter("0");paging.resize(size);}} t={t} disabled={result.loading}/>
       {after !== '0' && <button type="button" disabled={result.loading} onClick={()=>setAfter('0')}>{t('orgFirst')}</button>}
       {result.value?.nextAfterId && <button type="button" disabled={result.loading} onClick={()=>setAfter(result.value!.nextAfterId!)}>{t('orgNext')}</button>}
     </div>}

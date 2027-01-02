@@ -1,3 +1,4 @@
+import { PageSizeSelector } from '../../../components/register/PageSizeSelector';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { ManagementPage, ManagementRegister, ManagementToolbar, ManagementWorkspace } from '../../../shell/ManagementLayout';
 import { WorkspaceLayout } from '../../../components/workspace/WorkspaceLayout';
@@ -86,8 +87,8 @@ function hasParents(view: View) {
     && (view.kind !== 'coordinates' || view.segmentId));
 }
 function listView(view: View): View {
-  const { kind, after, search, seen, systemId, pipelineId, segmentId } = view;
-  return { kind, after, search, seen, systemId: kind === 'systems' ? undefined : systemId,
+  const { kind, after, search, seen, systemId, pipelineId, segmentId, size } = view;
+  return { kind, after, search, seen, size, systemId: kind === 'systems' ? undefined : systemId,
     pipelineId: ['segments', 'coordinates', 'suppliers'].includes(kind) ? pipelineId : undefined,
     segmentId: kind === 'coordinates' ? segmentId : undefined };
 }
@@ -96,14 +97,14 @@ const children: Partial<Record<api.Kind, api.Kind[]>> = {
 };
 function listUrl(company: string, view: View, after: string) {
   return api.scoped(api.path(view.kind, view), company, {
-    [view.kind === 'coordinates' ? 'afterSequence' : 'afterId']: after, search: view.search,
+    [view.kind === 'coordinates' ? 'afterSequence' : 'afterId']: after, search: view.search, limit: view.size && view.size !== 100 ? String(view.size) : undefined,
   });
 }
 function open(view: View, kind: api.Kind, rowId: string): View {
   const systemId = kind === 'systems' ? rowId : view.systemId;
   const pipelineId = kind === 'pipelines' ? rowId : kind === 'segments' ? view.pipelineId : undefined;
   return { kind, systemId, pipelineId, segmentId: kind === 'segments' ? rowId : undefined, detail: true,
-    ...(view.kind === kind ? { after: view.after, search: view.search, seen: view.seen } : {}) };
+    ...(view.kind === kind ? { after: view.after, search: view.search, seen: view.seen, size:view.size } : {}) };
 }
 
 // Resource IDs are opaque. Scan continuation pages only to verify a nested command or unlink.
@@ -222,6 +223,7 @@ export function Directory(scope: Scope & Creation & { markDirty?: (dirty:boolean
   const [coordinatesOpen, setCoordinatesOpen] = useState(false);
   const [suppliersOpen, setSuppliersOpen] = useState(false);
   const [coordinateDirty, setCoordinateDirty] = useState(false);
+  const [supplierPaging,setSupplierPaging] = useState({page:0,size:100});
   const [coordinatePages, setCoordinatePages] = useState<{ after: string; seen: string[] }[]>([]);
   const [focusedTab, setFocusedTab] = useState<number>();
   const context = useRef<Context>({});
@@ -244,7 +246,7 @@ export function Directory(scope: Scope & Creation & { markDirty?: (dirty:boolean
   function navigate(next: View, ack?: Receipt, conflict = false) {
     if (!ack && !conflict && scope.embedded && !scope.embedded.guard()) return;
     activeRead.current?.abort();
-    if (ack || conflict) setCoordinatePages([]);
+    if (ack || conflict) { setCoordinatePages([]); setSupplierPaging(value=>({...value,page:0})); }
     // Never carry a descendant to another root or another selected pipeline.
     const previous = context.current;
     if (!next.systemId || next.systemId !== previous.systemId) context.current = {};
@@ -361,6 +363,11 @@ export function Directory(scope: Scope & Creation & { markDirty?: (dirty:boolean
     const next = api.hasDetail(kind) ? open(current, kind, row.id) : { ...current, selectedId: row.id };
     navigate({ ...next, stamp: kind === 'systems' ? row : system });
   }
+  function resizePage(size: number) {
+    if (locked || edit) return;
+    setCoordinatePages([]);
+    navigate({ ...listView(view), size, after: "0", seen: [], stamp: kind === "systems" ? undefined : system });
+  }
   function choosePage(cursor: string) {
     if (locked || !page) return;
     pendingFocus.current = 'register';
@@ -418,7 +425,7 @@ export function Directory(scope: Scope & Creation & { markDirty?: (dirty:boolean
       {!api.hasDetail(kind) && kind === 'coordinates' && <span>{t('netSequence')}: <bdi>{row.values.sequence}</bdi></span>}
     </li>)}</ManagementRegister>
     <fieldset className="net-paging" disabled={locked}>
-      <Pager after={screen!.after} next={page.next ?? null} move={choosePage} t={t} />
+      <Pager paging={{size:view.size ?? 100,resize:resizePage}} disabled={locked || Boolean(edit)} after={screen!.after} next={page.next ?? null} move={choosePage} t={t} />
     </fieldset>
   </>;
   const segmentWorkspace = Boolean(scope.embedded && kind === 'segments');
@@ -546,6 +553,8 @@ export function Directory(scope: Scope & Creation & { markDirty?: (dirty:boolean
   </>;
   if (scope.embedded?.nestedSuppliers && kind === 'suppliers') {
     const keys = ['partyId', 'supplyDate', 'contractReference', 'batchReference'];
+    const supplierRows=page?.items ?? [];
+    const supplierPage=Math.min(supplierPaging.page,Math.max(0,Math.ceil(supplierRows.length/supplierPaging.size)-1));
     const cells = (row?: api.Row, fields: Readonly<Record<string, ReactNode>> = {}) => keys.map(key => <span key={key} data-value={key}>{fields[key] ?? (row ? displayValue(row, key, t, language) : '—')}</span>);
     const editor = (current: api.Edit) => <Editor key={current.row?.id ?? 'create'} {...{ scope, view, system, done }} edit={current} inline
       onDirty={scope.embedded?.onDirty} close={() => { scope.embedded?.onDirty(false); setEdit(undefined); }}
@@ -557,15 +566,16 @@ export function Directory(scope: Scope & Creation & { markDirty?: (dirty:boolean
       <div className="management-toolbar-line">
         <button type="button" aria-expanded={true} disabled={locked || Boolean(edit)} onClick={scope.embedded.onCollapse}>▾ {t('netSuppliers')}</button>
         <nav className="segment-position" aria-label={t('netSuppliers')}>
-          <button type="button" aria-label={t('segmentPrevious')} disabled>‹</button>
-          <bdi>1</bdi>
-          <button type="button" aria-label={t('orgNext')} disabled>›</button>
+          <PageSizeSelector size={supplierPaging.size} resize={size=>setSupplierPaging({size,page:0})} t={t} disabled={!screen || locked || Boolean(edit)}/>
+          <button type="button" aria-label={t('segmentPrevious')} disabled={!screen || locked || Boolean(edit) || supplierPage===0} onClick={()=>setSupplierPaging(value=>({...value,page:supplierPage-1}))}>‹</button>
+          <bdi>{supplierPage+1}</bdi>
+          <button type="button" aria-label={t('orgNext')} disabled={!screen || locked || Boolean(edit) || (supplierPage+1)*supplierPaging.size>=supplierRows.length} onClick={()=>setSupplierPaging(value=>({...value,page:supplierPage+1}))}>›</button>
         </nav>{createIcon}
       </div>
       {!screen ? <p role="status">{t('workspaceReadLoading')}</p> : <>
         <div className="coordinate-inline-row supplier-inline-row coordinate-inline-heading">{keys.map(key => <span key={key}>{label(t, key)}</span>)}<span /><span /></div>
         {edit?.action === 'create' && editor(edit)}
-        {page?.items.map(row => <div key={row.id} data-record={row.id}>{edit?.row?.id === row.id ? editor(edit) : <div className="coordinate-inline-row supplier-inline-row">{cells(row)}<span />{editable && <button type="button" data-action="correct" aria-label={actionLabel(t, kind, 'correct')} disabled={locked || Boolean(edit)} onClick={() => setEdit({ kind, action: 'correct', row })}>✎</button>}</div>}</div>)}
+        {supplierRows.slice(supplierPage*supplierPaging.size,(supplierPage+1)*supplierPaging.size).map(row => <div key={row.id} data-record={row.id}>{edit?.row?.id === row.id ? editor(edit) : <div className="coordinate-inline-row supplier-inline-row">{cells(row)}<span />{editable && <button type="button" data-action="correct" aria-label={actionLabel(t, kind, 'correct')} disabled={locked || Boolean(edit)} onClick={() => setEdit({ kind, action: 'correct', row })}>✎</button>}</div>}</div>)}
       </>}
     </div>;
   }
@@ -598,6 +608,7 @@ export function Directory(scope: Scope & Creation & { markDirty?: (dirty:boolean
         {facilityWorkspace ? <h2 className="coordinate-register-title">{heading}</h2> :
           <button className="coordinate-register-title" type="button" aria-expanded={true} disabled={locked || Boolean(edit)} onClick={scope.embedded?.onCollapse}>▾ {heading}</button>}
         <nav className="segment-position" aria-label={heading}>
+          <PageSizeSelector size={view.size ?? 100} resize={resizePage} t={t} disabled={!screen || locked || Boolean(edit)}/>
           <button type="button" aria-label={t('segmentPrevious')} disabled={!screen || locked || Boolean(edit) || !coordinatePages.length} onClick={() => {
             const previous = coordinatePages[coordinatePages.length - 1];
             if (!previous || locked || edit) return;

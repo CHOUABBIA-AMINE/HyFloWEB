@@ -1,3 +1,4 @@
+import { PageSizeSelector, usePageSize, sizedPath } from './PageSizeSelector';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Message, Translate } from '../../shared/i18n/i18n';
 import { registerId, registerObject, registerText, validFilter, decodeRegisterPage, type RegisterFilterValue, type RegisterQuery } from '../../shared/presentation/registerPage';
@@ -11,11 +12,11 @@ import CloseIcon from '@mui/icons-material/Close';
 type Choice = { id: string; label: string; code?: string };
 export type Filter = { key: string; label: Message; kind: RegisterFilterValue; lookup?: (company: string, cursor: string, values: Record<string, string>, search: string) => string | undefined; pageMode?: boolean; requires?: string; placement?: boolean; searchable?: boolean; selectionOnly?: boolean };
 type Read = (path: string, signal: AbortSignal) => Promise<unknown>;
-function decodeChoices(raw: unknown, pageMode: boolean, cursor: string) {
+function decodeChoices(raw: unknown, pageMode: boolean, cursor: string, size = pageMode ? 25 : 100) {
   const row = registerObject(raw), list = pageMode ? row.content : row.items;
   if (!Array.isArray(list)) throw new Error('Invalid lookup');
   const decode = (raw:unknown):Choice=>{const object=registerObject(raw);return {id:registerId(object.id),label:pageMode?registerText(object.name):object.label==null?'':registerText(object.label),code:typeof object.code==='string'?object.code:undefined};};
-  const items = pageMode ? decodeRegisterPage(raw,{page:Number(cursor),size:25},decode).content : list.map(decode);
+  const items = pageMode ? decodeRegisterPage(raw,{page:Number(cursor),size},decode).content : list.map(decode);
   if(!pageMode && items.some((item,index)=>BigInt(item.id)<=BigInt(index?items[index-1].id:cursor)))throw new Error('Invalid lookup order');
   const next = pageMode ? row.last === true ? null : String(Number(row.page) + 1) : row.nextAfterId === null ? null : registerId(row.nextAfterId);
   if(!pageMode && next && next!==items.at(-1)?.id)throw new Error('Invalid lookup continuation');
@@ -28,13 +29,15 @@ function useDebounced(value: string) {
 }
 function FilterInput({ filter, value, values, change, company, read, scope, t, remembered }: { filter: Filter; value: string; values: Record<string,string>; change: (v: string, choice?:Choice) => void; company: string; read: Read; scope: string; t: Translate; remembered?:Choice }) {
   const [open, setOpen] = useState(false), [term, setTerm] = useState(''), [cursor, setCursor] = useState('0');
+  const paging = usePageSize(filter.pageMode ? 25 : 100);
+  const pagerFocus = useRef(false);
   const [chosen, setChosen] = useState<Choice|undefined>(remembered);
   const [contextId, setContextId] = useState('');
   const settled = useDebounced(term);
   const lookupValues = filter.requires ? {...values, [filter.requires]: contextId || values[filter.requires] || ''} : values;
-  const path = open && settled === term ? filter.lookup?.(company, cursor, lookupValues, settled) : undefined;
+  const path = open && settled === term ? sizedPath(filter.lookup?.(company, cursor, lookupValues, settled), paging.size, paging.initial, filter.pageMode ? "size" : "limit") : undefined;
   const pageMode = Boolean(filter.pageMode);
-  const decode = useCallback((raw: unknown) => decodeChoices(raw, pageMode, cursor), [pageMode,cursor]);
+  const decode = useCallback((raw: unknown) => decodeChoices(raw, pageMode, cursor, paging.size), [pageMode,cursor,paging.size]);
   const choices = useScopedRead(read, scope, path, decode);
   const items = choices.failure ? [] : choices.value?.items ?? [];
   const labelFallback = t(filter.label);
@@ -44,7 +47,7 @@ function FilterInput({ filter, value, values, change, company, read, scope, t, r
   const label = t(filter.label);
   return <div className="register-filter">
     {filter.kind === 'installation' ? <select aria-label={label} value={value} onChange={e => change(e.target.value)}><option value="">{label}</option><option value="INSTALLED">{t('registerInstalled')}</option><option value="UNINSTALLED">{t('registerUninstalled')}</option></select> : filter.kind === 'date' ? <input aria-label={label} title={label} type="date" value={value} onChange={e => change(e.target.value)} /> : <>
-      <Autocomplete<Choice, false, false, true> className="register-autocomplete" fullWidth freeSolo forcePopupIcon openOnFocus open={open} onOpen={()=>setOpen(true)} onClose={()=>setOpen(false)}
+      <Autocomplete<Choice, false, false, true> className="register-autocomplete" fullWidth freeSolo forcePopupIcon openOnFocus open={open} onOpen={()=>setOpen(true)} onClose={(_,reason)=>{if(reason!== "blur" || !pagerFocus.current)setOpen(false);}}
         options={options} value={selected} loading={choices.loading || settled !== term} getOptionLabel={item=>typeof item === 'string' ? item : item.label || t('netUnknown')}
         renderOption={(props,item)=>{const {key,...rest}=props;return <li key={key} {...rest}>{item.label || t('netUnknown')}</li>;}}
         isOptionEqualToValue={(a,b)=>typeof b !== 'string' && a.id===b.id} filterOptions={rows=>filter.searchable ? rows : rows.filter(row=>[row.label,row.code??''].some(text=>text.toLocaleLowerCase().includes(term.toLocaleLowerCase())))}
@@ -53,7 +56,7 @@ function FilterInput({ filter, value, values, change, company, read, scope, t, r
         renderInput={params=><TextField {...params} fullWidth size="small" placeholder={label} slotProps={{...params.slotProps,htmlInput:{...params.slotProps.htmlInput,'aria-label':label,maxLength:160}}}/>}/>
       {filter.requires && !values[filter.requires] && <input aria-label={t('registerLookupType')} placeholder={t('registerLookupType')} value={contextId} inputMode="numeric" maxLength={19} onChange={e=>{setContextId(e.target.value);setCursor('0');}}/>}
       {open && choices.failure && <p role="alert">{t(choices.failure)} <button type="button" onClick={choices.retry}>{t('retry')}</button></p>}
-      {open && choices.value?.next && <button type="button" onMouseDown={e=>e.preventDefault()} onClick={()=>setCursor(choices.value!.next!)}>{t('orgNext')}</button>}
+      {open && <div onPointerDown={()=>{pagerFocus.current=true;}} onFocus={()=>{pagerFocus.current=true;}} onBlur={()=>{pagerFocus.current=false;}}><PageSizeSelector size={paging.size} resize={size=>{setCursor("0");paging.resize(size);pagerFocus.current=false;}} t={t} /></div>}{open && choices.value?.next && <button type="button" onMouseDown={e=>e.preventDefault()} onClick={()=>setCursor(choices.value!.next!)}>{t('orgNext')}</button>}
       {open && cursor!=='0' && <button type="button" onMouseDown={e=>e.preventDefault()} onClick={()=>setCursor('0')}>{t('orgFirst')}</button>}
     </>}
   </div>;
